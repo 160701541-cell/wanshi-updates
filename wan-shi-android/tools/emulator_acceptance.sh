@@ -18,12 +18,12 @@ save_logcat() {
 
 # Wait up to ~90s for device to come back online; save logcat if it was offline.
 wait_device() {
-  for i in $(seq 1 18); do
+  for i in $(seq 1 6); do
     state=$(timeout 10 adb get-state 2>/dev/null || echo offline)
     if [ "$state" = "device" ]; then
       return 0
     fi
-    echo "::warning::adb state=$state, waiting for reconnect ($i/18)"
+    echo "::warning::adb state=$state, waiting for reconnect ($i/6)"
     save_logcat "offline-$i"
     timeout 15 adb wait-for-device 2>/dev/null || true
     sleep 5
