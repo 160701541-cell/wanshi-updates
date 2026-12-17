@@ -5,17 +5,23 @@
   "asset_version": 1,
   "minimum_client_version": 1,
   "maximum_client_version": 9999,
-  "release_notes": [],
+  "release_notes": [
+    "真3D主画面Filament村落替换手绘",
+    "15户贫富民居祠堂集市河流田地",
+    "帧率与触摸反馈显示",
+    "自动更新弹窗",
+    "图标修复"
+  ],
   "packages": [],
   "signature": {
     "key_id": "wanshi-release-1",
-    "value": "MEUCIBh2wWy5VWW7A+uWYuJdNGPh/yuFXsYrpL1NpZwlwqUeAiEApTgI0vlmeUb7gDe7pQrhS062CNwa4zcKCgnEFidSH8w="
+    "value": "MEYCIQD9SrrJXA2WMIyB6l7Epo+gMXLUZiKUEXYo9sAPkYtw3AIhAP41CalAzztbXkJOYd4NhR/TnJ/GhV765+fRQkMG0Q+E"
   },
   "apk": {
-    "version_code": 28,
-    "version_name": "0.4.6",
-    "url": "https://raw.githubusercontent.com/160701541-cell/wanshi-updates/main/wanshi-debug-v0.4.6.apk",
-    "size": 59588744,
-    "sha256": "9c94ae9d7600c08093082717ada732c69d5016d7f6683d69821524747f908167"
+    "version_code": 33,
+    "version_name": "0.4.11",
+    "url": "https://raw.githubusercontent.com/160701541-cell/wanshi-updates/main/wanshi-debug-v0.4.11.apk",
+    "size": 41827204,
+    "sha256": "f6723ac045e7ec4296f4b6f60e9093ac0d1a74a86f34f0a3185e260f01f5d6a4"
   }
 }
