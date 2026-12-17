@@ -1,6 +1,7 @@
 package com.wanshi.game.render3d
 
 import android.content.Context
+import android.util.Log
 import android.view.Choreographer
 import android.view.Surface
 import android.view.SurfaceView
@@ -27,9 +28,14 @@ import java.nio.ByteBuffer
 import kotlin.math.cos
 import kotlin.math.sin
 
+private const val TAG = "Wanshi3D"
+
 /**
  * T11 真3D垂直切片: Filament 加载民居 GLB, 轨道相机(旋转/俯角/缩放)。
  * 只读渲染, 不改游戏权威状态。触摸由 Activity 分区处理后喂入 orbit()/zoom()。
+ *
+ * 失败路径全部落 statusText 并打 logcat：模型缺失和模型损坏分开报，
+ * 不允许出现“界面开着但什么都看不到”的静默状态。
  */
 class FilamentSceneController(private val context: Context, private val surfaceView: SurfaceView) {
     private var engine: Engine? = null
@@ -45,6 +51,10 @@ class FilamentSceneController(private val context: Context, private val surfaceV
     private val uiHelper = UiHelper(UiHelper.ContextErrorPolicy.DONT_CHECK)
     private var sunEntity = 0
     private var running = false
+
+    /** 最近一次加载的结论，供界面直接显示；启动成功也是可判读的文案。 */
+    var statusText: String = "初始化中"
+        private set
 
     var azimuthDeg = 30f
     var pitchDeg = 20f
@@ -104,7 +114,6 @@ class FilamentSceneController(private val context: Context, private val surfaceV
         materialProvider = UbershaderProvider(e)
         assetLoader = AssetLoader(e, materialProvider!!, EntityManager.get())
         resourceLoader = ResourceLoader(e)
-        loadGlb("models/house.glb")
 
         uiHelper.renderCallback = object : UiHelper.RendererCallback {
             override fun onNativeWindowChanged(surface: Surface) {
@@ -122,19 +131,52 @@ class FilamentSceneController(private val context: Context, private val surfaceV
             }
         }
         uiHelper.attachTo(surfaceView)
+
+        // 模型失败是明确错误，往上抛；不吞掉，也不留空场景。
+        loadGlb(DEFAULT_MODEL)
+
         running = true
         Choreographer.getInstance().postFrameCallback(frameCallback)
     }
 
     private fun loadGlb(path: String) {
-        val bytes = context.assets.open(path).use { it.readBytes() }
+        val bytes = readAsset(path)
+        val header = GlbHeader.check(bytes)
+        if (header !is GlbHeader.Result.Ok) {
+            val detail = GlbHeader.describe(header)
+            statusText = "模型不可用：assets/$path · $detail"
+            Log.e(TAG, statusText)
+            throw ModelInvalidException(path, detail)
+        }
+        Log.i(TAG, "GLB 头校验通过：assets/$path ${bytes.size} 字节")
+
         val buffer = ByteBuffer.allocateDirect(bytes.size).put(bytes).apply { flip() }
-        val a = assetLoader!!.createAsset(buffer) ?: return
+        val a = assetLoader?.createAsset(buffer)
+        if (a == null) {
+            statusText = "模型解析失败：assets/$path · Filament createAsset 返回 null"
+            Log.e(TAG, statusText)
+            throw ModelInvalidException(path, "Filament createAsset 返回 null")
+        }
         asset = a
-        resourceLoader!!.loadResources(a)
+        resourceLoader?.loadResources(a)
         a.releaseSourceData()
         scene?.addEntities(a.entities)
+        statusText = "Filament 真3D · assets/$path · ${bytes.size} 字节 · ${a.entities.size} 实体"
+        Log.i(TAG, statusText)
     }
+
+    private fun readAsset(path: String): ByteArray =
+        try {
+            context.assets.open(path).use { it.readBytes() }
+        } catch (e: java.io.IOException) {
+            statusText = "模型缺失：assets/$path"
+            Log.e(
+                TAG,
+                "$statusText（CI 构建会用 tools/gen_house_glb.py 自动生成本文件；本地构建请先跑一次该脚本）",
+                e
+            )
+            throw ModelMissingException(path, e)
+        }
 
     private fun updateCamera() {
         val az = Math.toRadians(azimuthDeg.toDouble())
@@ -163,4 +205,17 @@ class FilamentSceneController(private val context: Context, private val surfaceV
         e.destroy()
         engine = null
     }
+
+    companion object {
+        /** 默认样板模型；主线靠 CI 生成，见 .github/workflows/wanshi-android.yml。 */
+        const val DEFAULT_MODEL = "models/house.glb"
+    }
 }
+
+/** assets 里没有这个模型文件（主线未入库二进制时的典型情况）。 */
+class ModelMissingException(val assetPath: String, cause: Throwable?) :
+    IllegalStateException("模型资源缺失: assets/$assetPath", cause)
+
+/** 文件存在但不是可用的 GLB，或 Filament 无法解析它。 */
+class ModelInvalidException(val assetPath: String, val detail: String) :
+    IllegalStateException("模型不可用: assets/$assetPath — $detail")
