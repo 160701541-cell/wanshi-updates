@@ -6,21 +6,24 @@
   "minimum_client_version": 1,
   "maximum_client_version": 9999,
   "release_notes": [
-    "第三人称跟随镜头拉远可缩放",
-    "大地图村落疏开主街11米",
-    "镜头防穿墙遮挡半透明目标标记",
-    "真3D美术提升帧率触摸显示"
+    "移动修复摇杆可用",
+    "镜头360环绕俯仰放宽",
+    "地面提亮远山山脊",
+    "测试框默认隐藏",
+    "技能固定反馈",
+    "休息恢复体力",
+    "防狂点刷"
   ],
   "packages": [],
   "signature": {
     "key_id": "wanshi-release-1",
-    "value": "MEUCIQCHYLnOP5FQDx68DzUnyb3IHEpuBjnJu+mt0gqgVLWYuwIgLQFdEl2ZDAJeQdwwARf9VSiSDP1pT9gJuHB2dO33gyA="
+    "value": "MEUCIQD1EnmYuCGxp86XgAthuI/OQmn0vr1l8pzpyqSoP3jJbQIgMYRSgmD61ciHQ273+o+g69gTftpi5P/EZDfV/DOOkw8="
   },
   "apk": {
-    "version_code": 36,
-    "version_name": "0.4.14",
-    "url": "https://raw.githubusercontent.com/160701541-cell/wanshi-updates/main/wanshi-debug-v0.4.14.apk",
-    "size": 41843588,
-    "sha256": "e0eab164bacc3937b1d2c66a5a3412b89b8f2d3137c695d1442eec415d82bbf9"
+    "version_code": 38,
+    "version_name": "0.4.16",
+    "url": "https://raw.githubusercontent.com/160701541-cell/wanshi-updates/main/wanshi-debug-v0.4.16.apk",
+    "size": 41876356,
+    "sha256": "2a698ec9b7c486d8c5c3d4d77855106fe7ca95145171e65b55996b263e355296"
   }
 }
