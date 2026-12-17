@@ -6,22 +6,21 @@
   "minimum_client_version": 1,
   "maximum_client_version": 9999,
   "release_notes": [
-    "真3D美术提升:瓦垄斗拱柱廊槅扇台基墙裙檐下灯笼城门楼飞檐",
-    "植物按第一张参考图真实树冠灌木",
-    "真投影落地",
-    "帧率与触摸反馈显示",
-    "自动更新弹窗"
+    "第三人称跟随镜头拉远可缩放",
+    "大地图村落疏开主街11米",
+    "镜头防穿墙遮挡半透明目标标记",
+    "真3D美术提升帧率触摸显示"
   ],
   "packages": [],
   "signature": {
     "key_id": "wanshi-release-1",
-    "value": "MEUCIEzXUjzQFBWu4PcPp+5cFeatiuaWoYOunkIVF91s9L+QAiEAq6ZvdvQfv0JcfzlqLXqUDXbCtsSFOmGpTMwGO25h6gw="
+    "value": "MEUCIQCHYLnOP5FQDx68DzUnyb3IHEpuBjnJu+mt0gqgVLWYuwIgLQFdEl2ZDAJeQdwwARf9VSiSDP1pT9gJuHB2dO33gyA="
   },
   "apk": {
-    "version_code": 34,
-    "version_name": "0.4.12",
-    "url": "https://raw.githubusercontent.com/160701541-cell/wanshi-updates/main/wanshi-debug-v0.4.12.apk",
-    "size": 41827204,
-    "sha256": "6d220ac1d5bc60c1da6a74797793352fb8d1cb6de2a62b306f3cef92a6da55ae"
+    "version_code": 36,
+    "version_name": "0.4.14",
+    "url": "https://raw.githubusercontent.com/160701541-cell/wanshi-updates/main/wanshi-debug-v0.4.14.apk",
+    "size": 41843588,
+    "sha256": "e0eab164bacc3937b1d2c66a5a3412b89b8f2d3137c695d1442eec415d82bbf9"
   }
 }
