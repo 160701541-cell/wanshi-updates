@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "channel": "stable",
+  "content_version": 1,
+  "asset_version": 1,
+  "minimum_client_version": 1,
+  "maximum_client_version": 9999,
+  "release_notes": [],
+  "packages": [],
+  "signature": {
+    "key_id": "wanshi-release-1",
+    "value": "MEUCID1gEZwHQ+ZJ4UIu+GAr+KR7uIQtJFFu9C2GMYKaGAFEAiEA8e5D1NMLpuWMYPwBYCHGehhNDOI5V8Q3XkiFOyuVM2E="
+  },
+  "apk": {
+    "version_code": 25,
+    "version_name": "0.4.3",
+    "url": "https://raw.githubusercontent.com/160701541-cell/wanshi-updates/main/wanshi-release.apk",
+    "size": 2442824,
+    "sha256": "30ad5bf3654128a72b880d66033107a510f3fff2dfc08c6ca90f7279846324b0"
+  }
+}
