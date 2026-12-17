@@ -9,13 +9,13 @@
   "packages": [],
   "signature": {
     "key_id": "wanshi-release-1",
-    "value": "MEUCIFi5S/GOW0bP098i5joyJl+Hn5ngUAyh4VDowdSXY82cAiEAt+HPqA1SUK3vKTI/VOI0kxMx+1UjdBLiri1vraN5QDk="
+    "value": "MEUCIBh2wWy5VWW7A+uWYuJdNGPh/yuFXsYrpL1NpZwlwqUeAiEApTgI0vlmeUb7gDe7pQrhS062CNwa4zcKCgnEFidSH8w="
   },
   "apk": {
-    "version_code": 27,
-    "version_name": "0.4.5",
-    "url": "https://raw.githubusercontent.com/160701541-cell/wanshi-updates/main/wanshi-debug-v0.4.5.apk",
-    "size": 59572360,
-    "sha256": "1c2321837aa79e4692b9fbf6141b2c655dece615ca5c5bded033ce51548350e6"
+    "version_code": 28,
+    "version_name": "0.4.6",
+    "url": "https://raw.githubusercontent.com/160701541-cell/wanshi-updates/main/wanshi-debug-v0.4.6.apk",
+    "size": 59588744,
+    "sha256": "9c94ae9d7600c08093082717ada732c69d5016d7f6683d69821524747f908167"
   }
 }
