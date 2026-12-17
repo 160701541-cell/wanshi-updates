@@ -1,0 +1,37 @@
+name: Wanshi Android APK (public CI)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: wanshi-android-public
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout private source (canglan-world)
+        uses: actions/checkout@v4
+        with:
+          repository: 160701541-cell/canglan-world
+          ref: project/wanshi-native-android
+          token: ${{ secrets.WANSHI_SOURCE_TOKEN }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Build debug APK
+        working-directory: wan-shi-android
+        run: gradle assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wanshi-debug-apk
+          path: wan-shi-android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+      - name: Run simulation unit tests
+        working-directory: wan-shi-android
+        continue-on-error: true
+        run: gradle testDebugUnitTest
