@@ -1,0 +1,409 @@
+package com.wanshi.game.render3d
+
+import android.content.Context
+import android.view.Choreographer
+import android.view.Surface
+import android.view.SurfaceView
+import com.google.android.filament.Camera
+import com.google.android.filament.Engine
+import com.google.android.filament.EntityManager
+import com.google.android.filament.Filament
+import com.google.android.filament.LightManager
+import com.google.android.filament.Renderer
+import com.google.android.filament.Scene
+import com.google.android.filament.Skybox
+import com.google.android.filament.SwapChain
+import com.google.android.filament.View
+import com.google.android.filament.Viewport
+import com.google.android.filament.android.UiHelper
+import com.google.android.filament.gltfio.AssetLoader
+import com.google.android.filament.gltfio.FilamentAsset
+import com.google.android.filament.gltfio.Gltfio
+import com.google.android.filament.gltfio.MaterialProvider
+import com.google.android.filament.gltfio.ResourceLoader
+import com.google.android.filament.gltfio.UbershaderProvider
+import com.google.android.filament.utils.Utils
+import com.wanshi.game.ui.Occlusion
+import com.wanshi.game.ui.ThirdPersonCamera
+import java.nio.ByteBuffer
+import kotlin.math.cos
+import kotlin.math.sin
+
+/**
+ * P0 真3D主画面控制器: Filament GPU 渲染程序化村落 (基础层+逐栋建筑) + 玩家/NPC 部件。
+ * draw 资产数按 RenderDrawStats 发布给 HUD, 预算随画质档位 (50/80/110/160)。
+ * 只读渲染, 不改游戏权威状态;
+ * 位置/镜头/时辰由 Compose 层每帧喂入 [frame] 快照。
+ */
+class VillageFilamentController(private val context: Context, private val surfaceView: SurfaceView,
+                               val profile: QualityProfile = QualityProfile.HIGH) {
+    /** 实际生效的图形后端名（Vulkan 失败回退时如实记录，供 HUD/反馈核验）。 */
+    @Volatile var backendName: String = "?"
+
+    data class Actor(val id: Int, val x: Float, val z: Float, val altM: Float,
+                     val headingRad: Float, val speedMs: Float, val seed: Int)
+    data class Frame(
+        val player: Actor, val npcs: List<Actor>,
+        val azimuthDeg: Float, val pitch: Float, val zoom: Float,
+        val hour: Int, val tSec: Float
+    )
+
+    @Volatile var frame: Frame? = null
+    @Volatile var failed: String? = null
+
+    private var engine: Engine? = null
+    private var renderer: Renderer? = null
+    private var scene: Scene? = null
+    private var view: View? = null
+    private var camera: Camera? = null
+    private var swapChain: SwapChain? = null
+    private var materialProvider: MaterialProvider? = null
+    private var assetLoader: AssetLoader? = null
+    private var resourceLoader: ResourceLoader? = null
+    private var villageAsset: FilamentAsset? = null
+    // 建筑部件: id -> (不透明资产, 半透明资产, AABB, 当前是否半透明)
+    private class BuildingState(val opaque: FilamentAsset?, val faded: FilamentAsset?,
+                                val aabb: Occlusion.Aabb, var isFaded: Boolean = false)
+    private val buildingStates = ArrayList<BuildingState>()
+    private var smoothCam: DoubleArray? = null
+    private val actorAssets = HashMap<Int, List<FilamentAsset>>()
+    private val actorHeading = HashMap<Int, Float>()
+    private val actorKeys = HashMap<Int, String>()
+    private val uiHelper = UiHelper(UiHelper.ContextErrorPolicy.DONT_CHECK)
+    private var sunEntity = 0
+    private var ambientEntity = 0
+    private var running = false
+    private var villageKey: String? = null
+    private var lastHour = -1
+
+    /** 由 Compose 层在地点/季节变化时调用, 重建静态村落。 */
+    @Volatile var pendingVillage: Pair<String, VillageMesh.VillageParts>? = null
+    /** NPC 外观表: id -> (robe, trim, hat, heightScale, isPlayer), 变化时重建该实体。 */
+    @Volatile var appearances: Map<Int, Appearance> = emptyMap()
+    data class Appearance(val robe: Long, val trim: Long, val hat: String,
+                          val heightScale: Float, val isPlayer: Boolean,
+                          val highlighted: Boolean = false)
+
+    private val frameCallback = object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+            if (!running) return
+            Choreographer.getInstance().postFrameCallback(this)
+            val e = engine ?: return
+            val r = renderer ?: return
+            val sc = swapChain ?: return
+            val v = view ?: return
+            try {
+                pendingVillage?.let { (key, parts) ->
+                    if (key != villageKey) {
+                        villageAsset?.let { old ->
+                            scene?.removeEntities(old.entities); assetLoader?.destroyAsset(old)
+                        }
+                        for (bs in buildingStates) {
+                            bs.opaque?.let { scene?.removeEntities(it.entities); assetLoader?.destroyAsset(it) }
+                            bs.faded?.let { scene?.removeEntities(it.entities); assetLoader?.destroyAsset(it) }
+                        }
+                        buildingStates.clear(); smoothCam = null
+                        // 基础层(大地/街道/远山)不投阴影: 480m大地+远山锥体投影会把
+                        // 整个地面压进阴影图黑区(真机地面全黑根因); 只接影。
+                        villageAsset = loadAsset(parts.base, castShadow = false)
+                        for (part in parts.buildings) {
+                            val opaque = loadAsset(part.opaque)
+                            val faded = loadAsset(part.faded, addToScene = false, castShadow = false)
+                            buildingStates.add(BuildingState(opaque, faded,
+                                Occlusion.Aabb(part.id, part.cx, part.cz,
+                                    part.halfW, part.halfD, part.heightM)))
+                        }
+                        villageKey = key
+                    }
+                    pendingVillage = null
+                }
+                val f = frame
+                if (f != null) {
+                    syncActors(e, f)
+                    updateCamera(f)
+                    if (f.hour != lastHour) { lastHour = f.hour; updateSun(f.hour) }
+                }
+                // 发布真实 draw 资产数给 HUD: 基础层 + 建筑(不透明/半透明每栋计1)
+                // + 演员部件, 与 estimatedBatches 同口径; 预算随画质档位。
+                // 村落未加载时不发布: 免得 HUD 拿到新鲜的 0 冒充实测
+                if (villageAsset != null) RenderDrawStats.publish(
+                    batches = 1 +
+                        // 只数当前在场景里的那份建筑资产, 加载失败(null)不计数
+                        buildingStates.count { (if (it.isFaded) it.faded else it.opaque) != null } +
+                        actorAssets.values.sumOf { it.size },
+                    budget = profile.batchBudget,
+                    nowMs = System.currentTimeMillis()
+                )
+                if (r.beginFrame(sc, frameTimeNanos)) {
+                    r.render(v)
+                    r.endFrame()
+                }
+            } catch (t: Throwable) {
+                failed = t.message ?: t.javaClass.simpleName
+                android.util.Log.e("Wanshi3D", "village frame failed", t)
+            }
+        }
+    }
+
+    private fun loadAsset(bytes: ByteArray, addToScene: Boolean = true,
+                          castShadow: Boolean = true): FilamentAsset? {
+        val buffer = ByteBuffer.allocateDirect(bytes.size).put(bytes).apply { flip() }
+        val a = assetLoader!!.createAsset(buffer) ?: return null
+        resourceLoader!!.loadResources(a)
+        a.releaseSourceData()
+        // 真阴影: 建筑/树冠/人物投影落地、地面屋面接影 (参考图阴影, Filament 1.65 API 复数名)
+        engine?.let { e ->
+            val rm = e.renderableManager
+            for (entity in a.entities) {
+                val inst = rm.getInstance(entity)
+                if (inst != 0) {
+                    rm.setCastShadows(inst, castShadow)
+                    rm.setReceiveShadows(inst, true)
+                }
+            }
+        }
+        if (addToScene) scene?.addEntities(a.entities)
+        return a
+    }
+
+    private fun syncActors(e: Engine, f: Frame) {
+        val wanted = HashMap<Int, Actor>()
+        wanted[f.player.id] = f.player
+        f.npcs.forEach { wanted[it.id] = it }
+        // 移除离场者
+        val gone = actorAssets.keys.filter { it !in wanted }
+        for (id in gone) {
+            actorAssets.remove(id)?.forEach { old ->
+                scene?.removeEntities(old.entities); assetLoader?.destroyAsset(old)
+            }
+            actorKeys.remove(id); actorHeading.remove(id)
+        }
+        val tm = e.transformManager
+        for ((id, actor) in wanted) {
+            val app = appearances[id] ?: continue
+            val key = "${app.robe}/${app.trim}/${app.hat}/${app.heightScale}/${app.isPlayer}/${app.highlighted}"
+            if (actorKeys[id] != key) {
+                actorAssets.remove(id)?.forEach { old ->
+                    scene?.removeEntities(old.entities); assetLoader?.destroyAsset(old)
+                }
+                val parts = VillageMesh.buildPersonParts(app.robe, app.trim, app.hat,
+                    app.heightScale, app.isPlayer, app.highlighted)
+                actorAssets[id] = parts.mapNotNull { loadAsset(it) }
+                actorKeys[id] = key
+            }
+            val assets = actorAssets[id] ?: continue
+            if (assets.size < 5) continue
+            // 真步态: 摆臂摆腿+上下起伏+前倾, 朝向最短弧平滑(不再木头人漂移)
+            val sw = GaitPose.swing(f.tSec, actor.speedMs, actor.seed)
+            val legSwing = sw.legL; val armSwing = sw.armL
+            val heading = GaitPose.lerpHeading(
+                actorHeading[id] ?: actor.headingRad, actor.headingRad, 0.25f)
+            actorHeading[id] = heading
+            val root = GaitPose.rootMat(actor.x, actor.altM + sw.bob, actor.z, heading)
+            val hs = app.heightScale
+            val pivots = arrayOf(
+                Triple(0f, 0.95f * hs, 0f) to sw.lean,
+                Triple(-0.36f * hs, 1.38f * hs, 0f) to armSwing,
+                Triple(0.36f * hs, 1.38f * hs, 0f) to sw.armR,
+                Triple(-0.13f * hs, 0.64f * hs, 0f) to legSwing,
+                Triple(0.13f * hs, 0.64f * hs, 0f) to sw.legR
+            )
+            for (i in 0..4) {
+                val (pv, swingX) = pivots[i]
+                val mat = GaitPose.partMat(root, pv.first, pv.second, pv.third, swingX)
+                val inst = tm.getInstance(assets[i].root)
+                if (inst != 0) tm.setTransform(inst, mat)
+            }
+        }
+    }
+
+    private fun updateCamera(f: Frame) {
+        // 真第三人称跟随 (ThirdPersonCamera 唯一口径): 默认9.5m/FOV58/俯角约22°,
+        // 玩家居中偏下; 捏合拉远72m看大地图全貌。旧40m高空俯瞰已退场。
+        val desired = ThirdPersonCamera.rig(f.player.x, f.player.z, f.player.altM,
+            f.azimuthDeg, f.pitch, f.zoom)
+        val aabbs = buildingStates.map { it.aabb }
+        // 防穿墙: 拉近到墙前+抬高; 平滑防抖
+        val resolved = Occlusion.resolveCamera(desired, aabbs)
+        val prev = smoothCam
+        val snap = prev == null ||
+            kotlin.math.abs(resolved.camX - prev[0]) + kotlin.math.abs(resolved.camZ - prev[2]) > 14.0
+        val cam = if (snap) doubleArrayOf(resolved.camX, resolved.camY, resolved.camZ)
+            else doubleArrayOf(
+                prev!![0] + (resolved.camX - prev[0]) * 0.65,
+                prev[1] + (resolved.camY - prev[1]) * 0.65,
+                prev[2] + (resolved.camZ - prev[2]) * 0.65)
+        smoothCam = cam
+        val rig = resolved.copy(camX = cam[0], camY = cam[1], camZ = cam[2])
+        camera?.lookAt(rig.camX, rig.camY, rig.camZ,
+            rig.lookX, rig.lookY, rig.lookZ, 0.0, 1.0, 0.0)
+        // 遮挡建筑半透明: 挡在玩家与相机之间的整栋换 faded 版
+        val occluders = Occlusion.occluderIds(f.player.x, f.player.z, f.player.altM, rig, aabbs)
+        for (bs in buildingStates) {
+            val shouldFade = bs.aabb.id in occluders
+            if (shouldFade != bs.isFaded) {
+                bs.isFaded = shouldFade
+                if (shouldFade) {
+                    bs.opaque?.let { scene?.removeEntities(it.entities) }
+                    bs.faded?.let { scene?.addEntities(it.entities) }
+                } else {
+                    bs.faded?.let { scene?.removeEntities(it.entities) }
+                    bs.opaque?.let { scene?.addEntities(it.entities) }
+                }
+            }
+        }
+    }
+
+    private fun updateSun(hour: Int) {
+        val e = engine ?: return
+        // 昼夜: 太阳强度/色温/天空随小时 (圣经 §5)
+        val dayF = when (hour) {
+            in 7..16 -> 1f; 6, 17 -> 0.65f; 5, 18 -> 0.35f; else -> 0.12f
+        }
+        val warm = hour in 5..7 || hour in 17..19
+        scene?.skybox = Skybox.Builder().color(
+            0.35f + 0.3f * dayF + if (warm) 0.18f else 0f,
+            0.42f + 0.32f * dayF,
+            0.62f + 0.24f * dayF - if (warm) 0.15f else 0f, 1f).build(e)
+        val lm = e.lightManager
+        val sunInst = lm.getInstance(sunEntity)
+        if (sunInst != 0) {
+            lm.setIntensity(sunInst, 56000f * dayF)
+            if (warm) lm.setColor(sunInst, 1f, 0.72f, 0.5f) else lm.setColor(sunInst, 1f, 0.95f, 0.88f)
+        }
+        val ambInst = lm.getInstance(ambientEntity)
+        if (ambInst != 0) lm.setIntensity(ambInst, 24000f + 20000f * dayF)
+    }
+
+    fun start() {
+        Filament.init(); Gltfio.init(); Utils.init()
+        // Vulkan 优先（满配/高画质档）：旗舰机低开销多线程提交；创建失败回退
+        // OpenGL 再回退默认后端，绝不因 Vulkan 黑屏。
+        val e = (if (profile.preferVulkan) {
+            try { Engine.create(Engine.Backend.VULKAN) } catch (t: Throwable) {
+                android.util.Log.w("Wanshi3D", "Vulkan create failed, fallback OpenGL", t); null
+            }
+        } else null) ?: try { Engine.create(Engine.Backend.OPENGL) } catch (t: Throwable) {
+            Engine.create()
+        }
+        engine = e
+        backendName = try { e.backend.name } catch (t: Throwable) { "?" }
+        renderer = e.createRenderer()
+        scene = e.createScene()
+        view = e.createView()
+        camera = e.createCamera(EntityManager.get().create())
+        view?.scene = scene
+        view?.camera = camera
+        view?.let { v ->
+            v.isPostProcessingEnabled = true
+            v.antiAliasing = View.AntiAliasing.FXAA
+            v.setShadowingEnabled(true)
+            // 阴影按档：满配 PCSS 软阴影 / 高画质 DPCF / 其余 PCF
+            // (Filament 1.65 View 只有 setShadowType 无 getter, 不能用属性赋值)
+            v.setShadowType(when (profile.tier) {
+                QualityTier.ULTRA -> View.ShadowType.PCSS
+                QualityTier.HIGH -> View.ShadowType.DPCF
+                else -> View.ShadowType.PCF
+            })
+            if (profile.msaaSamples > 0) {
+                v.setMultiSampleAntiAliasingOptions(
+                    View.MultiSampleAntiAliasingOptions().apply {
+                        enabled = true; sampleCount = profile.msaaSamples
+                    })
+            }
+            v.setRenderQuality(View.RenderQuality().apply {
+                hdrColorBuffer = when (profile.tier) {
+                    QualityTier.ULTRA -> View.QualityLevel.ULTRA
+                    QualityTier.HIGH -> View.QualityLevel.HIGH
+                    QualityTier.MEDIUM -> View.QualityLevel.MEDIUM
+                    QualityTier.LOW -> View.QualityLevel.LOW
+                }
+            })
+            if (profile.ambientOcclusion) {
+                v.setAmbientOcclusionOptions(View.AmbientOcclusionOptions().apply {
+                    enabled = true
+                    quality = if (profile.tier == QualityTier.ULTRA)
+                        View.QualityLevel.HIGH else View.QualityLevel.MEDIUM
+                })
+            }
+            if (profile.bloom) {
+                v.setBloomOptions(View.BloomOptions().apply { enabled = true })
+            }
+            // 动态分辨率：满配 minScale=1.0 原生不降；中低档允许降分辨率保帧
+            v.setDynamicResolutionOptions(View.DynamicResolutionOptions().apply {
+                enabled = profile.dynamicResMinScale < 1.0f
+                minScale = profile.dynamicResMinScale; maxScale = 1.0f
+                quality = View.QualityLevel.HIGH
+            })
+        }
+        scene?.skybox = Skybox.Builder().color(0.62f, 0.74f, 0.86f, 1f).build(e)
+        sunEntity = EntityManager.get().create()
+        LightManager.Builder(LightManager.Type.SUN)
+            .color(1f, 0.95f, 0.88f).intensity(56000f)
+            .direction(-0.45f, -1f, -0.35f).castShadows(true)
+            .shadowOptions(LightManager.ShadowOptions().apply {
+                mapSize = profile.shadowMapSize
+                shadowCascades = profile.shadowCascades
+                shadowFar = profile.shadowDistanceM
+                maxShadowDistance = profile.shadowDistanceM
+                stable = true
+                screenSpaceContactShadows =
+                    profile.tier == QualityTier.ULTRA || profile.tier == QualityTier.HIGH
+            })
+            .build(e, sunEntity)
+        scene?.addEntity(sunEntity)
+        ambientEntity = EntityManager.get().create()
+        LightManager.Builder(LightManager.Type.DIRECTIONAL)
+            .color(0.75f, 0.82f, 0.95f).intensity(44000f)
+            .direction(0.3f, -1f, 0.4f).castShadows(false)
+            .build(e, ambientEntity)
+        scene?.addEntity(ambientEntity)
+        materialProvider = UbershaderProvider(e)
+        assetLoader = AssetLoader(e, materialProvider!!, EntityManager.get())
+        resourceLoader = ResourceLoader(e)
+        uiHelper.renderCallback = object : UiHelper.RendererCallback {
+            override fun onNativeWindowChanged(surface: Surface) {
+                swapChain?.let { engine?.destroySwapChain(it) }
+                swapChain = engine?.createSwapChain(surface)
+            }
+            override fun onDetachedFromSurface() {
+                swapChain?.let { engine?.destroySwapChain(it) }
+                swapChain = null
+            }
+            override fun onResized(width: Int, height: Int) {
+                view?.viewport = Viewport(0, 0, width, height)
+                val aspect = width.toDouble() / height.coerceAtLeast(1)
+                camera?.setProjection(ThirdPersonCamera.FOV_DEG, aspect, 0.1, profile.farPlaneM, Camera.Fov.VERTICAL)
+            }
+        }
+        uiHelper.attachTo(surfaceView)
+        running = true
+        Choreographer.getInstance().postFrameCallback(frameCallback)
+    }
+
+    fun stop() {
+        running = false
+        Choreographer.getInstance().removeFrameCallback(frameCallback)
+        uiHelper.detach()
+        val e = engine ?: return
+        villageAsset?.let { assetLoader?.destroyAsset(it) }
+        for (bs in buildingStates) {
+            bs.opaque?.let { assetLoader?.destroyAsset(it) }
+            bs.faded?.let { assetLoader?.destroyAsset(it) }
+        }
+        buildingStates.clear()
+        actorAssets.values.forEach { parts -> parts.forEach { assetLoader?.destroyAsset(it) } }
+        actorAssets.clear(); actorKeys.clear()
+        materialProvider?.destroyMaterials()
+        materialProvider?.destroy()
+        assetLoader?.destroy()
+        resourceLoader?.destroy()
+        swapChain?.let { e.destroySwapChain(it) }
+        renderer?.let { e.destroyRenderer(it) }
+        view?.let { e.destroyView(it) }
+        scene?.let { e.destroyScene(it) }
+        camera?.let { e.destroyCameraComponent(it.entity) }
+        e.destroy()
+        engine = null
+    }
+}

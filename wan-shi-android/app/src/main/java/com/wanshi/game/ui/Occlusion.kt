@@ -1,0 +1,108 @@
+package com.wanshi.game.ui
+
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sqrt
+import kotlin.math.tan
+
+/**
+ * 视野死角处理 (2026-12-17 用户追加): 镜头防穿墙自动拉近抬高、
+ * 遮挡建筑半透明判定、目标标记透视投影。纯逻辑可单测, 控制器只执行。
+ */
+object Occlusion {
+
+    data class Aabb(val id: Int, val cx: Float, val cz: Float,
+                    val halfW: Float, val halfD: Float, val heightM: Float)
+
+    /** 线段与 AABB(地面到 heightM) 相交参数 t(0..1), 不交回 null。Slab 法。 */
+    fun segmentHitT(x0: Double, y0: Double, z0: Double,
+                    x1: Double, y1: Double, z1: Double,
+                    b: Aabb, expandM: Float = 0f): Double? {
+        val minX = b.cx - b.halfW - expandM; val maxX = b.cx + b.halfW + expandM
+        val minZ = b.cz - b.halfD - expandM; val maxZ = b.cz + b.halfD + expandM
+        val minY = 0.0; val maxY = b.heightM + expandM
+        var tNear = 0.0; var tFar = 1.0
+        fun slab(o: Double, d: Double, lo: Double, hi: Double): Boolean {
+            if (abs(d) < 1e-9) return o in lo..hi
+            var t1 = (lo - o) / d; var t2 = (hi - o) / d
+            if (t1 > t2) { val tmp = t1; t1 = t2; t2 = tmp }
+            tNear = max(tNear, t1); tFar = min(tFar, t2)
+            return tNear <= tFar
+        }
+        if (!slab(x0, x1 - x0, minX.toDouble(), maxX.toDouble())) return null
+        if (!slab(y0, y1 - y0, minY, maxY.toDouble())) return null
+        if (!slab(z0, z1 - z0, minZ.toDouble(), maxZ.toDouble())) return null
+        return tNear
+    }
+
+    /**
+     * 相机防穿墙: 期望机位在建筑内/视线穿建筑时, 沿注视点->相机拉近到墙前,
+     * 并抬高到屋檐上方附近, 不钻墙、不贴脸(距玩家至少约2.8m)。
+     */
+    fun resolveCamera(rig: ThirdPersonCamera.Rig, buildings: List<Aabb>): ThirdPersonCamera.Rig {
+        var bestT: Double? = null; var bestB: Aabb? = null
+        for (b in buildings) {
+            // 注视点在玩家前方, 从注视点向相机查; t 太小说明建筑贴玩家, 交给半透明处理
+            val t = segmentHitT(rig.lookX, rig.lookY, rig.lookZ,
+                rig.camX, rig.camY, rig.camZ, b, expandM = 0.9f) ?: continue
+            if (t < 0.12) continue
+            if (bestT == null || t < bestT) { bestT = t; bestB = b }
+        }
+        val tHit = bestT ?: return rig
+        val b = bestB ?: return rig
+        val dx = rig.camX - rig.lookX; val dy = rig.camY - rig.lookY; val dz = rig.camZ - rig.lookZ
+        val fullLen = sqrt(dx * dx + dz * dz).coerceAtLeast(0.001)
+        val minT = (3.4 / fullLen).coerceAtMost(0.9)
+        val t = max(tHit - 0.07, minT)
+        val camX = rig.lookX + dx * t
+        val camZ = rig.lookZ + dz * t
+        // 抬高: 至少高过遮挡建筑檐口下沿, 上限注视点+6m 防俯冲
+        val raisedY = max(rig.lookY + dy * t,
+            min(b.heightM + 1.1, rig.lookY + 6.0))
+        return rig.copy(camX = camX, camY = raisedY, camZ = camZ)
+    }
+
+    /** 挡在玩家与相机之间的建筑 id 集: 这些整栋半透明。 */
+    fun occluderIds(playerX: Float, playerZ: Float, playerAltM: Float,
+                    rig: ThirdPersonCamera.Rig, buildings: List<Aabb>): Set<Int> {
+        val out = HashSet<Int>()
+        for (b in buildings) {
+            // 玩家就在该建筑占地内时不淡化自己所在建筑(院内看房是正常画面)
+            if (abs(playerX - b.cx) < b.halfW && abs(playerZ - b.cz) < b.halfD) continue
+            var t = segmentHitT(playerX.toDouble(), playerAltM + 1.5, playerZ.toDouble(),
+                rig.camX, rig.camY, rig.camZ, b, expandM = 1.4f)
+            if (t != null && t <= 0.0) {
+                // 起笔落在扩展边距内但玩家实际在屋外: 退回真实 AABB 重算入射 t。
+                t = segmentHitT(playerX.toDouble(), playerAltM + 1.5, playerZ.toDouble(),
+                    rig.camX, rig.camY, rig.camZ, b)
+            }
+            if (t != null && t in 0.03..0.97) out.add(b.id)
+        }
+        return out
+    }
+
+    /**
+     * 世界点 -> 屏幕归一化坐标(0..1), 目标标记透视用: HUD 层绘制, 建筑挡不住。
+     * 在相机后方回 null; 超出画面时钳到边缘(调用方画边缘指示)。
+     */
+    fun project(wx: Double, wy: Double, wz: Double,
+                rig: ThirdPersonCamera.Rig, aspect: Double): Pair<Float, Float>? {
+        var fx = rig.lookX - rig.camX; var fy = rig.lookY - rig.camY; var fz = rig.lookZ - rig.camZ
+        val fl = sqrt(fx * fx + fy * fy + fz * fz); if (fl == 0.0) return null
+        fx /= fl; fy /= fl; fz /= fl
+        var rx = -fz; val ry = 0.0; var rz = fx
+        val rl = sqrt(rx * rx + rz * rz); if (rl == 0.0) return null
+        rx /= rl; rz /= rl
+        val ux = ry * fz - rz * fy; val uy = rz * fx - rx * fz; val uz = rx * fy - ry * fx
+        val px = wx - rig.camX; val py = wy - rig.camY; val pz = wz - rig.camZ
+        val depth = px * fx + py * fy + pz * fz
+        if (depth <= 0.1) return null
+        val tanHalf = tan(Math.toRadians(ThirdPersonCamera.FOV_DEG / 2))
+        val ndcX = (px * rx + py * ry + pz * rz) / (depth * tanHalf * aspect)
+        val ndcY = (px * ux + py * uy + pz * uz) / (depth * tanHalf)
+        val sx = ((ndcX + 1) / 2).toFloat().coerceIn(0.03f, 0.97f)
+        val sy = ((1 - ndcY) / 2).toFloat().coerceIn(0.06f, 0.94f)
+        return sx to sy
+    }
+}

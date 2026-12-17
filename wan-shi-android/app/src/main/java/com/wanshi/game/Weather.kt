@@ -1,0 +1,215 @@
+package com.wanshi.game
+
+/**
+ * P4.5 土地/渔场/矿点产能与天气。
+ *
+ * 天气由游戏日期 + 地点确定性推导（季节决定分布），不新增持久化
+ * 状态；后续实时化时只需把日期来源换成服务器时钟，分布不变。
+ * 产能点（田地药草、渔场、矿点、林地、猎场）有存量与恢复：
+ * 采集从存量中扣除，过度采集递减至枯竭，休养生息按日恢复，
+ * 恢复速度随季节与天气变化。存量随存档持久化，旧档安全默认满存量。
+ */
+object Weather {
+    enum class Kind(val label: String) {
+        SUNNY("晴"), CLOUDY("阴"), RAIN("雨"), SNOW("雪"), FOG("雾")
+    }
+
+    /** 确定性哈希：同日同地同天气，跨地点可不同。 */
+    fun of(year: Int, month: Int, day: Int, location: String): Kind {
+        val season = Seasons.seasonOf(month)
+        var hash = Seasons.absoluteDay(year, month, day) * 2654435761L
+        hash = hash xor (location.hashCode().toLong() * 40503L)
+        val roll = (((hash % 100) + 100) % 100).toInt()
+        // P4.9 区域气候：北境苦寒多雪、南疆湿热多雨雾、东海多雾。
+        when (location) {
+            Regions.NORTH -> {
+                if (season == Seasons.Season.WINTER && roll < 70) return Kind.SNOW
+                if (season == Seasons.Season.AUTUMN && roll < 25) return Kind.SNOW
+                if (season == Seasons.Season.SPRING && roll < 15) return Kind.SNOW
+            }
+            Regions.SOUTH -> {
+                if (roll < 45) return Kind.RAIN
+                if (roll < 65) return Kind.FOG
+            }
+            Regions.EAST -> {
+                if (roll < 35) return Kind.FOG
+                if (roll < 55) return Kind.RAIN
+            }
+        }
+        return when (season) {
+            Seasons.Season.SPRING -> when {
+                roll < 40 -> Kind.SUNNY
+                roll < 65 -> Kind.CLOUDY
+                roll < 90 -> Kind.RAIN
+                else -> Kind.FOG
+            }
+            Seasons.Season.SUMMER -> when {
+                roll < 55 -> Kind.SUNNY
+                roll < 75 -> Kind.CLOUDY
+                roll < 95 -> Kind.RAIN
+                else -> Kind.FOG
+            }
+            Seasons.Season.AUTUMN -> when {
+                roll < 55 -> Kind.SUNNY
+                roll < 80 -> Kind.CLOUDY
+                roll < 92 -> Kind.RAIN
+                else -> Kind.FOG
+            }
+            Seasons.Season.WINTER -> when {
+                roll < 35 -> Kind.SUNNY
+                roll < 60 -> Kind.CLOUDY
+                roll < 85 -> Kind.SNOW
+                roll < 95 -> Kind.FOG
+                else -> Kind.RAIN
+            }
+        }
+    }
+
+    fun of(state: GameState, location: String = state.location): Kind =
+        of(state.year, state.month, state.day, location)
+
+    /**
+     * 天气对采集的修正：雨天鱼活跃、草药难采；雪天狩猎易寻踪
+     * 但伐木采矿受阻；雾天狩猎捕鱼都难。只修正已有收获的增减，
+     * 调用方仍须保证不把空手变有获、收获不为负。
+     */
+    fun gatherDelta(kind: String, weather: Kind): Int = when (weather) {
+        Kind.RAIN -> when (kind) {
+            "fish" -> 1
+            "herb", "wood" -> -1
+            else -> 0
+        }
+        Kind.SNOW -> when (kind) {
+            "hunt" -> 1
+            "wood", "mine", "herb" -> -1
+            else -> 0
+        }
+        Kind.FOG -> when (kind) {
+            "hunt", "fish" -> -1
+            else -> 0
+        }
+        Kind.SUNNY -> if (kind == "herb") 1 else 0
+        Kind.CLOUDY -> 0
+    }
+
+    /** 天气对路途风险的修正（衔接 P4.2 Travel.riskScore）。 */
+    fun travelRiskDelta(weather: Kind): Int = when (weather) {
+        Kind.SNOW -> 12
+        Kind.RAIN -> 8
+        Kind.FOG -> 6
+        Kind.CLOUDY -> 2
+        Kind.SUNNY -> 0
+    }
+
+    /** 天气对 NPC 清晨心情的修正。 */
+    fun moodDelta(weather: Kind): Int = when (weather) {
+        Kind.SUNNY -> 1
+        Kind.RAIN, Kind.SNOW -> -1
+        else -> 0
+    }
+
+    fun summary(state: GameState): String =
+        "今日" + state.location + "天气：" + of(state).label + "。"
+}
+
+/**
+ * 产能点存量：key 为 "kind@location"（kind 与采集行动一致：
+ * herb/fish/wood/mine/hunt）。存量上限与恢复速度按 kind 与季节/
+ * 天气变化；采集实际所得不超过存量，枯竭后须休养恢复。
+ */
+object SiteCapacity {
+    private val maxStock = mapOf(
+        "herb" to 24, "fish" to 20, "wood" to 30, "mine" to 16, "hunt" to 12
+    )
+
+    fun maxOf(kind: String): Int = maxStock[kind] ?: 20
+
+    fun key(kind: String, location: String): String = kind + "@" + location
+
+    /** 当前存量（先按经过天数结算恢复）；未记录的点视为满存量。 */
+    fun stock(state: GameState, kind: String, location: String): Int {
+        recover(state)
+        return (state.siteStock[key(kind, location)] ?: maxOf(kind))
+            .coerceIn(0, maxOf(kind))
+    }
+
+    /**
+     * 按绝对天数差恢复全部已记录产能点，每日只结算一次
+     * （siteStockDay 记录上次结算日，重复调用不重复恢复）。
+     * 春夏恢复快、冬季慢；雨天草木/渔场恢复加倍。
+     */
+    fun recover(state: GameState) {
+        val today = Seasons.absoluteDay(state.year, state.month, state.day)
+        if (state.siteStockDay < 0) {
+            state.siteStockDay = today
+            return
+        }
+        val elapsed = (today - state.siteStockDay).coerceIn(0, 60)
+        if (elapsed == 0L) return
+        state.siteStockDay = today
+        val season = Seasons.of(state).season
+        val seasonRate = when (season) {
+            Seasons.Season.SPRING, Seasons.Season.SUMMER -> 3
+            Seasons.Season.AUTUMN -> 2
+            Seasons.Season.WINTER -> 1
+        }
+        state.siteStock.keys.toList().forEach { siteKey ->
+            val kind = siteKey.substringBefore("@")
+            val location = siteKey.substringAfter("@", "")
+            var rate = seasonRate
+            val weather = Weather.of(state.year, state.month, state.day, location)
+            if (weather == Weather.Kind.RAIN && (kind == "herb" || kind == "fish")) rate += 2
+            if (weather == Weather.Kind.SNOW && kind != "hunt") rate = (rate - 1).coerceAtLeast(0)
+            val current = state.siteStock[siteKey] ?: maxOf(kind)
+            state.siteStock[siteKey] =
+                (current + rate * elapsed.toInt()).coerceIn(0, maxOf(kind))
+        }
+    }
+
+    /**
+     * 从产能点收获：实际所得 = min(请求量, 存量)，存量相应扣除。
+     * 请求量已含季节/天气/熟练度修正；存量不足时递减直至枯竭，
+     * 不凭空生成。返回实际所得。
+     */
+    fun harvest(state: GameState, kind: String, location: String, requested: Int): Int {
+        if (requested <= 0) return 0
+        val available = stock(state, kind, location)
+        val taken = minOf(requested, available)
+        state.siteStock[key(kind, location)] = available - taken
+        return taken
+    }
+
+    /** 存量状态文案：丰饶 / 尚可 / 稀疏 / 枯竭。 */
+    fun label(state: GameState, kind: String, location: String): String {
+        val ratio = stock(state, kind, location).toDouble() / maxOf(kind)
+        return when {
+            ratio >= 0.75 -> "丰饶"
+            ratio >= 0.4 -> "尚可"
+            ratio > 0.0 -> "稀疏"
+            else -> "枯竭"
+        }
+    }
+
+    private val kindNames = mapOf(
+        "herb" to "药草", "fish" to "渔场", "wood" to "林木",
+        "mine" to "矿脉", "hunt" to "猎物"
+    )
+
+    /** 当前地点可见的产能点摘要（世界页展示）。 */
+    fun summary(state: GameState): String {
+        val kinds = when (state.location) {
+            "山林" -> listOf("herb", "wood", "mine", "hunt")
+            "镇外田地" -> listOf("herb")
+            "溪边" -> listOf("fish")
+            Regions.NORTH -> listOf("hunt", "mine")
+            Regions.SOUTH -> listOf("herb")
+            Regions.EAST -> listOf("fish")
+            else -> emptyList()
+        }
+        if (kinds.isEmpty()) return Weather.summary(state)
+        val parts = kinds.joinToString("、") { kind ->
+            (kindNames[kind] ?: kind) + label(state, kind, state.location)
+        }
+        return Weather.summary(state) + "此处产能：" + parts + "。"
+    }
+}

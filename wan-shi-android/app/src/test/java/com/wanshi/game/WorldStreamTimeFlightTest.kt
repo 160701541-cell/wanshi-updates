@@ -1,0 +1,72 @@
+package com.wanshi.game
+
+import org.junit.Assert.*
+import org.junit.Test
+
+/** v0.4.1 验收：活动空间/预加载/不淘汰/时间加速/赶路快进/落地判定。 */
+class WorldStreamTimeFlightTest {
+    @Test fun chunkAndPreload() {
+        assertEquals(WorldStream.ChunkCoord(0, 0), WorldStream.chunkOf(10.0, 10.0))
+        assertEquals(WorldStream.ChunkCoord(-1, 2), WorldStream.chunkOf(-5.0, 300.0))
+        // 策划加载半径 220+速度*22：步行约246m，御剑28m/s约836m
+        assertEquals(245.7, WorldStream.preloadRadiusM(1.17), 0.1)
+        assertEquals(836.0, WorldStream.preloadRadiusM(28.0), 0.1)
+        assertEquals(WorldStream.Lod.FULL, WorldStream.lodFor(50.0, 1.17))
+        assertEquals(WorldStream.Lod.SILHOUETTE, WorldStream.lodFor(230.0, 1.17))
+        assertEquals(WorldStream.Lod.NONE, WorldStream.lodFor(900.0, 1.17))
+        // 高速预取集合大于步行，且向前探
+        val walk = WorldStream.prefetchSet(0.0, 0.0, 1.17, 0.0)
+        val fly = WorldStream.prefetchSet(0.0, 0.0, 28.0, 0.0)
+        assertTrue(fly.size > walk.size * 4)
+        assertTrue(fly.any { it.cx >= 5 }) // 前方区块已预取
+        println("STREAM walkChunks=${walk.size} flyChunks=${fly.size}")
+    }
+
+    @Test fun deltaNeverEvicted() {
+        val store = WorldStream.DeltaStore()
+        store.record("7:0,0", "house_12", "roof=burned")
+        store.record("7:3,-2", "bridge_1", "hp=40")
+        val encoded = store.encode()
+        val restored = WorldStream.DeltaStore().apply { decode(encoded) }
+        assertEquals("burned", restored.changes("7:0,0")["house_12"]?.substringAfter("="))
+        assertEquals(2, restored.visitedChunks.size)
+        assertTrue(store.sizeBytes() < 200)
+        // 内存缓存淘汰不影响磁盘 delta
+        val mem = WorldStream.MemoryCache<String>(2)
+        mem.put("a", "1"); mem.put("b", "2"); mem.put("c", "3")
+        assertEquals(2, mem.size); assertNull(mem.get("a"))
+        assertEquals(2, store.visitedChunks.size)
+    }
+
+    @Test fun timeAndFastTravel() {
+        assertEquals(listOf(0, 1, 2, 4, 8, 16), TimeFlight.TIME_SCALES)
+        // 村到县 12km 步行 1.17m/s：游戏约2.85h，现实封顶25s
+        val ft = TimeFlight.fastTravel(12000.0, 1.17)
+        assertEquals(10256.0, ft.gameSeconds, 5.0)
+        assertTrue(ft.realSeconds <= 25.0)
+        assertTrue(ft.compression > 400)
+        println("TRAVEL 12km gameH=${ft.gameSeconds / 3600} realS=${ft.realSeconds} x=${ft.compression}")
+        // 马车更快，费用按里程
+        assertTrue(TimeFlight.carriage(12000.0).gameSeconds < ft.gameSeconds / 4)
+        assertEquals(360, TimeFlight.carriageFeeWen(12000.0))
+        // 等待到指定时辰
+        assertEquals(180, TimeFlight.waitMinutes(22, 0, 1))
+        assertEquals(60, TimeFlight.waitMinutes(6, 0, 7))
+    }
+
+    @Test fun landingAndFall() {
+        assertEquals(TimeFlight.LandVerdict.OK,
+            TimeFlight.landing(PathSpeed.Terrain.GRASS, false, false))
+        assertEquals(TimeFlight.LandVerdict.WATER,
+            TimeFlight.landing(PathSpeed.Terrain.SHALLOW, false, false))
+        assertEquals(TimeFlight.LandVerdict.BLOCKED,
+            TimeFlight.landing(PathSpeed.Terrain.GRASS, true, false))
+        assertEquals(TimeFlight.LandVerdict.NO_FLY_ZONE,
+            TimeFlight.landing(PathSpeed.Terrain.GRASS, false, true))
+        assertEquals(0, TimeFlight.fallDamage(5.0, 0))
+        assertTrue(TimeFlight.fallDamage(15.0, 0) > 50)
+        assertEquals(0, TimeFlight.fallDamage(15.0, 3)) // 结丹体魄
+        assertEquals(28.0, TimeFlight.cruiseMs(2), 0.01) // 筑基御剑
+        assertEquals(0.0, TimeFlight.cruiseMs(0), 0.01) // 凡人不能飞
+    }
+}

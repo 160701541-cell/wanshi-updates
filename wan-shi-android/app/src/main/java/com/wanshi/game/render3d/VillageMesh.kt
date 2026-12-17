@@ -1,0 +1,785 @@
+package com.wanshi.game.render3d
+
+import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/**
+ * P0 真3D主画面: 运行时程序化生成村落 GLB (建筑/道路/河流/田地/集市/树/远山),
+ * 交 Filament GPU 渲染, 替换手绘 Canvas 主画面。
+ * 二进制资产不入仓也能云端打包: 源码即资产, 固定种子可复现。
+ * 形制照美术圣经: 白灰泥/青砖/黛瓦/茅草/原木/台基石色板, 层高门高真实比例,
+ * 贫富分层 (富户青砖瓦房大院 / 殷实灰泥瓦房 / 贫户茅草夯土 / 赤贫棚屋),
+ * 坐北朝南临街, 祠堂北中轴, 河在村南, 田近河, 集市临主街。
+ * 纯 Kotlin 无 Android 依赖, 可 kotlinc 直测。
+ */
+object VillageMesh {
+
+    // ---- 世界坐标映射: 玩家/NPC 的归一化坐标 <-> 村落米制坐标 ----
+    // 大地图口径 (2026-12-17 用户判定: 街道不可能挤一堆): 村落跨度约150x126m,
+    // 户距约20m (旧版富户房宽10.8m户距仅10m几乎贴墙), 主街11m宽, 院落有空地。
+    const val WORLD_W = 150f
+    const val WORLD_D = 126f
+    const val MAIN_STREET_WIDTH_M = 11f
+    const val AVENUE_WIDTH_M = 9f
+    const val LOT_SPACING_M = 20f
+    fun worldX(nx: Float) = (nx - 0.5f) * WORLD_W
+    fun worldZ(ny: Float) = (ny - 0.77f) * WORLD_D
+    fun normX(wx: Float) = wx / WORLD_W + 0.5f
+    fun normY(wz: Float) = wz / WORLD_D + 0.77f
+
+    /** 独立建筑部件: 遮挡时整栋换半透明版, 相机防穿墙用其 AABB。 */
+    data class BuildingPart(
+        val id: Int, val cx: Float, val cz: Float,
+        val halfW: Float, val halfD: Float, val heightM: Float,
+        val opaque: ByteArray, val faded: ByteArray, val triangles: Int
+    )
+    data class VillageParts(val base: ByteArray, val buildings: List<BuildingPart>, val layout: Layout)
+
+    data class Layout(
+        val houses: Int, val stalls: Int, val trees: Int,
+        val triangles: Int, val bytes: Int,
+        val spanXM: Float = WORLD_W, val spanZM: Float = WORLD_D,
+        val mainStreetWidthM: Float = MAIN_STREET_WIDTH_M,
+        val lotSpacingM: Float = LOT_SPACING_M
+    )
+
+    // 色板 (圣经 §2)
+    private fun c(hex: Int): FloatArray = floatArrayOf(
+        ((hex shr 16) and 0xFF) / 255f, ((hex shr 8) and 0xFF) / 255f, (hex and 0xFF) / 255f)
+    private val PLASTER = c(0xE8E0D0); private val RAMMED = c(0xC8A878)
+    private val BRICK = c(0x6B7280); private val TILE = c(0x4A5560)
+    private val THATCH = c(0xB09A68); private val WOOD = c(0x8A6844)
+    private val DARKWOOD = c(0x5C4430); private val VERMILION = c(0x9E3B32)
+    private val STONE = c(0x9A968C); private val ROAD = c(0xA68B64)
+    private val GRASS = c(0x7A9A52); private val LEAF = c(0x5E8C46)
+    private val TRUNK = c(0x6E5540); private val RIVER = c(0x5E8A94)
+    private val SNOW = c(0xE9EDF0); private val FIELD_A = c(0x9AB05E)
+    private val FIELD_B = c(0xC2B280); private val DARK = c(0x2E2A26)
+    private val SKIN = c(0xE0B898); private val GOLD = c(0xD8B878)
+
+    private fun mix(a: FloatArray, b: FloatArray, t: Float) =
+        floatArrayOf(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t)
+    private fun shade(a: FloatArray, f: Float) =
+        floatArrayOf((a[0] * f).coerceAtMost(1f), (a[1] * f).coerceAtMost(1f), (a[2] * f).coerceAtMost(1f))
+
+    /** 网格累加器: 位置/法线/顶点色/索引, 单材质单 primitive = 1 draw。 */
+    class Mesh {
+        val pos = ArrayList<Float>(); val nor = ArrayList<Float>()
+        val col = ArrayList<Float>(); val idx = ArrayList<Int>()
+        val triangles get() = idx.size / 3
+
+        private fun v(x: Float, y: Float, z: Float, n: FloatArray, color: FloatArray): Int {
+            pos.add(x); pos.add(y); pos.add(z)
+            nor.add(n[0]); nor.add(n[1]); nor.add(n[2])
+            col.add(color[0]); col.add(color[1]); col.add(color[2]); col.add(1f)
+            return pos.size / 3 - 1
+        }
+        private fun quad(a: Int, b: Int, cc: Int, d: Int) {
+            idx.add(a); idx.add(b); idx.add(cc); idx.add(a); idx.add(cc); idx.add(d)
+        }
+        private fun rotY(x: Float, z: Float, yaw: Float): Pair<Float, Float> {
+            val co = cos(yaw); val si = sin(yaw)
+            return (x * co + z * si) to (-x * si + z * co)
+        }
+
+        /** 轴对齐/绕Y旋转盒体, 中心+尺寸。 */
+        fun box(cx: Float, cy: Float, cz: Float, sx: Float, sy: Float, sz: Float,
+                color: FloatArray, yaw: Float = 0f) {
+            val hx = sx / 2; val hy = sy / 2; val hz = sz / 2
+            // 6 面: 法线, 4 角 (局部)
+            val faces = arrayOf(
+                Triple(floatArrayOf(0f, 1f, 0f), arrayOf(-hx to -hz, -hx to hz, hx to hz, hx to -hz), hy),
+                Triple(floatArrayOf(0f, -1f, 0f), arrayOf(-hx to hz, -hx to -hz, hx to -hz, hx to hz), -hy),
+                Triple(floatArrayOf(0f, 0f, 1f), arrayOf(-hx to -hy, hx to -hy, hx to hy, -hx to hy), hz),
+                Triple(floatArrayOf(0f, 0f, -1f), arrayOf(hx to -hy, -hx to -hy, -hx to hy, hx to hy), -hz),
+                Triple(floatArrayOf(1f, 0f, 0f), arrayOf(hz to -hy, -hz to -hy, -hz to hy, hz to hy), hx),
+                Triple(floatArrayOf(-1f, 0f, 0f), arrayOf(-hz to -hy, hz to -hy, hz to hy, -hz to hy), -hx)
+            )
+            for ((n, corners, off) in faces) {
+                val (nx, nz) = rotY(n[0], n[2], yaw)
+                val normal = floatArrayOf(nx, n[1], nz)
+                val ids = corners.map { (a, b) ->
+                    val lx: Float; val ly: Float; val lz: Float
+                    when {
+                        n[1] != 0f -> { lx = a; ly = off; lz = b }
+                        n[2] != 0f -> { lx = a; ly = b; lz = off }
+                        else -> { lx = off; ly = b; lz = a }
+                    }
+                    val (rx, rz) = rotY(lx, lz, yaw)
+                    v(cx + rx, cy + ly, cz + rz, normal, color)
+                }
+                quad(ids[0], ids[1], ids[2], ids[3])
+            }
+        }
+
+        /** 双坡屋顶棱柱: 屋脊沿局部 X, 檐口在 cy, 脊高 rise, 出檐 overhang。 */
+        fun roof(cx: Float, cy: Float, cz: Float, width: Float, depth: Float, rise: Float,
+                 color: FloatArray, yaw: Float = 0f, gable: FloatArray = color) {
+            val hw = width / 2; val hd = depth / 2
+            fun p(lx: Float, ly: Float, lz: Float, n: FloatArray, colr: FloatArray): Int {
+                val (rx, rz) = rotY(lx, lz, yaw)
+                val (nx, nz) = rotY(n[0], n[2], yaw)
+                return v(cx + rx, cy + ly, cz + rz, floatArrayOf(nx, n[1], nz), colr)
+            }
+            val slopeLen = sqrt(hd * hd + rise * rise)
+            val nS = floatArrayOf(0f, hd / slopeLen, rise / slopeLen)   // 南坡
+            val nN = floatArrayOf(0f, hd / slopeLen, -rise / slopeLen)  // 北坡
+            // 南坡 / 北坡
+            quad(p(-hw, 0f, hd, nS, color), p(hw, 0f, hd, nS, color),
+                 p(hw, rise, 0f, nS, shade(color, 1.06f)), p(-hw, rise, 0f, nS, shade(color, 1.06f)))
+            quad(p(hw, 0f, -hd, nN, shade(color, 0.92f)), p(-hw, 0f, -hd, nN, shade(color, 0.92f)),
+                 p(-hw, rise, 0f, nN, shade(color, 0.98f)), p(hw, rise, 0f, nN, shade(color, 0.98f)))
+            // 瓦垄: 沿坡面纵向凸垄条 (参考图黛瓦一道道瓦垄), 明暗交替读出瓦面肌理
+            if (width > 2.2f) {
+                var rx0 = -hw + 0.18f; var ribI = 0
+                while (rx0 < hw - 0.2f) {
+                    val rx1 = minOf(rx0 + 0.19f, hw - 0.1f)
+                    val rib = shade(color, if (ribI % 2 == 0) 0.78f else 1.14f)
+                    quad(p(rx0, 0.035f, hd * 0.995f, nS, rib), p(rx1, 0.035f, hd * 0.995f, nS, rib),
+                         p(rx1, rise + 0.035f, 0.04f, nS, shade(rib, 1.05f)), p(rx0, rise + 0.035f, 0.04f, nS, shade(rib, 1.05f)))
+                    quad(p(rx1, 0.035f, -hd * 0.995f, nN, shade(rib, 0.94f)), p(rx0, 0.035f, -hd * 0.995f, nN, shade(rib, 0.94f)),
+                         p(rx0, rise + 0.035f, -0.04f, nN, rib), p(rx1, rise + 0.035f, -0.04f, nN, rib))
+                    rx0 += 0.56f; ribI++
+                }
+                // 檐口瓦当收边 (南北檐一条深色边)
+                for (sz in listOf(hd, -hd)) {
+                    val (ex, ez) = rotY(0f, sz, yaw)
+                    box(cx + ex, cy + 0.02f, cz + ez, width, 0.13f, 0.2f, shade(color, 0.72f), yaw)
+                }
+            }
+            // 飞檐翘角: 四角逐级上翘 + 脊头鸱吻
+            for (sx in listOf(-1f, 1f)) for (sz in listOf(-1f, 1f)) {
+                for (s in 0 until 3) {
+                    val (fx, fz) = rotY(sx * (hw - 0.28f + s * 0.17f), sz * (hd - 0.1f + s * 0.05f), yaw)
+                    box(cx + fx, cy + 0.1f + s * 0.15f, cz + fz,
+                        0.62f - s * 0.13f, 0.13f, 0.5f - s * 0.08f, shade(color, 0.85f + s * 0.07f), yaw)
+                }
+            }
+            for (sx in listOf(-1f, 1f)) {
+                val (fx, fz) = rotY(sx * hw * 0.97f, 0f, yaw)
+                box(cx + fx, cy + rise + 0.3f, cz + fz, 0.3f, 0.52f, 0.42f, shade(color, 0.8f), yaw)
+            }
+            // 山墙三角 (东/西)
+            val nE = floatArrayOf(1f, 0f, 0f); val nW = floatArrayOf(-1f, 0f, 0f)
+            val e1 = p(hw, 0f, hd, nE, gable); val e2 = p(hw, 0f, -hd, nE, gable); val e3 = p(hw, rise, 0f, nE, gable)
+            idx.add(e1); idx.add(e2); idx.add(e3)
+            val w1 = p(-hw, 0f, -hd, nW, gable); val w2 = p(-hw, 0f, hd, nW, gable); val w3 = p(-hw, rise, 0f, nW, gable)
+            idx.add(w1); idx.add(w2); idx.add(w3)
+            // 正脊
+            box(cx, cy + rise + 0.07f, cz, width * 0.96f, 0.14f, 0.34f, shade(color, 0.85f), yaw)
+        }
+
+        fun cylinder(cx: Float, cy: Float, cz: Float, rTop: Float, rBot: Float, h: Float,
+                     color: FloatArray, seg: Int = 8) {
+            for (i in 0 until seg) {
+                val a0 = (i.toFloat() / seg) * 6.28318f; val a1 = ((i + 1).toFloat() / seg) * 6.28318f
+                val n0 = floatArrayOf(sin(a0), 0f, cos(a0)); val n1 = floatArrayOf(sin(a1), 0f, cos(a1))
+                val b0 = v(cx + sin(a0) * rBot, cy, cz + cos(a0) * rBot, n0, color)
+                val b1 = v(cx + sin(a1) * rBot, cy, cz + cos(a1) * rBot, n1, color)
+                val t1 = v(cx + sin(a1) * rTop, cy + h, cz + cos(a1) * rTop, n1, shade(color, 1.05f))
+                val t0 = v(cx + sin(a0) * rTop, cy + h, cz + cos(a0) * rTop, n0, shade(color, 1.05f))
+                quad(b0, b1, t1, t0)
+            }
+            // 顶盖
+            val center = v(cx, cy + h, cz, floatArrayOf(0f, 1f, 0f), shade(color, 1.08f))
+            for (i in 0 until seg) {
+                val a0 = (i.toFloat() / seg) * 6.28318f; val a1 = ((i + 1).toFloat() / seg) * 6.28318f
+                val p0 = v(cx + sin(a0) * rTop, cy + h, cz + cos(a0) * rTop, floatArrayOf(0f, 1f, 0f), shade(color, 1.08f))
+                val p1 = v(cx + sin(a1) * rTop, cy + h, cz + cos(a1) * rTop, floatArrayOf(0f, 1f, 0f), shade(color, 1.08f))
+                idx.add(center); idx.add(p1); idx.add(p0)
+            }
+        }
+
+        fun cone(cx: Float, cy: Float, cz: Float, r: Float, h: Float, color: FloatArray, seg: Int = 8) =
+            cylinder(cx, cy, cz, 0.02f, r, h, color, seg)
+
+        /**
+         * 远山山脊: 分段起伏脊线+前后坡面, 不是圆锥体。
+         * 2026-12-17真机判定远山一排灰锥子; 山须有脊线起伏/坡面明暗/大气透视色。
+         * heights 为各分段脊高(米), 调用方给确定性伪随机起伏。
+         */
+        fun ridge(cx: Float, cz: Float, width: Float, depth: Float,
+                  heights: FloatArray, color: FloatArray, yaw: Float = 0f) {
+            val n = heights.size - 1
+            if (n < 1) return
+            fun p(lx: Float, ly: Float, lz: Float, normal: FloatArray, colr: FloatArray): Int {
+                val (rx, rz) = rotY(lx, lz, yaw)
+                val (nx, nz) = rotY(normal[0], normal[2], yaw)
+                return v(cx + rx, ly, cz + rz, floatArrayOf(nx, normal[1], nz), colr)
+            }
+            val nFront = floatArrayOf(0f, 0.45f, 0.89f)
+            val nBack = floatArrayOf(0f, 0.45f, -0.89f)
+            for (i in 0 until n) {
+                val x0 = -width / 2 + width * i / n
+                val x1 = -width / 2 + width * (i + 1) / n
+                val h0 = heights[i]; val h1 = heights[i + 1]
+                val f = if (i % 2 == 0) 1f else 0.9f
+                // 前坡(朝村): 脊线到山脚
+                quad(p(x0, 0f, depth / 2, nFront, shade(color, 0.82f * f)),
+                     p(x1, 0f, depth / 2, nFront, shade(color, 0.82f * f)),
+                     p(x1, h1, 0f, nFront, shade(color, 1.08f * f)),
+                     p(x0, h0, 0f, nFront, shade(color, 1.08f * f)))
+                // 后坡
+                quad(p(x1, 0f, -depth / 2, nBack, shade(color, 0.7f * f)),
+                     p(x0, 0f, -depth / 2, nBack, shade(color, 0.7f * f)),
+                     p(x0, h0, 0f, nBack, shade(color, 0.92f * f)),
+                     p(x1, h1, 0f, nBack, shade(color, 0.92f * f)))
+                // 脊顶积雪窄带
+                quad(p(x0, h0 - 1.6f, depth * 0.07f, nFront, shade(SNOW, 0.96f)),
+                     p(x1, h1 - 1.6f, depth * 0.07f, nFront, shade(SNOW, 0.96f)),
+                     p(x1, h1, 0f, nFront, SNOW), p(x0, h0, 0f, nFront, SNOW))
+            }
+        }
+
+        fun sphere(cx: Float, cy: Float, cz: Float, r: Float, color: FloatArray, seg: Int = 8, rings: Int = 5) {
+            for (j in 0 until rings) {
+                val phi0 = (j.toFloat() / rings) * 3.14159f; val phi1 = ((j + 1).toFloat() / rings) * 3.14159f
+                for (i in 0 until seg) {
+                    val a0 = (i.toFloat() / seg) * 6.28318f; val a1 = ((i + 1).toFloat() / seg) * 6.28318f
+                    fun sp(phi: Float, a: Float): Int {
+                        val nx = sin(phi) * sin(a); val ny = cos(phi); val nz = sin(phi) * cos(a)
+                        return v(cx + nx * r, cy + ny * r, cz + nz * r, floatArrayOf(nx, ny, nz), color)
+                    }
+                    quad(sp(phi0, a0), sp(phi1, a0), sp(phi1, a1), sp(phi0, a1))
+                }
+            }
+        }
+
+        fun plane(cx: Float, cy: Float, cz: Float, sx: Float, sz: Float, color: FloatArray, yaw: Float = 0f) =
+            box(cx, cy, cz, sx, 0.06f, sz, color, yaw)
+    }
+
+    private fun hash(seed: Int, k: Int): Float {
+        var h = seed * 374761393 + k * 668265263
+        h = (h xor (h shr 13)) * 1274126177
+        return ((h xor (h shr 16)) and 0xFFFF) / 65535f
+    }
+
+    /** 一户民居: wealth 0赤贫 1贫 2殷实 3富; facingSouth 朝向。 */
+    private fun house(m: Mesh, cx: Float, cz: Float, yaw: Float, wealth: Int, seed: Int, winter: Boolean) {
+        val wall = when (wealth) { 3 -> PLASTER; 2 -> PLASTER; 1 -> RAMMED; else -> RAMMED }
+        val roofCol0 = when (wealth) { 3, 2 -> TILE; else -> THATCH }
+        val roofCol = if (winter) mix(roofCol0, SNOW, 0.12f) else roofCol0
+        val w = when (wealth) { 3 -> 10.8f; 2 -> 9.0f; 1 -> 6.5f; else -> 4.2f }
+        val d = when (wealth) { 3 -> 7.0f; 2 -> 5.8f; 1 -> 4.6f; else -> 3.6f }
+        val wallH = when (wealth) { 3 -> 3.2f; 2 -> 3.0f; 1 -> 2.6f; else -> 2.2f }
+        val rise = d * 0.42f
+        fun L(lx: Float, lz: Float): Pair<Float, Float> {
+            val co = cos(yaw); val si = sin(yaw)
+            return (cx + lx * co + lz * si) to (cz - lx * si + lz * co)
+        }
+        fun bx(lx: Float, cy: Float, lz: Float, sx: Float, sy: Float, sz: Float, col: FloatArray) {
+            val (x, z) = L(lx, lz); m.box(x, cy, z, sx, sy, sz, col, yaw)
+        }
+        // 台基双层 + 墙体 + 青砖墙裙(富/殷实, 参考图灰砖裙+白灰墙)
+        bx(0f, 0.12f, 0f, w + 1.15f, 0.24f, d + 1.15f, shade(STONE, 0.9f))
+        bx(0f, 0.3f, 0f, w + 0.8f, 0.24f, d + 0.8f, STONE)
+        bx(0f, 0.36f + wallH / 2, 0f, w, wallH, d, wall)
+        if (wealth >= 2) {
+            bx(0f, 0.75f, 0f, w + 0.06f, 0.8f, d + 0.06f, BRICK)
+            // 墙裙砖缝: 南面横缝两道+竖缝, 读出青砖肌理
+            for (gy in listOf(0.58f, 0.92f)) bx(0f, gy, d / 2 + 0.045f, w, 0.035f, 0.03f, shade(BRICK, 0.72f))
+            var gx = -w / 2 + 0.45f
+            while (gx < w / 2 - 0.2f) { bx(gx, 0.75f, d / 2 + 0.045f, 0.035f, 0.78f, 0.03f, shade(BRICK, 0.78f)); gx += 0.62f }
+            bx(0f, 1.17f, 0f, w + 0.1f, 0.07f, d + 0.1f, shade(STONE, 1.05f)) // 裙顶压线
+        } else {
+            bx(0f, 0.62f, 0f, w + 0.05f, 0.52f, d + 0.05f, shade(RAMMED, 0.82f)) // 夯土墙脚
+        }
+        // 檐柱廊 (南面, 富/殷实): 柱+额枋
+        if (wealth >= 2) {
+            val cols = if (wealth == 3) 5 else 4
+            for (i in 0 until cols) {
+                val lx = -w / 2 + 0.6f + i * (w - 1.2f) / (cols - 1)
+                bx(lx, 0.36f + wallH / 2, d / 2 + 0.55f, 0.24f, wallH, 0.24f, WOOD)
+                bx(lx, 0.45f, d / 2 + 0.55f, 0.42f, 0.18f, 0.42f, STONE)
+                // 柱头斗拱: 十字叠枋
+                bx(lx, 0.36f + wallH - 0.34f, d / 2 + 0.55f, 0.52f, 0.16f, 0.3f, DARKWOOD)
+                bx(lx, 0.36f + wallH - 0.2f, d / 2 + 0.55f, 0.3f, 0.14f, 0.56f, WOOD)
+            }
+            bx(0f, 0.36f + wallH - 0.15f, d / 2 + 0.55f, w, 0.3f, 0.24f, DARKWOOD)
+            bx(0f, 0.36f + wallH - 0.52f, d / 2 + 0.55f, w - 0.4f, 0.1f, 0.14f, WOOD) // 雀替下枋
+        }
+        // 檐下红灯笼 (参考图: 柱间悬挂, 有绳有盖有穗, 不悬空乱飘)
+        val lanternXs = if (wealth >= 2) listOf(-w * 0.32f, w * 0.32f) else listOf(w * 0.3f)
+        for (lx in lanternXs) {
+            val lz = if (wealth >= 2) d / 2 + 0.55f else d / 2 + 0.42f
+            val topY = 0.36f + wallH - 0.3f
+            bx(lx, topY - 0.14f, lz, 0.035f, 0.28f, 0.035f, DARK)
+            bx(lx, topY - 0.3f, lz, 0.3f, 0.07f, 0.3f, DARKWOOD)
+            val (px, pz) = L(lx, lz)
+            m.sphere(px, topY - 0.56f, pz, 0.24f, c(0xC0392B), 9, 6)
+            bx(lx, topY - 0.82f, lz, 0.26f, 0.06f, 0.26f, DARKWOOD)
+            bx(lx, topY - 0.96f, lz, 0.05f, 0.22f, 0.05f, c(0xD8B878))
+        }
+        // 槅扇门 (南面中央, 门高1.92, 参考图木棂格双扇) + 门框 + 三级台阶
+        bx(0f, 0.36f + 0.96f, d / 2 + 0.04f, 1.06f, 1.92f, 0.1f, shade(WOOD, 0.72f))
+        bx(0f, 1.72f, d / 2 + 0.1f, 0.92f, 0.95f, 0.04f, c(0xD9C9A8)) // 上部纸面
+        for (dx in listOf(-0.36f, -0.12f, 0.12f, 0.36f))
+            bx(dx, 1.72f, d / 2 + 0.13f, 0.045f, 0.98f, 0.035f, DARKWOOD)
+        for (dy in listOf(1.42f, 1.72f, 2.02f))
+            bx(0f, dy, d / 2 + 0.13f, 0.96f, 0.045f, 0.035f, DARKWOOD)
+        bx(0f, 0.82f, d / 2 + 0.1f, 0.96f, 0.72f, 0.04f, DARKWOOD)     // 下部裙板
+        bx(-0.6f, 0.36f + 0.96f, d / 2 + 0.07f, 0.14f, 2.0f, 0.14f, WOOD)
+        bx(0.6f, 0.36f + 0.96f, d / 2 + 0.07f, 0.14f, 2.0f, 0.14f, WOOD)
+        bx(0f, 0.36f + 2.02f, d / 2 + 0.07f, 1.36f, 0.16f, 0.15f, WOOD)
+        bx(0f, 0.3f, d / 2 + 0.62f, 1.7f, 0.14f, 0.55f, STONE)
+        bx(0f, 0.18f, d / 2 + 0.92f, 1.9f, 0.13f, 0.55f, shade(STONE, 0.94f))
+        bx(0f, 0.07f, d / 2 + 1.22f, 2.1f, 0.12f, 0.55f, shade(STONE, 0.88f))
+        // 槅扇窗 (南面两侧, 纸面+密棂格+窗台, 参考图)
+        val wins = if (wealth >= 2) listOf(-w * 0.32f, w * 0.32f) else listOf(-w * 0.28f)
+        for (wx in wins) {
+            bx(wx, 1.78f, d / 2 + 0.04f, 1.24f, 1.16f, 0.08f, c(0xD9C9A8))
+            for (dx in listOf(-0.45f, -0.22f, 0f, 0.22f, 0.45f))
+                bx(wx + dx, 1.78f, d / 2 + 0.1f, 0.045f, 1.2f, 0.04f, DARKWOOD)
+            for (dy in listOf(1.36f, 1.64f, 1.92f, 2.2f))
+                bx(wx, dy, d / 2 + 0.1f, 1.3f, 0.045f, 0.04f, DARKWOOD)
+            bx(wx, 1.16f, d / 2 + 0.1f, 1.42f, 0.09f, 0.2f, STONE) // 窗台
+        }
+        // 屋前灌木 (第一张图标准: 茂密层叠叶团, 不挡门)
+        if (wealth >= 1) {
+            val (b1x, b1z) = L(-w / 2 - 0.5f, d / 2 + 0.9f)
+            bush(m, b1x, b1z, seed + 41, 1.15f, winter)
+            val (b2x, b2z) = L(w / 2 + 0.45f, d / 2 + 0.75f)
+            bush(m, b2x, b2z, seed + 42, 0.9f, winter)
+        }
+        // 屋顶 (出檐) + 脊头
+        val (rx, rz) = L(0f, 0f)
+        m.roof(rx, 0.36f + wallH, rz, w + 1.1f, d + 1.3f, rise, roofCol, yaw, wall)
+        // 烟囱 (贫/殷实炊烟口) / 富户院墙+门楼
+        if (wealth in 1..2) bx(w * 0.3f, 0.36f + wallH + rise * 0.75f, -d * 0.18f, 0.4f, 0.9f, 0.4f, BRICK)
+        if (wealth == 3) {
+            val yw = w + 5f; val yd = d + 6f; val yh = 2.0f
+            bx(0f, yh / 2, d / 2 + 5.6f, yw, yh, 0.3f, PLASTER)          // 南院墙
+            bx(-yw / 2, yh / 2, 1.5f, 0.3f, yh, yd, PLASTER)
+            bx(yw / 2, yh / 2, 1.5f, 0.3f, yh, yd, PLASTER)
+            bx(0f, yh + 0.12f, d / 2 + 5.6f, yw, 0.24f, 0.55f, TILE)     // 墙帽
+            bx(w * 0.38f, 1.15f, d / 2 + 5.6f, 1.8f, 2.3f, 0.4f, VERMILION) // 院门
+            val (gx, gz) = L(w * 0.38f, d / 2 + 5.6f)
+            m.roof(gx, 2.35f, gz, 3.0f, 1.6f, 0.7f, TILE, yaw, PLASTER)  // 门楼
+        }
+        if (wealth == 1) { // 篱笆小院
+            for (i in 0..8) bx(-w / 2 - 1f + i * (w + 2f) / 8, 0.5f, d / 2 + 2.6f, 0.09f, 1.0f, 0.09f, WOOD)
+            bx(0f, 0.85f, d / 2 + 2.6f, w + 2f, 0.07f, 0.07f, WOOD)
+        }
+        // 柴堆/水缸 (生活气)
+        if (hash(seed, 7) < 0.7f) bx(-w / 2 - 0.8f, 0.45f, d * 0.2f, 1.2f, 0.9f, 0.8f, shade(WOOD, 0.9f))
+        if (hash(seed, 8) < 0.6f) {
+            val (px, pz) = L(w / 2 + 0.7f, d / 2 - 0.4f)
+            m.cylinder(px, 0f, pz, 0.42f, 0.34f, 0.75f, shade(BRICK, 0.8f), 8)
+        }
+    }
+
+    /**
+     * 植物只学第一张参考图: 真实分叉生长的树干枝条 + 层叠茂密树冠 + 根部灌木。
+     * 后两张方块树不合格, 不学。阴影靠 Filament 太阳 castShadows 真投影 (控制器开启)。
+     */
+    private fun tree(m: Mesh, cx: Float, cz: Float, seed: Int, winter: Boolean, scale: Float = 1f) {
+        val h = (2.9f + hash(seed, 1) * 1.7f) * scale
+        // 主干三段渐细微弯 + 根盘
+        m.cylinder(cx, 0f, cz, 0.2f * scale, 0.34f * scale, h * 0.45f, TRUNK, 8)
+        val leanX = (hash(seed, 2) - 0.5f) * 0.35f * scale
+        val leanZ = (hash(seed, 3) - 0.5f) * 0.35f * scale
+        m.cylinder(cx + leanX * 0.5f, h * 0.42f, cz + leanZ * 0.5f, 0.13f * scale, 0.2f * scale, h * 0.4f, shade(TRUNK, 1.05f), 8)
+        m.cylinder(cx + leanX, h * 0.78f, cz + leanZ, 0.07f * scale, 0.13f * scale, h * 0.34f, TRUNK, 7)
+        m.cylinder(cx, 0f, cz, 0.55f * scale, 0.68f * scale, 0.16f, shade(GRASS, 0.72f), 10) // 根盘草
+        // 五根分叉枝向外上伸入树冠
+        val topX = cx + leanX; val topZ = cz + leanZ
+        for (i in 0 until 5) {
+            val a = i * 1.256f + hash(seed, 10 + i) * 0.7f
+            val reach = (0.85f + hash(seed, 20 + i) * 0.65f) * scale
+            m.cylinder(topX + sin(a) * reach * 0.55f, h * (0.72f + hash(seed, 30 + i) * 0.14f),
+                topZ + cos(a) * reach * 0.55f, 0.035f * scale, 0.085f * scale, h * 0.38f, shade(TRUNK, 0.94f), 6)
+        }
+        // 层叠树冠: 深中浅三层叶团错落, 顶层受光亮、底层深 (第一张图树冠)
+        val leafDeep = if (winter) mix(c(0x3E6B34), SNOW, 0.38f) else c(0x3E6B34)
+        val leafMid = if (winter) mix(LEAF, SNOW, 0.42f) else LEAF
+        val leafTop = if (winter) mix(c(0x7FAE56), SNOW, 0.5f) else c(0x7FAE56)
+        val cy = h + 1.05f * scale
+        m.sphere(topX, cy - 0.42f * scale, topZ, 1.38f * scale, leafDeep, 8, 6)
+        for (i in 0 until 5) {
+            val a = i * 1.256f + hash(seed, 40 + i) * 0.6f
+            val rr = (0.95f + hash(seed, 50 + i) * 0.4f) * scale
+            m.sphere(topX + sin(a) * rr, cy - 0.1f * scale + hash(seed, 60 + i) * 0.35f * scale,
+                topZ + cos(a) * rr, (0.78f + hash(seed, 70 + i) * 0.3f) * scale,
+                if (i % 2 == 0) leafMid else shade(leafMid, 0.9f), 9, 6)
+        }
+        m.sphere(topX, cy + 0.42f * scale, topZ, 1.08f * scale, leafMid, 8, 6)
+        m.sphere(topX + 0.42f * scale, cy + 0.88f * scale, topZ - 0.25f * scale, 0.72f * scale, leafTop, 9, 6)
+        m.sphere(topX - 0.55f * scale, cy + 0.72f * scale, topZ + 0.3f * scale, 0.62f * scale, shade(leafTop, 0.94f), 8, 6)
+        if (winter) m.sphere(topX, cy + 1.06f * scale, topZ, 0.66f * scale, mix(SNOW, leafTop, 0.25f), 9, 5) // 冠顶积雪
+        bush(m, cx + 0.85f * scale, cz + 0.55f * scale, seed + 91, 0.75f * scale, winter)
+    }
+
+    /** 灌木: 第一张图屋前茂密叶团, 多团深浅错落贴地生长。 */
+    private fun bush(m: Mesh, cx: Float, cz: Float, seed: Int, scale: Float, winter: Boolean) {
+        val deep = if (winter) mix(c(0x35602E), SNOW, 0.4f) else c(0x35602E)
+        val mid = if (winter) mix(c(0x55853E), SNOW, 0.42f) else c(0x55853E)
+        val top = if (winter) mix(c(0x7FAE56), SNOW, 0.48f) else c(0x7FAE56)
+        m.sphere(cx, 0.42f * scale, cz, 0.72f * scale, deep, 8, 5)
+        for (i in 0 until 4) {
+            val a = i * 1.57f + hash(seed, i) * 0.8f
+            m.sphere(cx + sin(a) * 0.52f * scale, (0.5f + hash(seed, 10 + i) * 0.28f) * scale,
+                cz + cos(a) * 0.52f * scale, (0.46f + hash(seed, 20 + i) * 0.18f) * scale,
+                if (i % 2 == 0) mid else shade(mid, 0.9f), 8, 6)
+        }
+        m.sphere(cx + 0.12f * scale, 0.86f * scale, cz - 0.08f * scale, 0.5f * scale, top, 8, 5)
+        m.sphere(cx - 0.34f * scale, 0.74f * scale, cz + 0.22f * scale, 0.4f * scale, shade(top, 0.93f), 8, 5)
+    }
+
+    /** 城门楼 (参考图: 石城台拱门 + 红柱栏杆 + 槅扇 + 飞檐大屋顶), 立于南北大道村口。 */
+    private fun gateTower(m: Mesh, cx: Float, cz: Float, winter: Boolean) {
+        val roofCol = if (winter) mix(TILE, SNOW, 0.42f) else TILE
+        // 城台: 两侧石墩 + 拱券 + 台面
+        m.box(cx - 3.1f, 1.7f, cz, 3.0f, 3.4f, 4.6f, STONE)
+        m.box(cx + 3.1f, 1.7f, cz, 3.0f, 3.4f, 4.6f, STONE)
+        for (i in 0 until 7) { // 拱券石逐块
+            val a = 3.14159f * i / 6f
+            m.box(cx + cos(a) * 1.85f, 2.15f + sin(a) * 1.35f, cz, 0.85f, 0.62f, 4.65f, shade(STONE, 0.92f + (i % 2) * 0.1f))
+        }
+        m.box(cx, 3.72f, cz, 9.4f, 0.5f, 5.1f, shade(STONE, 1.04f))
+        m.box(cx, 4.02f, cz, 9.0f, 0.16f, 4.8f, shade(BRICK, 0.9f))
+        // 台面栏杆 (南北两面石栏+望柱)
+        for (sz in listOf(-2.28f, 2.28f)) {
+            m.box(cx, 4.78f, cz + sz, 8.8f, 0.14f, 0.18f, STONE)
+            m.box(cx, 4.32f, cz + sz, 8.8f, 0.12f, 0.16f, shade(STONE, 0.94f))
+            var bx0 = -4.2f
+            while (bx0 <= 4.25f) { m.box(cx + bx0, 4.55f, cz + sz, 0.14f, 0.55f, 0.14f, STONE); bx0 += 0.7f }
+        }
+        // 门楼: 红柱 + 槅扇墙面 + 额枋
+        m.box(cx, 5.45f, cz, 7.4f, 2.7f, 3.4f, PLASTER)
+        for (px in listOf(-3.5f, -1.75f, 0f, 1.75f, 3.5f)) {
+            m.box(cx + px, 5.5f, cz + 1.78f, 0.3f, 2.9f, 0.3f, VERMILION)
+            m.box(cx + px, 5.5f, cz - 1.78f, 0.3f, 2.9f, 0.3f, VERMILION)
+            m.box(cx + px, 6.82f, cz + 1.78f, 0.62f, 0.2f, 0.4f, DARKWOOD) // 斗拱
+        }
+        for (wx in listOf(-2.6f, 2.6f)) for (sz in listOf(1.74f, -1.74f)) {
+            m.box(cx + wx, 5.65f, cz + sz, 1.35f, 1.5f, 0.08f, c(0xE4D6B4))
+            for (dx in listOf(-0.44f, -0.15f, 0.15f, 0.44f))
+                m.box(cx + wx + dx, 5.65f, cz + sz + if (sz > 0) 0.05f else -0.05f, 0.05f, 1.54f, 0.04f, VERMILION)
+            for (dy in listOf(5.22f, 5.65f, 6.08f))
+                m.box(cx + wx, dy, cz + sz + if (sz > 0) 0.05f else -0.05f, 1.42f, 0.05f, 0.04f, VERMILION)
+        }
+        m.box(cx, 5.35f, cz + 1.74f, 1.5f, 2.3f, 0.1f, DARKWOOD) // 中门
+        m.box(cx, 6.98f, cz + 1.78f, 7.8f, 0.34f, 0.3f, VERMILION)
+        m.box(cx, 6.98f, cz - 1.78f, 7.8f, 0.34f, 0.3f, VERMILION)
+        // 飞檐大屋顶 (roof 内含瓦垄/翘角/鸱吻) + 檐下灯笼
+        m.roof(cx, 7.15f, cz, 9.8f, 5.6f, 2.15f, roofCol, 0f, PLASTER)
+        for (lx in listOf(-2.6f, 2.6f)) {
+            m.box(cx + lx, 6.72f, cz + 2.05f, 0.035f, 0.3f, 0.035f, DARK)
+            m.sphere(cx + lx, 6.34f, cz + 2.05f, 0.27f, c(0xC0392B), 9, 6)
+            m.box(cx + lx, 6.02f, cz + 2.05f, 0.05f, 0.24f, 0.05f, GOLD)
+        }
+        // 两侧翼墙
+        m.box(cx - 6.3f, 1.15f, cz, 3.4f, 2.3f, 0.45f, PLASTER)
+        m.box(cx + 6.3f, 1.15f, cz, 3.4f, 2.3f, 0.45f, PLASTER)
+        m.box(cx - 6.3f, 2.42f, cz, 3.6f, 0.24f, 0.75f, roofCol)
+        m.box(cx + 6.3f, 2.42f, cz, 3.6f, 0.24f, 0.75f, roofCol)
+    }
+
+    private fun stall(m: Mesh, cx: Float, cz: Float, yaw: Float, seed: Int, winter: Boolean) {
+        fun L(lx: Float, lz: Float): Pair<Float, Float> {
+            val co = cos(yaw); val si = sin(yaw)
+            return (cx + lx * co + lz * si) to (cz - lx * si + lz * co)
+        }
+        fun bx(lx: Float, cy: Float, lz: Float, sx: Float, sy: Float, sz: Float, col: FloatArray) {
+            val (x, z) = L(lx, lz); m.box(x, cy, z, sx, sy, sz, col, yaw)
+        }
+        bx(0f, 0.55f, 0f, 2.6f, 1.1f, 1.2f, WOOD)               // 摊台
+        bx(0f, 1.16f, 0f, 2.7f, 0.1f, 1.3f, DARKWOOD)
+        for (sx in listOf(-1.25f, 1.25f)) for (sz in listOf(-0.75f, 0.75f))
+            bx(sx, 1.25f, sz, 0.12f, 2.5f, 0.12f, WOOD)          // 棚柱
+        val awning = listOf(c(0x8A5A3A), c(0x5A6E7E), c(0x9E3B32), c(0x7A9A52))[(hash(seed, 3) * 4).toInt().coerceIn(0, 3)]
+        val (ax, az) = L(0f, 0f)
+        m.roof(ax, 2.5f, az, 3.3f, 2.2f, 0.55f, if (winter) mix(awning, SNOW, 0.4f) else awning, yaw, awning)
+        // 货物: 筐/坛/布匹
+        for (i in 0 until 4) {
+            val gx = -0.95f + i * 0.63f
+            val goods = listOf(c(0xC98A4A), c(0xB03A2E), c(0x7A9A52), c(0xE8E0D0))[(hash(seed, 20 + i) * 4).toInt().coerceIn(0, 3)]
+            bx(gx, 1.42f, 0f, 0.5f, 0.42f, 0.7f, goods)
+        }
+        bx(1.7f, 0.4f, 0.5f, 0.7f, 0.8f, 0.7f, shade(BRICK, 0.85f)) // 酒坛
+    }
+
+    /** 兼容旧调用: 只回基础层 GLB + 全村布局统计。新主画面用 buildVillageParts。 */
+    fun buildVillage(seed: Int, winter: Boolean): Pair<ByteArray, Layout> {
+        val parts = buildVillageParts(seed, winter)
+        return parts.base to parts.layout
+    }
+
+    /**
+     * 生成村落部件: 基础层(大地/街道/河流/田地/集市/树/远山)1份 +
+     * 每栋建筑独立1份(不透明+半透明双版)。遮挡建筑半透明、相机防穿墙靠此拆分;
+     * 总 draw 约 1+16+人数, 仍低于 batches 50 预算。
+     */
+    fun buildVillageParts(seed: Int, winter: Boolean): VillageParts {
+        val m = Mesh()
+        val buildings = ArrayList<BuildingPart>()
+        fun addBuilding(cx: Float, cz: Float, halfW: Float, halfD: Float, heightM: Float,
+                        build: (Mesh) -> Unit) {
+            val bm = Mesh(); build(bm)
+            buildings.add(BuildingPart(buildings.size, cx, cz, halfW, halfD, heightM,
+                toGlb(bm), toGlb(bm, alpha = 0.32f), bm.triangles))
+        }
+        val ground = if (winter) mix(GRASS, SNOW, 0.78f) else GRASS
+        // 大地 + 远山山脊(非锥体) + 大气透视: 近脊深青灰, 远脊淡蓝灰
+        m.plane(0f, -0.08f, 0f, 560f, 460f, shade(ground, 1.02f))
+        fun ridgeHeights(base: Float, amp: Float, k0: Int): FloatArray =
+            FloatArray(25) { i ->
+                val edge = kotlin.math.min(i, 24 - i) / 6f
+                (base + amp * (0.35f + hash(seed, k0 + i) * 0.65f)) *
+                    (0.25f + 0.75f * edge.coerceAtMost(1f))
+            }
+        val nearMtn = mix(c(0x4E6A5E), SNOW, if (winter) 0.32f else 0.1f)
+        val farMtn = mix(c(0x7E94A4), SNOW, if (winter) 0.42f else 0.2f)
+        m.ridge(0f, -205f, 560f, 90f, ridgeHeights(26f, 30f, 100), farMtn)
+        m.ridge(-40f, -168f, 520f, 70f, ridgeHeights(18f, 24f, 200), nearMtn)
+        m.ridge(30f, 198f, 540f, 80f, ridgeHeights(20f, 24f, 300), farMtn)
+        m.ridge(-235f, 0f, 460f, 75f, ridgeHeights(18f, 22f, 400), nearMtn, yaw = 1.5708f)
+        m.ridge(235f, -20f, 460f, 75f, ridgeHeights(18f, 22f, 500), farMtn, yaw = 1.5708f)
+        // 主街 (东西) + 南北大道 + 石板路质感条
+        val roadCol = if (winter) mix(ROAD, SNOW, 0.35f) else ROAD
+        m.plane(0f, 0.02f, 0f, 196f, MAIN_STREET_WIDTH_M, roadCol)
+        m.plane(0f, 0.025f, 10f, AVENUE_WIDTH_M, 128f, roadCol)
+        // 巷道网格: 东西后巷 + 南北支巷, 大地图不是一条街挤满
+        m.plane(0f, 0.018f, -38f, 170f, 5f, shade(roadCol, 0.96f))
+        m.plane(-38f, 0.018f, 0f, 4.6f, 84f, shade(roadCol, 0.96f))
+        m.plane(38f, 0.018f, 0f, 4.6f, 84f, shade(roadCol, 0.96f))
+        for (i in -13..13) m.plane(i * 7.2f, 0.055f, 0f, 6f, 9.4f, shade(roadCol, if (i % 2 == 0) 1.05f else 0.97f))
+        // 河流 (村南) + 石拱桥
+        m.plane(0f, 0.0f, 54f, 320f, 13f, if (winter) mix(RIVER, SNOW, 0.55f) else RIVER)
+        m.plane(0f, 0.04f, 46.9f, 320f, 1.2f, STONE)
+        m.plane(0f, 0.04f, 61.1f, 320f, 1.2f, STONE)
+        for (i in 0 until 9) { // 桥面弧
+            val t = i / 8f; val bz = 45f + t * 18f
+            val by = 0.35f + sin(t * 3.14159f) * 1.5f
+            m.box(0f, by, bz, 6.4f, 0.32f, 2.5f, STONE)
+            m.box(-3.0f, by + 0.5f, bz, 0.24f, 0.75f, 2.3f, shade(STONE, 0.92f))
+            m.box(3.0f, by + 0.5f, bz, 0.24f, 0.75f, 2.3f, shade(STONE, 0.92f))
+        }
+        // 田地 (河南岸 + 村西): 田块+田埂+作物行
+        var fi = 0
+        for (row in 0 until 2) for (colI in 0 until 6) {
+            val fx = -90f + colI * 36f; val fz = 80f + row * 26f
+            val fc = if (winter) mix(FIELD_B, SNOW, 0.7f) else if ((row + colI) % 2 == 0) FIELD_A else FIELD_B
+            m.plane(fx, 0.03f, fz, 33f, 23f, fc)
+            if (!winter) for (r in 0 until 6)
+                m.plane(fx, 0.09f, fz - 9f + r * 3.6f, 31f, 0.9f, shade(FIELD_A, 0.82f))
+            fi++
+        }
+        for (row in 0 until 3) {
+            val fz = -42f + row * 28f
+            m.plane(-104f, 0.03f, fz, 34f, 24f, if (winter) mix(FIELD_B, SNOW, 0.7f) else FIELD_A)
+            m.plane(104f, 0.03f, fz, 34f, 24f, if (winter) mix(FIELD_B, SNOW, 0.7f) else FIELD_B)
+        }
+        // 祠堂 (北中轴高地) + 广场 + 牌坊
+        m.plane(0f, 0.06f, -42f, 40f, 18f, shade(STONE, 1.05f))
+        addBuilding(0f, -56f, 7f, 6f, 6.8f) { house(it, 0f, -56f, 0f, 3, seed + 999, winter) }
+        m.box(-6f, 2.6f, -31f, 0.5f, 5.2f, 0.5f, VERMILION)
+        m.box(6f, 2.6f, -31f, 0.5f, 5.2f, 0.5f, VERMILION)
+        m.box(0f, 5.1f, -31f, 14.5f, 0.5f, 0.6f, DARKWOOD)
+        m.roof(0f, 5.45f, -31f, 15.5f, 1.9f, 0.85f, if (winter) mix(TILE, SNOW, 0.45f) else TILE, 0f, PLASTER)
+        // 民居两排临主街: 北排坐北朝南(yaw0门朝南), 南排门朝北(yaw PI)
+        var houses = 1
+        val northX = listOf(-66f, -46f, -25f, 25f, 46f, 66f)
+        val southX = listOf(-58f, -38f, -18f, 19f, 39f, 59f)
+        val yardCol = if (winter) mix(ROAD, SNOW, 0.55f) else mix(ROAD, GRASS, 0.35f)
+        val wealthN = listOf(1, 2, 3, 3, 2, 1); val wealthS = listOf(0, 1, 2, 2, 1, 0)
+        northX.forEachIndexed { i, hx ->
+            m.plane(hx, 0.035f, -21f, 17.5f, 16f, yardCol) // 院落空地(晒场/菜畦留白)
+            addBuilding(hx, -24f, 6.5f, 5.5f, 6.5f) { house(it, hx, -24f, 0f, wealthN[i], seed + i * 17, winter) }; houses++
+            m.plane(hx, 0.04f, -9.5f, 3f, 9f, roadCol) // 门前石板路连街
+        }
+        southX.forEachIndexed { i, hx ->
+            m.plane(hx, 0.035f, 23f, 17.5f, 16f, yardCol)
+            addBuilding(hx, 26f, 6.5f, 5.5f, 6.5f) { house(it, hx, 26f, 3.14159f, wealthS[i], seed + 300 + i * 19, winter) }; houses++
+            m.plane(hx, 0.04f, 10.5f, 3f, 9f, roadCol)
+        }
+        // 村边赤贫棚屋 + 井台大树
+        addBuilding(-84f, 17f, 3.5f, 3f, 4f) { house(it, -84f, 17f, 0.4f, 0, seed + 777, winter) }; houses++
+        addBuilding(85f, -17f, 3.5f, 3f, 4f) { house(it, 85f, -17f, -0.3f, 0, seed + 778, winter) }; houses++
+        m.plane(-13f, 0.04f, 11f, 9f, 8f, shade(STONE, 1.03f)) // 井台空地
+        m.cylinder(-13f, 0f, 11f, 0.9f, 1.0f, 0.95f, STONE, 10) // 井
+        m.cylinder(-13f, 0.8f, 11f, 0.72f, 0.72f, 0.12f, DARK, 10)
+        // 城门楼: 南北大道村口 (桥北), 大道穿拱门入村
+        addBuilding(0f, 38f, 6.5f, 3.2f, 9.4f) { gateTower(it, 0f, 38f, winter) }
+        // 集市 (主街东段两侧摊位) —— 周掌柜所在集市实体
+        var stalls = 0
+        m.plane(50f, 0.032f, 0f, 66f, 25f, yardCol) // 集市广场空地, 摊位不挤街道
+        for (i in 0 until 5) {
+            stall(m, 28f + i * 10.5f, -9f, 0f, seed + 500 + i, winter); stalls++
+            stall(m, 33f + i * 10.5f, 9f, 3.14159f, seed + 600 + i, winter); stalls++
+        }
+        // 灯笼杆 (主街, 落地杆不悬空)
+        for (i in -4..4) {
+            if (i == 0) continue
+            val lx = i * 17f
+            m.cylinder(lx, 0f, -6.8f, 0.07f, 0.09f, 3.6f, DARKWOOD, 6)
+            m.box(lx, 3.35f, -6.35f, 0.09f, 0.09f, 0.9f, DARKWOOD)
+            m.sphere(lx, 3.02f, -5.98f, 0.27f, c(0xC0392B), 8, 5)
+        }
+        // 树: 屋后/路边/河岸/井边/祠后, 不挡门不压房
+        var trees = 0
+        val treeSpots = ArrayList<Pair<Float, Float>>()
+        for (i in 0 until 26) {
+            val tx = -92f + hash(seed, 200 + i) * 184f
+            val tz = if (i % 3 == 0) 42f + hash(seed, 210 + i) * 3f
+                     else if (i % 3 == 1) -64f - hash(seed, 210 + i) * 10f
+                     else 15f + hash(seed, 210 + i) * 3f
+            treeSpots.add(tx to tz)
+        }
+        treeSpots.add(-17f to 13f); treeSpots.add(11f to -46f); treeSpots.add(-11f to -46f)
+        for ((i, sp) in treeSpots.withIndex()) {
+            tree(m, sp.first, sp.second, seed + 800 + i, winter, 0.9f + hash(seed, 900 + i) * 0.5f); trees++
+        }
+        // 路边/河岸/井边灌木丛 (第一张图植物标准, 不挡路不挡门)
+        for (i in 0 until 18) {
+            val bx0 = -90f + hash(seed, 1000 + i) * 180f
+            val bz0 = when (i % 3) {
+                0 -> -8.5f - hash(seed, 1010 + i) * 2f
+                1 -> 43f + hash(seed, 1010 + i) * 2.5f
+                else -> 14f + hash(seed, 1010 + i) * 2f
+            }
+            if (kotlin.math.abs(bx0) < 8f && bz0 > 30f) continue
+            bush(m, bx0, bz0, seed + 1100 + i, 0.85f + hash(seed, 1020 + i) * 0.55f, winter)
+        }
+        val glb = toGlb(m)
+        val totalTris = m.triangles + buildings.sumOf { it.triangles }
+        val totalBytes = glb.size + buildings.sumOf { it.opaque.size }
+        return VillageParts(glb, buildings,
+            Layout(houses, stalls, trees, totalTris, totalBytes))
+    }
+
+    /** 人物 GLB: 袍身/头/发/臂/腿/腰带/帽, 身高约1.7m*heightScale。 */
+    fun buildPerson(robeArgb: Long, trimArgb: Long, hat: String, heightScale: Float,
+                    isPlayer: Boolean, highlighted: Boolean = false): ByteArray {
+        val m = Mesh()
+        val robe = c((robeArgb and 0xFFFFFF).toInt()); val trim = c((trimArgb and 0xFFFFFF).toInt())
+        val s = heightScale
+        // 腿 + 鞋
+        m.box(-0.13f * s, 0.32f * s, 0f, 0.17f * s, 0.64f * s, 0.2f * s, shade(robe, 0.82f))
+        m.box(0.13f * s, 0.32f * s, 0f, 0.17f * s, 0.64f * s, 0.2f * s, shade(robe, 0.82f))
+        m.box(-0.13f * s, 0.05f * s, 0.06f, 0.18f * s, 0.1f * s, 0.3f * s, DARK)
+        m.box(0.13f * s, 0.05f * s, 0.06f, 0.18f * s, 0.1f * s, 0.3f * s, DARK)
+        // 袍身 (上窄下宽) + 腰带 + 衣领
+        m.cylinder(0f, 0.55f * s, 0f, 0.24f * s, 0.38f * s, 0.85f * s, robe, 10)
+        m.cylinder(0f, 1.02f * s, 0f, 0.27f * s, 0.29f * s, 0.13f * s, trim, 10)
+        m.box(0f, 1.42f * s, 0.16f * s, 0.3f * s, 0.2f * s, 0.1f * s, trim)
+        // 臂 (垂袖)
+        m.box(-0.36f * s, 1.08f * s, 0f, 0.15f * s, 0.62f * s, 0.17f * s, shade(robe, 0.94f))
+        m.box(0.36f * s, 1.08f * s, 0f, 0.15f * s, 0.62f * s, 0.17f * s, shade(robe, 0.94f))
+        m.sphere(-0.36f * s, 0.74f * s, 0f, 0.085f * s, SKIN, 6, 4)
+        m.sphere(0.36f * s, 0.74f * s, 0f, 0.085f * s, SKIN, 6, 4)
+        // 头 + 发髻
+        m.sphere(0f, 1.58f * s, 0f, 0.165f * s, SKIN, 9, 6)
+        m.sphere(0f, 1.66f * s, -0.03f, 0.17f * s, DARK, 9, 5)
+        m.sphere(0f, 1.80f * s, -0.05f, 0.085f * s, DARK, 7, 5)
+        when (hat) {
+            "斗笠" -> m.cone(0f, 1.68f * s, 0f, 0.34f * s, 0.16f * s, THATCH, 10)
+            "官帽" -> m.box(0f, 1.78f * s, 0f, 0.34f * s, 0.2f * s, 0.3f * s, DARK)
+            "儒巾" -> m.box(0f, 1.76f * s, 0f, 0.28f * s, 0.16f * s, 0.28f * s, shade(robe, 0.7f))
+            "幞头" -> m.box(0f, 1.74f * s, 0f, 0.3f * s, 0.14f * s, 0.3f * s, DARK)
+        }
+        if (isPlayer || highlighted) {
+            // 角色描边高亮替代: 地面光圈 + 头顶菱形标记 + 细光柱, 遮挡/人群中一眼定位。
+            // 玩家金色, 选中目标朱砂色。真描边需后处理, 此标记在低多边形下更可读。
+            val mark = if (isPlayer) GOLD else VERMILION
+            m.cylinder(0f, 0.02f, 0f, 0.62f, 0.62f, 0.06f, mark, 20)
+            m.cylinder(0f, 0.05f, 0f, 0.46f, 0.46f, 0.035f, shade(GRASS, 1.15f), 20)
+            m.box(0f, 2.25f * s, 0f, 0.3f, 0.42f, 0.3f, mark, 0.785f) // 头顶菱形
+            m.box(0f, 2.25f * s, 0f, 0.16f, 0.58f, 0.16f, shade(mark, 1.2f), 0.785f)
+            if (highlighted) m.cylinder(0f, 2.5f * s, 0f, 0.045f, 0.045f, 5.5f, mark, 6) // 目标光柱
+        }
+        return toGlb(m)
+    }
+
+
+    /** 人物分部件: 躯干/左臂/右臂/左腿/右腿, 各部件原点=关节枢轴(肩/髋/腰),
+     *  控制器逐帧绕枢轴摆动=真步态, 不再整块木头人漂移。顺序固定。 */
+    fun buildPersonParts(robeArgb: Long, trimArgb: Long, hat: String, heightScale: Float,
+                         isPlayer: Boolean, highlighted: Boolean = false): List<ByteArray> {
+        val robe = c((robeArgb and 0xFFFFFF).toInt()); val trim = c((trimArgb and 0xFFFFFF).toInt())
+        val s = heightScale
+        val torso = Mesh() // 枢轴腰(0,0.95s,0)
+        torso.cylinder(0f, -0.40f * s, 0f, 0.24f * s, 0.38f * s, 0.85f * s, robe, 10)
+        torso.cylinder(0f, 0.07f * s, 0f, 0.27f * s, 0.29f * s, 0.13f * s, trim, 10)
+        torso.box(0f, 0.47f * s, 0.16f * s, 0.3f * s, 0.2f * s, 0.1f * s, trim)
+        torso.sphere(0f, 0.63f * s, 0f, 0.165f * s, SKIN, 9, 6)
+        torso.sphere(0f, 0.71f * s, -0.03f, 0.17f * s, DARK, 9, 5)
+        torso.sphere(0f, 0.85f * s, -0.05f, 0.085f * s, DARK, 7, 5)
+        when (hat) {
+            "斗笠" -> torso.cone(0f, 0.73f * s, 0f, 0.34f * s, 0.16f * s, THATCH, 10)
+            "官帽" -> torso.box(0f, 0.83f * s, 0f, 0.34f * s, 0.2f * s, 0.3f * s, DARK)
+            "儒巾" -> torso.box(0f, 0.81f * s, 0f, 0.28f * s, 0.16f * s, 0.28f * s, shade(robe, 0.7f))
+            "幞头" -> torso.box(0f, 0.79f * s, 0f, 0.3f * s, 0.14f * s, 0.3f * s, DARK)
+        }
+        if (isPlayer || highlighted) {
+            val mark = if (isPlayer) GOLD else VERMILION
+            torso.cylinder(0f, -0.93f, 0f, 0.62f, 0.62f, 0.06f, mark, 20)
+            torso.cylinder(0f, -0.90f, 0f, 0.46f, 0.46f, 0.035f, shade(GRASS, 1.15f), 20)
+            torso.box(0f, 1.30f * s, 0f, 0.3f, 0.42f, 0.3f, mark, 0.785f)
+            torso.box(0f, 1.30f * s, 0f, 0.16f, 0.58f, 0.16f, shade(mark, 1.2f), 0.785f)
+            if (highlighted) torso.cylinder(0f, 1.55f * s, 0f, 0.045f, 0.045f, 5.5f, mark, 6)
+        }
+        fun arm(): Mesh { val m = Mesh() // 枢轴肩
+            m.box(0f, -0.30f * s, 0f, 0.15f * s, 0.62f * s, 0.17f * s, shade(robe, 0.94f))
+            m.sphere(0f, -0.64f * s, 0f, 0.085f * s, SKIN, 6, 4); return m }
+        fun leg(): Mesh { val m = Mesh() // 枢轴髋
+            m.box(0f, -0.32f * s, 0f, 0.17f * s, 0.64f * s, 0.2f * s, shade(robe, 0.82f))
+            m.box(0f, -0.59f * s, 0.06f, 0.18f * s, 0.1f * s, 0.3f * s, DARK); return m }
+        return listOf(torso, arm(), arm(), leg(), leg()).map { toGlb(it) }
+    }
+
+    /** Mesh -> GLB 二进制 (单 mesh 单 primitive 顶点色材质)。 */
+    fun toGlb(m: Mesh, alpha: Float = 1f): ByteArray {
+        val vCount = m.pos.size / 3
+        var minX = Float.MAX_VALUE; var minY = Float.MAX_VALUE; var minZ = Float.MAX_VALUE
+        var maxX = -Float.MAX_VALUE; var maxY = -Float.MAX_VALUE; var maxZ = -Float.MAX_VALUE
+        for (i in 0 until vCount) {
+            minX = minOf(minX, m.pos[i * 3]); maxX = maxOf(maxX, m.pos[i * 3])
+            minY = minOf(minY, m.pos[i * 3 + 1]); maxY = maxOf(maxY, m.pos[i * 3 + 1])
+            minZ = minOf(minZ, m.pos[i * 3 + 2]); maxZ = maxOf(maxZ, m.pos[i * 3 + 2])
+        }
+        val bin = ByteArrayOutputStream()
+        fun putFloats(list: List<Float>) {
+            val bb = ByteBuffer.allocate(list.size * 4).order(ByteOrder.LITTLE_ENDIAN)
+            list.forEach { bb.putFloat(it) }; bin.write(bb.array())
+        }
+        val posOff = 0; putFloats(m.pos)
+        val norOff = bin.size(); putFloats(m.nor)
+        val colOff = bin.size(); putFloats(m.col)
+        val idxOff = bin.size()
+        val ib = ByteBuffer.allocate(m.idx.size * 4).order(ByteOrder.LITTLE_ENDIAN)
+        m.idx.forEach { ib.putInt(it) }; bin.write(ib.array())
+        val binBytes = bin.toByteArray()
+        val json = """{"asset":{"version":"2.0","generator":"wanshi-village-procedural"},""" +
+            """"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0,"name":"village"}],""" +
+            """"meshes":[{"primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"COLOR_0":2},"indices":3,"material":0}]}],""" +
+            """"materials":[{"pbrMetallicRoughness":{"baseColorFactor":[1,1,1,$alpha],"metallicFactor":0,"roughnessFactor":0.9},"doubleSided":true${if (alpha < 1f) ",\"alphaMode\":\"BLEND\"" else ""}}],""" +
+            """"accessors":[""" +
+            """{"bufferView":0,"componentType":5126,"count":$vCount,"type":"VEC3","min":[$minX,$minY,$minZ],"max":[$maxX,$maxY,$maxZ]},""" +
+            """{"bufferView":1,"componentType":5126,"count":$vCount,"type":"VEC3"},""" +
+            """{"bufferView":2,"componentType":5126,"count":$vCount,"type":"VEC4"},""" +
+            """{"bufferView":3,"componentType":5125,"count":${m.idx.size},"type":"SCALAR"}],""" +
+            """"bufferViews":[""" +
+            """{"buffer":0,"byteOffset":$posOff,"byteLength":${m.pos.size * 4}},""" +
+            """{"buffer":0,"byteOffset":$norOff,"byteLength":${m.nor.size * 4}},""" +
+            """{"buffer":0,"byteOffset":$colOff,"byteLength":${m.col.size * 4}},""" +
+            """{"buffer":0,"byteOffset":$idxOff,"byteLength":${m.idx.size * 4}}],""" +
+            """"buffers":[{"byteLength":${binBytes.size}}]}"""
+        val jsonBytes = json.toByteArray(Charsets.UTF_8)
+        val jsonPad = (4 - jsonBytes.size % 4) % 4
+        val binPad = (4 - binBytes.size % 4) % 4
+        val total = 12 + 8 + jsonBytes.size + jsonPad + 8 + binBytes.size + binPad
+        val out = ByteBuffer.allocate(total).order(ByteOrder.LITTLE_ENDIAN)
+        out.putInt(0x46546C67); out.putInt(2); out.putInt(total) // glTF magic
+        out.putInt(jsonBytes.size + jsonPad); out.putInt(0x4E4F534A) // JSON
+        out.put(jsonBytes); repeat(jsonPad) { out.put(0x20) }
+        out.putInt(binBytes.size + binPad); out.putInt(0x004E4942) // BIN
+        out.put(binBytes); repeat(binPad) { out.put(0) }
+        return out.array()
+    }
+}

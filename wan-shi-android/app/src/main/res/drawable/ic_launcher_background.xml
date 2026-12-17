@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 万世图标背景：黛青底+远山。纯文本矢量，确保云端仓库无 PNG 二进制也能构建。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#102A2E" android:pathData="M0,0h108v108h-108z" />
+    <path android:fillColor="#163E3E"
+        android:pathData="M0,108 L0,90 L19,74 L38,88 L57,72 L76,86 L95,76 L108,86 L108,108 Z" />
+    <path android:fillColor="#0C2428"
+        android:pathData="M0,108 L0,98 L24,84 L48,96 L72,82 L96,94 L108,88 L108,108 Z" />
+</vector>

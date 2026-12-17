@@ -1,0 +1,379 @@
+package com.wanshi.game.ui
+
+import android.view.SurfaceView
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
+import com.wanshi.game.Crowd
+import com.wanshi.game.GameState
+import com.wanshi.game.Seasons
+import com.wanshi.game.Weather
+import com.wanshi.game.WorldGen
+import com.wanshi.game.render3d.QualityDetector
+import com.wanshi.game.render3d.VillageFilamentController
+import com.wanshi.game.render3d.VillageMesh
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
+import kotlin.math.tan
+import kotlin.math.atan2
+
+/**
+ * P0 真3D主画面: Filament GPU 渲染程序化村落, 替换手绘 IsoScene 主画面。
+ * 签名与 ProceduralScene 一致, HUD/摇杆/帧率/触摸反馈层不变。
+ * 手势: 单一状态机, HUD 已消费的手势不抢; 右半屏拖动转镜头, 双指捏合缩放,
+ * 短点选 NPC (射线投地面找最近者) 或点地寻路。Filament 初始化失败时回退手绘场景,
+ * 不黑屏 (failed 状态由控制器记录)。
+ */
+@Composable
+fun Village3DScene(
+    state: GameState, tSec: Float, modifier: Modifier = Modifier,
+    crowdTier: Int = 3, highlightSeed: Int? = null,
+    onCrowdTap: (Crowd.Agent) -> Unit = {},
+    playerAgent: Crowd.Agent? = null, playerX: Float = 0.46f, playerY: Float = 0.86f,
+    playerFacing: Float = 1f,
+    onGroundTap: ((Float, Float) -> Unit)? = null,
+    pathIso: List<Pair<Float, Float>> = emptyList(),
+    playerSpeedMs: Float = 0f,
+    camZoom: Float = 1f, camPanX: Float = 0f, camPanY: Float = 0f,
+    camAzimuthDeg: Float = 0f, camPitch: Float = 0.5f,
+    playerAltM: Float = 0f,
+    onTransform: ((Float, Float, Float, Float) -> Unit)? = null,
+    hudPanelOpen: Boolean = false,
+    onTargetDistance: ((Float?) -> Unit)? = null
+) {
+    val context = LocalContext.current
+    var failed by remember { mutableStateOf<String?>(null) }
+    if (failed != null) {
+        // GPU 路径失败回退手绘, 游戏可玩优先; 失败原因进日志不冒充真3D。
+        IsoProceduralScene(state, tSec, modifier, crowdTier, highlightSeed, onCrowdTap,
+            playerAgent, playerX, playerY, playerFacing, onGroundTap, pathIso,
+            playerSpeedMs, camZoom, camPanX, camPanY, camAzimuthDeg, camPitch,
+            playerAltM, onTransform, hudPanelOpen)
+        return
+    }
+    val agents = remember(state.location, state.year, state.month, state.day, state.hour, crowdTier) {
+        Crowd.agents(state, crowdTier)
+    }
+    val winter = Seasons.of(state).season == Seasons.Season.WINTER ||
+        Weather.of(state) == Weather.Kind.SNOW
+    val villageSeed = remember(state.location, state.name, state.lifeNumber) {
+        (WorldGen.worldSeed(state.name + state.lifeNumber) xor state.location.hashCode())
+            .let { ((it % 100000) + 100000) % 100000 + 1 }
+    }
+    val controller = remember { arrayOfNulls<VillageFilamentController>(1) }
+    // 画质档位自动检测: 旗舰机(120Hz/大内存/Vulkan1.1+)满配120帧+24NPC+远距,
+    // 低端机守流畅档。只影响渲染上限, 世界模拟人数不变。
+    val profile = remember { QualityDetector.detect(context) }
+    val profileState = rememberUpdatedState(profile)
+
+    // 村落静态 GLB: 地点/季节变化时后台生成 (约1.4MB, 15k三角)
+    LaunchedEffect(villageSeed, winter) {
+        val parts = withContext(Dispatchers.Default) {
+            VillageMesh.buildVillageParts(villageSeed, winter)
+        }
+        controller[0]?.pendingVillage = "$villageSeed/$winter" to parts
+    }
+    // 外观表
+    LaunchedEffect(agents, playerAgent, highlightSeed) {
+        val map = HashMap<Int, VillageFilamentController.Appearance>()
+        agents.forEach { a ->
+            map[a.seed] = VillageFilamentController.Appearance(
+                a.role.robeArgb, a.role.trimArgb, a.role.hat, a.stage.heightScale, false,
+                highlighted = a.seed == highlightSeed)
+        }
+        playerAgent?.let { p ->
+            map[PLAYER_ID] = VillageFilamentController.Appearance(
+                p.role.robeArgb, 0xFFD8B878, p.role.hat, p.stage.heightScale, true)
+        }
+        controller[0]?.appearances = map
+    }
+    // 每帧喂位置/镜头 (Compose 帧时钟, 与 HUD 同步)
+    val frameState = rememberUpdatedState(
+        Triple(playerX, playerY, playerFacing) to Triple(camAzimuthDeg, camPitch, camZoom))
+    val altState = rememberUpdatedState(playerAltM)
+    val speedState = rememberUpdatedState(playerSpeedMs)
+    val hourState = rememberUpdatedState(state.hour)
+    val agentsFrameState = rememberUpdatedState(agents)
+    val highlightState = rememberUpdatedState(highlightSeed)
+    val distCallbackState = rememberUpdatedState(onTargetDistance)
+    // 共享单调场景时钟: 渲染与点选命中用同一个时间基准, 避免点的是"过去某一帧"的 NPC 位置。
+    val sceneClockState = remember { mutableStateOf(0f) }
+    LaunchedEffect(Unit) {
+        var start = 0L
+        var prevPX = Float.NaN; var prevPZ = Float.NaN; var playerHeading = 1.5708f
+        var lastDistReported: Float? = null
+        while (true) {
+            withFrameNanos { nanos ->
+                if (start == 0L) start = nanos
+                val t = (nanos - start) / 1e9f
+                sceneClockState.value = t
+                val (p, cam) = frameState.value
+                val c = controller[0] ?: return@withFrameNanos
+                if (c.failed != null) { failed = c.failed; return@withFrameNanos }
+                val target = agentsFrameState.value.firstOrNull { it.seed == highlightState.value }
+                if (target == null) {
+                    if (lastDistReported != null) { lastDistReported = null; distCallbackState.value?.invoke(null) }
+                } else {
+                    val tp = Crowd.posAt(target, t)
+                    val d = VillageLoop.distanceM(
+                        VillageMesh.worldX(p.first), VillageMesh.worldZ(p.second),
+                        VillageMesh.worldX(tp.x), VillageMesh.worldZ(tp.y))
+                    val prev = lastDistReported
+                    if (prev == null || kotlin.math.abs(d - prev) > 0.4f) {
+                        lastDistReported = d; distCallbackState.value?.invoke(d)
+                    }
+                }
+                val pwx = VillageMesh.worldX(p.first); val pwz = VillageMesh.worldZ(p.second)
+                if (!prevPX.isNaN()) {
+                    val dx = pwx - prevPX; val dz = pwz - prevPZ
+                    if (dx * dx + dz * dz > 0.0004f) playerHeading = atan2(dx, dz)
+                }
+                prevPX = pwx; prevPZ = pwz
+                c.frame = VillageFilamentController.Frame(
+                    player = VillageFilamentController.Actor(
+                        PLAYER_ID, pwx, pwz,
+                        altState.value, playerHeading, speedState.value, 0),
+                    // NPC可见上限按档(满配24/高16/均衡10/流畅5), batches预算随档
+                    // (满配160, 低端50)。只渲染最近者(选中优先), 远处NPC仍在
+                    // 世界模拟/点选, 走近即出现, 不砍内容。
+                    npcs = agentsFrameState.value.map { a ->
+                        val pos = Crowd.posAt(a, t)
+                        val ax = VillageMesh.worldX(pos.x); val az = VillageMesh.worldZ(pos.y)
+                        val dx = ax - pwx; val dz = az - pwz
+                        // 真速度方向: 前后采样差分 -> 朝向+步速, 不再左右两档漂移
+                        val ahead = Crowd.posAt(a, t + 0.12f)
+                        val vx = (VillageMesh.worldX(ahead.x) - ax) / 0.12f
+                        val vz = (VillageMesh.worldZ(ahead.y) - az) / 0.12f
+                        val spd = sqrt(vx * vx + vz * vz)
+                        val heading = if (spd > 0.05f) atan2(vx, vz)
+                            else if (pos.facing >= 0) 1.5708f else -1.5708f
+                        Triple(if (a.seed == highlightState.value) -1f else dx * dx + dz * dz,
+                            a, VillageFilamentController.Actor(
+                                a.seed, ax, az, 0f, heading, spd, a.seed))
+                    }.sortedBy { it.first }.take(profileState.value.npcCap).map { it.third },
+                    azimuthDeg = cam.first, pitch = cam.second, zoom = cam.third,
+                    hour = hourState.value, tSec = t
+                )
+            }
+        }
+    }
+
+    val agentsState = rememberUpdatedState(agents)
+    val onCrowdTapState = rememberUpdatedState(onCrowdTap)
+    val onGroundTapState = rememberUpdatedState(onGroundTap)
+    val onTransformState = rememberUpdatedState(onTransform)
+    val hudPanelOpenState = rememberUpdatedState(hudPanelOpen)
+    val camState = rememberUpdatedState(Triple(camAzimuthDeg, camPitch, camZoom))
+    val playerState = rememberUpdatedState(playerX to playerY)
+
+    Box(modifier.pointerInput(Unit) {
+        val touchSlop = viewConfiguration.touchSlop
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            var hudTouched = down.isConsumed
+            var dragging = false
+            var maxDisp = 0f
+            var lastPos = down.position
+            var lastSpan = 0f
+            var upPos: Offset? = null
+            // 记下按下时的单调时钟; 与抬起时用同一个时钟比较, 不能混用墙钟。
+            val downUptime = down.uptimeMillis
+            while (true) {
+                val event = awaitPointerEvent()
+                if (event.changes.any { it.isConsumed }) hudTouched = true
+                val pressed = event.changes.filter { it.pressed }
+                if (!hudTouched && pressed.isNotEmpty()) {
+                    if (pressed.size == 1) {
+                        val d = (pressed[0].position - down.position).getDistance()
+                        if (d > maxDisp) maxDisp = d
+                        if (d > touchSlop) dragging = true
+                        // 镜头拖动区: 除左下摇杆区外全屏可拖(旧右半屏35%起+按钮/HUD消费,
+                         // 真机判定上下左右死角); 短点仍走点选/点地, HUD消费不抢。
+                        val inJoystick = down.position.x < size.width * 0.34f &&
+                            down.position.y > size.height - 180.dp.toPx()
+                        if (dragging && !inJoystick) {
+                            val delta = pressed[0].position - lastPos
+                            onTransformState.value?.invoke(1f, delta.x, delta.y, 0f)
+                        }
+                        lastPos = pressed[0].position
+                    } else if (pressed.size >= 2) {
+                        dragging = true
+                        val span = (pressed[0].position - pressed[1].position).getDistance()
+                        if (lastSpan > 0f && span > 0f) {
+                            onTransformState.value?.invoke(span / lastSpan, 0f, 0f, 0f)
+                        }
+                        lastSpan = span
+                    }
+                }
+                if (pressed.isEmpty()) {
+                    upPos = event.changes.firstOrNull()?.position
+                    break
+                }
+            }
+            val up = upPos
+            // 单调时钟同源比较: 之前 uptimeMillis 与 currentTimeMillis 混用,
+            // 差值恒为万亿级, 短点永远被当成超时, NPC 点不中。
+            if (!hudTouched && !dragging && up != null &&
+                TapTiming.isShortTap(downUptime, android.os.SystemClock.uptimeMillis())) {
+                // 射线投地面: 相机与控制器同口径
+                val (azDeg, pitch, zoom) = camState.value
+                val (px, py) = playerState.value
+                val ground = rayToGround(up, size.width.toFloat(), size.height.toFloat(),
+                    VillageMesh.worldX(px), VillageMesh.worldZ(py), azDeg, pitch, zoom)
+                if (ground != null) {
+                    // 命中采样用与渲染同一个场景时钟, 保证点的是屏幕上那一帧的 NPC。
+                    val tNow = sceneClockState.value
+                    var best: Crowd.Agent? = null; var bestD = 2.6f
+                    for (a in agentsState.value) {
+                        val pos = Crowd.posAt(a, tNow)
+                        val dx = VillageMesh.worldX(pos.x) - ground.first
+                        val dz = VillageMesh.worldZ(pos.y) - ground.second
+                        val dist = sqrt(dx * dx + dz * dz)
+                        if (dist < bestD) { bestD = dist; best = a }
+                    }
+                    if (best != null) onCrowdTapState.value(best)
+                    else onGroundTapState.value?.invoke(
+                        VillageMesh.normX(ground.first), VillageMesh.normY(ground.second))
+                }
+            }
+        }
+    }) {
+        AndroidView(
+            factory = { ctx ->
+                val surface = SurfaceView(ctx)
+                // 请求高刷: 选同分辨率下刷新率最高的显示模式(满配120Hz),
+                // 并给 Surface 声明目标帧率; 系统/省电不支持时自动降, 不强锁。
+                try {
+                    val act = ctx as? android.app.Activity
+                    @Suppress("DEPRECATION")
+                    val display = if (android.os.Build.VERSION.SDK_INT >= 30)
+                        act?.display else act?.windowManager?.defaultDisplay
+                    val mode = display?.supportedModes
+                        ?.filter { it.refreshRate >= profile.targetFps - 1f }
+                        ?.maxByOrNull { it.refreshRate }
+                        ?: display?.supportedModes?.maxByOrNull { it.refreshRate }
+                    if (act != null && mode != null) {
+                        val attrs = act.window.attributes
+                        attrs.preferredDisplayModeId = mode.modeId
+                        attrs.preferredRefreshRate = profile.targetFps.toFloat()
+                        act.window.attributes = attrs
+                    }
+                    if (android.os.Build.VERSION.SDK_INT >= 30) {
+                        surface.holder.surface?.setFrameRate(
+                            profile.targetFps.toFloat(),
+                            android.view.Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE)
+                    }
+                } catch (t: Throwable) {
+                    android.util.Log.w("Wanshi3D", "high refresh request failed", t)
+                }
+                val c = VillageFilamentController(ctx, surface, profile)
+                controller[0] = c
+                try {
+                    c.start()
+                    // 村落由 LaunchedEffect 后台生成后补喂, 工厂不在主线程建网格
+                    if (controller[0]?.pendingVillage == null) {
+                        // 占位: 等待后台生成, 不阻塞首帧
+                    }
+                } catch (t: Throwable) {
+                    failed = t.message ?: "Filament init failed"
+                }
+                surface
+            },
+            modifier = Modifier.matchParentSize()
+        )
+        // 目标标记透视: HUD 层菱形标记, 建筑遮挡也看得见选中目标在哪
+        val targetAgent = agents.firstOrNull { it.seed == highlightSeed }
+        if (targetAgent != null) {
+            androidx.compose.foundation.Canvas(modifier = Modifier.matchParentSize()) {
+                val pos = Crowd.posAt(targetAgent, tSec)
+                val rig = ThirdPersonCamera.rig(
+                    VillageMesh.worldX(playerX), VillageMesh.worldZ(playerY), playerAltM,
+                    camAzimuthDeg, camPitch, camZoom)
+                val proj = Occlusion.project(
+                    VillageMesh.worldX(pos.x).toDouble(), 2.6,
+                    VillageMesh.worldZ(pos.y).toDouble(), rig,
+                    (size.width / size.height.coerceAtLeast(1f)).toDouble())
+                if (proj != null) {
+                    val cx = proj.first * size.width; val cy = proj.second * size.height
+                    val r = 13f
+                    val path = androidx.compose.ui.graphics.Path().apply {
+                        moveTo(cx, cy - r); lineTo(cx + r * 0.7f, cy)
+                        lineTo(cx, cy + r); lineTo(cx - r * 0.7f, cy); close()
+                    }
+                    drawPath(path, androidx.compose.ui.graphics.Color(0xFFC0392B))
+                    drawPath(path, androidx.compose.ui.graphics.Color(0xFFFFE9A8),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.5f))
+                    drawCircle(androidx.compose.ui.graphics.Color(0xFFFFE9A8), 3f,
+                        androidx.compose.ui.geometry.Offset(cx, cy))
+                }
+            }
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose { controller[0]?.stop(); controller[0] = null }
+    }
+}
+
+private const val PLAYER_ID = Int.MIN_VALUE + 7
+/** NPC可见上限已按画质档分级(QualityProfile.npcCap: 满配24/高16/均衡10/流畅5)。 */
+
+/**
+ * 短点判定。必须用同一个单调时钟比较按下与抬起:
+ * 旧实现用 `down.uptimeMillis` 与 `System.currentTimeMillis()` 相减, 两者纪元不同,
+ * 差值恒为万亿级, 短点永远被判为超时, NPC 点不中。此对象独立出来便于单测覆盖。
+ */
+internal object TapTiming {
+    const val SHORT_TAP_MS = 600L
+
+    fun isShortTap(downUptimeMs: Long, upUptimeMs: Long, maxMs: Long = SHORT_TAP_MS): Boolean {
+        val elapsed = upUptimeMs - downUptimeMs
+        return elapsed in 0 until maxMs
+    }
+}
+
+/** 屏幕点 -> 地面世界坐标 (与控制器同口径: ThirdPersonCamera 距离/俯角/FOV58)。 */
+internal fun rayToGround(
+    tap: Offset, width: Float, height: Float,
+    targetX: Float, targetZ: Float, azimuthDeg: Float, pitch: Float, zoom: Float
+): Pair<Float, Float>? {
+    if (width <= 0 || height <= 0) return null
+    // 与控制器同一口径: ThirdPersonCamera 真第三人称机位
+    val rig = ThirdPersonCamera.rig(targetX, targetZ, 0f, azimuthDeg, pitch, zoom)
+    val camX = rig.camX; val camY = rig.camY; val camZ = rig.camZ
+    // 相机基向量
+    var fx = rig.lookX - camX; var fy = rig.lookY - camY; var fz = rig.lookZ - camZ
+    val fl = sqrt(fx * fx + fy * fy + fz * fz); fx /= fl; fy /= fl; fz /= fl
+    // right = normalize(cross(worldUp, -forward)); up2 = cross(right, forward)
+    var rx = -fz; var ry = 0.0; var rz = fx
+    val rl = sqrt(rx * rx + ry * ry + rz * rz); if (rl == 0.0) return null
+    rx /= rl; ry /= rl; rz /= rl
+    val ux = ry * fz - rz * fy; val uy = rz * fx - rx * fz; val uz = rx * fy - ry * fx
+    val ndcX = (tap.x / width) * 2 - 1
+    val ndcY = 1 - (tap.y / height) * 2
+    val tanHalf = tan(Math.toRadians(ThirdPersonCamera.FOV_DEG / 2))
+    val aspect = width / height
+    var dx = fx + rx * ndcX * tanHalf * aspect + ux * ndcY * tanHalf
+    var dy = fy + ry * ndcX * tanHalf * aspect + uy * ndcY * tanHalf
+    var dz = fz + rz * ndcX * tanHalf * aspect + uz * ndcY * tanHalf
+    if (dy >= -0.001) return null
+    val t = -camY / dy
+    return (camX + dx * t).toFloat() to (camZ + dz * t).toFloat()
+}

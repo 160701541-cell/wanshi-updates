@@ -1,0 +1,8 @@
+#!/bin/sh
+# 仓库无 wrapper jar(二进制不入仓): 委托 CI setup-gradle / 本机已装 gradle。
+# 模拟器验收 workflow 先 chmod +x gradlew 再 ./gradlew, 缺此文件必挂(2026-12-17实锤)。
+if command -v gradle >/dev/null 2>&1; then
+  exec gradle "$@"
+fi
+echo "gradle not found: install Gradle 8.9 or run via CI setup-gradle" >&2
+exit 127

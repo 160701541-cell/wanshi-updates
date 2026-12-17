@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 万世图标前景：金双环+青鸾羽纹+万世字形笔画+朱砂印。纯文本矢量，替代未入仓的 PNG。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- gold double ring, safe zone -->
+    <path android:strokeColor="#C9A24B" android:strokeWidth="1.6"
+        android:pathData="M54,22 a32,32 0 1,0 0.01,0" />
+    <path android:strokeColor="#8C7434" android:strokeWidth="0.6"
+        android:pathData="M54,25 a29,29 0 1,0 0.01,0" />
+    <!-- qingluan feather ticks -->
+    <path android:strokeColor="#5EC4B2" android:strokeWidth="1.4" android:strokeLineCap="round"
+        android:pathData="M40,28 L37,23 M47,25.5 L45.5,20.5 M54,25 L54,19.5 M61,25.5 L62.5,20.5 M68,28 L71,23" />
+    <!-- 万 -->
+    <path android:strokeColor="#E8CD8C" android:strokeWidth="3.2" android:strokeLineCap="square"
+        android:pathData="M28,42 L50,42" />
+    <path android:strokeColor="#E8CD8C" android:strokeWidth="3" android:strokeLineCap="round"
+        android:pathData="M39,42 C39,52 36,60 29,67 M40,49 C44,54 47,60 49,66" />
+    <!-- 世 -->
+    <path android:strokeColor="#E8CD8C" android:strokeWidth="3" android:strokeLineCap="square"
+        android:pathData="M63,40 L63,57 M75,40 L75,57 M58,50 L80,50 M69,37 L69,66 M57,66 L81,66" />
+    <!-- vermilion seal -->
+    <path android:fillColor="#B23026"
+        android:pathData="M71,69 h8 a1.5,1.5 0 0,1 1.5,1.5 v8 a1.5,1.5 0 0,1 -1.5,1.5 h-8 a1.5,1.5 0 0,1 -1.5,-1.5 v-8 a1.5,1.5 0 0,1 1.5,-1.5 z" />
+    <path android:strokeColor="#F5EBD6" android:strokeWidth="1"
+        android:pathData="M72.5,74.5 L77.5,74.5 M75,71.5 L75,77.5" />
+</vector>

@@ -1,0 +1,6 @@
+# curl 预下载的本地 Maven 仓库（二进制不进 Git，tools/fetch_local_maven.py 复现）
+local-maven/
+.gradle/
+.kotlin/
+app/build/
+local.properties
