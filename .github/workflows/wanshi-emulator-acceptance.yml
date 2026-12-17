@@ -85,7 +85,7 @@ jobs:
           cores: 2
           disable-animations: true
           emulator-boot-timeout: 600
-          emulator-options: -no-window -gpu host -noaudio -no-boot-anim -camera-back none -no-snapshot
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
           script: bash wan-shi-android/tools/emulator_acceptance.sh
 
       - name: Upload emulator screenshots + APK + logs
@@ -108,7 +108,7 @@ jobs:
             echo "## Wanshi Emulator Acceptance"
             echo ""
             echo "- Artifact: **wanshi-emulator-screenshots-${{ github.run_number }}** (screenshots + logcat + APK)"
-            echo "- API 35 google_apis x86_64, pixel_6 profile, gpu host, ram 6144M"
+            echo "- API 35 google_apis x86_64, pixel_6 profile, swiftshader_indirect, ram 6144M"
             echo "- Auto-player taps/swipes; review PNGs for enter-world / HUD / panels"
             ls -lh ci-artifacts/screenshots 2>/dev/null || echo "(no screenshots dir)"
           } >> "$GITHUB_STEP_SUMMARY"
