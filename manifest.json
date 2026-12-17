@@ -6,24 +6,21 @@
   "minimum_client_version": 1,
   "maximum_client_version": 9999,
   "release_notes": [
-    "移动修复摇杆可用",
-    "镜头360环绕俯仰放宽",
-    "地面提亮远山山脊",
-    "测试框默认隐藏",
-    "技能固定反馈",
-    "休息恢复体力",
-    "防狂点刷"
+    "首次装固定签名版需先卸载旧版一次，此后可覆盖升级",
+    "旗舰机满配120帧Vulkan高画质阴影远距24NPC",
+    "人物步态修复不再木头人漂移",
+    "安卓16对齐"
   ],
   "packages": [],
   "signature": {
     "key_id": "wanshi-release-1",
-    "value": "MEUCIQD1EnmYuCGxp86XgAthuI/OQmn0vr1l8pzpyqSoP3jJbQIgMYRSgmD61ciHQ273+o+g69gTftpi5P/EZDfV/DOOkw8="
+    "value": "MEUCIDNrgFUliExy6JoZc+coQXskZ/qENJD0KBhpZZ2xTNsEAiEA2nqIxT3f8tCOnYOqhsOHFbyPhGAuUGsnEGBzeFgsBTI="
   },
   "apk": {
-    "version_code": 38,
-    "version_name": "0.4.16",
-    "url": "https://raw.githubusercontent.com/160701541-cell/wanshi-updates/main/wanshi-debug-v0.4.16.apk",
-    "size": 41876356,
-    "sha256": "2a698ec9b7c486d8c5c3d4d77855106fe7ca95145171e65b55996b263e355296"
+    "version_code": 43,
+    "version_name": "0.4.21",
+    "url": "https://raw.githubusercontent.com/160701541-cell/wanshi-updates/main/wanshi-debug-v0.4.21.apk",
+    "size": 41974700,
+    "sha256": "f952c838115566dbeb32ab547d5d430ed2877c387108c509f2ea516bbc58c8b1"
   }
 }
