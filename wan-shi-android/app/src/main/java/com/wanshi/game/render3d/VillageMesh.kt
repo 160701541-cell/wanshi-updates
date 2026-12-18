@@ -66,7 +66,8 @@ object VillageMesh {
     private val STONE = c(0x9A968C); private val ROAD = c(0xB08D57)
     private val GRASS = c(0x6FA843); private val LEAF = c(0x4E9A3E)
     private val TRUNK = c(0x6E5540); private val RIVER = c(0x4E96A8)
-    private val SNOW = c(0xC9D4DE) // 雪反照压暗防过曝(旧0xE9EDF0≈0.91, 雪天整片死白); private val FIELD_A = c(0x8FB84E)
+    private val SNOW = c(0xC9D4DE) // 雪反照压暗防过曝(旧0xE9EDF0≈0.91, 雪天整片死白)
+    private val FIELD_A = c(0x8FB84E)
     private val FIELD_B = c(0xC2B280); private val DARK = c(0x2E2A26)
     private val SKIN = c(0xE0B898); private val GOLD = c(0xD8B878)
 
@@ -75,19 +76,54 @@ object VillageMesh {
     private fun shade(a: FloatArray, f: Float) =
         floatArrayOf((a[0] * f).coerceAtMost(1f), (a[1] * f).coerceAtMost(1f), (a[2] * f).coerceAtMost(1f))
 
-    /** 网格累加器: 位置/法线/顶点色/索引, 单材质单 primitive = 1 draw。 */
+    /** 网格累加器: 位置/法线/顶点色/UV/索引, 单材质单 primitive = 1 draw。
+     *  UV 指向 PbrAtlas 图集格（按顶点色归类材料），纹理提供肌理/法线/粗糙度，
+     *  顶点色提供色相——白模纯色由此变 PBR 材质面。 */
     class Mesh {
         val pos = ArrayList<Float>(); val nor = ArrayList<Float>()
         val col = ArrayList<Float>(); val idx = ArrayList<Int>()
+        val uv = ArrayList<Float>(); val tile = ArrayList<Int>()
+        /** >=0 时整网格强制材料格（人物衣料等，避免袍色误归类成瓦/水）。 */
+        var forceTile: Int = -1
+        /** 大面细分开关（天空穹顶等巨型几何关，避免三角爆炸）。 */
+        var subdivide: Boolean = true
         val triangles get() = idx.size / 3
 
+        private fun proj(x: Float, y: Float, z: Float, n: FloatArray): Pair<Float, Float> {
+            val ax = kotlin.math.abs(n[0]); val ay = kotlin.math.abs(n[1]); val az = kotlin.math.abs(n[2])
+            return when {
+                ay >= ax && ay >= az -> x to z
+                ax >= az -> z to y
+                else -> x to y
+            }
+        }
         private fun v(x: Float, y: Float, z: Float, n: FloatArray, color: FloatArray): Int {
             pos.add(x); pos.add(y); pos.add(z)
             nor.add(n[0]); nor.add(n[1]); nor.add(n[2])
             col.add(color[0]); col.add(color[1]); col.add(color[2]); col.add(1f)
+            val t = if (forceTile >= 0) forceTile else PbrAtlas.tileForColor(color)
+            tile.add(t)
+            val (pu, pv) = proj(x, y, z, n)
+            val rep = PbrAtlas.repeatM(t)
+            val (au, av) = PbrAtlas.atlasUv(t,
+                pu / rep - kotlin.math.floor(pu / rep), pv / rep - kotlin.math.floor(pv / rep))
+            uv.add(au); uv.add(av)
             return pos.size / 3 - 1
         }
         private fun quad(a: Int, b: Int, cc: Int, d: Int) {
+            // 格内 UV 按四边形自身尺寸重算（图集不能跨格平铺，靠细分守纹理尺度；
+            // 超格部分钳制不渗入相邻材料格）
+            val ids = intArrayOf(a, b, cc, d)
+            val t = tile[a]; val rep = PbrAtlas.repeatM(t)
+            val n = floatArrayOf(nor[a * 3], nor[a * 3 + 1], nor[a * 3 + 2])
+            val pts = ids.map { proj(pos[it * 3], pos[it * 3 + 1], pos[it * 3 + 2], n) }
+            val minU = pts.minOf { it.first }; val minV = pts.minOf { it.second }
+            for (i in ids.indices) {
+                val (au, av) = PbrAtlas.atlasUv(t,
+                    ((pts[i].first - minU) / rep).coerceIn(0f, 1f),
+                    ((pts[i].second - minV) / rep).coerceIn(0f, 1f))
+                uv[ids[i] * 2] = au; uv[ids[i] * 2 + 1] = av
+            }
             idx.add(a); idx.add(b); idx.add(cc); idx.add(a); idx.add(cc); idx.add(d)
         }
         private fun rotY(x: Float, z: Float, yaw: Float): Pair<Float, Float> {
@@ -108,10 +144,11 @@ object VillageMesh {
                 Triple(floatArrayOf(1f, 0f, 0f), arrayOf(hz to -hy, -hz to -hy, -hz to hy, hz to hy), hx),
                 Triple(floatArrayOf(-1f, 0f, 0f), arrayOf(-hz to -hy, hz to -hy, hz to hy, -hz to hy), -hx)
             )
+            val tileId = if (forceTile >= 0) forceTile else PbrAtlas.tileForColor(color)
             for ((n, corners, off) in faces) {
                 val (nx, nz) = rotY(n[0], n[2], yaw)
                 val normal = floatArrayOf(nx, n[1], nz)
-                val ids = corners.map { (a, b) ->
+                fun vert(a: Float, b: Float): Int {
                     val lx: Float; val ly: Float; val lz: Float
                     when {
                         n[1] != 0f -> { lx = a; ly = off; lz = b }
@@ -119,9 +156,31 @@ object VillageMesh {
                         else -> { lx = off; ly = b; lz = a }
                     }
                     val (rx, rz) = rotY(lx, lz, yaw)
-                    v(cx + rx, cy + ly, cz + rz, normal, color)
+                    return v(cx + rx, cy + ly, cz + rz, normal, color)
                 }
-                quad(ids[0], ids[1], ids[2], ids[3])
+                // 大面按纹理重复尺寸细分（墙面砖纹/灰泥尺度真实），小物件不细分守三角预算
+                val du = kotlin.math.abs(corners[1].first - corners[0].first) +
+                    kotlin.math.abs(corners[3].first - corners[0].first)
+                val dv = kotlin.math.abs(corners[1].second - corners[0].second) +
+                    kotlin.math.abs(corners[3].second - corners[0].second)
+                val nu = if (subdivide && du > 2.2f && du * dv > 4f) PbrAtlas.segments(du, tileId, 4) else 1
+                val nv = if (subdivide && dv > 2.2f && du * dv > 4f) PbrAtlas.segments(dv, tileId, 3) else 1
+                fun bilin(su: Float, sv: Float): Pair<Float, Float> {
+                    val top = (corners[0].first + (corners[1].first - corners[0].first) * su) to
+                        (corners[0].second + (corners[1].second - corners[0].second) * su)
+                    val bot = (corners[3].first + (corners[2].first - corners[3].first) * su) to
+                        (corners[3].second + (corners[2].second - corners[3].second) * su)
+                    return (top.first + (bot.first - top.first) * sv) to
+                        (top.second + (bot.second - top.second) * sv)
+                }
+                for (j in 0 until nv) for (i in 0 until nu) {
+                    val s0 = i.toFloat() / nu; val s1 = (i + 1).toFloat() / nu
+                    val t0 = j.toFloat() / nv; val t1 = (j + 1).toFloat() / nv
+                    val p00 = bilin(s0, t0); val p10 = bilin(s1, t0)
+                    val p11 = bilin(s1, t1); val p01 = bilin(s0, t1)
+                    quad(vert(p00.first, p00.second), vert(p10.first, p10.second),
+                        vert(p11.first, p11.second), vert(p01.first, p01.second))
+                }
             }
         }
 
@@ -137,11 +196,16 @@ object VillageMesh {
             val slopeLen = sqrt(hd * hd + rise * rise)
             val nS = floatArrayOf(0f, hd / slopeLen, rise / slopeLen)   // 南坡
             val nN = floatArrayOf(0f, hd / slopeLen, -rise / slopeLen)  // 北坡
-            // 南坡 / 北坡
-            quad(p(-hw, 0f, hd, nS, color), p(hw, 0f, hd, nS, color),
-                 p(hw, rise, 0f, nS, shade(color, 1.06f)), p(-hw, rise, 0f, nS, shade(color, 1.06f)))
-            quad(p(hw, 0f, -hd, nN, shade(color, 0.92f)), p(-hw, 0f, -hd, nN, shade(color, 0.92f)),
-                 p(-hw, rise, 0f, nN, shade(color, 0.98f)), p(hw, rise, 0f, nN, shade(color, 0.98f)))
+            // 南坡 / 北坡（沿屋宽细分，瓦纹尺度真实不拉伸）
+            val roofSeg = PbrAtlas.segments(width,
+                if (forceTile >= 0) forceTile else PbrAtlas.tileForColor(color), 6)
+            for (i in 0 until roofSeg) {
+                val x0 = -hw + width * i / roofSeg; val x1 = -hw + width * (i + 1) / roofSeg
+                quad(p(x0, 0f, hd, nS, color), p(x1, 0f, hd, nS, color),
+                     p(x1, rise, 0f, nS, shade(color, 1.06f)), p(x0, rise, 0f, nS, shade(color, 1.06f)))
+                quad(p(x1, 0f, -hd, nN, shade(color, 0.92f)), p(x0, 0f, -hd, nN, shade(color, 0.92f)),
+                     p(x0, rise, 0f, nN, shade(color, 0.98f)), p(x1, rise, 0f, nN, shade(color, 0.98f)))
+            }
             // 瓦垄: 沿坡面纵向凸垄条 (参考图黛瓦一道道瓦垄), 明暗交替读出瓦面肌理
             if (width > 2.2f) {
                 var rx0 = -hw + 0.18f; var ribI = 0
@@ -317,7 +381,17 @@ object VillageMesh {
                 val (rx, rz) = rotY(lx, lz, yaw)
                 return v(cx + rx, ty, cz + rz, n, color)
             }
-            quad(p(-hx, -hz), p(-hx, hz), p(hx, hz), p(hx, -hz))
+            // 按纹理重复尺寸细分（石板路/草地/田垄尺度真实）；总格数封顶守三角预算，
+            // 超大地面格子自动放大（肌理变粗但不拉伸成一整张贴图）
+            val tileId = if (forceTile >= 0) forceTile else PbrAtlas.tileForColor(color)
+            var nx = if (subdivide) PbrAtlas.segments(sx, tileId, 24) else 1
+            var nz = if (subdivide) PbrAtlas.segments(sz, tileId, 24) else 1
+            while (nx * nz > 28) { if (nx >= nz) nx-- else nz-- }
+            for (j in 0 until nz) for (i in 0 until nx) {
+                val x0 = -hx + sx * i / nx; val x1 = -hx + sx * (i + 1) / nx
+                val z0 = -hz + sz * j / nz; val z1 = -hz + sz * (j + 1) / nz
+                quad(p(x0, z0), p(x0, z1), p(x1, z1), p(x1, z0))
+            }
         }
 
         /**
@@ -1258,7 +1332,7 @@ object VillageMesh {
     /** 人物 GLB: 袍身/头/发/臂/腿/腰带/帽, 身高约1.7m*heightScale。 */
     fun buildPerson(robeArgb: Long, trimArgb: Long, hat: String, heightScale: Float,
                     isPlayer: Boolean, highlighted: Boolean = false): ByteArray {
-        val m = Mesh()
+        val m = Mesh(); m.forceTile = PbrAtlas.CLOTH
         val robe = c((robeArgb and 0xFFFFFF).toInt()); val trim = c((trimArgb and 0xFFFFFF).toInt())
         val s = heightScale
         // 腿 + 鞋
@@ -1311,7 +1385,7 @@ object VillageMesh {
         val hair = c((hairArgb and 0xFFFFFF).toInt())
         val s = heightScale; val w = bodyWidth.coerceIn(0.75f, 1.45f)
         val leanZ = stoop * 0.34f * s // 佝偻前倾 (老人)
-        val torso = Mesh() // 枢轴腰(0,0.95s,0)
+        val torso = Mesh(); torso.forceTile = PbrAtlas.CLOTH // 枢轴腰(0,0.95s,0)
         // 袍身: 女裙摆/书生长衫拖地/农夫短打, 宽窄随体型
         val robeLen = when { female -> 0.92f; hat == "儒巾" || hat == "道髻" -> 0.9f; hat == "斗笠" -> 0.72f; else -> 0.85f }
         torso.cylinder(0f, 0.45f * s - robeLen * s, leanZ * 0.4f,
@@ -1378,7 +1452,7 @@ object VillageMesh {
             torso.box(0f, 1.30f * s, 0f, 0.16f, 0.58f, 0.16f, shade(mark, 1.2f), 0.785f)
             if (highlighted) torso.cylinder(0f, 1.55f * s, 0f, 0.045f, 0.045f, 5.5f, mark, 6)
         }
-        fun arm(withWeapon: Boolean = false): Mesh { val m = Mesh() // 枢轴肩, 袖宽随身份 (修士宽袖/农夫窄袖)
+        fun arm(withWeapon: Boolean = false): Mesh { val m = Mesh(); m.forceTile = PbrAtlas.CLOTH // 枢轴肩, 袖宽随身份 (修士宽袖/农夫窄袖)
             val sleeve = when (hat) { "道髻", "儒巾" -> 0.21f; "斗笠" -> 0.12f; else -> 0.15f } * s * w
             m.box(0f, -0.30f * s, 0f, sleeve, 0.62f * s, sleeve + 0.02f * s, shade(robe, 0.94f))
             m.cylinder(0f, -0.58f * s, 0f, sleeve * 0.62f, sleeve * 0.62f, 0.09f * s, trim, 8) // 袖口边
@@ -1389,11 +1463,11 @@ object VillageMesh {
                 m.box(0f, -1.32f * s, 0.05f, 0.035f * s, 0.82f * s, 0.10f * s, c(0xC8D2DA))
             }
             return m }
-        fun leg(): Mesh { val m = Mesh() // 枢轴髋
+        fun leg(): Mesh { val m = Mesh(); m.forceTile = PbrAtlas.CLOTH // 枢轴髋
             m.box(0f, -0.32f * s, 0f, 0.17f * s * w, 0.64f * s, 0.2f * s, shade(robe, 0.82f))
             if (hat == "斗笠") m.cylinder(0f, -0.52f * s, 0f, 0.11f * s, 0.11f * s, 0.2f * s, c(0xF0E6D2), 8) // 农夫绑腿
             m.box(0f, -0.59f * s, 0.06f, 0.18f * s, 0.1f * s, 0.3f * s, DARK); return m }
-        return listOf(torso, arm(), arm(weapon), leg(), leg()).map { toGlb(it) }
+        return listOf(torso, arm(), arm(weapon), leg(), leg()).map { toGlb(it, detail = false) }
     }
 
     /**
@@ -1402,7 +1476,7 @@ object VillageMesh {
      * 半径 620m 在远裁剪内 (满配1500/流畅档亦>620)。
      */
     fun buildSky(hourFloat: Float, weather: Int, seed: Int): ByteArray {
-        val m = Mesh()
+        val m = Mesh(); m.subdivide = false
         val sky = SkyWeather.sky(hourFloat, weather)
         val R = 620f
         // 渐变天幕: 5 条纬度带, 地平线色 -> 天顶色 (内表面 doubleSided)
@@ -1475,7 +1549,7 @@ object VillageMesh {
                     9, 6, scaleY = 0.34f)
             }
         }
-        return toGlb(m)
+        return toGlb(m, detail = false)
     }
 
     /**
@@ -1497,7 +1571,7 @@ object VillageMesh {
                 m.sphere(x, y, z, 0.05f + hash(seed, 7300 + i) * 0.05f, c(0xFFFFFF), 6, 5)
             }
         }
-        return toGlb(m, alpha = if (weather == 2) 0.75f else 0.95f)
+        return toGlb(m, alpha = if (weather == 2) 0.75f else 0.95f, detail = false)
     }
 
     /** 雾层 GLB: 低空半透明雾片簇 (雾天/雨天), 控制器随玩家平移。 */
@@ -1509,11 +1583,19 @@ object VillageMesh {
             m.sphere(sin(a) * dist, 1.2f + hash(seed, 8200 + i) * 2.4f, cos(a) * dist,
                 7f + hash(seed, 8300 + i) * 9f, c(0xC8D2DA), 9, 6, scaleY = 0.22f)
         }
-        return toGlb(m, alpha = 0.34f)
+        return toGlb(m, alpha = 0.34f, detail = false)
     }
 
-    /** Mesh -> GLB 二进制 (单 mesh 单 primitive 顶点色材质)。 */
-    fun toGlb(m: Mesh, alpha: Float = 1f): ByteArray {
+    /**
+     * Mesh -> GLB 二进制（单 mesh 单 primitive）。
+     * detail=true（默认）：PBR 材质——baseColorTexture（图集明度肌理，
+     * 与 COLOR_0 顶点色相乘）+ normalTexture + metallicRoughnessTexture
+     * （G=粗糙度/B=金属度），三图内嵌 BIN 块，Filament ResourceLoader 直接加载。
+     * detail=false（天空/雾/降水）：纯顶点色，不挂纹理。
+     * accessor 顺序保持 POSITION/NORMAL/COLOR_0/indices 在前（旧解析器兼容），
+     * TEXCOORD_0 与图片 bufferView 追加在后。
+     */
+    fun toGlb(m: Mesh, alpha: Float = 1f, detail: Boolean = true): ByteArray {
         val vCount = m.pos.size / 3
         var minX = Float.MAX_VALUE; var minY = Float.MAX_VALUE; var minZ = Float.MAX_VALUE
         var maxX = -Float.MAX_VALUE; var maxY = -Float.MAX_VALUE; var maxZ = -Float.MAX_VALUE
@@ -1522,33 +1604,71 @@ object VillageMesh {
             minY = minOf(minY, m.pos[i * 3 + 1]); maxY = maxOf(maxY, m.pos[i * 3 + 1])
             minZ = minOf(minZ, m.pos[i * 3 + 2]); maxZ = maxOf(maxZ, m.pos[i * 3 + 2])
         }
+        if (vCount == 0) { minX = 0f; minY = 0f; minZ = 0f; maxX = 0f; maxY = 0f; maxZ = 0f }
         val bin = ByteArrayOutputStream()
         fun putFloats(list: List<Float>) {
             val bb = ByteBuffer.allocate(list.size * 4).order(ByteOrder.LITTLE_ENDIAN)
             list.forEach { bb.putFloat(it) }; bin.write(bb.array())
         }
+        fun pad4() { while (bin.size() % 4 != 0) bin.write(0) }
         val posOff = 0; putFloats(m.pos)
         val norOff = bin.size(); putFloats(m.nor)
         val colOff = bin.size(); putFloats(m.col)
         val idxOff = bin.size()
         val ib = ByteBuffer.allocate(m.idx.size * 4).order(ByteOrder.LITTLE_ENDIAN)
         m.idx.forEach { ib.putInt(it) }; bin.write(ib.array())
+        val uvOff = bin.size(); putFloats(m.uv)
+        // 内嵌 PBR 图集三图（字节全进程复用，见 PbrAtlas）
+        val imgOff = IntArray(3); val imgLen = IntArray(3)
+        if (detail) {
+            val imgs = arrayOf(PbrAtlas.albedoPng, PbrAtlas.metallicRoughnessPng, PbrAtlas.normalPng)
+            for (i in imgs.indices) {
+                pad4(); imgOff[i] = bin.size(); imgLen[i] = imgs[i].size; bin.write(imgs[i])
+            }
+        }
         val binBytes = bin.toByteArray()
-        val json = """{"asset":{"version":"2.0","generator":"wanshi-village-procedural"},""" +
-            """"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0,"name":"village"}],""" +
-            """"meshes":[{"primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"COLOR_0":2},"indices":3,"material":0}]}],""" +
-            """"materials":[{"pbrMetallicRoughness":{"baseColorFactor":[1,1,1,$alpha],"metallicFactor":0,"roughnessFactor":0.9},"doubleSided":true${if (alpha < 1f) ",\"alphaMode\":\"BLEND\"" else ""}}],""" +
-            """"accessors":[""" +
-            """{"bufferView":0,"componentType":5126,"count":$vCount,"type":"VEC3","min":[$minX,$minY,$minZ],"max":[$maxX,$maxY,$maxZ]},""" +
-            """{"bufferView":1,"componentType":5126,"count":$vCount,"type":"VEC3"},""" +
-            """{"bufferView":2,"componentType":5126,"count":$vCount,"type":"VEC4"},""" +
-            """{"bufferView":3,"componentType":5125,"count":${m.idx.size},"type":"SCALAR"}],""" +
-            """"bufferViews":[""" +
-            """{"buffer":0,"byteOffset":$posOff,"byteLength":${m.pos.size * 4}},""" +
-            """{"buffer":0,"byteOffset":$norOff,"byteLength":${m.nor.size * 4}},""" +
-            """{"buffer":0,"byteOffset":$colOff,"byteLength":${m.col.size * 4}},""" +
-            """{"buffer":0,"byteOffset":$idxOff,"byteLength":${m.idx.size * 4}}],""" +
-            """"buffers":[{"byteLength":${binBytes.size}}]}"""
+        val material = if (detail) {
+            "{\"name\":\"wanshi-pbr-atlas\",\"pbrMetallicRoughness\":{" +
+            "\"baseColorFactor\":[1,1,1,$alpha],\"baseColorTexture\":{\"index\":0}," +
+            "\"metallicRoughnessTexture\":{\"index\":1}," +
+            "\"metallicFactor\":0,\"roughnessFactor\":1}," +
+            "\"normalTexture\":{\"index\":2,\"scale\":1}," +
+            "\"doubleSided\":true${if (alpha < 1f) ",\\\"alphaMode\\\":\\\"BLEND\\\"" else ""}}"
+        } else {
+            "{\"pbrMetallicRoughness\":{\"baseColorFactor\":[1,1,1,$alpha]," +
+            "\"metallicFactor\":0,\"roughnessFactor\":0.9},\"doubleSided\":true" +
+            "${if (alpha < 1f) ",\\\"alphaMode\\\":\\\"BLEND\\\"" else ""}}"
+        }
+        val texJson = if (detail) {
+            ",\"samplers\":[{\"magFilter\":9729,\"minFilter\":9987,\"wrapS\":33071,\"wrapT\":33071}]," +
+            "\"images\":[{\"bufferView\":5,\"mimeType\":\"image/png\",\"name\":\"pbr-albedo\"}" +
+            ",{\"bufferView\":6,\"mimeType\":\"image/png\",\"name\":\"pbr-metallic-roughness\"}" +
+            ",{\"bufferView\":7,\"mimeType\":\"image/png\",\"name\":\"pbr-normal\"}]," +
+            "\"textures\":[{\"sampler\":0,\"source\":0},{\"sampler\":0,\"source\":1},{\"sampler\":0,\"source\":2}]"
+        } else ""
+        val imgViews = if (detail) {
+            ",{\"buffer\":0,\"byteOffset\":${imgOff[0]},\"byteLength\":${imgLen[0]}}" +
+            ",{\"buffer\":0,\"byteOffset\":${imgOff[1]},\"byteLength\":${imgLen[1]}}" +
+            ",{\"buffer\":0,\"byteOffset\":${imgOff[2]},\"byteLength\":${imgLen[2]}}"
+        } else ""
+        val json = "{\"asset\":{\"version\":\"2.0\",\"generator\":\"wanshi-village-procedural\"}," +
+            "\"scene\":0,\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"mesh\":0,\"name\":\"village\"}]," +
+            "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0,\"NORMAL\":1,\"COLOR_0\":2,\"TEXCOORD_0\":4},\"indices\":3,\"material\":0}]}]," +
+            "\"materials\":[$material]," +
+            "\"accessors\":[" +
+            "{\"bufferView\":0,\"componentType\":5126,\"count\":$vCount,\"type\":\"VEC3\",\"min\":[$minX,$minY,$minZ],\"max\":[$maxX,$maxY,$maxZ]}," +
+            "{\"bufferView\":1,\"componentType\":5126,\"count\":$vCount,\"type\":\"VEC3\"}," +
+            "{\"bufferView\":2,\"componentType\":5126,\"count\":$vCount,\"type\":\"VEC4\"}," +
+            "{\"bufferView\":3,\"componentType\":5125,\"count\":${m.idx.size},\"type\":\"SCALAR\"}," +
+            "{\"bufferView\":4,\"componentType\":5126,\"count\":$vCount,\"type\":\"VEC2\"}]," +
+            "\"bufferViews\":[" +
+            "{\"buffer\":0,\"byteOffset\":$posOff,\"byteLength\":${m.pos.size * 4}}," +
+            "{\"buffer\":0,\"byteOffset\":$norOff,\"byteLength\":${m.nor.size * 4}}," +
+            "{\"buffer\":0,\"byteOffset\":$colOff,\"byteLength\":${m.col.size * 4}}," +
+            "{\"buffer\":0,\"byteOffset\":$idxOff,\"byteLength\":${m.idx.size * 4}}," +
+            "{\"buffer\":0,\"byteOffset\":$uvOff,\"byteLength\":${m.uv.size * 4}}" +
+            imgViews + "]," +
+            "\"buffers\":[{\"byteLength\":${binBytes.size}}]" + texJson + "}"
         val jsonBytes = json.toByteArray(Charsets.UTF_8)
         val jsonPad = (4 - jsonBytes.size % 4) % 4
         val binPad = (4 - binBytes.size % 4) % 4
@@ -1561,4 +1681,5 @@ object VillageMesh {
         out.put(binBytes); repeat(binPad) { out.put(0) }
         return out.array()
     }
+
 }

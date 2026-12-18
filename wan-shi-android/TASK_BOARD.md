@@ -285,3 +285,28 @@ batch 36/36 seeds 全程 PASS、rules PASS（单调/材料登记/分期顺序/�
 | P1-SettlementPlanV1 | 已切主场景控制器，待 CI/模拟器/真机核验 | 提交 `17a183e3b10b625d88a2ef68ce1f9c68b2c1ccae`（feat(settlement): P1 SettlementPlanV1统一schema接Kotlin Loader/Adapter VillageMesh消费图纸 生成器入口道路校验）；含 `SettlementPlanV1.kt`、`SettlementBlueprint.kt`、`SettlementGen.kt`、`render3d/VillageMesh.kt`、`SettlementPlanV1Test.kt`、`docs/SETTLEMENT_PLAN_V1.md`、`tools/pipeline/settlement.py` 及本板/留言板施工登记。本地证据见上方 P4 行：batch 36/36、kotlinc+JUnit 31 测全绿、py 图纸经 Loader+VillageMesh 实跑 | 主场景控制器已切图纸（本批：MainScenePlan 按村种子生成 SettlementPlanV1 图纸全量校验、Village3DScene 经 MainSceneVillageBuilder 图纸优先落位、旧手摆仅 fallback 并打日志；图纸与现有玩法坐标对齐，主街/大道/后巷/河/集市/井台同口径，店面密度与三角预算有单测门禁 MainScenePlanTest）；待 CI 单测/模拟器截图/真机判定，未判定不称画面达标。settlement.py 30 户图纸跨度 184×131m 超 150×126m 归一化世界、三角 151832 超 12 万预算仍待世界扩容批处理（主场景图纸为 19 户对齐版，不受此限）。未升版未热更新（父代理统一），不称玩家已玩到 |
 | PG0–PG3 程序化世界 | 已提交 main，待消费层接线/核验 | 提交 `62798a87bef87b1879c8bc3f3f273adbb862017a`（feat(world): PG0-PG3 程序化世界 种子坐标区块schema+宏观地形水文+生态资源+道路聚落 确定性12测）；含 `world/WorldSchema.kt`、`world/MacroTerrain.kt`、`world/EcologyResources.kt`、`world/RoadsSettlements.kt`、`world/ProceduralWorld.kt`、`ProceduralWorldTest.kt`、`docs/PROCEDURAL_WORLD_PG0_PG3.md`。文档登记本地 12 条确定性单测全绿、40 种子扫测摘要互异 ≥38 | 未接渲染/玩法消费层，未接 VillageMesh/SettlementGen 村内布局；出生点未定（个别种子原点在水里，须选最近聚落落点）；跨海道路仅桥标记直连，无渡口/航线，道路未做地形贴合整平；河流仅宏观格标记，未雕刻河道高程；冷生成单区块约 212ms，流式加载须后台预生成。未进画面，不称画面进度 |
 
+
+## PBR 纹理材质第一批（青鸾 2026-12-18，用户：全是白模没材质包纹理光影）
+
+研究结论（详见 `docs/skills/minecraft-pbr-adaptation.md`）：我的世界
+材质包是 pack.mcmeta+方块贴图、labPBR 加 _n/_s 通道，光影包是
+Iris/OptiFine 的 GLSL 程序依赖其渲染管线，两者不能直接进 Filament；
+原版与多数第三方包禁止再分发，不能整包搬进 APK。等价路线=
+原创程序化/CC0 贴图 + glTF PBR 三通道，未来可做用户自备包导入器。
+
+白模根因核实：assets/textures 早有纹理但只有 Canvas 侧在读，
+Filament 主场景 GLB 无 TEXCOORD_0/无贴图/全场景 roughness 0.9。
+
+第一批已施工：新增 render3d/PbrAtlas.kt 原创程序化 4x4 PBR 图集
+（256px，16 种材料与 materials.json pattern/scale/rough 对齐，
+albedo 明度肌理乘顶点色+法线+metallicRoughness G粗糙度分档）；
+Mesh 加 UV 按顶点色归类材料格、大面细分守纹理尺度；
+toGlb 嵌三图走 glTF PBR，天空/雾/降水不挂、人物部件暂不内嵌
+（显存重复，UV 已备待共享材质批）。顺手修 HEAD 编译错误：
+FIELD_A 声明被曝光批写进 SNOW 行尾注释吞掉。
+证据：PbrAtlasTest 4 测本地 kotlinc+JUnit 全绿；三角
+105192→118282 守 12 万；Blender Cycles 渲染村落 GLB 截图
+瓦纹/石板/木纹/砖井台/茅草可见。未完成：真机/模拟器截图判定、
+草地大面仍平（细分封顶）、主街石板偏粗、人物衣料未上身、
+灯笼 emissive、CC0 高清贴图替换、光影专项（阴影/水面/雾）、
+用户自备资源包导入器。未判定不称白模已修复。
