@@ -111,8 +111,7 @@ fun Village3DScene(
                 p.role.robeArgb, 0xFFD8B878, p.role.hat, p.stage.heightScale, true,
                 bodyWidth = p.bodyWidth, stoop = p.stage.stoop,
                 hairArgb = p.stage.hairArgb,
-                female = p.role == Crowd.Role.WOMAN, variantSeed = p.seed,
-                weapon = listOf("铁剑", "长剑", "钢刀", "木剑").any { (state.inventory[it] ?: 0) > 0 })
+                female = p.role == Crowd.Role.WOMAN, variantSeed = p.seed)
         }
         controller[0]?.appearances = map
     }
@@ -179,14 +178,7 @@ fun Village3DScene(
                             else if (pos.facing >= 0) 1.5708f else -1.5708f
                         Triple(if (a.seed == highlightState.value) -1f else dx * dx + dz * dz,
                             a, VillageFilamentController.Actor(
-                                a.seed, ax, az, 0f, heading, spd, a.seed,
-                                action = when (a.action) {
-                                    Crowd.CrowdAction.LABOR -> 5
-                                    Crowd.CrowdAction.TALK -> 4
-                                    Crowd.CrowdAction.REST -> 3
-                                    Crowd.CrowdAction.LIE -> 6
-                                    else -> 0
-                                }))
+                                a.seed, ax, az, 0f, heading, spd, a.seed))
                     }.sortedBy { it.first }.take(profileState.value.npcCap).map { it.third },
                     azimuthDeg = cam.first, pitch = cam.second, zoom = cam.third,
                     hour = hourState.value, tSec = t,
@@ -252,7 +244,17 @@ fun Village3DScene(
             val up = upPos
             // 单调时钟同源比较: 之前 uptimeMillis 与 currentTimeMillis 混用,
             // 差值恒为万亿级, 短点永远被当成超时, NPC 点不中。
+            // HUD 排除区兜底(与 IsoScene 同口径): 右侧竖排/技能弧空隙/顶部栏
+            // 的短点不许穿透成点地寻路。真机 Filament 路径此前漏了这道,
+            // TouchPartitionQaTest 第3步(点右侧小条区)因此触发寻路而红。
+            val cw = size.width.toFloat(); val ch = size.height.toFloat()
+            val downInHudZone = TouchZones.inHudExclusionZone(
+                down.position.x, down.position.y, cw, ch, density)
+            val upInHudZone = up != null && (TouchZones.inHudExclusionZone(
+                up.x, up.y, cw, ch, density) ||
+                (up.x > cw - 430f * density && up.y < 340f * density))
             if (!hudTouched && !dragging && up != null &&
+                !downInHudZone && !upInHudZone &&
                 TapTiming.isShortTap(downUptime, android.os.SystemClock.uptimeMillis())) {
                 // 射线投地面: 相机与控制器同口径
                 val (azDeg, pitch, zoom) = camState.value
