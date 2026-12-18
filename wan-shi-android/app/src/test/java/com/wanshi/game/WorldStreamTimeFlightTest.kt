@@ -75,13 +75,13 @@ class WorldStreamTimeFlightTest {
     @Test fun deltaDecodeRejectsUnknownVersionsAndCorruptionWithoutLosingLoadedState() {
         val store = WorldStream.DeltaStore()
         store.record("7:0,0", "house_12", "state=standing")
-        assertEquals(WorldStream.DeltaStore.DecodeResult.INVALID, store.decode("wsd2\\nabc"))
+        assertEquals(WorldStream.DeltaStore.DecodeResult.INVALID, store.decode("wsd2\nabc"))
         assertEquals("state=standing", store.changes("7:0,0")["house_12"])
 
-        val malformed = "wsd1\\nnot-base64!\\tYmFk\\tY2hhbmdl"
+        val malformed = "wsd1\nnot-base64!\tYmFk\tY2hhbmdl"
         assertEquals(WorldStream.DeltaStore.DecodeResult.INVALID, store.decode(malformed))
         assertEquals("state=standing", store.changes("7:0,0")["house_12"])
-        assertEquals(WorldStream.DeltaStore.DecodeResult.INVALID, store.decode("wsd1\\nonly-two-fields"))
+        assertEquals(WorldStream.DeltaStore.DecodeResult.INVALID, store.decode("wsd1\nonly-two-fields"))
         assertEquals("state=standing", store.changes("7:0,0")["house_12"])
     }
 
