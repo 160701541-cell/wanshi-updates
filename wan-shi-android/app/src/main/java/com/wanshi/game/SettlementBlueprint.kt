@@ -106,6 +106,8 @@ object SettlementBlueprint {
     }
 
     data class Blueprint(
+        val schema: String = SettlementPlanV1Schema.NAME,
+        val version: Int = SettlementPlanV1Schema.VERSION,
         val seed: Int,
         val terrain: String,
         val households: Int,
@@ -310,7 +312,15 @@ object SettlementBlueprint {
                 path = no.points("path", p)
             )
         }
+        val schema = (o["schema"] as? String) ?: SettlementPlanV1Schema.NAME
+        require(schema == SettlementPlanV1Schema.NAME) {
+            "SettlementPlan schema 不符: $schema（只支持 ${SettlementPlanV1Schema.NAME}）" }
+        val version = (o["version"] as? Double)?.toInt() ?: SettlementPlanV1Schema.VERSION
+        require(version == SettlementPlanV1Schema.VERSION) {
+            "SettlementPlan version=$version 不支持（只支持 V${SettlementPlanV1Schema.VERSION}）" }
         return Blueprint(
+            schema = schema,
+            version = version,
             seed = o.int("seed", "$"),
             terrain = o.string("terrain", "$"),
             households = o.int("households", "$"),
@@ -372,31 +382,126 @@ object SettlementBlueprint {
             if (v.kind !in setOf("tree", "bamboo", "shrub")) errors += "植被[$i] 未知类型 ${v.kind}"
             if (v.heightM <= 0.0) errors += "植被[$i] 高度 <=0"
         }
-        // 临街性：每户入口必须能垂直投影到某条道路段上（不是只靠端点外推），
-        // 且退线不超过 45m；settlement.py 当前 15 户起会把住户排到主街 ±90m 之外。
-        bp.plots.forEachIndexed { i, p ->
-            var best: Double? = null
-            for (rd in bp.roads) {
-                for (k in 0 until rd.points.size - 1) {
-                    val a = rd.points[k]; val bpt = rd.points[k + 1]
-                    val dx = bpt.xM - a.xM; val dy = bpt.yM - a.yM
-                    val len2 = dx * dx + dy * dy
-                    if (len2 <= EPS) continue
-                    val t = ((p.entranceXM - a.xM) * dx + (p.entranceYM - a.yM) * dy) / len2
-                    if (t < -EPS || t > 1.0 + EPS) continue
-                    val tc = t.coerceIn(0.0, 1.0)
-                    val footX = a.xM + tc * dx; val footY = a.yM + tc * dy
-                    val d = kotlin.math.hypot(p.entranceXM - footX, p.entranceYM - footY)
-                    if (best == null || d < best!!) best = d
-                }
+        errors += validateRoads(bp)
+        return errors
+    }
+
+    /**
+     * 道路校验（与 settlement.py check 同口径）：路网连通（线段相交图单连通分量）、
+     * 每户入口投影落在道路段内且退线 ≤45m、入户路不穿他人建筑、建筑不压路
+     * （占地盒按道路半宽膨胀后与道路段相交即压路）。
+     * [checkEntrancePath]/[checkBuildingOnRoad] 可关：SettlementGen.L1 的支巷与
+     * 归一化示意深度未建模为几何时只校连通+临街，关哪项必须在调用处写明原因。
+     */
+    fun validateRoads(
+        bp: Blueprint,
+        checkEntrancePath: Boolean = true,
+        checkBuildingOnRoad: Boolean = true
+    ): List<String> {
+        val errors = mutableListOf<String>()
+        if (bp.roads.isEmpty()) return listOf("无道路")
+        val roadIds = HashSet<String>()
+        bp.roads.forEach { r -> if (!roadIds.add(r.id)) errors += "道路 id 重复 ${r.id}" }
+        // 路网连通：union-find，道路线段相交/相触即连通
+        val parent = IntArray(bp.roads.size) { it }
+        fun find(a: Int): Int { var x = a; while (parent[x] != x) { parent[x] = parent[parent[x]]; x = parent[x] }; return x }
+        for (i in bp.roads.indices) for (j in i + 1 until bp.roads.size) {
+            val hit = segmentsOf(bp.roads[i]).any { (a, b) ->
+                segmentsOf(bp.roads[j]).any { (c, d) -> segIntersect(a, b, c, d) } }
+            if (hit) parent[find(i)] = find(j)
+        }
+        val root0 = find(0)
+        val stray = bp.roads.indices.filter { find(it) != root0 }.map { bp.roads[it].id }
+        if (stray.isNotEmpty()) errors += "路网不连通: ${stray.joinToString(",")} 未接主路网"
+        val segs = bp.roads.flatMap { r -> segmentsOf(r).map { Triple(r.id, it, r.widthM) } }
+        bp.plots.forEach { p ->
+            var best: Double? = null; var foot: Point? = null
+            for ((_, seg, _) in segs) {
+                val (a, b) = seg
+                val dx = b.xM - a.xM; val dy = b.yM - a.yM; val len2 = dx * dx + dy * dy
+                if (len2 <= EPS) continue
+                val t = ((p.entranceXM - a.xM) * dx + (p.entranceYM - a.yM) * dy) / len2
+                if (t < -EPS || t > 1.0 + EPS) continue
+                val fx = a.xM + t.coerceIn(0.0, 1.0) * dx; val fy = a.yM + t.coerceIn(0.0, 1.0) * dy
+                val d = kotlin.math.hypot(p.entranceXM - fx, p.entranceYM - fy)
+                if (best == null || d < best!!) { best = d; foot = Point(fx, fy) }
             }
             if (best == null) {
                 errors += "${p.id} 未临街：入口(${"%.1f".format(p.entranceXM)}, ${"%.1f".format(p.entranceYM)})在道路段两端之外"
             } else if (best!! > 45.0 + EPS) {
                 errors += "${p.id} 未临街：入口距最近道路段 ${"%.1f".format(best!!)}m 超过 45m 退线上限"
+            } else if (checkEntrancePath && foot != null) {
+                bp.plots.filter { it !== p }.forEach { c ->
+                    if (segBox(Point(p.entranceXM, p.entranceYM), foot!!, c.xM, c.yM,
+                            c.building.frontWidthM / 2, c.building.depthM / 2))
+                        errors += "${p.id} 入户路穿${c.id}"
+                }
+            }
+            if (checkBuildingOnRoad) {
+                for ((rid, seg, w) in segs) {
+                    // 线段到占地盒的真实距离 < 半宽才算压路（斜街时膨胀盒会误报）
+                    if (segBoxDist(seg.first, seg.second, p.xM, p.yM,
+                            p.building.frontWidthM / 2, p.building.depthM / 2) < w / 2 - 1e-9) {
+                        errors += "${p.id} 建筑压路$rid"; break
+                    }
+                }
             }
         }
         return errors
+    }
+
+    private fun segmentsOf(r: Road): List<Pair<Point, Point>> =
+        (0 until r.points.size - 1).map { r.points[it] to r.points[it + 1] }
+
+    private fun segIntersect(a: Point, b: Point, c: Point, d: Point): Boolean {
+        fun cr(o: Point, p: Point, q: Point) = (p.xM - o.xM) * (q.yM - o.yM) - (p.yM - o.yM) * (q.xM - o.xM)
+        val d1 = cr(c, d, a); val d2 = cr(c, d, b); val d3 = cr(a, b, c); val d4 = cr(a, b, d)
+        if ((d1 > 0) != (d2 > 0) && (d3 > 0) != (d4 > 0)) return true
+        fun on(p: Point, q: Point, r: Point) =
+            q.xM in min(p.xM, r.xM) - 1e-9..max(p.xM, r.xM) + 1e-9 &&
+            q.yM in min(p.yM, r.yM) - 1e-9..max(p.yM, r.yM) + 1e-9
+        return (kotlin.math.abs(d1) < 1e-9 && on(c, a, d)) || (kotlin.math.abs(d2) < 1e-9 && on(c, b, d)) ||
+               (kotlin.math.abs(d3) < 1e-9 && on(a, c, b)) || (kotlin.math.abs(d4) < 1e-9 && on(a, d, b))
+    }
+
+    /** 线段到 AABB 的最短距离（相交为 0）。 */
+    private fun segBoxDist(a: Point, b: Point, cx: Double, cy: Double, hw: Double, hd: Double): Double {
+        if (segBox(a, b, cx, cy, hw, hd)) return 0.0
+        val corners = listOf(
+            Point(cx - hw, cy - hd), Point(cx + hw, cy - hd),
+            Point(cx + hw, cy + hd), Point(cx - hw, cy + hd))
+        var best = Double.MAX_VALUE
+        for (k in 0..3) best = min(best, segSegDist(a, b, corners[k], corners[(k + 1) % 4]))
+        return best
+    }
+
+    private fun segSegDist(a: Point, b: Point, c: Point, d: Point): Double {
+        if (segIntersect(a, b, c, d)) return 0.0
+        return min(min(pointSegDist(a, c, d), pointSegDist(b, c, d)),
+                   min(pointSegDist(c, a, b), pointSegDist(d, a, b)))
+    }
+
+    private fun pointSegDist(p: Point, a: Point, b: Point): Double {
+        val dx = b.xM - a.xM; val dy = b.yM - a.yM; val len2 = dx * dx + dy * dy
+        val t = if (len2 <= EPS) 0.0 else
+            (((p.xM - a.xM) * dx + (p.yM - a.yM) * dy) / len2).coerceIn(0.0, 1.0)
+        return kotlin.math.hypot(p.xM - (a.xM + t * dx), p.yM - (a.yM + t * dy))
+    }
+
+    /** 线段与 AABB 相交（Liang-Barsky）。 */
+    private fun segBox(a: Point, b: Point, cx: Double, cy: Double, hw: Double, hd: Double): Boolean {
+        val dx = b.xM - a.xM; val dy = b.yM - a.yM; var t0 = 0.0; var t1 = 1.0
+        val pq = listOf(-dx to a.xM - (cx - hw), dx to (cx + hw) - a.xM,
+                        -dy to a.yM - (cy - hd), dy to (cy + hd) - a.yM)
+        for ((pp, qq) in pq) {
+            if (kotlin.math.abs(pp) < 1e-12) { if (qq < 0) return false }
+            else {
+                val t = qq / pp
+                if (pp < 0) t0 = max(t0, t) else t1 = min(t1, t)
+                if (t0 > t1) return false
+            }
+        }
+        return true
     }
 
     // ------------------------------------------------------ world placement

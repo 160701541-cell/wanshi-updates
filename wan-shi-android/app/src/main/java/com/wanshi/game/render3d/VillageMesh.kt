@@ -1,5 +1,7 @@
 package com.wanshi.game.render3d
 
+import com.wanshi.game.SettlementBlueprint
+import com.wanshi.game.SettlementPlanV1
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -964,6 +966,156 @@ object VillageMesh {
         return VillageParts(glb, buildings,
             Layout(houses, stalls, trees, totalTris, totalBytes,
                 shopfronts = shopfronts, densityProps = densityProps))
+    }
+
+    /** 兼容旧调用: 图纸版只回基础层 GLB + 布局统计。 */
+    fun buildVillage(plan: SettlementPlanV1, winter: Boolean): Pair<ByteArray, Layout> {
+        val parts = buildVillageParts(plan, winter)
+        return parts.base to parts.layout
+    }
+
+    /**
+     * SettlementPlanV1 图纸消费（生产方式整改 P4）：建筑/道路/公共/生产/水系/
+     * 植被全部按图纸米制坐标落位（x 东、z=-y 南），不再硬编码户位。
+     * 入口先全量校验（临街/路网连通/入户路/建筑压路/比例/收入带），
+     * 带病图纸直接抛错，禁止把生成器缺陷画进世界。真实米制 1m=1m 不硬缩；
+     * 超出 150x126 归一化世界时由 alignmentReport 报告，几何仍按真实尺度。
+     */
+    fun buildVillageParts(plan: SettlementPlanV1, winter: Boolean): VillageParts {
+        val errors = SettlementBlueprint.validate(plan)
+        require(errors.isEmpty()) {
+            "SettlementPlanV1 图纸校验失败(${errors.size}项): ${errors.take(8).joinToString("; ")}"
+        }
+        val seed = plan.seed
+        val layout = SettlementBlueprint.layout(plan) // identity 真实米制
+        val m = Mesh()
+        val buildings = ArrayList<BuildingPart>()
+        fun addBuilding(cx: Float, cz: Float, halfW: Float, halfD: Float, heightM: Float,
+                        build: (Mesh) -> Unit) {
+            val bm = Mesh(); build(bm)
+            buildings.add(BuildingPart(buildings.size, cx, cz, halfW, halfD, heightM,
+                toGlb(bm), toGlb(bm, alpha = 0.32f), bm.triangles))
+        }
+        val ground = if (winter) mix(GRASS, SNOW, 0.78f) else GRASS
+        val roadCol = if (winter) mix(ROAD, SNOW, 0.35f) else ROAD
+        val yardCol = if (winter) mix(ROAD, SNOW, 0.55f) else mix(ROAD, GRASS, 0.35f)
+        // 大地 + 远山（与种子版同基底，图纸只定聚落布局）
+        m.plane(0f, -0.08f, 0f, 560f, 460f, shade(ground, 1.02f))
+        fun ridgeHeights(base: Float, amp: Float, k0: Int): FloatArray =
+            FloatArray(25) { i ->
+                val edge = kotlin.math.min(i, 24 - i) / 6f
+                (base + amp * (0.35f + hash(seed, k0 + i) * 0.65f)) *
+                    (0.25f + 0.75f * edge.coerceAtMost(1f))
+            }
+        val nearMtn = mix(c(0x4E6A5E), SNOW, if (winter) 0.32f else 0.1f)
+        val farMtn = mix(c(0x7E94A4), SNOW, if (winter) 0.42f else 0.2f)
+        m.ridge(0f, -205f, 560f, 90f, ridgeHeights(26f, 30f, 100), farMtn)
+        m.ridge(-40f, -168f, 520f, 70f, ridgeHeights(18f, 24f, 200), nearMtn)
+        m.ridge(30f, 198f, 540f, 80f, ridgeHeights(20f, 24f, 300), farMtn)
+        m.ridge(-235f, 0f, 460f, 75f, ridgeHeights(18f, 22f, 400), nearMtn, yaw = 1.5708f)
+        m.ridge(235f, -20f, 460f, 75f, ridgeHeights(18f, 22f, 500), farMtn, yaw = 1.5708f)
+        // 道路：按图纸折线逐段落面（段长/朝向由图纸点位算，不硬编码街位）
+        for (road in layout.roads) {
+            for (k in 0 until road.pointsXZ.size - 1) {
+                val (ax, az) = road.pointsXZ[k]; val (bx, bz) = road.pointsXZ[k + 1]
+                val dx = (bx - ax).toFloat(); val dz = (bz - az).toFloat()
+                val len = sqrt(dx * dx + dz * dz)
+                if (len < 0.01f) continue
+                val yaw = kotlin.math.atan2(dz, dx)
+                m.plane(((ax + bx) / 2).toFloat(), 0.02f, ((az + bz) / 2).toFloat(),
+                    len + road.widthM.toFloat() * 0.5f, road.widthM.toFloat(), roadCol, yaw = -yaw)
+            }
+        }
+        // 河流：图纸 river_y/width（z=-river_y，村南）
+        val riverZ = layout.water.riverZ.toFloat(); val riverW = layout.water.widthM.toFloat()
+        m.plane(0f, 0.0f, riverZ, 340f, riverW, if (winter) mix(RIVER, SNOW, 0.55f) else RIVER)
+        m.plane(0f, 0.04f, riverZ - riverW / 2 - 0.6f, 340f, 1.2f, STONE)
+        m.plane(0f, 0.04f, riverZ + riverW / 2 + 0.6f, 340f, 1.2f, STONE)
+        // 生产设施：田地/作坊地块按图纸落面
+        for ((i, f) in layout.productionFacilities.withIndex()) {
+            val fc = if (winter) mix(FIELD_B, SNOW, 0.7f)
+                     else if (i % 2 == 0) FIELD_A else FIELD_B
+            m.plane(f.worldX.toFloat(), 0.03f, f.worldZ.toFloat(),
+                f.widthM.toFloat(), f.depthM.toFloat(), fc)
+        }
+        // 公共设施：祠堂独立建筑部件（遮挡半透明），广场/集市落面+摊位，井/牌坊/桥实体
+        var houses = 0; var stalls = 0
+        for (pub in layout.publicBuildings) {
+            val cx = pub.worldX.toFloat(); val cz = pub.worldZ.toFloat()
+            when (pub.kind) {
+                "ancestral_hall" -> {
+                    m.plane(cx, 0.06f, cz + 14f, 40f, 18f, shade(STONE, 1.05f))
+                    addBuilding(cx, cz, pub.halfWidthM.toFloat(), pub.halfDepthM.toFloat(),
+                        pub.heightM.toFloat()) { house(it, cx, cz, 0f, 3, seed + 999, winter) }
+                    houses++
+                }
+                "plaza" -> m.plane(cx, 0.05f, cz, pub.halfWidthM.toFloat() * 2,
+                    pub.halfDepthM.toFloat() * 2, shade(STONE, 1.03f))
+                "market" -> {
+                    m.plane(cx, 0.045f, cz, pub.halfWidthM.toFloat() * 2,
+                        pub.halfDepthM.toFloat() * 2, yardCol)
+                    val n = maxOf(2, (pub.halfWidthM / 5).toInt())
+                    for (i in 0 until n) {
+                        val sx = cx - pub.halfWidthM.toFloat() + 5f + i * 10f
+                        stall(m, sx, cz - 3f, 0f, seed + 500 + i, winter); stalls++
+                        stall(m, sx + 4f, cz + 4f, 3.14159f, seed + 600 + i, winter); stalls++
+                    }
+                }
+                "well" -> {
+                    m.plane(cx, 0.04f, cz, 9f, 8f, shade(STONE, 1.03f))
+                    m.cylinder(cx, 0f, cz, 0.9f, 1.0f, 0.95f, STONE, 10)
+                    m.cylinder(cx, 0.8f, cz, 0.72f, 0.72f, 0.12f, DARK, 10)
+                }
+                "paifang" -> {
+                    m.box(cx - 5f, 2.6f, cz, 0.5f, 5.2f, 0.5f, VERMILION)
+                    m.box(cx + 5f, 2.6f, cz, 0.5f, 5.2f, 0.5f, VERMILION)
+                    m.box(cx, 5.1f, cz, 12.5f, 0.5f, 0.6f, DARKWOOD)
+                    m.roof(cx, 5.45f, cz, 13.5f, 1.9f, 0.85f,
+                        if (winter) mix(TILE, SNOW, 0.45f) else TILE, 0f, PLASTER)
+                }
+                "bridge" -> for (i in 0 until 9) {
+                    val t = i / 8f; val bz = cz - 8f + t * 16f
+                    val by = 0.35f + sin(t * 3.14159f) * 1.5f
+                    m.box(cx, by, bz, 6.4f, 0.32f, 2.2f, STONE)
+                    m.box(cx - 3.0f, by + 0.5f, bz, 0.24f, 0.75f, 2.1f, shade(STONE, 0.92f))
+                    m.box(cx + 3.0f, by + 0.5f, bz, 0.24f, 0.75f, 2.1f, shade(STONE, 0.92f))
+                }
+                else -> addBuilding(cx, cz, pub.halfWidthM.toFloat(), pub.halfDepthM.toFloat(),
+                    pub.heightM.toFloat()) { house(it, cx, cz, 0f, 2, seed + 700 + houses, winter) }
+                    .also { houses++ }
+            }
+        }
+        // 住宅：逐户按图纸坐标/家境/朝向落位，院落面+入户石板路连入口
+        for ((i, p) in plan.plots.withIndex()) {
+            val place = layout.houses[i]
+            val cx = place.worldX.toFloat(); val cz = place.worldZ.toFloat()
+            m.plane(cx, 0.035f, cz, p.building.frontWidthM.toFloat() + 6f,
+                p.building.depthM.toFloat() + 6f, yardCol)
+            addBuilding(cx, cz, place.halfWidthM.toFloat(), place.halfDepthM.toFloat(),
+                place.heightM.toFloat()) {
+                house(it, cx, cz, place.yawRad.toFloat(), place.wealthCode, seed + i * 17, winter)
+            }
+            houses++
+            val ex = p.entranceXM.toFloat(); val ez = (-p.entranceYM).toFloat()
+            val dx = ex - cx; val dz = ez - cz; val len = sqrt(dx * dx + dz * dz)
+            if (len > 0.5f) m.plane((cx + ex) / 2, 0.04f, (cz + ez) / 2, len, 2.4f,
+                roadCol, yaw = -kotlin.math.atan2(dz, dx))
+        }
+        // 植被：按图纸种类/高度落树/竹/灌木
+        var trees = 0
+        for ((i, v) in layout.vegetation.withIndex()) {
+            val vx = v.worldX.toFloat(); val vz = v.worldZ.toFloat()
+            when (v.kind) {
+                "shrub" -> bush(m, vx, vz, seed + 1100 + i, 1.0f, winter)
+                "bamboo" -> { tree(m, vx, vz, seed + 800 + i, winter, 0.8f); trees++ }
+                else -> { tree(m, vx, vz, seed + 800 + i, winter,
+                    (v.heightM / 6.0).toFloat().coerceIn(0.7f, 1.6f)); trees++ }
+            }
+        }
+        val glb = toGlb(m)
+        val totalTris = m.triangles + buildings.sumOf { it.triangles }
+        val totalBytes = glb.size + buildings.sumOf { it.opaque.size }
+        return VillageParts(glb, buildings, Layout(houses, stalls, trees, totalTris, totalBytes))
     }
 
     /** 人物 GLB: 袍身/头/发/臂/腿/腰带/帽, 身高约1.7m*heightScale。 */

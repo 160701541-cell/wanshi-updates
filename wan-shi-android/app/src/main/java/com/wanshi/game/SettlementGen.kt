@@ -53,7 +53,12 @@ object SettlementGen {
     plots+=Plot(x,y,w,d,kind,wealth,x,roadY,r.nextInt(100000)); placed=true
    }
   }
-  val v=validate(plots,riverY,roadY)
+  val v=validate(plots,riverY,roadY).toMutableList()
+  // 生成器入口道路校验（SettlementPlanV1 同口径）：归一化深度为示意值，
+  // 关建筑压路项；路网连通/临街/入户路必须过，违规进 violations 不静默。
+  val plan=SettlementPlanAdapter.fromSettlement(
+   Settlement(seed,tier,pop,hh,land,plots,riverY,roadY,emptyList()))
+  v+=SettlementBlueprint.validateRoads(plan,checkBuildingOnRoad=false).map{"道路:$it"}
   return Settlement(seed,tier,pop,hh,land,plots,riverY,roadY,v)
  }
  fun validate(plots:List<Plot>,riverY:Float,roadY:Float):List<String>{
@@ -167,7 +172,11 @@ object SettlementGen {
     remaining-=size
     val a=r.nextDouble()*2*PI; val dist=400.0+r.nextDouble()*1100.0
     herds+=Herd(cos(a)*dist,sin(a)*dist,size) }
-   val v=validate(homes,pub,herds,angleDeg)
+   val v=validate(homes,pub,herds,angleDeg).toMutableList()
+   // 生成器入口道路校验（SettlementPlanV1 同口径）：L1 支巷未建模为几何，
+   // 关入户路穿越项；路网连通/临街/建筑压路必须过。
+   val plan=SettlementPlanAdapter.fromL1(Village(seed,angleDeg,homes,pub,herds,emptyList()))
+   v+=SettlementBlueprint.validateRoads(plan,checkEntrancePath=false).map{"道路:$it"}
    return Village(seed,angleDeg,homes,pub,herds,v)
   }
   fun validate(homes:List<Home>,pub:List<Home>,herds:List<Herd>,angleDeg:Double):List<String>{
