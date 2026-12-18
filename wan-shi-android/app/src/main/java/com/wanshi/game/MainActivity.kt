@@ -1313,7 +1313,7 @@ private fun WanshiApp() {
                                         (change.position.y - origin.y) / radiusPx)
                                     val v = StickInput.radialDeadzone(raw)
                                     joyDx = v.x; joyDy = v.y
-                                    if (v.first != 0f || v.second != 0f) {
+                                    if (v.x != 0f || v.y != 0f) {
                                         playerPerf = null; pathRoute = null // 摇杆打断自动寻路
                                     }
                                 }

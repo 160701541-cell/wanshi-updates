@@ -13,7 +13,7 @@ data class LightSource(val id: Int, val x: Float, val y: Float, val z: Float,
     val kind: Kind, val houseId: Int = -1) {
     enum class Kind(val r: Float, val g: Float, val b: Float,
         val candela: Float, val falloff: Float, val emissive: Float, val flicker: Float) {
-        LANTERN(1f, .706f, .361f, 7200f, 20f, 2.2f, .06f) // cd口径与GI lanternCd对齐(旧18cd在56000lux太阳下不可见),   // #FFB45C ~2700K
+        LANTERN(1f, .706f, .361f, 7200f, 20f, 2.2f, .06f), // cd口径与GI lanternCd对齐(旧18cd在56000lux太阳下不可见) #FFB45C ~2700K
         WINDOW (1f, .788f, .475f, 4000f, 14f, 1.6f, 0f),     // #FFC978，整屋一盏
         HEARTH (1f, .478f, .2f,   8800f, 22f, 2.8f, .12f)     // #FF7A33
     }
