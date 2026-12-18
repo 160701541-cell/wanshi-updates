@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -86,11 +87,31 @@ class TouchPartitionQaTest {
             composeRule.onAllNodesWithText("那里走不通", substring = true)
                 .fetchSemanticsNodes().isNotEmpty()
 
+    /**
+     * 手势注入重试: Robolectric 下 performTouchInput 内部偶发无消息
+     * AssertionError(2026-12-18 CI 0f9f792 两 workflow 分别倒在第4步拖动
+     * 与第5步双指, 825测1红, 抛错行均为 performTouchInput 调用行而非断言行)。
+     * 重试后仍由后续 assertFalse/assertTrue 判定是否穿透, 不掩盖真穿透。
+     */
+    private fun gesture(block: TouchInjectionScope.() -> Unit) {
+        var last: AssertionError? = null
+        repeat(3) {
+            try {
+                composeRule.onRoot().performTouchInput(block)
+                return
+            } catch (e: AssertionError) {
+                last = e
+                settle()
+            }
+        }
+        throw last ?: AssertionError("gesture injection failed")
+    }
+
     /** 真实坐标点按(dp 坐标, xhdpi density=2)。 */
     private fun tapDp(xDp: Float, yDp: Float) {
         // down/up 之间推进事件时间: mainClock 暂停时同帧 down+up 在
         // Robolectric 下偶发 AssertionError (46ce9b5 CI 本行 91 红, flaky)。
-        composeRule.onRoot().performTouchInput {
+        gesture {
             down(Offset(xDp * 2f, yDp * 2f))
             advanceEventTime(60)
             up()
@@ -119,7 +140,7 @@ class TouchPartitionQaTest {
             // 4. 拖动地面平移相机后松手: 不误触发点地
             // 手动 down/move/up 代替 swipe(duration): mainClock 暂停时
             // swipe 的时序注入在 Robolectric 下抛 AssertionError(115行, flaky)。
-            composeRule.onRoot().performTouchInput {
+            gesture {
                 down(Offset(0.40f * width, 0.50f * height))
                 advanceEventTime(50)
                 moveTo(Offset(0.51f * width, 0.50f * height))
@@ -132,7 +153,7 @@ class TouchPartitionQaTest {
             assertFalse("拖动松手误触发点地", routeTriggered())
 
             // 5. 双指先后落下再抬起: 不点地
-            composeRule.onRoot().performTouchInput {
+            gesture {
                 down(0, Offset(0.52f * width, 0.50f * height))
                 advanceEventTime(50)
                 down(1, Offset(0.68f * width, 0.50f * height))
@@ -145,7 +166,7 @@ class TouchPartitionQaTest {
             assertFalse("双指松手误触发点地", routeTriggered())
 
             // 6. 拖摇杆走动: 不点地, 且手势不卡死(后续点地仍可用, 见第 8 步)
-            composeRule.onRoot().performTouchInput {
+            gesture {
                 down(Offset(46f * 2f, (412f - 50f) * 2f))
                 advanceEventTime(50)
                 moveTo(Offset(66f * 2f, (412f - 50f) * 2f))

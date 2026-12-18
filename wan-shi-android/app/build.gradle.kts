@@ -168,6 +168,14 @@ android {
                 // 即 classMethod IOException 整类挂 (2026-12-18 实证 2 类)。
                 it.dependsOn(copyRobolectricDeps)
                 it.systemProperty("robolectric.offline", "true")
+                // 失败打印完整堆栈: 无消息 AssertionError 只剩一行帧时无法定位
+                // (2026-12-18 TouchPartitionQaTest flaky 实证)。
+                it.testLogging {
+                    exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+                    showExceptions = true
+                    showCauses = true
+                    showStackTraces = true
+                }
                 it.systemProperty(
                     "robolectric.dependency.dir",
                     layout.buildDirectory.dir("robolectric-deps").get().asFile.absolutePath
