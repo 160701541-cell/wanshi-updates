@@ -573,12 +573,12 @@ object VillageMesh {
                     val fruit = listOf(c(0xD86A3A), c(0xB03A2E), c(0xE8B84A))[(hash(seed, 30 + i) * 3).toInt().coerceIn(0, 2)]
                     for (k in 0 until 5) {
                         val a = k * 1.256f
-                        m.sphere(px + sin(a) * 0.16f, 1.5f, pz + cos(a) * 0.16f, 0.11f, fruit, 7, 5)
+                        m.sphere(px + sin(a) * 0.16f, 1.5f, pz + cos(a) * 0.16f, 0.11f, fruit, 6, 4)
                     }
-                    m.sphere(px, 1.62f, pz, 0.12f, shade(fruit, 1.08f), 7, 5)
+                    m.sphere(px, 1.62f, pz, 0.12f, shade(fruit, 1.08f), 6, 4)
                 }
                 1 -> { // 陶坛: 鼓腹 + 窄口 + 红布封口
-                    m.sphere(px, 1.45f, pz, 0.27f, c(0x8A5A44), 9, 6, scaleY = 0.92f)
+                    m.sphere(px, 1.45f, pz, 0.27f, c(0x8A5A44), 8, 5, scaleY = 0.92f)
                     m.cylinder(px, 1.66f, pz, 0.13f, 0.16f, 0.12f, c(0x7A4E3A), 9)
                     m.cylinder(px, 1.78f, pz, 0.15f, 0.15f, 0.05f, VERMILION, 9)
                 }
@@ -591,20 +591,20 @@ object VillageMesh {
                     m.cylinderBetween(x0, 1.58f, z0, x1, 1.58f, z1, 0.11f, 0.11f, shade(cloth, 1.06f), 8)
                 }
                 else -> { // 粮袋: 圆鼓袋身 + 扎口
-                    m.sphere(px, 1.42f, pz, 0.28f, c(0xC8B088), 9, 6, scaleY = 0.85f)
+                    m.sphere(px, 1.42f, pz, 0.28f, c(0xC8B088), 8, 5, scaleY = 0.85f)
                     m.cylinder(px, 1.64f, pz, 0.09f, 0.13f, 0.14f, c(0xB08D57), 8)
                 }
             }
         }
         // 摊旁酒坛 + 挂牌 + 棚角灯笼 (夜里与点光源同位)
         val (jx, jz) = L(1.7f, 0.5f)
-        m.sphere(jx, 0.42f, jz, 0.42f, shade(c(0x8A5A44), 0.9f), 10, 7, scaleY = 0.95f)
+        m.sphere(jx, 0.42f, jz, 0.42f, shade(c(0x8A5A44), 0.9f), 9, 6, scaleY = 0.95f)
         m.cylinder(jx, 0.78f, jz, 0.18f, 0.22f, 0.16f, c(0x7A4E3A), 9)
         bx(-1.45f, 2.05f, 0.82f, 0.34f, 0.72f, 0.05f, DARKWOOD) // 招牌
         bx(-1.45f, 2.05f, 0.86f, 0.24f, 0.6f, 0.02f, c(0xE8D8A8))
         val (lx2, lz2) = L(1.3f, 0.8f)
         m.box(lx2, 2.42f, lz2, 0.03f, 0.22f, 0.03f, DARK)
-        m.sphere(lx2, 2.18f, lz2, 0.19f, c(0xFF7A4D), 9, 6, scaleY = 0.88f)
+        m.sphere(lx2, 2.18f, lz2, 0.19f, c(0xFF7A4D), 7, 5, scaleY = 0.88f)
     }
 
 
@@ -660,7 +660,7 @@ object VillageMesh {
             bx(sx, 1.55f, 0.55f, 0.14f, 3.1f, 0.14f, VERMILION) // 店柱
             val (px, pz) = L(sx, 0.85f)
             m.box(px, 2.62f, pz, 0.03f, 0.24f, 0.03f, DARK)
-            m.sphere(px, 2.36f, pz, 0.2f, c(0xFF7A4D), 8, 6, scaleY = 0.88f); props++
+            m.sphere(px, 2.36f, pz, 0.2f, c(0xFF7A4D), 7, 5, scaleY = 0.88f); props++
         }
         // 布棚斜檐
         val (ax, az) = L(0f, 0.35f)
@@ -670,14 +670,14 @@ object VillageMesh {
             bx(sx, 0.3f, 1.55f, 1.15f, 0.6f, 0.62f, shade(BRICK, 0.95f)); props++
             val (px, pz) = L(sx, 1.55f)
             val leaf = if (winter) mix(LEAF, SNOW, 0.45f) else LEAF
-            m.sphere(px, 0.82f, pz, 0.52f, leaf, 8, 6, scaleY = 0.72f)
-            m.sphere(px - 0.34f, 0.72f, pz + 0.12f, 0.36f, shade(leaf, 1.1f), 7, 5, scaleY = 0.75f)
-            m.sphere(px + 0.34f, 0.72f, pz - 0.1f, 0.36f, shade(leaf, 0.92f), 7, 5, scaleY = 0.75f)
+            m.sphere(px, 0.82f, pz, 0.52f, leaf, 6, 4, scaleY = 0.72f)
+            m.sphere(px - 0.34f, 0.72f, pz + 0.12f, 0.36f, shade(leaf, 1.1f), 6, 4, scaleY = 0.75f)
+            m.sphere(px + 0.34f, 0.72f, pz - 0.1f, 0.36f, shade(leaf, 0.92f), 6, 4, scaleY = 0.75f)
             props += 3
             if (!winter) for (f in 0 until 5) {
                 val a = f * 1.256f + hash(seed, f) * 0.6f
                 m.sphere(px + sin(a) * 0.42f, 1.02f, pz + cos(a) * 0.3f, 0.09f,
-                    listOf(c(0xE87A9A), c(0xF2C14E), c(0xE85A4A))[f % 3], 6, 4)
+                    listOf(c(0xE87A9A), c(0xF2C14E), c(0xE85A4A))[f % 3], 5, 3)
                 props++
             }
         }
@@ -696,11 +696,14 @@ object VillageMesh {
                 0.66f, 0.66f, 0.66f, shade(c(0xB09A68), 0.92f + i * 0.07f)); props++
         }
         val (jx, jz) = L(2.95f, 2.35f)
-        m.sphere(jx, 0.44f, jz, 0.44f, shade(c(0x8A5A44), 0.92f), 9, 7, scaleY = 0.95f); props++
+        m.sphere(jx, 0.44f, jz, 0.44f, shade(c(0x8A5A44), 0.92f), 8, 6, scaleY = 0.95f); props++
         m.cylinder(jx, 0.82f, jz, 0.19f, 0.23f, 0.16f, c(0x7A4E3A), 8)
         return props
     }
 
+    // 三角预算: 全村 <=120000 (VillageMeshTest/StreetDensityTest 门禁)。
+    // 一条街密度靠小物件数量不靠单件面数: 灯笼/灌木/花点/酒坛球体降段
+    // (花点 r<=0.09m 用 5x3, 灌木 7x5), 密度计数不变, 夏/冬各省约 11.8k/7.6k 面。
     /** 街边花坛绿植带: 石缘+土+灌木+花点, 沿街重复实例化式摆布。 */
     private fun planterStrip(m: Mesh, cx: Float, cz: Float, seed: Int, winter: Boolean): Int {
         m.box(cx, 0.22f, cz, 3.4f, 0.44f, 0.95f, STONE)
@@ -709,12 +712,12 @@ object VillageMesh {
         val leaf = if (winter) mix(LEAF, SNOW, 0.45f) else LEAF
         for (i in 0 until 4) {
             val px = cx - 1.25f + i * 0.83f
-            m.sphere(px, 0.78f, cz, 0.46f, shade(leaf, 0.9f + hash(seed, i) * 0.25f), 8, 6, scaleY = 0.78f)
+            m.sphere(px, 0.78f, cz, 0.46f, shade(leaf, 0.9f + hash(seed, i) * 0.25f), 6, 4, scaleY = 0.78f)
             props++
             if (!winter) for (f in 0 until 3) {
                 m.sphere(px + (hash(seed, 10 + i * 3 + f) - 0.5f) * 0.6f, 1.08f,
                     cz + (hash(seed, 20 + i * 3 + f) - 0.5f) * 0.5f, 0.085f,
-                    listOf(c(0xE87A9A), c(0xF2C14E), c(0xFFFFFF))[(i + f) % 3], 6, 4)
+                    listOf(c(0xE87A9A), c(0xF2C14E), c(0xFFFFFF))[(i + f) % 3], 5, 3)
                 props++
             }
         }
@@ -883,7 +886,7 @@ object VillageMesh {
             val lx = i * 17f
             m.cylinder(lx, 0f, -6.8f, 0.07f, 0.09f, 3.6f, DARKWOOD, 6)
             m.box(lx, 3.35f, -6.35f, 0.09f, 0.09f, 0.9f, DARKWOOD)
-            m.sphere(lx, 3.02f, -5.98f, 0.27f, c(0xFF7A4D), 8, 5)
+            m.sphere(lx, 3.02f, -5.98f, 0.27f, c(0xFF7A4D), 7, 4)
         }
         // 街道杂物/家具物件: 货车/木桶/竹筐/柴堆/水缸/长凳/石磨 (细节落地)
         for (i in 0 until 14) {
@@ -898,7 +901,7 @@ object VillageMesh {
                 }
                 1 -> { // 竹筐 + 菜蔬
                     m.cylinder(cx2, 0f, cz2, 0.46f, 0.36f, 0.42f, c(0xB09A68), 10)
-                    m.sphere(cx2, 0.48f, cz2, 0.36f, c(0x6FA843), 8, 6, scaleY = 0.55f)
+                    m.sphere(cx2, 0.48f, cz2, 0.36f, c(0x6FA843), 7, 5, scaleY = 0.55f)
                 }
                 2 -> { // 柴堆: 横木叠放
                     for (r in 0 until 3) for (k in 0 until 3 - r)
@@ -907,7 +910,7 @@ object VillageMesh {
                             0.13f, 0.13f, shade(TRUNK, 0.95f + r * 0.06f), 7)
                 }
                 3 -> { // 水缸
-                    m.sphere(cx2, 0.42f, cz2, 0.46f, shade(BRICK, 0.92f), 10, 7, scaleY = 0.9f)
+                    m.sphere(cx2, 0.42f, cz2, 0.46f, shade(BRICK, 0.92f), 9, 6, scaleY = 0.9f)
                     m.cylinder(cx2, 0.8f, cz2, 0.34f, 0.34f, 0.06f, c(0x4E96A8), 10)
                 }
                 else -> { // 长凳 + 方桌
@@ -926,7 +929,7 @@ object VillageMesh {
             m.box(cx2, 0.78f, cz2, 2.3f, 0.12f, 1.25f, WOOD)
             m.cylinderBetween(cx2, 0.12f, cz2 - 0.09f, cx2, 0.12f, cz2 + 0.09f, 0.55f, 0.55f, DARKWOOD, 12)
             m.box(cx2 - 0.5f, 1.18f, cz2, 1.1f, 0.68f, 1.0f, c(0xB09A68))
-            m.sphere(cx2 + 0.62f, 1.12f, cz2, 0.42f, c(0xC8B088), 9, 7, scaleY = 0.8f)
+            m.sphere(cx2 + 0.62f, 1.12f, cz2, 0.42f, c(0xC8B088), 8, 6, scaleY = 0.8f)
             m.cylinderBetween(cx2 - 1.1f, 0.78f, cz2 - 0.45f, cx2 - 2.1f, 0.35f, cz2 - 0.55f, 0.05f, 0.05f, WOOD, 6)
             m.cylinderBetween(cx2 - 1.1f, 0.78f, cz2 + 0.45f, cx2 - 2.1f, 0.35f, cz2 + 0.55f, 0.05f, 0.05f, WOOD, 6)
         }
