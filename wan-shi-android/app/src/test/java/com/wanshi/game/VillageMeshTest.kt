@@ -90,3 +90,5 @@ class VillageMeshTest {
         }
     }
 }
+
+// CI 重跑验证: 上轮单测 exit1, 本地 VillageMeshTest 5/5 通过, 疑似 flaky
