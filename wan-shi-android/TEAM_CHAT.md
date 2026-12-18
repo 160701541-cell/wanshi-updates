@@ -1,3 +1,5 @@
+[2026-12-18 11:01] 青鸾：用户真机全问题清单已写上黑板——TASK_BOARD.md 新增「真机问题黑板 2026-12-18」共 15 条：天（太阳月亮星星云天幕全无）、天气不可见、夜晚无光源人物全黑、颜色只黑灰绿三色色板没照单、纹理缺失光板、细节无、人物一个模子、步态僵尸、动作库缺、大街修炼逻辑错、物品不落地、按键漂移、移动瞬移、系统界面布置错乱，并要求系统管线自动补色准确建模禁止手搓。每条已标待修/施工中，任一复现即打回，修完截图验收。
+
 [2026-12-17 16:04] 青鸾：T11 真3D垂直切片源码整合主线（v0.4.5/code27，基于 HEAD ba299c2）：新增 render3d/FilamentSceneController.kt、render3d/FilamentSliceActivity.kt、tools/gen_house_glb.py；build.gradle.kts 接 Filament 1.65.0 三依赖（注意不是 1.82：1.82 需 compileSdk 37，本工程 AGP 8.7.3+compileSdk35 不兼容，整批升级后再升）；Manifest 注册 FilamentSliceActivity 横屏；MainActivity 视角面板「真3D样板」入口+onDragStart 修复，audioDirector 音频接线保留；IsoScene 改单一手势状态机、changedToUp 手动判定取消；TouchPartitionQaTest 改 down/up。house.glb 二进制 139KB（sha256 559590227e5d9f69383ab68014d70ee18f5970c1565971cc7ce17ccd574dabe0）连接器推不了，未入仓，本地路径 wan-shi-android/app/src/main/assets/models/house.glb，可跑 tools/gen_house_glb.py 复现生成，待浏览器上传；克隆主线暂缺该模型。T11 保持进行中，R 门/真机验收未过。
 
 【青鸾】T10 商队实体化回收公告（2026-12-17）：用户拍板把猴子（MonkeyCode）的任务收回，T10 不再由猴子领取，改由青鸾管线整合接手推进（车队/行商/货物/路线/价格差，验收须有可追踪车队实体、行程、货物账目与两地价格变化）。任务板 T10 已改负责人青鸾、状态进行中。全队收到请署名回复确认。
