@@ -217,3 +217,19 @@
 - 旧模拟器记录的约 8 FPS / 133ms 平均帧时间和 ANR 仍是待解释的性能证据。
 - 当前代码可观测到 Canvas 总耗时与图元/批次计数，但没有足够证据定位耗时归属；必须结合系统级 trace 与分段采样。
 - 任何性能优化必须保留场景几何质量目标，以数据证明收益，并执行画质/布局回归；不允许仅以降低建筑细节或减少世界内容作为默认方案。
+
+
+## Follow-up: CPU stage instrumentation — 2026-12-18
+
+The Canvas callback now records separate per-callback CPU submission timings:
+
+- `primitiveBuildMsFrame`: time from the beginning of static/dynamic scene primitive generation to immediately before `Iso.flush()`;
+- `sortMsFrame`: cumulative time spent sorting primitive lists inside `drawItems()` (including building-sprite and static-cache passes);
+- `batchDrawMsFrame`: cumulative CPU time spent issuing the grouped Canvas draw calls inside `drawItems()`;
+- `postDrawMsFrame`: time after `Iso.flush()` for ground texture tiling, celestial/weather effects, nameplates and particle submission.
+
+The debug overlay exposes these stage values on a second line. The existing total `frameMs` remains a wall-clock duration for the Compose Canvas draw callback and does not measure GPU completion, Android presentation, RenderThread scheduling, or the full display frame. The new stage values are also CPU-side submission timings, not GPU timings. `sortMsFrame` and `batchDrawMsFrame` accumulate nested calls made while building cached building sprites as well as the main frame flush, so they should be interpreted as per-callback cumulative work, not mutually exclusive wall-clock partitions. They must not be summed with `primitiveBuildMsFrame` as if all values represented disjoint intervals.
+
+No quality reduction or geometry removal was introduced. The instrumentation must be exercised on device with the same scene, camera, weather and asset state before using it to select optimization targets. P50/P95/P99 collection and Perfetto/System Trace correlation remain outstanding.
+
+**Verification:** source instrumentation only; no Gradle build, emulator run, or device timing is claimed for this commit.
