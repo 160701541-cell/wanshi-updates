@@ -1399,8 +1399,11 @@ fun IsoProceduralScene(
     }
     // L1 正式村组装（77户+8公共+960亩田条）：种子由世界+地点派生，同村恒定。
     val l1Seed = remember(state.location, state.name, state.lifeNumber) {
-        (WorldGen.worldSeed(state.name + state.lifeNumber) xor state.location.hashCode())
-            .let { ((it % 100000) + 100000) % 100000 + 1 }
+        val worldSeed = com.wanshi.game.ProceduralWorldData.WorldSeed.fromWorldId(
+            state.name + ":" + state.lifeNumber
+        )
+        val locationSeed = worldSeed.derive("settlement:" + state.location)
+        ((locationSeed % 100000) + 100000) % 100000 + 1
     }
     val l1Plan = remember(l1Seed) {
         com.wanshi.game.ProceduralWorldData.generateL1Village(
