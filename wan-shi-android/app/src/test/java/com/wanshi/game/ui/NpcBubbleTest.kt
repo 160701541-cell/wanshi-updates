@@ -20,7 +20,8 @@ class NpcBubbleTest {
         val cry = NpcBubble.label(agent(Crowd.CrowdAction.WALK, Crowd.Role.VENDOR))!!
         assertTrue("吆喝显货品价格: $cry", cry != "吆喝中" && cry.contains("文"))
         assertEquals("赶集", NpcBubble.label(agent(Crowd.CrowdAction.WALK, event = "赶集")))
-        assertEquals("客官来啦", NpcBubble.label(agent(Crowd.CrowdAction.WALK, dialogue = "客官来啦，里边请。")))
+        // excerpt 取首句(以。！？；断句, 逗号不截断): 整句台词进气泡
+        assertEquals("客官来啦，里边请", NpcBubble.label(agent(Crowd.CrowdAction.WALK, dialogue = "客官来啦，里边请。")))
         assertNull(NpcBubble.label(agent(Crowd.CrowdAction.WALK)))
     }
 }
