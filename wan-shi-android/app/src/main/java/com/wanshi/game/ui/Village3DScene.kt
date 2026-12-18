@@ -101,11 +101,17 @@ fun Village3DScene(
         agents.forEach { a ->
             map[a.seed] = VillageFilamentController.Appearance(
                 a.role.robeArgb, a.role.trimArgb, a.role.hat, a.stage.heightScale, false,
-                highlighted = a.seed == highlightSeed)
+                highlighted = a.seed == highlightSeed,
+                bodyWidth = a.bodyWidth, stoop = a.stage.stoop,
+                hairArgb = a.stage.hairArgb,
+                female = a.role == Crowd.Role.WOMAN, variantSeed = a.seed)
         }
         playerAgent?.let { p ->
             map[PLAYER_ID] = VillageFilamentController.Appearance(
-                p.role.robeArgb, 0xFFD8B878, p.role.hat, p.stage.heightScale, true)
+                p.role.robeArgb, 0xFFD8B878, p.role.hat, p.stage.heightScale, true,
+                bodyWidth = p.bodyWidth, stoop = p.stage.stoop,
+                hairArgb = p.stage.hairArgb,
+                female = p.role == Crowd.Role.WOMAN, variantSeed = p.seed)
         }
         controller[0]?.appearances = map
     }
@@ -115,6 +121,7 @@ fun Village3DScene(
     val altState = rememberUpdatedState(playerAltM)
     val speedState = rememberUpdatedState(playerSpeedMs)
     val hourState = rememberUpdatedState(state.hour)
+    val weatherState = rememberUpdatedState(Weather.of(state).ordinal)
     val agentsFrameState = rememberUpdatedState(agents)
     val highlightState = rememberUpdatedState(highlightSeed)
     val distCallbackState = rememberUpdatedState(onTargetDistance)
@@ -174,7 +181,9 @@ fun Village3DScene(
                                 a.seed, ax, az, 0f, heading, spd, a.seed))
                     }.sortedBy { it.first }.take(profileState.value.npcCap).map { it.third },
                     azimuthDeg = cam.first, pitch = cam.second, zoom = cam.third,
-                    hour = hourState.value, tSec = t
+                    hour = hourState.value, tSec = t,
+                    weather = weatherState.value,
+                    hourFloat = hourState.value + (t % 300f) / 300f
                 )
             }
         }

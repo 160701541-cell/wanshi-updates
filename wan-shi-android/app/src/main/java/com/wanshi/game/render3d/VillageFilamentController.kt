@@ -45,7 +45,7 @@ class VillageFilamentController(private val context: Context, private val surfac
     data class Frame(
         val player: Actor, val npcs: List<Actor>,
         val azimuthDeg: Float, val pitch: Float, val zoom: Float,
-        val hour: Int, val tSec: Float
+        val hour: Int, val tSec: Float, val weather: Int = 0, val hourFloat: Float = hour.toFloat()
     )
 
     @Volatile var frame: Frame? = null
@@ -77,6 +77,10 @@ class VillageFilamentController(private val context: Context, private val surfac
     private var running = false
     private var villageKey: String? = null
     private var lastHour = -1
+    private var skyAsset: FilamentAsset? = null
+    private var precipAsset: FilamentAsset? = null
+    private var fogAsset: FilamentAsset? = null
+    private var skyKey: String? = null
 
     /** 由 Compose 层在地点/季节变化时调用, 重建静态村落。 */
     @Volatile var pendingVillage: Pair<String, VillageMesh.VillageParts>? = null
@@ -84,7 +88,10 @@ class VillageFilamentController(private val context: Context, private val surfac
     @Volatile var appearances: Map<Int, Appearance> = emptyMap()
     data class Appearance(val robe: Long, val trim: Long, val hat: String,
                           val heightScale: Float, val isPlayer: Boolean,
-                          val highlighted: Boolean = false)
+                          val highlighted: Boolean = false,
+                          val bodyWidth: Float = 1f, val stoop: Float = 0f,
+                          val hairArgb: Long = 0xFF1E1E24, val female: Boolean = false,
+                          val variantSeed: Int = 0)
 
     private val frameCallback = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
@@ -124,6 +131,7 @@ class VillageFilamentController(private val context: Context, private val surfac
                     syncActors(e, f)
                     updateCamera(f)
                     if (f.hour != lastHour) { lastHour = f.hour; updateSun(f.hour) }
+                    updateSky(e, f)
                 }
                 // 发布真实 draw 资产数给 HUD: 基础层 + 建筑(不透明/半透明每栋计1)
                 // + 演员部件, 与 estimatedBatches 同口径; 预算随画质档位。
@@ -183,13 +191,14 @@ class VillageFilamentController(private val context: Context, private val surfac
         val tm = e.transformManager
         for ((id, actor) in wanted) {
             val app = appearances[id] ?: continue
-            val key = "${app.robe}/${app.trim}/${app.hat}/${app.heightScale}/${app.isPlayer}/${app.highlighted}"
+            val key = "${app.robe}/${app.trim}/${app.hat}/${app.heightScale}/${app.isPlayer}/${app.highlighted}/${app.bodyWidth}/${app.stoop}/${app.hairArgb}/${app.female}"
             if (actorKeys[id] != key) {
                 actorAssets.remove(id)?.forEach { old ->
                     scene?.removeEntities(old.entities); assetLoader?.destroyAsset(old)
                 }
                 val parts = VillageMesh.buildPersonParts(app.robe, app.trim, app.hat,
-                    app.heightScale, app.isPlayer, app.highlighted)
+                    app.heightScale, app.isPlayer, app.highlighted,
+                    app.bodyWidth, app.stoop, app.hairArgb, app.female, app.variantSeed)
                 actorAssets[id] = parts.mapNotNull { loadAsset(it) }
                 actorKeys[id] = key
             }
@@ -201,7 +210,7 @@ class VillageFilamentController(private val context: Context, private val surfac
             val heading = GaitPose.lerpHeading(
                 actorHeading[id] ?: actor.headingRad, actor.headingRad, 0.25f)
             actorHeading[id] = heading
-            val root = GaitPose.rootMat(actor.x, actor.altM + sw.bob, actor.z, heading)
+            val root = GaitPose.rootMat(actor.x, actor.altM + sw.bob, actor.z, heading + sw.twist)
             val hs = app.heightScale
             val pivots = arrayOf(
                 Triple(0f, 0.95f * hs, 0f) to sw.lean,
@@ -275,6 +284,55 @@ class VillageFilamentController(private val context: Context, private val surfac
         for (ent in lanternEntities) {
             lm.getInstance(ent).takeIf { it != 0 }?.let { lm.setIntensity(it, p.lanternIntensity) }
         }
+    }
+
+    /** 天空穹顶/降水/雾层: 时段或天气变才重建, 每帧随玩家平移+降水循环下落。 */
+    private fun updateSky(e: Engine, f: Frame) {
+        val key = "${f.hour}/${f.weather}"
+        if (key != skyKey) {
+            skyKey = key
+            skyAsset?.let { scene?.removeEntities(it.entities); assetLoader?.destroyAsset(it) }
+            precipAsset?.let { scene?.removeEntities(it.entities); assetLoader?.destroyAsset(it) }
+            fogAsset?.let { scene?.removeEntities(it.entities); assetLoader?.destroyAsset(it) }
+            skyAsset = loadAsset(VillageMesh.buildSky(f.hourFloat, f.weather, 42),
+                castShadow = false)
+            precipAsset = VillageMesh.buildPrecipitation(f.weather, 77)
+                ?.let { loadAsset(it, castShadow = false) }
+            fogAsset = if (f.weather == 4 || f.weather == 2)
+                loadAsset(VillageMesh.buildFogLayer(99), castShadow = false) else null
+            // 太阳方向光与可见太阳同源 (影子方向对齐), 天气压暗
+            val d = SkyWeather.sunDir(f.hourFloat)
+            val lm = e.lightManager
+            lm.getInstance(sunEntity).takeIf { it != 0 }?.let {
+                lm.setDirection(it, -d[0], -d[1].coerceAtLeast(0.08f), -d[2])
+                val p = NightLighting.params(f.hour)
+                lm.setIntensity(it, p.sunIntensity * SkyWeather.sky(f.hourFloat, f.weather).sunDim)
+            }
+            val md = SkyWeather.moonDir(f.hourFloat)
+            lm.getInstance(moonEntity).takeIf { it != 0 }?.let {
+                lm.setDirection(it, -md[0], -md[1], -md[2])
+            }
+        }
+        val tm = e.transformManager
+        fun place(asset: FilamentAsset?, y: Float) {
+            val a = asset ?: return
+            val inst = tm.getInstance(a.root)
+            if (inst != 0) tm.setTransform(inst,
+                GaitPose.rootMat(f.player.x, y, f.player.z, 0f))
+        }
+        place(skyAsset, 0f)
+        val speed = SkyWeather.precipSpeed(f.weather)
+        if (speed > 0f) {
+            val fall = (f.tSec * speed) % 32f
+            val sway = if (f.weather == 3) sin(f.tSec * 0.9f) * 1.6f else 0f
+            val a = precipAsset
+            if (a != null) {
+                val inst = tm.getInstance(a.root)
+                if (inst != 0) tm.setTransform(inst,
+                    GaitPose.rootMat(f.player.x + sway, -fall, f.player.z, 0f))
+            }
+        }
+        place(fogAsset, 0f)
     }
 
     fun start() {

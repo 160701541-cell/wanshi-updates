@@ -816,21 +816,73 @@ object VillageMesh {
     /** 人物分部件: 躯干/左臂/右臂/左腿/右腿, 各部件原点=关节枢轴(肩/髋/腰),
      *  控制器逐帧绕枢轴摆动=真步态, 不再整块木头人漂移。顺序固定。 */
     fun buildPersonParts(robeArgb: Long, trimArgb: Long, hat: String, heightScale: Float,
-                         isPlayer: Boolean, highlighted: Boolean = false): List<ByteArray> {
+                         isPlayer: Boolean, highlighted: Boolean = false,
+                         bodyWidth: Float = 1f, stoop: Float = 0f,
+                         hairArgb: Long = 0xFF1E1E24, female: Boolean = false,
+                         variantSeed: Int = 0): List<ByteArray> {
+        // 人物多样性 (真机判定一个模子): 体宽/佝偻/发色/男女/发型/衣纹按身份
         val robe = c((robeArgb and 0xFFFFFF).toInt()); val trim = c((trimArgb and 0xFFFFFF).toInt())
-        val s = heightScale
+        val hair = c((hairArgb and 0xFFFFFF).toInt())
+        val s = heightScale; val w = bodyWidth.coerceIn(0.75f, 1.45f)
+        val leanZ = stoop * 0.34f * s // 佝偻前倾 (老人)
         val torso = Mesh() // 枢轴腰(0,0.95s,0)
-        torso.cylinder(0f, -0.40f * s, 0f, 0.24f * s, 0.38f * s, 0.85f * s, robe, 10)
-        torso.cylinder(0f, 0.07f * s, 0f, 0.27f * s, 0.29f * s, 0.13f * s, trim, 10)
-        torso.box(0f, 0.47f * s, 0.16f * s, 0.3f * s, 0.2f * s, 0.1f * s, trim)
-        torso.sphere(0f, 0.63f * s, 0f, 0.165f * s, SKIN, 9, 6)
-        torso.sphere(0f, 0.71f * s, -0.03f, 0.17f * s, DARK, 9, 5)
-        torso.sphere(0f, 0.85f * s, -0.05f, 0.085f * s, DARK, 7, 5)
+        // 袍身: 女裙摆/书生长衫拖地/农夫短打, 宽窄随体型
+        val robeLen = when { female -> 0.92f; hat == "儒巾" || hat == "道髻" -> 0.9f; hat == "斗笠" -> 0.72f; else -> 0.85f }
+        torso.cylinder(0f, 0.45f * s - robeLen * s, leanZ * 0.4f,
+            0.24f * s * w, (if (female) 0.44f else 0.38f) * s * w, robeLen * s, robe, 10)
+        torso.cylinder(0f, 0.07f * s, leanZ * 0.7f, 0.27f * s * w, 0.29f * s * w, 0.13f * s, trim, 10) // 腰带
+        // 衣纹: 交领双襟 + 前襟竖条 + 下摆边 (身份色差一眼可辨)
+        torso.box(-0.09f * s * w, 0.42f * s, 0.20f * s + leanZ * 0.8f, 0.07f * s, 0.34f * s, 0.05f, trim)
+        torso.box(0.09f * s * w, 0.42f * s, 0.20f * s + leanZ * 0.8f, 0.07f * s, 0.34f * s, 0.05f, shade(trim, 0.85f))
+        torso.box(0f, 0.47f * s, 0.16f * s + leanZ, 0.3f * s * w, 0.2f * s, 0.1f * s, trim) // 衣领
+        torso.cylinder(0f, 0.45f * s - robeLen * s, leanZ * 0.4f,
+            (if (female) 0.45f else 0.39f) * s * w, (if (female) 0.45f else 0.39f) * s * w,
+            0.07f * s, shade(trim, 0.9f), 10) // 下摆边
+        if (hat == "幞头") torso.box(0f, 0.18f * s, 0.24f * s * w, 0.4f * s * w, 0.5f * s, 0.05f, c(0xE8E0D0)) // 商贩围裙
+        if (hat == "束发") torso.box(0f, 0.35f * s, -0.26f * s * w, 0.09f * s, 0.85f * s, 0.05f, shade(trim, 0.8f)) // 江湖客背剑
+        if (hat == "道髻") torso.box(0.16f * s * w, 0.05f * s, 0.2f * s, 0.08f * s, 0.42f * s, 0.04f, trim) // 修士飘带
+        // 头 + 发型 (男女老少分明)
+        val hy = 0.63f * s; val hz = leanZ
+        torso.sphere(0f, hy, hz, 0.165f * s, SKIN, 9, 6)
+        when {
+            hat == "光头" -> { /* 僧人光头 */ }
+            female || hat == "发髻" -> {
+                torso.sphere(0f, hy + 0.05f * s, hz - 0.04f, 0.175f * s, hair, 9, 6, scaleY = 0.92f)
+                torso.sphere(0f, hy + 0.20f * s, hz - 0.08f, 0.10f * s, hair, 8, 6) // 发髻
+                torso.box(0.14f * s, hy + 0.22f * s, hz - 0.08f, 0.22f * s, 0.03f * s, 0.03f * s, GOLD) // 簪
+                torso.box(-0.17f * s, hy - 0.12f * s, hz - 0.05f, 0.07f * s, 0.34f * s, 0.09f * s, hair) // 垂发
+                torso.box(0.17f * s, hy - 0.12f * s, hz - 0.05f, 0.07f * s, 0.34f * s, 0.09f * s, hair)
+            }
+            hat == "总角" -> {
+                torso.sphere(0f, hy + 0.06f * s, hz - 0.03f, 0.17f * s, hair, 9, 5)
+                torso.sphere(-0.14f * s, hy + 0.18f * s, hz, 0.075f * s, hair, 7, 5) // 双总角
+                torso.sphere(0.14f * s, hy + 0.18f * s, hz, 0.075f * s, hair, 7, 5)
+            }
+            hat == "白发" -> {
+                torso.sphere(0f, hy + 0.06f * s, hz - 0.03f, 0.175f * s, hair, 9, 6)
+                torso.sphere(0f, hy + 0.20f * s, hz - 0.05f, 0.085f * s, hair, 7, 5)
+                torso.box(0f, hy - 0.24f * s, hz + 0.13f * s, 0.16f * s, 0.34f * s, 0.07f * s, hair) // 白须
+            }
+            else -> {
+                torso.sphere(0f, hy + 0.08f * s, hz - 0.03f, 0.17f * s, hair, 9, 5)
+                torso.sphere(0f, hy + 0.22f * s, hz - 0.05f, 0.085f * s, hair, 7, 5) // 发髻/道髻
+                if (hat == "道髻") torso.box(0f, hy + 0.24f * s, hz - 0.05f, 0.26f * s, 0.03f * s, 0.03f * s, DARKWOOD)
+                if (hat == "束发") torso.box(0f, hy - 0.05f * s, hz - 0.19f * s, 0.09f * s, 0.5f * s, 0.07f * s, hair) // 马尾
+            }
+        }
         when (hat) {
-            "斗笠" -> torso.cone(0f, 0.73f * s, 0f, 0.34f * s, 0.16f * s, THATCH, 10)
-            "官帽" -> torso.box(0f, 0.83f * s, 0f, 0.34f * s, 0.2f * s, 0.3f * s, DARK)
-            "儒巾" -> torso.box(0f, 0.81f * s, 0f, 0.28f * s, 0.16f * s, 0.28f * s, shade(robe, 0.7f))
-            "幞头" -> torso.box(0f, 0.79f * s, 0f, 0.3f * s, 0.14f * s, 0.3f * s, DARK)
+            "斗笠" -> torso.cone(0f, hy + 0.10f * s, hz, 0.34f * s, 0.16f * s, THATCH, 10)
+            "官帽" -> {
+                torso.box(0f, hy + 0.20f * s, hz, 0.34f * s, 0.2f * s, 0.3f * s, DARK)
+                torso.box(-0.30f * s, hy + 0.16f * s, hz, 0.28f * s, 0.05f * s, 0.12f * s, DARK) // 帽翅
+                torso.box(0.30f * s, hy + 0.16f * s, hz, 0.28f * s, 0.05f * s, 0.12f * s, DARK)
+            }
+            "儒巾" -> torso.box(0f, hy + 0.18f * s, hz, 0.28f * s, 0.16f * s, 0.28f * s, shade(robe, 0.7f))
+            "幞头" -> {
+                torso.box(0f, hy + 0.16f * s, hz, 0.3f * s, 0.14f * s, 0.3f * s, DARK)
+                torso.box(-0.10f * s, hy + 0.02f * s, hz - 0.18f * s, 0.08f * s, 0.3f * s, 0.04f, DARK)
+                torso.box(0.10f * s, hy + 0.02f * s, hz - 0.18f * s, 0.08f * s, 0.3f * s, 0.04f, DARK)
+            }
         }
         if (isPlayer || highlighted) {
             val mark = if (isPlayer) GOLD else VERMILION
@@ -840,13 +892,132 @@ object VillageMesh {
             torso.box(0f, 1.30f * s, 0f, 0.16f, 0.58f, 0.16f, shade(mark, 1.2f), 0.785f)
             if (highlighted) torso.cylinder(0f, 1.55f * s, 0f, 0.045f, 0.045f, 5.5f, mark, 6)
         }
-        fun arm(): Mesh { val m = Mesh() // 枢轴肩
-            m.box(0f, -0.30f * s, 0f, 0.15f * s, 0.62f * s, 0.17f * s, shade(robe, 0.94f))
-            m.sphere(0f, -0.64f * s, 0f, 0.085f * s, SKIN, 6, 4); return m }
+        fun arm(): Mesh { val m = Mesh() // 枢轴肩, 袖宽随身份 (修士宽袖/农夫窄袖)
+            val sleeve = when (hat) { "道髻", "儒巾" -> 0.21f; "斗笠" -> 0.12f; else -> 0.15f } * s * w
+            m.box(0f, -0.30f * s, 0f, sleeve, 0.62f * s, sleeve + 0.02f * s, shade(robe, 0.94f))
+            m.cylinder(0f, -0.58f * s, 0f, sleeve * 0.62f, sleeve * 0.62f, 0.09f * s, trim, 8) // 袖口边
+            m.sphere(0f, -0.68f * s, 0f, 0.085f * s, SKIN, 6, 4); return m }
         fun leg(): Mesh { val m = Mesh() // 枢轴髋
-            m.box(0f, -0.32f * s, 0f, 0.17f * s, 0.64f * s, 0.2f * s, shade(robe, 0.82f))
+            m.box(0f, -0.32f * s, 0f, 0.17f * s * w, 0.64f * s, 0.2f * s, shade(robe, 0.82f))
+            if (hat == "斗笠") m.cylinder(0f, -0.52f * s, 0f, 0.11f * s, 0.11f * s, 0.2f * s, c(0xE8E0D0), 8) // 农夫绑腿
             m.box(0f, -0.59f * s, 0.06f, 0.18f * s, 0.1f * s, 0.3f * s, DARK); return m }
         return listOf(torso, arm(), arm(), leg(), leg()).map { toGlb(it) }
+    }
+
+    /**
+     * 天空穹顶 GLB (以原点为中心, 控制器随玩家平移): 渐变天幕带 +
+     * 太阳圆盘/光晕 + 月亮 + 星星 + 云团。旧版只有单色 Skybox 死灰。
+     * 半径 620m 在远裁剪内 (满配1500/流畅档亦>620)。
+     */
+    fun buildSky(hourFloat: Float, weather: Int, seed: Int): ByteArray {
+        val m = Mesh()
+        val sky = SkyWeather.sky(hourFloat, weather)
+        val R = 620f
+        // 渐变天幕: 5 条纬度带, 地平线色 -> 天顶色 (内表面 doubleSided)
+        val bands = 6
+        for (b in 0 until bands) {
+            val t0 = b.toFloat() / bands; val t1 = (b + 1).toFloat() / bands
+            val y0 = -30f + t0 * 430f; val y1 = -30f + t1 * 430f
+            val r0 = kotlin.math.sqrt((R * R - y0 * y0).coerceAtLeast(1f))
+            val r1 = kotlin.math.sqrt((R * R - y1 * y1).coerceAtLeast(1f))
+            val col = mix(sky.horizon, sky.zenith, (t0 + t1) / 2f)
+            val seg = 24
+            for (i in 0 until seg) {
+                val a0 = i.toFloat() / seg * 6.28318f; val a1 = (i + 1).toFloat() / seg * 6.28318f
+                // 用 box 薄片拼带 (Mesh 无通用 quad 入口, 薄盒双面可见)
+                val mx = (sin(a0) + sin(a1)) / 2f; val mz = (cos(a0) + cos(a1)) / 2f
+                val rr = (r0 + r1) / 2f
+                m.box(mx * rr, (y0 + y1) / 2f, mz * rr, 2f * 3.14159f * rr / seg + 2f,
+                    (y1 - y0) + 2f, 1f, col, yaw = a0 + 3.14159f / seg)
+            }
+        }
+        // 太阳圆盘 + 双层光晕 (位置与方向光同源)
+        if (sky.sunVisible) {
+            val d = SkyWeather.sunDir(hourFloat)
+            val sx = d[0] * 560f; val sy = d[1] * 560f; val sz = d[2] * 560f
+            val dusk = hourFloat < 7.5f || hourFloat > 16.5f
+            m.sphere(sx, sy, sz, 52f, if (dusk) c(0xFFB060) else c(0xFFE8B0), 12, 8, scaleY = 1f)
+            m.sphere(sx, sy, sz, 34f, c(0xFFF6D8), 12, 8)
+        }
+        // 月亮: 银盘 + 暗斑
+        if (sky.moonVisible) {
+            val d = SkyWeather.moonDir(hourFloat)
+            val mx = d[0] * 560f; val my = d[1] * 560f; val mz = d[2] * 560f
+            m.sphere(mx, my, mz, 30f, c(0xE8ECF2), 12, 8)
+            m.sphere(mx + 9f, my + 6f, mz - 24f, 7f, c(0xC4CAD4), 8, 6)
+            m.sphere(mx - 11f, my - 8f, mz - 25f, 5f, c(0xC4CAD4), 8, 6)
+        }
+        // 星星: 确定性散布上半球小亮点
+        if (sky.starsVisible) {
+            for (i in 0 until 220) {
+                val a = hash(seed, 5000 + i) * 6.28318f
+                val elev = 0.18f + hash(seed, 5100 + i) * 0.8f
+                val rr = 580f * kotlin.math.sqrt(1f - elev * elev)
+                val bright = 0.65f + hash(seed, 5200 + i) * 0.35f
+                m.sphere(sin(a) * rr, elev * 580f, cos(a) * rr,
+                    1.1f + hash(seed, 5300 + i) * 1.6f,
+                    floatArrayOf(bright, bright, bright * 0.96f), 5, 4)
+            }
+        }
+        // 云团: 扁椭球簇, 阴雨更厚更灰
+        val cloudN = (6 + sky.cloudCover * 16).toInt()
+        val cloudCol = when {
+            weather >= 2 -> c(0x6E7680)
+            weather == 1 -> c(0xA8AEB6)
+            hourFloat !in 6f..18.5f -> c(0x2A3242)
+            hourFloat < 7.5f || hourFloat > 16.5f -> c(0xF2C4A0)
+            else -> c(0xF4F6F8)
+        }
+        for (i in 0 until cloudN) {
+            val a = hash(seed, 6000 + i) * 6.28318f
+            val dist = 260f + hash(seed, 6100 + i) * 300f
+            val cx = sin(a) * dist; val cz = cos(a) * dist
+            val cy = 150f + hash(seed, 6200 + i) * 110f
+            val base = 26f + hash(seed, 6300 + i) * 30f
+            for (k in 0 until 4) {
+                m.sphere(cx + (hash(seed, 6400 + i * 4 + k) - 0.5f) * base * 1.7f,
+                    cy + (hash(seed, 6500 + i * 4 + k) - 0.5f) * 9f,
+                    cz + (hash(seed, 6600 + i * 4 + k) - 0.5f) * base * 0.8f,
+                    base * (0.55f + hash(seed, 6700 + i * 4 + k) * 0.5f),
+                    shade(cloudCol, 0.92f + hash(seed, 6800 + i * 4 + k) * 0.12f),
+                    9, 6, scaleY = 0.34f)
+            }
+        }
+        return toGlb(m)
+    }
+
+    /**
+     * 降水粒子层 GLB (原点周围 70x32x70m): 雨丝斜线/雪花小球。
+     * 控制器整层循环下落+随玩家平移, 不逐帧重建。
+     */
+    fun buildPrecipitation(weather: Int, seed: Int): ByteArray? {
+        if (weather != 2 && weather != 3) return null
+        val m = Mesh()
+        val n = if (weather == 2) 420 else 320
+        for (i in 0 until n) {
+            val x = (hash(seed, 7000 + i) - 0.5f) * 70f
+            val y = hash(seed, 7100 + i) * 32f
+            val z = (hash(seed, 7200 + i) - 0.5f) * 70f
+            if (weather == 2) {
+                m.cylinderBetween(x, y, z, x + 0.14f, y + 0.85f, z,
+                    0.012f, 0.012f, c(0xAFC8DC), 4)
+            } else {
+                m.sphere(x, y, z, 0.05f + hash(seed, 7300 + i) * 0.05f, c(0xFFFFFF), 6, 5)
+            }
+        }
+        return toGlb(m, alpha = if (weather == 2) 0.75f else 0.95f)
+    }
+
+    /** 雾层 GLB: 低空半透明雾片簇 (雾天/雨天), 控制器随玩家平移。 */
+    fun buildFogLayer(seed: Int): ByteArray {
+        val m = Mesh()
+        for (i in 0 until 26) {
+            val a = hash(seed, 8000 + i) * 6.28318f
+            val dist = 14f + hash(seed, 8100 + i) * 55f
+            m.sphere(sin(a) * dist, 1.2f + hash(seed, 8200 + i) * 2.4f, cos(a) * dist,
+                7f + hash(seed, 8300 + i) * 9f, c(0xC8D2DA), 9, 6, scaleY = 0.22f)
+        }
+        return toGlb(m, alpha = 0.34f)
     }
 
     /** Mesh -> GLB 二进制 (单 mesh 单 primitive 顶点色材质)。 */

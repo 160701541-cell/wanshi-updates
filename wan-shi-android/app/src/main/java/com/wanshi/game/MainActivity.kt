@@ -273,6 +273,8 @@ private fun WanshiApp() {
     var playerPerf by remember { mutableStateOf<PlayerPerformance.Performance?>(null) }
     var playerPerfStartMs by remember { mutableStateOf(0L) }
     var playerX by remember { mutableFloatStateOf(loopSnapshot?.playerX ?: 0.46f) }
+    var walkTargetX by remember { mutableStateOf<Float?>(null) }
+    var walkTargetY by remember { mutableStateOf<Float?>(null) }
     var playerY by remember { mutableFloatStateOf(loopSnapshot?.playerY ?: 0.86f) }
     var joyDx by remember { mutableFloatStateOf(0f) } // 归一化-1..1(浮动摇杆)
     var joyDy by remember { mutableFloatStateOf(0f) }
@@ -389,7 +391,7 @@ private fun WanshiApp() {
             val now = System.currentTimeMillis()
             val rawDt = ((now - lastMs) / 1000f).coerceIn(0f, 0.05f); lastMs = now
             sceneTimeSec += rawDt * timeScale // NPC日程/生态随时间档同步加速
-            val dt = rawDt * timeScale
+            val dt = rawDt // 摇杆移动用真实时间, 世界倍速不放大步速(防瞬移感)
             // 飞行高度渐变（起飞-巡航-降落）
             val targetAlt = if (flying) 18f else 0f
             if (playerAltM != targetAlt) {
@@ -419,6 +421,21 @@ private fun WanshiApp() {
                 moveSpeedMs = speed
                 moveLabel = terrain.label + " · " + gait.label + " " +
                     String.format("%.1f", speed) + "m/s"
+            } else if (walkTargetX != null && walkTargetY != null) {
+                // 动作走位: 朝目标疾走, 到达停下 (替代旧版坐标直赋瞬移)
+                val dxM = (walkTargetX!! - playerX) * 150f
+                val dzM = (walkTargetY!! - playerY) * 126f
+                val dist = kotlin.math.sqrt(dxM * dxM + dzM * dzM)
+                if (dist < 0.35f) {
+                    walkTargetX = null; walkTargetY = null; moveSpeedMs = 0f
+                } else {
+                    val speed = 3.4f
+                    val step = minOf(dist, speed * rawDt)
+                    playerX += dxM / dist * step / 150f
+                    playerY += dzM / dist * step / 126f
+                    if (kotlin.math.abs(dxM) > 0.2f) playerFacingState = if (dxM >= 0) 1f else -1f
+                    moveSpeedMs = speed
+                }
             } else {
                 val route = pathRoute
                 if (route != null) {
@@ -467,7 +484,8 @@ private fun WanshiApp() {
             (System.currentTimeMillis() % 100000).toInt())
         playerPerf = perf
         playerPerfStartMs = System.currentTimeMillis()
-        playerX = perf.toX; playerY = perf.toY
+        // 不瞬移: 记下走位目标, 移动循环以疾走速度走过去
+        walkTargetX = perf.toX; walkTargetY = perf.toY
         val outcome = WorldEngine.perform(state, command)
         latestResult = outcome.message + if (outcome.minutesSpent > 0) "（耗时${outcome.minutesSpent}分钟）" else ""
         if (outcome.minutesSpent > 0) {
@@ -1185,7 +1203,7 @@ private fun WanshiApp() {
                     Box(
                         Modifier.align(Alignment.BottomEnd)
                             .padding(end = 10.dp, bottom = 10.dp)
-                            .size(width = 208.dp, height = 168.dp)
+                            .requiredSize(width = 208.dp, height = 168.dp)
                     ) {
                         SkillButton("攻击", 72, 0, 0,
                             Color(if (atkAction.enabled) 0xD98C3B2E else 0x668C3B2E), "攻击") {
