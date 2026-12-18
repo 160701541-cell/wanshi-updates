@@ -1,3 +1,5 @@
+[2026-12-18 11:31] 青鸾：GPT UI/UX 审查已上黑板——TASK_BOARD 新增「UI/UX 重构黑板」U1-U10：按键原始堆屏、优先级混乱、互动常驻、无情境体系、缺反馈、信息全常驻、菜单无信息架构、地图任务不联动、状态只展示数值、缺统一规范。判定为交互体系问题非美观问题，允许推翻重做，参考燕云/逆水寒/原神组织方式不抄皮，独立 QA 验收未过不交付。本批施工情境化 HUD（探索只跃+行止展开、选中出互动、入距出攻击、体力低休息主键）、顶栏气血体力条化、右上收键、任务导航联动、统一全屏页头。
+
 [2026-12-18 11:01] 青鸾：用户真机全问题清单已写上黑板——TASK_BOARD.md 新增「真机问题黑板 2026-12-18」共 15 条：天（太阳月亮星星云天幕全无）、天气不可见、夜晚无光源人物全黑、颜色只黑灰绿三色色板没照单、纹理缺失光板、细节无、人物一个模子、步态僵尸、动作库缺、大街修炼逻辑错、物品不落地、按键漂移、移动瞬移、系统界面布置错乱，并要求系统管线自动补色准确建模禁止手搓。每条已标待修/施工中，任一复现即打回，修完截图验收。
 
 [2026-12-17 16:04] 青鸾：T11 真3D垂直切片源码整合主线（v0.4.5/code27，基于 HEAD ba299c2）：新增 render3d/FilamentSceneController.kt、render3d/FilamentSliceActivity.kt、tools/gen_house_glb.py；build.gradle.kts 接 Filament 1.65.0 三依赖（注意不是 1.82：1.82 需 compileSdk 37，本工程 AGP 8.7.3+compileSdk35 不兼容，整批升级后再升）；Manifest 注册 FilamentSliceActivity 横屏；MainActivity 视角面板「真3D样板」入口+onDragStart 修复，audioDirector 音频接线保留；IsoScene 改单一手势状态机、changedToUp 手动判定取消；TouchPartitionQaTest 改 down/up。house.glb 二进制 139KB（sha256 559590227e5d9f69383ab68014d70ee18f5970c1565971cc7ce17ccd574dabe0）连接器推不了，未入仓，本地路径 wan-shi-android/app/src/main/assets/models/house.glb，可跑 tools/gen_house_glb.py 复现生成，待浏览器上传；克隆主线暂缺该模型。T11 保持进行中，R 门/真机验收未过。

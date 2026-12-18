@@ -231,3 +231,40 @@ object ContextActions {
         )
     )
 }
+
+/**
+ * UI/UX 重构(2026-12-18 GPT审查): 情境化操作体系。
+ * 旧版攻击/互动/修炼/休息/跃五大圆钮常驻右下, 像功能测试面板。
+ * 新版按情境动态呈现: 探索只留跃+行止展开(修炼/休息按需),
+ * 选中目标才出互动, 进入攻击距离才出攻击(战斗), 体力低休息升为主键,
+ * 对话/修炼中收起动作弧。纯逻辑单测 HudModesTest。
+ */
+object HudModes {
+    enum class Mode { EXPLORE, INTERACT, COMBAT, CULTIVATE, LIFE, DIALOGUE }
+
+    data class Plan(
+        val mode: Mode,
+        val showAttack: Boolean, val showInteract: Boolean, val showJump: Boolean,
+        val showCultivate: Boolean, val showRest: Boolean, val showTrayToggle: Boolean,
+        val hint: String
+    )
+
+    fun plan(
+        selectedTarget: String?, distM: Float?,
+        attackRangeM: Float, interactRangeM: Float,
+        stamina: Int, dialogueOpen: Boolean = false, cultivating: Boolean = false,
+        trayExpanded: Boolean = false
+    ): Plan = when {
+        dialogueOpen -> Plan(Mode.DIALOGUE, false, false, false, false, false, false, "对话中")
+        cultivating -> Plan(Mode.CULTIVATE, false, false, false, true, false, false, "修炼中·点修炼收功")
+        selectedTarget != null && distM != null && distM <= attackRangeM ->
+            Plan(Mode.COMBAT, true, true, true, false, false, false, "可攻击·也可交谈")
+        selectedTarget != null ->
+            Plan(Mode.INTERACT, false, true, true, false, false, false,
+                if (distM != null && distM <= interactRangeM) "可交谈" else "走近交谈")
+        stamina <= 30 ->
+            Plan(Mode.LIFE, false, false, true, trayExpanded, true, true, "体力低·宜休息")
+        else ->
+            Plan(Mode.EXPLORE, false, false, true, trayExpanded, trayExpanded, true, "探索")
+    }
+}

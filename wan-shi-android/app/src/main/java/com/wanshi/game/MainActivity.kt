@@ -235,6 +235,7 @@ private fun WanshiApp() {
     var showFreeInput by remember { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
     var showControlPanel by remember { mutableStateOf(false) } // 紧急整改B: 视角/旋转/起飞默认折叠
+    var showActionTray by remember { mutableStateOf(false) } // UI重构: 修炼/休息收进行止展开, 探索不常驻
     // Android 16 预测返回: targetSdk36 起 onBackPressed/KEYCODE_BACK 不再派发,
     // 必须经 OnBackPressedDispatcher(Compose BackHandler)接管, 系统给预测动画。
     // 优先级: 关面板/菜单/详情 -> 回世界页 -> 不拦截(系统预测返回退出)。
@@ -822,23 +823,34 @@ private fun WanshiApp() {
                             Modifier.size(28.dp).clip(CircleShape)
                                 .border(horizonTier.borderDp.dp, accent, CircleShape))
                         Column(Modifier.weight(1f)) {
-                            Text(state.name + " · " + state.age + "岁 · " +
-                                Cultivation.realm(state).label + " · " + mood.label,
+                            Text(state.name + " · " + Cultivation.realm(state).label,
                                 color = Color(0xFFF0E6D2),
                                 style = MaterialTheme.typography.titleSmall,
                                 maxLines = 1,
                                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                            Text("修为" + state.cultivation + " · " +
-                                Money.formatSilver(state.silver) +
-                                " · 体力" + state.stamina + " · 气血" + state.health,
-                                color = Color(0xFFF5EEDC),
-                                style = MaterialTheme.typography.labelSmall,
-                                maxLines = 1,
-                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            // UI重构: 状态条化(气血/体力), 数值详情去角色页, 顶栏不堆字
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.width(72.dp).height(6.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(Color(0x553A1410))) {
+                                    Box(Modifier.fillMaxWidth(
+                                        (state.health / 100f).coerceIn(0f, 1f))
+                                        .height(6.dp).background(Color(0xFFC0392B)))
+                                }
+                                Box(Modifier.width(72.dp).height(6.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(Color(0x553A2E14))) {
+                                    Box(Modifier.fillMaxWidth(
+                                        (state.stamina / LifeCycle.staminaCap(state)
+                                            .toFloat()).coerceIn(0f, 1f))
+                                        .height(6.dp).background(Color(0xFFD8A03C)))
+                                }
+                            }
                         }
                     }
                     Spacer(Modifier.weight(1f))
-                    ResourcePill("时", state.location + " " + state.hour.toString().padStart(2, '0') + "时")
+                    ResourcePill("时", state.location + " " + state.hour.toString().padStart(2, '0') + "时 · " + Weather.of(state).label)
                 }
                 // 空间版首屏：无对话卡、无按钮墙。结果只作一条小字浮签，
                 // 交谈靠点场景里的人/互动键，行动靠摇杆走动触发。
@@ -971,7 +983,7 @@ private fun WanshiApp() {
                         if (HUDLayout.visibility(
                                 ContextActions.contextOf(selectedTargetName, false),
                                 immersiveHud).questTracker)
-                        Text("目标：" + MainQuestEngine.objective(state.mainQuestStage),
+                        Text("⚑ " + MainQuestEngine.objective(state.mainQuestStage) + " · 点此导航",
                             color = Color(0xFFFFD76A),
                             style = MaterialTheme.typography.labelMedium,
                             maxLines = 1,
@@ -985,9 +997,12 @@ private fun WanshiApp() {
                     }
                     // 选中条: 名字+距离+可及判定, 互动攻击门控一眼可见。
                     if (selectedTargetName != null) Text(
-                        "选中 " + selectedTargetName + " · " +
+                        selectedTargetName + " · " +
                             VillageLoop.rangeText(selectedDistM, VillageLoop.INTERACT_RANGE_M) +
-                            " · 气血" + targetHp,
+                            " · 气血" + targetHp + " · " +
+                            HudModes.plan(selectedTargetName, selectedDistM,
+                                VillageLoop.ATTACK_RANGE_M, VillageLoop.INTERACT_RANGE_M,
+                                state.stamina).hint,
                         color = Color(0xFFFFE9A8),
                         style = MaterialTheme.typography.labelMedium, maxLines = 1,
                         modifier = Modifier.align(Alignment.TopCenter)
@@ -1021,13 +1036,6 @@ private fun WanshiApp() {
                             Modifier.size(width = HUDLayout.touchDp(44f, hudButtonScale).dp, height = HUDLayout.touchDp(44f, hudButtonScale).dp),
                             selected = timeScale == 0, warn = true) {
                             timeScale = if (timeScale == 0) 1 else 0
-                        }
-                        HudChip(if (timeScale == 0) "停" else timeScale.toString() + "×",
-                            Modifier.size(width = HUDLayout.touchDp(44f, hudButtonScale).dp, height = HUDLayout.touchDp(44f, hudButtonScale).dp),
-                            selected = timeScale != 0) {
-                            timeScale = when (timeScale) {
-                                0, 1 -> 2; 2 -> 4; 4 -> 8; 8 -> 16; else -> 1
-                            }
                         }
                         HudChip(if (showControlPanel) "收起" else "视角",
                             Modifier.size(width = HUDLayout.touchDp(44f, hudButtonScale).dp, height = HUDLayout.touchDp(44f, hudButtonScale).dp),
@@ -1198,6 +1206,10 @@ private fun WanshiApp() {
                             lastInteractMs, System.currentTimeMillis(),
                             PlayerController.INTERACT_COOLDOWN_MS))
                     val atkAction = ctxActions.first { it.id == ContextActions.Id.ATTACK }
+                    // UI重构情境计划: 探索只跃+行止, 选中出互动, 入距出攻击
+                    val hudPlan = HudModes.plan(selectedTargetName, selectedDistM,
+                        VillageLoop.ATTACK_RANGE_M, VillageLoop.INTERACT_RANGE_M,
+                        state.stamina, trayExpanded = showActionTray)
                     // 右下技能弧固定布局(208x168): 攻击72/互动56/修炼52/跃44/休息48,
                     // 偏移写死不漂移, 按下缩+金边+震动; 不挂触摸屏障防吞点击。
                     Box(
@@ -1205,7 +1217,22 @@ private fun WanshiApp() {
                             .padding(end = 10.dp, bottom = 10.dp)
                             .requiredSize(width = 208.dp, height = 168.dp)
                     ) {
-                        SkillButton("攻击", 72, 0, 0,
+                        if (hudPlan.showTrayToggle) Box(
+                            Modifier.align(Alignment.BottomEnd)
+                                .offset(x = (-6).dp, y = (-92).dp)
+                                .size(width = 56.dp, height = 44.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(if (showActionTray) 0xE6D8B878 else 0xB30D1A14))
+                                .border(1.dp, Color(0x88D8B878), RoundedCornerShape(12.dp))
+                                .semantics { contentDescription = "行止展开修炼休息" }
+                                .clickable { showActionTray = !showActionTray },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(if (showActionTray) "收起" else "行止",
+                                color = Color(if (showActionTray) 0xFF101613 else 0xFFF0E6D2),
+                                style = MaterialTheme.typography.labelLarge)
+                        }
+                        if (hudPlan.showAttack) SkillButton("攻击", 72, 0, 0,
                             Color(if (atkAction.enabled) 0xD98C3B2E else 0x668C3B2E), "攻击") {
                             if (!PlayerController.cooldownReady(lastAttackMs,
                                     System.currentTimeMillis(),
@@ -1243,7 +1270,7 @@ private fun WanshiApp() {
                                 }
                             }
                         }
-                        SkillButton("互动", 56, -82, -24, Color(0xE62E7D6B), "互动") {
+                        if (hudPlan.showInteract) SkillButton("互动", 64, -82, -8, Color(0xE62E7D6B), "互动") {
                             if (!PlayerController.cooldownReady(lastInteractMs,
                                     System.currentTimeMillis(),
                                     PlayerController.INTERACT_COOLDOWN_MS)) {
@@ -1271,7 +1298,7 @@ private fun WanshiApp() {
                                 else -> runAction("打听消息")
                             }
                         }
-                        SkillButton("修炼", 52, -36, -84, Color(0xCC3B4A6B), "修炼") {
+                        if (hudPlan.showCultivate) SkillButton("修炼", 52, -70, -84, Color(0xCC3B4A6B), "修炼") {
                             if (!PlayerController.cooldownReady(lastActionMs,
                                     System.currentTimeMillis(),
                                     PlayerController.ACTION_COOLDOWN_MS)) {
@@ -1289,7 +1316,7 @@ private fun WanshiApp() {
                                 revision++
                             } else { latestResult = cult.disabledReason; revision++ }
                         }
-                        SkillButton("跃", 44, -104, -78, Color(0xB3101A14), "跳跃") {
+                        if (hudPlan.showJump) SkillButton("跃", 52, 0, -84, Color(0xB3101A14), "跳跃") {
                             val nowMs = System.currentTimeMillis()
                             val jump = ctxActions.first {
                                 it.id == ContextActions.Id.JUMP }
@@ -1303,7 +1330,7 @@ private fun WanshiApp() {
                             revision++
                         }
                         // 休息键: 体力掉了有处恢复(歇息60分+10体力), 不再只提示先休息却没入口
-                        SkillButton("休息", 48, -156, -22, Color(0xCC5A6E46), "休息恢复体力") {
+                        if (hudPlan.showRest) SkillButton("休息", 52, -136, -84, Color(0xCC5A6E46), "休息恢复体力") {
                             if (!PlayerController.cooldownReady(lastActionMs,
                                     System.currentTimeMillis(),
                                     PlayerController.ACTION_COOLDOWN_MS)) {
@@ -1348,6 +1375,28 @@ private fun WanshiApp() {
                                                     .padding(horizontal = 12.dp, vertical = 8.dp))
                                         }
                                     }
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text("时速 " + if (timeScale == 0) "暂停" else timeScale.toString() + "×",
+                                        color = Color(0xFFF0E6D2),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        modifier = Modifier.width(86.dp)
+                                            .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
+                                            .clickable {
+                                                timeScale = when (timeScale) {
+                                                    0, 1 -> 2; 2 -> 4; 4 -> 8; 8 -> 16; else -> 1
+                                                }
+                                            }
+                                            .padding(horizontal = 12.dp, vertical = 8.dp))
+                                    Text("视角控制", color = Color(0xFFF0E6D2),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        modifier = Modifier.width(86.dp)
+                                            .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
+                                            .clickable {
+                                                showMoreMenu = false; showControlPanel = true
+                                                lastHudToggleMs = System.currentTimeMillis()
+                                            }
+                                            .padding(horizontal = 12.dp, vertical = 8.dp))
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text("自由行动", color = Color(0xFFFFD76A),
@@ -1449,6 +1498,27 @@ private fun WanshiApp() {
                 Text("›", color = accent, style = MaterialTheme.typography.titleMedium)
             }
 
+            // UI重构: 全屏页统一页头(国风标题+回世界), 地图页带当前任务联动
+            if (selectedTab != AppTab.LIFE) Row(
+                Modifier.fillMaxWidth().background(Color(0xFF14201A))
+                    .border(1.dp, Color(0xFF3A453E))
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(selectedTab.title, color = Color(0xFFD8B878),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontFamily = androidx.compose.ui.text.font.FontFamily.Serif)
+                if (selectedTab == AppTab.WORLD) Text(
+                    "⚑ " + MainQuestEngine.objective(state.mainQuestStage),
+                    color = Color(0xFFFFD76A),
+                    style = MaterialTheme.typography.labelMedium, maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(horizontal = 10.dp))
+                WanshiActionButton("回世界", Modifier.width(84.dp)) {
+                    selectedTab = AppTab.LIFE
+                }
+            }
             when (selectedTab) {
                 AppTab.LIFE -> if (showLifeDetail) {
                     Row(Modifier.fillMaxWidth().background(Color(0xFF101613))

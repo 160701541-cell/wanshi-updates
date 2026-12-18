@@ -146,7 +146,8 @@ class EmulatorSubstituteQaTest {
     @Test
     fun sixPagesScreenshot() {
         launch().use {
-            composeRule.onNodeWithText("互动").assertIsDisplayed()
+            composeRule.onNodeWithText("跃").assertIsDisplayed() // UI重构: 探索情境只跃+行止, 互动选中才出
+            composeRule.onNodeWithText("行止").assertIsDisplayed()
             composeRule.onNodeWithText("视角").assertIsDisplayed() // 紧急整改B: 摇杆无文字,右侧小条视角键
             screenshot("01-world.png")
             File(outDir, "drawcall-measured.txt").writeText("primitives=" + IsoDrawStats.lastFramePrimitives +
@@ -198,7 +199,8 @@ class EmulatorSubstituteQaTest {
             composeRule.onNodeWithText("左旋").performClick(); settle()
             composeRule.onNodeWithText("正南").performClick(); settle()
             screenshot("23-reset-south.png")
-            composeRule.onNodeWithText("互动").assertIsDisplayed()
+            composeRule.onNodeWithText("跃").assertIsDisplayed() // UI重构: 探索情境只跃+行止, 互动选中才出
+            composeRule.onNodeWithText("行止").assertIsDisplayed()
         }
     }
 
