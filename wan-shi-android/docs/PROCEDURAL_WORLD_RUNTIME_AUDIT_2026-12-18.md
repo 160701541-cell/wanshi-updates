@@ -187,3 +187,10 @@
 - The slot is durable across process restarts under Android SharedPreferences semantics; this is a persistence adapter connection, not proof of end-to-end world-state persistence.
 - Important remaining gap: repository search/audit has not established a production gameplay mutation path calling `DeltaStore.record`, nor a chunk restore/render path consuming `DeltaStore.changes`. Until both are connected, the saved payload may remain empty and player construction/destruction changes are not yet guaranteed to survive reload.
 - Latest code must pass a new CI run after this commit; emulator screenshots and on-device lifecycle/restart testing remain required.
+
+
+## 2026-12-18 Stable building identity to chunk-delta test
+
+- The L1 renderer-neutral `ProceduralWorldData.BuildingInstance.id` is already deterministic and seed-scoped (`l1-village-<seed>-building-<index>`). It is the intended entity key for future construction/destruction/renovation deltas; renderer display names or pixel positions must not be used as persistent identity.
+- Added JVM regression test `generatedBuildingIdentityAndChunkDeltaSurviveRoundTrip`: it generates an L1 building, derives its 128m chunk from the authoritative meter-space center, records a destroyed-state delta under the generated building ID, serializes/restores the store, and asserts both chunk and entity identity survive.
+- Scope boundary: this proves the data-key contract and codec round-trip only. It does not create a gameplay demolition event, mutate the rendered building list, or restore a modified building in `IsoProceduralScene`. Those runtime mutation/render-consumption paths remain unimplemented.
