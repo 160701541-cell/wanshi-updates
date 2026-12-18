@@ -58,8 +58,7 @@ jobs:
           WANSHI_DEBUG_KS_B64: ${{ secrets.WANSHI_DEBUG_KS_B64 }}
         run: gradle assembleDebug --stacktrace
 
-      - name: Unit tests (non-blocking)
-        continue-on-error: true
+      - name: Unit tests (blocking)
         working-directory: wan-shi-android
         env:
           WANSHI_DEBUG_KS_B64: ${{ secrets.WANSHI_DEBUG_KS_B64 }}
