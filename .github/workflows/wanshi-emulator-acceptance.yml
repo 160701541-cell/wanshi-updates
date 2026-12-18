@@ -2,6 +2,11 @@ name: Wanshi Emulator Acceptance
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'wan-shi-android/**'
+      - '.github/workflows/wanshi-emulator-acceptance.yml'
   push:
     paths:
       - 'wan-shi-android/**'
