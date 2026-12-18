@@ -136,7 +136,7 @@ class VillageMeshPersonGeometryRegressionTest {
         }
         val total = assertClean("buildPerson 100 变体", all)
         assertEquals("变体数应为 5×5×2×2 = 100", 100, all.size)
-        assertEquals("总三角数应为 100 变体实测值 56,420", 56_420, total)
+        assertEquals("总三角数应为 100 变体实测值 55,620", 55_620, total) // 2026-12-18小物件球体降段后每人-8面,CI实测55620
     }
 
     @Test
@@ -206,7 +206,7 @@ class VillageMeshPersonGeometryRegressionTest {
             seen[hat] = bytes
             assertTrue("帽 '$hat': 三角数 ${g.triangles} 超出 400…500 的预算", g.triangles in 400..500)
         }
-        assertEquals("无帽三角数应为 434", 434, tris[""])
+        assertEquals("无帽三角数应为 426", 426, tris[""]) // 同上降段-8,CI实测426
         assertTrue(
             "斗笠应在头顶加一个 10 段圆锥（三角数应多于布帽 儒巾）",
             tris["斗笠"]!! > tris["儒巾"]!!
