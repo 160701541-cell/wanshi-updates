@@ -423,9 +423,11 @@ private fun WanshiApp() {
                 val speed = PathSpeed.speedMs(gait, terrain).toFloat()
                 // 屏幕摇杆方向→世界方向（相机相对: 上=画面深处, 右=画面右）
                 val (vx, vz) = PlayerController.worldMoveDir(joyDx, joyDy, camAzimuth)
-                val stepM = speed * dt
-                playerX = (playerX + vx * stepM / PlayerPerformance.PLAYER_X_METRES).coerceIn(-3f, 4f)
-                playerY = (playerY + vz * stepM / PlayerPerformance.PLAYER_Y_METRES).coerceIn(-1f, 2.5f)
+                val next = PlayerMovementIntegrator.directionalStep(
+                    playerX, playerY, vx, vz, speed, dt
+                )
+                playerX = next.x.coerceIn(-3f, 4f)
+                playerY = next.y.coerceIn(-1f, 2.5f)
                 if (kotlin.math.abs(vx) > 0.2f) playerFacingState = if (vx >= 0) 1f else -1f
                 moveSpeedMs = speed
                 moveLabel = terrain.label + " · " + gait.label + " " +
@@ -433,17 +435,17 @@ private fun WanshiApp() {
             } else if (walkTargetX != null && walkTargetY != null) {
                 // 动作走位: 朝目标疾走, 到达停下 (替代旧版坐标直赋瞬移)
                 val dxM = (walkTargetX!! - playerX) * PlayerPerformance.PLAYER_X_METRES
-                val dzM = (walkTargetY!! - playerY) * PlayerPerformance.PLAYER_Y_METRES
-                val dist = kotlin.math.sqrt(dxM * dxM + dzM * dzM)
-                if (dist < 0.35f) {
+                val step = PlayerMovementIntegrator.stepToward(
+                    playerX, playerY, walkTargetX!!, walkTargetY!!,
+                    speedMetersPerSecond = 3.4f, deltaSeconds = rawDt
+                )
+                if (step.arrived) {
                     walkTargetX = null; walkTargetY = null; moveSpeedMs = 0f
                 } else {
-                    val speed = 3.4f
-                    val step = minOf(dist, speed * rawDt)
-                    playerX += dxM / dist * step / PlayerPerformance.PLAYER_X_METRES
-                    playerY += dzM / dist * step / PlayerPerformance.PLAYER_Y_METRES
+                    playerX = step.position.x.coerceIn(-3f, 4f)
+                    playerY = step.position.y.coerceIn(-1f, 2.5f)
                     if (kotlin.math.abs(dxM) > 0.2f) playerFacingState = if (dxM >= 0) 1f else -1f
-                    moveSpeedMs = speed
+                    moveSpeedMs = 3.4f
                 }
             } else {
                 val route = pathRoute
