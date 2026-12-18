@@ -145,7 +145,12 @@ object VillageMesh {
                 Triple(floatArrayOf(-1f, 0f, 0f), arrayOf(-hz to -hy, hz to -hy, hz to hy, -hz to hy), -hx)
             )
             val tileId = if (forceTile >= 0) forceTile else PbrAtlas.tileForColor(color)
+            // 不可见面剔除（LOD 原则，docs/LOD_GEOMETRY_POLICY.md）：接地盒体
+            // 底面埋在地面下永不可见，不发射（大面细分时底面也不再跟随细分）；
+            // 悬空盒（桥面/桌板/檐口）底面可见，保留。优化砍看不见的，不削轮廓。
+            val grounded = cy - hy <= 0.06f
             for ((n, corners, off) in faces) {
+                if (grounded && n[1] == -1f) continue
                 val (nx, nz) = rotY(n[0], n[2], yaw)
                 val normal = floatArrayOf(nx, n[1], nz)
                 fun vert(a: Float, b: Float): Int {
@@ -741,9 +746,10 @@ object VillageMesh {
         return props
     }
 
-    // 三角预算: 全村 <=120000 (VillageMeshTest/StreetDensityTest 门禁)。
-    // 一条街密度靠小物件数量不靠单件面数: 灯笼/灌木/花点/酒坛球体降段
-    // (花点 r<=0.09m 用 5x3, 灌木 7x5), 密度计数不变, 夏/冬各省约 11.8k/7.6k 面。
+    // 三角警戒线: 全村静态 <=120000 只作回归警戒 (VillageMeshTest/StreetDensityTest),
+    // 不是美术质量上限 (2026-12-18 分层几何原则, docs/LOD_GEOMETRY_POLICY.md):
+    // 超线先查重复几何/不可见面/远景冗余/overdraw 与 LOD 分层, 禁止削平近景模型。
+    // 一条街密度靠小物件数量与实例化, 近景物件结构细节保留。
     /** 街边花坛绿植带: 石缘+土+灌木+花点, 沿街重复实例化式摆布。 */
     private fun planterStrip(m: Mesh, cx: Float, cz: Float, seed: Int, winter: Boolean): Int {
         m.box(cx, 0.22f, cz, 3.4f, 0.44f, 0.95f, STONE)
