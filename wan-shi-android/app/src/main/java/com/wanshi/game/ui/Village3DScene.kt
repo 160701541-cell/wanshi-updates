@@ -399,7 +399,9 @@ fun Village3DScene(
                                   val cx: Float, val cy: Float, val w: Float, val h: Float)
             val cands = ArrayList<BubbleCand>()
             for ((a, pos, _) in near) {
-                val label = NpcBubble.label(a, tSec) ?: continue
+                val label = NpcBubble.label(a, tSec, NpcBubble.Context(
+                    hour = state.hour, weather = Weather.of(state).label,
+                    place = state.location)) ?: continue
                 val proj = Occlusion.project(
                     VillageMesh.worldX(pos.x).toDouble(), 2.35,
                     VillageMesh.worldZ(pos.y).toDouble(), rig, aspect) ?: continue
@@ -554,45 +556,267 @@ internal fun rayToGround(
 }
 
 /**
- * NPC 状态气泡文案 (纯逻辑可单测): 优先事件/对话提示, 其次当前动作;
- * 赶路不常驻刷屏 (返回 null), 交谈/劳作/歇息/病卧/被抱才冒泡。
+ * NPC 状态气泡文案 (纯逻辑可单测): 按时辰/天气/地点/职业/关系生成,
+ * 夜里不卖货、货价对应、交谈话题连贯。
  */
 internal object NpcBubble {
-    private val GOODS = listOf(
-        "炊饼" to "三文", "青菜" to "五文一把", "粗布" to "十二文一尺",
-        "草药" to "二十文一包", "馄饨" to "八文一碗", "灯笼" to "十五文一只",
-        "豆腐脑" to "四文一碗", "花布" to "十八文一尺", "凉茶" to "两文一碗",
-        "糖人儿" to "五文一个")
-    private fun occupation(a: Crowd.Agent) = when (a.role) {
-        Crowd.Role.FARMER -> "农户"; Crowd.Role.VENDOR -> "商贩"
-        Crowd.Role.SCHOLAR -> "读书人"; Crowd.Role.JIANGHU -> "旅人"
-        Crowd.Role.CULTIVATOR -> "修士"; Crowd.Role.WOMAN -> "农户"
-        Crowd.Role.CHILD -> "旅人"; Crowd.Role.OFFICIAL -> "差役"
-        Crowd.Role.MONK -> "旅人"; Crowd.Role.ELDER -> "旅人"
-    }
-    /** 取真台词首句全文 (不截断加省略号, 显示层换行完整呈现); 每 6 秒轮换一句。 */
+    /**
+     * 气泡上下文: 时辰/天气/地点/关系决定说什么。
+     * 旧版只按职业从语料随机抽句、货名价钱另按种子拼, 于是
+     * 23时卖油条、灯笼十五文配鸭子大鹅、八文一碗包全出来了。
+     * 现在: 摊型由种子固定, 货与价与单位在同一条目里绑定,
+     * 时辰/天气/地点先过门禁再选句; 交谈走话题串, 连续轮换
+     * 是同一话题的下文, 不是每6秒换一个不相干的话题。
+     */
+    data class Context(
+        val hour: Int = 11,
+        val weather: String = "晴",
+        val place: String = "柳溪镇",
+        val relationship: String = "陌生"
+    )
+
     private fun excerpt(line: String): String {
-        val first = line.split('。','！','？','；').firstOrNull { it.isNotBlank() } ?: line
+        val first = line.split('。', '！', '？', '；').firstOrNull { it.isNotBlank() } ?: line
         return first.trim()
     }
-    fun label(a: Crowd.Agent, tSec: Float = 0f): String? {
+
+    private fun isMarketPlace(place: String): Boolean {
+        // "镇外田地"含"镇"字但不是集市, 先排除野外/清修之地
+        if (listOf("田地", "山林", "书斋", "古观", "溪边", "田野")
+                .any { place.contains(it) }) return false
+        return listOf("镇", "县", "集市", "坊市", "府", "京", "渔港", "边塞", "码头")
+            .any { place.contains(it) }
+    }
+
+    private fun familiar(ctx: Context): Boolean =
+        ctx.relationship in setOf("熟络", "亲近", "至亲至信", "相识")
+
+    // ---- 商贩: 摊型固定, 货价绑定, 时辰/天气/地点门禁 ----
+    // 每条吆喝自带货名+价钱+单位, 不再与随机语料句拼接。
+    private fun vendorLine(a: Crowd.Agent, bucket: Int, ctx: Context): String? {
+        val hour = ((ctx.hour % 24) + 24) % 24
+        // 夜里不卖货: 20-21时收摊回家, 21-5时不出声(睡觉/歇着)
+        if (hour >= 21 || hour < 5) return null
+        if (hour == 20) return "收摊了，挑着担子回家去"
+        if (!isMarketPlace(ctx.place)) return null // 田地/山林/书斋没有集市吆喝
+        val snow = ctx.weather.contains("雪")
+        val rain = ctx.weather.contains("雨")
+        val fog = ctx.weather.contains("雾")
+        val cold = snow || rain || fog
+        val phase = when (hour) {
+            in 5..9 -> 0    // 早市
+            in 10..13 -> 1  // 午市
+            in 14..17 -> 2  // 下午
+            else -> 3       // 18-19 收摊前
+        }
+        // 摊型: 种子固定, 同一个商贩永远卖同一类货
+        val stall = when {
+            ctx.place.contains("渔港") && Math.floorMod(a.seed, 3) == 0 -> "鱼摊"
+            ctx.place.contains("边塞") && Math.floorMod(a.seed, 3) == 0 -> "干粮摊"
+            else -> listOf("食摊", "菜摊", "布摊", "药摊", "杂货摊")[Math.floorMod(a.seed, 5)]
+        }
+        val lines: List<String> = when (stall) {
+            "食摊" -> when (phase) {
+                0 -> listOf(
+                    "刚出炉的炊饼，三文一个，热乎着呢",
+                    "豆腐脑四文一碗，咸的甜的都有",
+                    "油条三文一根，麻花五文一包，都是现炸的")
+                1 -> listOf(
+                    "馄饨八文一碗，皮薄馅大，汤里飘着葱花紫菜",
+                    "热汤面十文一碗，宽汤细面浇一勺臊子",
+                    if (cold) "姜汤两文一碗，喝下去身上就暖了"
+                    else "炊饼三文一个，夹肉夹菜都行")
+                2 -> listOf(
+                    if (cold) "馄饨八文一碗，天冷吃碗热的"
+                    else "凉茶两文一碗，解渴又败火",
+                    if (cold) "姜汤两文一碗，驱驱寒气"
+                    else "糖人儿五文一个，现捏现卖",
+                    "炊饼三文一个，晌午没吃饱的来一个")
+                else -> listOf(
+                    "收摊了，馄饨八文一碗，卖完这锅就走",
+                    "炊饼三文一个，剩下几个带回去当夜宵",
+                    if (cold) "姜汤两文一碗，喝了暖和回家"
+                    else "凉茶两文一碗，最后一壶了")
+            }
+            "菜摊" -> when (phase) {
+                0 -> listOf(
+                    if (snow) "白菜萝卜耐放，雪天囤着吃，白菜五文一棵"
+                    else if (rain) "青菜盖着油布没淋雨，五文一把"
+                    else "新摘的青菜还带着露水，五文一把",
+                    "萝卜五文一堆，脆生生水灵灵",
+                    "豆角六文一把，昨夜才摘的")
+                1 -> listOf(
+                    "青菜五文一把，晌午下锅正新鲜",
+                    "茄子六文一斤，紫得发亮",
+                    "冬瓜八文一个，耐放又顶饱")
+                2 -> listOf(
+                    "白菜五文一棵，晚上炖粉条正好",
+                    "萝卜五文一堆，拎回去炖肉熬汤",
+                    "豆芽四文一抓，自己发的根根白胖")
+                else -> listOf(
+                    "收摊了，青菜五文一把，卖完回家",
+                    "白菜五文一棵，剩下的不多喽",
+                    "萝卜五文一堆，带回去明天吃")
+            }
+            "布摊" -> listOf(
+                if (cold) "厚棉布十四文一尺，天冷做夹袄正合适"
+                else "粗布十二文一尺，耐洗耐穿",
+                "花布十八文一尺，南边新到的花样",
+                if (phase == 3) "收摊了，布头五文一包，做鞋面打补丁都行"
+                else "细布十六文一尺，摸着滑手没跳纱")
+            "药摊" -> listOf(
+                if (cold) "驱寒的姜枣茶包十文一包，煎水喝发发汗"
+                else "草药二十文一包，山里头挖的晒得干透",
+                "金疮药十五文一包，磕了碰了抹上就消",
+                if (phase == 3) "收摊了，凉茶包八文一包，清热败火"
+                else "山楂麦芽十文一包，小儿积食煮水喝")
+            "鱼摊" -> when (phase) {
+                0, 1 -> listOf(
+                    "刚上岸的鲜鱼，二十文一条，趁鲜下锅",
+                    "河虾三十文一斤，活蹦乱跳的",
+                    "咸鱼十二文一条，耐放下饭")
+                else -> listOf(
+                    if (phase == 3) "收摊了，鲜鱼二十文一条，卖完就走"
+                    else "鲜鱼二十文一条，晚饭有着落了",
+                    "咸鱼十二文一条，带回去慢慢吃",
+                    "河虾三十文一斤，就剩这一筐了")
+            }
+            "干粮摊" -> listOf(
+                "干粮饼五文一个，赶路顶饿",
+                "肉干四十文一包，走远路带上不坏",
+                if (phase == 3) "收摊了，干粮饼五文一个，明早赶路用得着"
+                else "炒面十文一包，热水一冲就能吃")
+            else -> listOf( // 杂货摊
+                when {
+                    rain -> "油纸伞二十五文一把，蓑衣三十文一件，天要下透了"
+                    fog || phase == 3 -> "灯笼十五文一只，天黑走路照亮"
+                    snow -> "棉手套十文一副，扫雪赶路不冻手"
+                    else -> "针头线脑五文一包，居家过日子少不了"
+                },
+                "粗瓷碗三文一个，摔了打了来补上",
+                if (phase == 3) "收摊了，蜡烛两文一支，夜里用得着"
+                else "梳子八文一把，柏木的梳头不挂发")
+        }
+        var line = lines[Math.floorMod(a.seed / 5 + bucket, lines.size)]
+        if (familiar(ctx) && phase != 3) {
+            line = "老主顾，还是这个价，" + line
+        }
+        return line
+    }
+
+    // ---- 交谈: 话题串, 连续轮换是下文 ----
+    private fun talkLine(a: Crowd.Agent, bucket: Int, ctx: Context): String {
+        val hour = ((ctx.hour % 24) + 24) % 24
+        val night = hour >= 20 || hour < 5
+        val morning = hour in 5..9
+        val snow = ctx.weather.contains("雪")
+        val rain = ctx.weather.contains("雨")
+        val fog = ctx.weather.contains("雾")
+        val threads: List<List<String>> = when {
+            snow -> listOf(listOf(
+                "雪下了一夜，田埂和屋顶都白了",
+                "先把渠口和路上的雪清一清",
+                "路上滑，走路都当心些"))
+            rain -> listOf(listOf(
+                "这雨下得急，低处田里怕要积水",
+                "沟渠得趁水小的时候清理",
+                "等雨小些再出门不迟"))
+            fog -> listOf(listOf(
+                "雾这么大，十步外就看不清人了",
+                "赶路的怕是要摸黑走一段",
+                "等日头出来雾就散了"))
+            night -> listOf(listOf(
+                "天黑透了，各家都点上灯了",
+                "忙了一天，早些歇着吧",
+                "明日还得早起，先把门闩好"))
+            morning -> listOf(listOf(
+                "天刚亮，集市上已经有人挑担子了",
+                "趁早把今日的活计排一排",
+                "晌午之前能干完大半"))
+            ctx.place.contains("田地") || ctx.place.contains("村") -> listOf(
+                listOf("地里的活得看天时，急不得",
+                    "水够不够、苗齐不齐都得盯着",
+                    "收成好坏，秋后才见分晓"),
+                listOf("家里人手紧，轻重缓急得排一排",
+                    "忙完田里还得顾家",
+                    "庄户人家一天总有做不完的活"))
+            else -> when (a.role) {
+                Crowd.Role.FARMER, Crowd.Role.WOMAN -> listOf(
+                    listOf("今年地里活多，得把轻重缓急排一排",
+                        "种地不能只看眼前长势，还得看后头天气",
+                        "收成稳了，心里才踏实"),
+                    listOf("菜园里的菜长得正好",
+                        "吃不完的挑去集市换几个钱",
+                        "换回盐和针线，日子就这么过"))
+                Crowd.Role.SCHOLAR -> listOf(
+                    listOf("读书先把字句读通，再谈章法",
+                        "不必一开始就求快，根基要稳",
+                        "读通了再下笔，文章才站得住"),
+                    listOf("旧书要看纸墨和缺页",
+                        "版本不同，内容也可能有出入",
+                        "淘书得耐着性子慢慢翻"))
+                Crowd.Role.CULTIVATOR -> listOf(
+                    listOf("根基未稳时，先把吐纳和作息练扎实",
+                        "比急着求高阶术法强",
+                        "修行不只看境界，做过的事也有牵连"))
+                Crowd.Role.OFFICIAL -> listOf(
+                    listOf("办事先把文书备齐",
+                        "缺了哪样就按告示补办",
+                        "没有凭据的事不能通融，按规矩办"))
+                Crowd.Role.JIANGHU -> listOf(
+                    listOf("路上花费不止车马钱",
+                        "脚夫、住店和损耗都得算进去",
+                        "出门在外，盘缠得留个余地"),
+                    listOf("天黑前得赶到下个镇子",
+                        "荒郊野外的夜里可不平安",
+                        "先寻个客栈落脚再说"))
+                Crowd.Role.MONK -> listOf(
+                    listOf("晨钟暮鼓，日子过得清净",
+                        "化缘不贪多，够一日的斋饭就好",
+                        "心静了，看什么都清楚"))
+                Crowd.Role.CHILD -> listOf(
+                    listOf("我想去河边看小鱼",
+                        "娘说不能一个人去水边",
+                        "等哥哥回来带我一起去"))
+                Crowd.Role.ELDER -> listOf(
+                    listOf("人老了，记性不如从前了",
+                        "年轻时这条街比现在热闹得多",
+                        "看着娃儿们长大，心里就踏实"))
+                Crowd.Role.VENDOR -> listOf(
+                    listOf("买货先看成色，再看斤两",
+                        "光听卖家说可不成",
+                        "价钱可以商量，成色不能含糊"))
+            }
+        }
+        val thread = threads[Math.floorMod(a.seed, threads.size)]
+        var line = thread[Math.floorMod(bucket, thread.size)]
+        if (familiar(ctx) && Math.floorMod(bucket, thread.size) == 0) {
+            line = "自家人不说外道话，" + line
+        }
+        return line
+    }
+
+    fun label(a: Crowd.Agent, tSec: Float = 0f, ctx: Context = Context()): String? {
         val bucket = (tSec / 6f).toInt()
+        val hour = ((ctx.hour % 24) + 24) % 24
+        val night = hour >= 21 || hour < 5
         return when {
             a.dialogue.isNotBlank() -> excerpt(a.dialogue)
-            a.role == Crowd.Role.VENDOR -> {
-                val (goods, price) = GOODS[Math.floorMod(a.seed, GOODS.size)]
-                val line = com.wanshi.game.DialogueCorpusPack.bubbleLine(
-                    "商贩", "集市吆喝", a.seed + bucket * 131, goods, price)
-                if (line == null) "$goods $price" else excerpt(line)
-                    .let { if ("文" in it) it else "$goods$price，$it" }
+            a.role == Crowd.Role.VENDOR &&
+                (a.action == Crowd.CrowdAction.WALK || a.action == Crowd.CrowdAction.LABOR) ->
+                vendorLine(a, bucket, ctx)
+            a.action == Crowd.CrowdAction.TALK -> talkLine(a, bucket, ctx)
+            a.eventTag.isNotBlank() && a.eventTag != "命名" -> when {
+                // 赶集/婚嫁/送葬都是白天的事, 夜里不冒这个气泡
+                night && a.eventTag in setOf("赶集", "婚嫁", "送葬") -> null
+                a.eventTag == "赶集" && !isMarketPlace(ctx.place) -> null
+                else -> a.eventTag
             }
-            a.action == Crowd.CrowdAction.TALK -> {
-                val line = com.wanshi.game.DialogueCorpusPack.bubbleLine(
-                    occupation(a), "", a.seed + bucket * 131)
-                line?.let { excerpt(it) } ?: "交谈中"
+            a.action == Crowd.CrowdAction.LABOR -> when {
+                ctx.weather.contains("雪") -> "扫雪中"
+                ctx.weather.contains("雨") -> "冒雨劳作"
+                else -> "劳作中"
             }
-            a.eventTag.isNotBlank() && a.eventTag != "命名" -> a.eventTag
-            a.action == Crowd.CrowdAction.LABOR -> "劳作中"
             a.action == Crowd.CrowdAction.REST -> "歇息"
             a.action == Crowd.CrowdAction.LIE -> "病卧"
             a.action == Crowd.CrowdAction.HELD -> "被抱着"
@@ -600,7 +824,6 @@ internal object NpcBubble {
         }
     }
 }
-
 
 /**
  * NPC 气泡布局 (纯逻辑可单测): 全文换行 + 防重叠。

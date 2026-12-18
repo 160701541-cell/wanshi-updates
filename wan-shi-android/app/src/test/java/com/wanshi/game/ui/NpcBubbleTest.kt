@@ -84,3 +84,86 @@ class BubbleLayoutTest {
         assertTrue(placed.all { it.top >= 8f })
     }
 }
+
+class NpcBubbleLogicTest {
+    private fun agent(seed: Int, role: Crowd.Role,
+                      action: Crowd.CrowdAction = Crowd.CrowdAction.WALK,
+                      event: String = "") = Crowd.Agent(
+        seed = seed, name = "测", role = role, stage = Crowd.LifeStage.ADULT,
+        action = action, laneY = 0.8f, x0 = 0.4f, x1 = 0.6f, speed = 0.01f,
+        phase = 0f, bodyWidth = 1f, eventTag = event)
+
+    private fun ctx(hour: Int, weather: String = "晴", place: String = "柳溪镇",
+                    rel: String = "陌生") = NpcBubble.Context(hour, weather, place, rel)
+
+    @Test fun nightVendorDoesNotSell() {
+        for (seed in 0..9) for (hour in listOf(21, 23, 0, 2, 4)) {
+            assertNull("夜里不卖货 seed=$seed hour=$hour",
+                NpcBubble.label(agent(seed, Crowd.Role.VENDOR), 0f, ctx(hour, "雪")))
+        }
+        // 20时只收摊, 不吆喝货品价钱
+        val closing = NpcBubble.label(agent(0, Crowd.Role.VENDOR), 0f, ctx(20))!!
+        assertTrue(closing.contains("收摊") && !closing.contains("文"))
+    }
+
+    @Test fun friedDoughOnlyAtBreakfast() {
+        for (seed in 0..19) for (hour in 0..23) for (t in listOf(0f, 6f, 12f)) {
+            val s = NpcBubble.label(agent(seed, Crowd.Role.VENDOR), t, ctx(hour)) ?: continue
+            if (s.contains("油条")) assertTrue("油条只在早市: ${hour}时 $s", hour in 5..9)
+        }
+    }
+
+    @Test fun goodsAndPriceAlwaysCorrespond() {
+        val priceOf = mapOf(
+            "炊饼" to "三文", "豆腐脑" to "四文", "油条" to "三文", "麻花" to "五文",
+            "馄饨" to "八文", "汤面" to "十文", "姜汤" to "两文", "糖人儿" to "五文",
+            "青菜" to "五文", "白菜" to "五文", "萝卜" to "五文", "豆角" to "六文",
+            "茄子" to "六文", "冬瓜" to "八文", "豆芽" to "四文", "粗布" to "十二文",
+            "花布" to "十八文", "细布" to "十六文", "厚棉布" to "十四文",
+            "草药" to "二十文", "金疮药" to "十五文", "灯笼" to "十五文",
+            "油纸伞" to "二十五文", "鲜鱼" to "二十文", "咸鱼" to "十二文")
+        for (seed in 0..29) for (hour in 5..20)
+            for (weather in listOf("晴", "雨", "雪", "雾"))
+                for (place in listOf("柳溪镇", "县城", "渔港", "边塞"))
+                    for (t in listOf(0f, 6f, 12f)) {
+                        val s = NpcBubble.label(agent(seed, Crowd.Role.VENDOR), t,
+                            ctx(hour, weather, place)) ?: continue
+                        for ((goods, price) in priceOf) {
+                            if (s.contains(goods)) assertTrue(
+                                "货价对应 $goods 应$price: $s", s.contains(price))
+                        }
+                        if (weather == "雪") assertTrue("雪天无凉茶露水: $s",
+                            !s.contains("凉茶两文") && !s.contains("露水"))
+                    }
+    }
+
+    @Test fun noMarketCryOutsideMarket() {
+        for (place in listOf("镇外田地", "山林", "书斋", "古观")) {
+            assertNull("$place 无集市吆喝",
+                NpcBubble.label(agent(0, Crowd.Role.VENDOR), 0f, ctx(11, "晴", place)))
+        }
+        assertNull("夜里无赶集气泡",
+            NpcBubble.label(agent(1, Crowd.Role.FARMER, event = "赶集"), 0f, ctx(23)))
+        assertEquals("赶集",
+            NpcBubble.label(agent(1, Crowd.Role.FARMER, event = "赶集"), 0f, ctx(11)))
+    }
+
+    @Test fun talkThreadIsCoherentSequence() {
+        val a = agent(7, Crowd.Role.FARMER, Crowd.CrowdAction.TALK)
+        val lines = listOf(0f, 6f, 12f).map { NpcBubble.label(a, it, ctx(11, "雪"))!! }
+        assertTrue("雪天话题: $lines", lines[0].contains("雪"))
+        assertEquals("话题串轮换不重复", 3, lines.toSet().size)
+        // 第4个轮换回到话题开头, 不是新话题
+        assertEquals(lines[0], NpcBubble.label(a, 18f, ctx(11, "雪")))
+        val night = NpcBubble.label(a, 0f, ctx(23))!!
+        assertTrue("夜谈不谈集市: $night", !night.contains("集市") && !night.contains("文"))
+    }
+
+    @Test fun familiarRelationshipAddressed() {
+        val s = NpcBubble.label(agent(1, Crowd.Role.VENDOR), 0f,
+            ctx(11, "晴", "柳溪镇", "熟络"))!!
+        assertTrue("熟络称老主顾: $s", s.contains("老主顾"))
+        val stranger = NpcBubble.label(agent(1, Crowd.Role.VENDOR), 0f, ctx(11))!!
+        assertTrue("陌生不称老主顾: $stranger", !stranger.contains("老主顾"))
+    }
+}
