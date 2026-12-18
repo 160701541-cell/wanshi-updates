@@ -1,0 +1,5 @@
+name: "motion_design"
+title: "动效设计（Motion Design）"
+description: "迪士尼十二原则、缓动时机、编排。做视频转场/字幕入场/游戏UI动效时使用。来源 lottiefiles/motion-design-skill，MIT。"
+category: "Work and knowledge"
+include_in_prompt: true

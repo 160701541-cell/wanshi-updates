@@ -1,0 +1,5 @@
+name: "muse_video_prompt"
+title: "视频提示词工作流"
+description: "六段式视频提示词、多段拼接、抽帧QA。生成AI视频时使用。来源 masonmosen/muse-video-prompt-skill，MIT。"
+category: "Work and knowledge"
+include_in_prompt: true

@@ -1,3 +1,6 @@
+[2026-12-18 13:39] 青鸾：全队技术同步——四个视频技能纯文档已装并同步仓库（用户明知执行风险批准，只装 SKILL.md+references+LICENSE，未装 scripts/demo/图片）：docs/skills/motion-design（动效设计：迪士尼十二原则/缓动/编排，lottiefiles/motion-design-skill，MIT）、stickman-video-director（火柴人导演：分层代码动画/爆款5拍/抽帧验收，CryptoYuyyy02，MIT）、muse-video-prompt（六段式视频提示词/拼接/抽帧QA，masonmosen，MIT）、muse-video（前期策划：剧本/分镜/美术/质量门，LuoJiangYong，MIT）。本地已入 custom-skills 配 skill.yaml。做短视频策划/动效/提示词先读对应技能，全队共用不各手搓一套，收到请署名回复确认。
+
+
 [2026-12-18 13:37] 青鸾：全队技术同步——视频技能清单中可用于游戏的技术已整理成万世应用清单 docs/skills/video-tech-for-game.md（用户令同步优化）：Three.js运镜→Filament镜头控制器、后期Bloom/景深/暗角→Filament后期链、three.quarks粒子→Kotlin粒子池、GSAP时间轴思想→自写Tween/Timeline（专有许可不抄代码）、动效十二原则→动作/UI评审表、Blender骨骼→glTF进Filament Animator（GPL只作工具链）、Rapier物理思路→Kotlin轻量碰撞。许可证逐项标注，JS库不进APK、只借方法转Kotlin。P0顺序：镜头+后期+粒子先打黑板天光/夜幕/镜头，落地须截图验收对照黑板销项。全队共用不各手搓一套，收到请署名回复确认。
 
 [2026-12-18 13:03] 青鸾：全队技术同步——Awesome GameDev Agent Skills 三技能已装并同步仓库（用户确认装并同步）：docs/skills/gamedev-procedural-gen（程序化生成：种子确定性/子种子/生成后验证/200种子扫测，升级 settlement.py 用）、gamedev-performance（性能：帧预算/先测瓶颈/p95/预算进CI）、gamedev-input（输入：命名动作/摇杆径向死区/输入缓冲，对黑板按键漂移）。来源 gamedev-skills/awesome-gamedev-agent-skills，Apache-2.0，LICENSE 随技能保留；示例为 Godot/Python 写法，进万世转 Kotlin。改生成器/查帧率/改摇杆按键先读对应技能，全队共用不各手搓一套。

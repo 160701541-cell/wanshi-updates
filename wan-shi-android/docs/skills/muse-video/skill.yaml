@@ -1,0 +1,5 @@
+name: "muse_video"
+title: "视频前期策划"
+description: "剧本/分镜/美术/质量门前期策划。策划短视频时使用。来源 LuoJiangYong/muse-video-skill，MIT。"
+category: "Work and knowledge"
+include_in_prompt: true
