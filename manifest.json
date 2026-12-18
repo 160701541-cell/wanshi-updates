@@ -6,20 +6,24 @@
   "minimum_client_version": 1,
   "maximum_client_version": 9999,
   "release_notes": [
-    "恢复帧率+触摸数字默认开:用户铁律常显",
-    "同步单测与设置文案",
-    "固定签名直接覆盖安装勿卸载"
+    "轮回弹窗全屏可滚+转世按钮晕倒防误死",
+    "主场景图纸生成+D5植被四季",
+    "NPC动作九状态",
+    "夜曝光治爆白+气泡防重叠",
+    "PBR纹理第一批",
+    "帧率触摸默认开",
+    "固定签名直接覆盖勿卸载"
   ],
   "packages": [],
   "signature": {
     "key_id": "wanshi-release-1",
-    "value": "MEUCIQCVTfVVQeh2oFTb48FdpRxLbTZtXSBwBYXyZuV8BVLfegIgcaM+WOz+8ck1g9wEfkFNBRcmeITIsS2FtAAn/8v/qCo="
+    "value": "MEQCIGHXcF8ZC9Mrph0MwRmeE2Pk6alVYITelTk39IipyCn1AiAd7ars9D4+5PEKF/ZeLDC+0MxwggnTgP6OMgg1NGTibQ=="
   },
   "apk": {
-    "version_code": 49,
-    "version_name": "0.4.27",
-    "url": "https://github.com/160701541-cell/wanshi-updates/releases/download/v0.4.27/wanshi-debug-v0.4.27.apk",
-    "size": 42073004,
-    "sha256": "0671c004a3e22a933574d5ef9a7e20671f6b5fb13e9fff341a057bfa74990369"
+    "version_code": 50,
+    "version_name": "0.4.28",
+    "url": "https://github.com/160701541-cell/wanshi-updates/releases/download/v0.4.28/wanshi-debug-v0.4.28.apk",
+    "size": 42204134,
+    "sha256": "8422db6ee90067e4c2a81f55148b2fc3c9f39204d043c860108103518ffe55c8"
   }
 }
