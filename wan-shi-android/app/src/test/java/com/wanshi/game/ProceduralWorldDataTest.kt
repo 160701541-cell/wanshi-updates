@@ -58,6 +58,42 @@ class ProceduralWorldDataTest {
     }
 
     @Test
+    fun adapterPreservesEveryL1BuildingMeterCoordinateAndDimensions() {
+        val seed = ProceduralWorldData.WorldSeed(73)
+        val source = SettlementGen.L1.generate(seed.value)
+        val plan = ProceduralWorldData.generateL1Village(seed)
+        val original = source.homes + source.publicBuildings
+
+        assertEquals(original.size, plan.buildings.size)
+        original.zip(plan.buildings).forEach { (legacy, adapted) ->
+            assertEquals(legacy.x, adapted.center.xMeters, 0.000001)
+            assertEquals(legacy.y, adapted.center.zMeters, 0.000001)
+            assertEquals(legacy.w, adapted.widthMeters, 0.000001)
+            assertEquals(legacy.d, adapted.depthMeters, 0.000001)
+            assertEquals(legacy.entranceX, adapted.entrance.xMeters, 0.000001)
+            assertEquals(legacy.entranceY, adapted.entrance.zMeters, 0.000001)
+        }
+    }
+
+    @Test
+    fun mainRoadEndpointsMatchL1StreetProjection() {
+        val seed = ProceduralWorldData.WorldSeed(81)
+        val plan = ProceduralWorldData.generateL1Village(seed)
+        val source = SettlementGen.L1.streetIso(seed.value)
+        val start = plan.roads.single().start
+        val end = plan.roads.single().end
+        val expectedStartX = (source.first.first - SettlementGen.L1.ISO_CENTER) / SettlementGen.L1.ISO_PER_METER
+        val expectedStartZ = (SettlementGen.L1.ISO_CENTER - source.first.second) / SettlementGen.L1.ISO_PER_METER
+        val expectedEndX = (source.second.first - SettlementGen.L1.ISO_CENTER) / SettlementGen.L1.ISO_PER_METER
+        val expectedEndZ = (SettlementGen.L1.ISO_CENTER - source.second.second) / SettlementGen.L1.ISO_PER_METER
+
+        assertEquals(expectedStartX, start.xMeters, 0.000001)
+        assertEquals(expectedStartZ, start.zMeters, 0.000001)
+        assertEquals(expectedEndX, end.xMeters, 0.000001)
+        assertEquals(expectedEndZ, end.zMeters, 0.000001)
+    }
+
+    @Test
     fun buildingIdsAreUniqueWithinSettlement() {
         val plan = ProceduralWorldData.generateL1Village(ProceduralWorldData.WorldSeed(99))
         assertEquals(plan.buildings.size, plan.buildings.map { it.id }.toSet().size)
