@@ -105,11 +105,6 @@ class MainActivity : ComponentActivity() {
             androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
     }
 
-    override fun onDestroy() {
-        audioDirector?.close()
-        audioDirector = null
-        super.onDestroy()
-    }
 }
 
 private enum class AppTab(val title: String, val symbol: String) {
