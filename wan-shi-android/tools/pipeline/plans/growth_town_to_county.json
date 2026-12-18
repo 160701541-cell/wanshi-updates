@@ -1,0 +1,158 @@
+{
+ "version": 1,
+ "seed": 1,
+ "from_level": 2,
+ "from_name": "镇",
+ "to_level": 3,
+ "to_name": "县",
+ "direction": "east",
+ "old_core_preserved": true,
+ "extent_from": [
+  480,
+  360
+ ],
+ "extent_to": [
+  760,
+  580
+ ],
+ "new_zones": [
+  "县衙",
+  "居住坊",
+  "仓储"
+ ],
+ "delta": {
+  "houses": 430,
+  "shops": 32,
+  "stalls": 36,
+  "lights": 280,
+  "public_new": [
+   "县衙",
+   "县学",
+   "城隍庙",
+   "粮仓",
+   "驿站",
+   "医馆",
+   "酒楼",
+   "当铺"
+  ],
+  "wall": {
+   "kind": "土城墙+四门",
+   "material": "rammed_earth"
+  },
+  "main_road": {
+   "width": 9,
+   "material": "stone_slab"
+  },
+  "housing_mix": {
+   "rich": 0.14,
+   "mid": 0.42,
+   "poor": 0.36,
+   "destitute": 0.08
+  }
+ },
+ "phases": [
+  {
+   "phase": "reserve",
+   "name": "规划预留地",
+   "desc": "按新级图纸圈地, 农田外推置换, 禁止抢建",
+   "bom": {},
+   "cost_wen": 0,
+   "labor_days": 200,
+   "duration_months": 1
+  },
+  {
+   "phase": "roads",
+   "name": "道路排水",
+   "desc": "主路拓宽换石板, 新街区巷道+排水沟先行",
+   "bom": {
+    "stone_slab": 5256.0,
+    "earth_road": 6020
+   },
+   "cost_wen": 154716,
+   "labor_days": 2580,
+   "duration_months": 1
+  },
+  {
+   "phase": "public",
+   "name": "公共建筑",
+   "desc": "衙署/学堂/庙宇/粮仓先立, 行政与服务跟上",
+   "bom": {
+    "brick_blue": 1280,
+    "tile_roof": 1760,
+    "wood_beam": 64,
+    "stone_foundation": 240,
+    "lantern": 48
+   },
+   "cost_wen": 154000,
+   "labor_days": 1720,
+   "duration_months": 1
+  },
+  {
+   "phase": "housing",
+   "name": "住宅街区",
+   "desc": "沿路沿河成排扩, 贫富材料分层, 入口接路",
+   "bom": {
+    "rammed_earth": 7740,
+    "plaster_white": 9460,
+    "brick_blue": 6020,
+    "tile_roof": 23650,
+    "thatch": 5160,
+    "wood_beam": 688.0,
+    "wood_plank": 4300,
+    "paper_window": 1720,
+    "lantern": 430,
+    "stone_foundation": 2150
+   },
+   "cost_wen": 1641310,
+   "labor_days": 9460,
+   "duration_months": 1.8
+  },
+  {
+   "phase": "market",
+   "name": "市场店面",
+   "desc": "店面摊位按商贸额配比, 招牌灯笼光源位齐全",
+   "bom": {
+    "plaster_white": 2720,
+    "tile_roof": 3360,
+    "wood_beam": 76.8,
+    "wood_plank": 1048,
+    "cloth_awning": 672,
+    "paper_sign": 96,
+    "paper_window": 192,
+    "lantern": 100,
+    "stone_foundation": 192
+   },
+   "cost_wen": 197004,
+   "labor_days": 2208,
+   "duration_months": 1
+  },
+  {
+   "phase": "wall",
+   "name": "城墙防务",
+   "desc": "县级起筑墙开门, 府级砖墙护城河, 国都双墙",
+   "bom": {
+    "rammed_earth": 12864.0,
+    "stone_foundation": 4288.0,
+    "wood_beam": 107.2
+   },
+   "cost_wen": 881184,
+   "labor_days": 3440,
+   "duration_months": 1
+  }
+ ],
+ "total_cost_wen": 3028214,
+ "total_cost_taels": 3028.2,
+ "total_months": 6.8,
+ "streaming": {
+  "chunk_m": 128,
+  "chunks": 30,
+  "note": "近景 chunk 全密度, 远景 LOD 合批; DrawCall 预算160/近景"
+ },
+ "gates": [
+  "旧核心建筑不瞬移不推倒, 只升级材料",
+  "新街区入口接路网, 田地外推近水不被吞",
+  "有灯笼必有光源位(220000cd)",
+  "材料只选 materials.json, 料单可查账",
+  "分期施工: 道路排水未完不许建住宅"
+ ]
+}
