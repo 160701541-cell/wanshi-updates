@@ -169,3 +169,12 @@
 - 移除单元测试步骤的 continue-on-error: true。此前即使 gradle testDebugUnitTest 失败，workflow仍可能显示整体成功；修正后测试失败会使job失败，符合交付门禁。
 - 该工作流修改已提交到PR分支，但截至本次核验，最新PR head仍没有对应的 pull_request Actions run。门禁修正本身尚未被实际运行验证。
 - 当前仍需等待GitHub Actions在PR事件下触发；不能把增加触发条件视为CI已通过。
+
+## 2026-12-18 Delta codec hardening follow-up
+
+- Replaced the ambiguous delimiter-only delta snapshot format with a versioned `wsd1` record format.
+- Each chunk key, entity ID and change payload is UTF-8 encoded with URL-safe Base64; tabs, newlines, separators, equals signs and non-ASCII text no longer corrupt record boundaries.
+- Encoding sorts chunk/entity keys for deterministic snapshots.
+- Decoder retains a v0 compatibility path and upgrades legacy data to v1 on the next encode.
+- Added round-trip coverage for Unicode and embedded delimiters/newlines, deterministic re-encoding, and legacy migration.
+- Important boundary: this is still a pure in-memory codec. It is **not yet connected to SharedPreferences/files/database**, and does not prove durable world-delta persistence. The existing MainActivity save pipeline currently persists GameState and VillageLoop snapshots only.
