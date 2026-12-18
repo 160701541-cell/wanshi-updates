@@ -66,7 +66,17 @@
     "window.glow": "FFD9A0",
     "sky.sun": "FFE8B0",
     "sky.sun.core": "FFF6D8",
-    "weather.snowflake": "FFFFFF"
+    "weather.snowflake": "FFFFFF",
+    "accent.teal": "3E7A5A",
+    "ink.grey": "4A4A52",
+    "accent.celadon": "5A8A9A",
+    "accent.purple": "7A5A8A",
+    "accent.ochre": "8A6A3A",
+    "accent.rose": "C96A8A",
+    "flower.red": "E85A4A",
+    "flower.pink": "E87A9A",
+    "flower.yellow": "F2C14E",
+    "sign.paper.bright": "FFF2CC"
   },
   "required_parts": {
     "house": [
