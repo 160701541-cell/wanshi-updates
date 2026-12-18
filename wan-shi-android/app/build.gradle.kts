@@ -21,12 +21,9 @@ val robolectricAndroidAllVersion = "15-robolectric-13954326-i7"
 val robolectricAndroidAll by configurations.creating
 val copyRobolectricDeps by tasks.registering(Copy::class) {
     from(robolectricAndroidAll)
-    into(
-        layout.buildDirectory.dir(
-            "robolectric-deps/org/robolectric/android-all-instrumented/" +
-                robolectricAndroidAllVersion
-        )
-    )
+    // LocalDependencyResolver 在 dependency.dir 下平铺找
+    // android-all-instrumented-<version>.jar, 不是 Maven 目录布局。
+    into(layout.buildDirectory.dir("robolectric-deps"))
     rename { "android-all-instrumented-$robolectricAndroidAllVersion.jar" }
 }
 
@@ -37,8 +34,8 @@ android {
         applicationId = "com.wanshi.game"
         minSdk = 26
         targetSdk = 36 // Android 16: 边到边强制/预测返回默认开/大屏方向限制忽略
-        versionCode = 44
-        versionName = "0.4.22"
+        versionCode = 43
+        versionName = "0.4.21"
         // P0.5 构建发布标识：CI 注入提交与 run，本地构建显示 local。
         // Debug APK 只是测试构建，不是正式 Release。
         val gitCommit = System.getenv("GITHUB_SHA")?.trim().orEmpty().ifEmpty { "local" }
