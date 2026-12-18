@@ -394,11 +394,12 @@ private fun WanshiApp() {
 
     // 移动循环：摇杆（步态×地表系数）优先打断寻路；点地沿 A* 路径走。
     LaunchedEffect(Unit) {
-        var lastMs = System.currentTimeMillis()
+        var lastNs = System.nanoTime()
         while (true) {
             delay(16L)
-            val now = System.currentTimeMillis()
-            val rawDt = ((now - lastMs) / 1000f).coerceIn(0f, 0.05f); lastMs = now
+            val nowNs = System.nanoTime()
+            val rawDt = ((nowNs - lastNs) / 1_000_000_000f).coerceIn(0f, 0.05f)
+            lastNs = nowNs
             sceneTimeSec += rawDt * timeScale // NPC日程/生态随时间档同步加速
             val dt = rawDt // 摇杆移动用真实时间, 世界倍速不放大步速(防瞬移感)
             // 飞行高度渐变（起飞-巡航-降落）
