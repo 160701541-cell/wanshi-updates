@@ -13,6 +13,23 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+// Robolectric SDK35 (@Config sdk=[35]) 的 android-all-instrumented 工件:
+// 版本须与 robolectric 4.16.1 DefaultSdkProvider 中 V(35) 条目一致
+// (15 / 13954326 / i7), 升 Robolectric 时同步改这里, 否则离线模式报
+// "no artifacts for org.robolectric:android-all-instrumented:...".
+val robolectricAndroidAllVersion = "15-robolectric-13954326-i7"
+val robolectricAndroidAll by configurations.creating
+val copyRobolectricDeps by tasks.registering(Copy::class) {
+    from(robolectricAndroidAll)
+    into(
+        layout.buildDirectory.dir(
+            "robolectric-deps/org/robolectric/android-all-instrumented/" +
+                robolectricAndroidAllVersion
+        )
+    )
+    rename { "android-all-instrumented-$robolectricAndroidAllVersion.jar" }
+}
+
 android {
     namespace = "com.wanshi.game"
     compileSdk = 36 // Android 16
@@ -87,11 +104,23 @@ android {
                 it.systemProperty("roborazzi.test.record", "true")
                 // /tmp 是 512M tmpfs 易满，Robolectric 原生库解压改走工作区。
                 it.systemProperty("java.io.tmpdir", System.getenv("WANSHI_QA_TMP") ?: "/tmp")
+                // android-all 由 Gradle 预取到本地 Maven 布局后离线使用:
+                // Robolectric 运行时 MavenArtifactFetcher 无重试, CI 网络抖动
+                // 即 classMethod IOException 整类挂 (2026-12-18 实证 2 类)。
+                it.dependsOn(copyRobolectricDeps)
+                it.systemProperty("robolectric.offline", "true")
+                it.systemProperty(
+                    "robolectric.dependency.dir",
+                    layout.buildDirectory.dir("robolectric-deps").get().asFile.absolutePath
+                )
             }
         }
     }
 }
 dependencies {
+    robolectricAndroidAll(
+        "org.robolectric:android-all-instrumented:$robolectricAndroidAllVersion"
+    )
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
     implementation(composeBom)
     implementation("androidx.activity:activity-compose:1.9.3")
