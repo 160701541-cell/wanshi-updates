@@ -157,7 +157,7 @@ dump_ui 19-relaunch
 # Baseline emulator pass above uses Canvas fallback. Force the real Filament
 # path once so native renderer startup/frame failures are visible in logcat.
 adb logcat -c || true
-if adb shell run-as com.wanshi.game sh -c 'mkdir -p shared_prefs && printf "%s" "<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"yes\" ?><map><string name=\"mode\">filament</string></map>" > shared_prefs/wanshi-render.xml'; then
+if adb shell "run-as com.wanshi.game sh -c 'mkdir -p shared_prefs && echo \"<map><string name=\\\"mode\\\">filament</string></map>\" > shared_prefs/wanshi-render.xml'"; then
   echo "filament_mode=forced" > ci-artifacts/logs/20-filament-mode.txt
   launch
   sleep 20
