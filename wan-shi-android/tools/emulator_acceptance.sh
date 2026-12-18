@@ -154,11 +154,26 @@ dismiss_dialogs
 shot 19-relaunch
 dump_ui 19-relaunch
 
+# Baseline emulator pass above uses Canvas fallback. Force the real Filament
+# path once so native renderer startup/frame failures are visible in logcat.
+adb logcat -c || true
+if adb shell run-as com.wanshi.game sh -c 'mkdir -p shared_prefs && printf "%s" "<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"yes\" ?><map><string name=\"mode\">filament</string></map>" > shared_prefs/wanshi-render.xml'; then
+  echo "filament_mode=forced" > ci-artifacts/logs/20-filament-mode.txt
+  launch
+  sleep 20
+  shot 20-filament-forced
+  dump_ui 20-filament-forced
+  adb shell pidof com.wanshi.game > ci-artifacts/logs/20-filament-pid.txt 2>&1 || true
+  adb shell dumpsys meminfo com.wanshi.game > ci-artifacts/logs/20-filament-meminfo.txt 2>&1 || true
+else
+  echo "filament_mode=unable_to_force" > ci-artifacts/logs/20-filament-mode.txt
+fi
+
 wait_device
 adb shell dumpsys activity activities > ci-artifacts/logs/activities.txt 2>/dev/null || true
 adb shell dumpsys window windows > ci-artifacts/logs/windows.txt 2>/dev/null || true
 save_logcat final || true
-if grep -E "FATAL EXCEPTION|AndroidRuntime.*com.wanshi" ci-artifacts/logs/logcat.txt 2>/dev/null | head -20; then
+if grep -E "FATAL EXCEPTION|Fatal signal|ANR in com.wanshi.game|am_crash|am_anr|AndroidRuntime.*com.wanshi" ci-artifacts/logs/logcat.txt 2>/dev/null | head -20; then
   echo "::warning::Possible crash markers in logcat (see artifact)"
 fi
 ls -R ci-artifacts || true
