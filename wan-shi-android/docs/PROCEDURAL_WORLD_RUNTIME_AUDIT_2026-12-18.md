@@ -22,8 +22,10 @@
 - `WorldStream.kt` 已定义 128m chunk、三档 LOD、预加载集合、差异化状态 DeltaStore 和内存缓存等基础数据结构。
 - Android 至少存在两条不同的场景路径，不能混为一谈：`WorldScreen.kt` 的“此刻所在”地图卡片使用轻量 `ProceduralScene` 预览；该预览中仍有固定数量房屋（46个）及屏幕归一化坐标散布。它不是主3D村庄场景。
 - 主3D村庄场景路径为 `Village3DScene.kt` → `IsoProceduralScene`（定义于 `IsoScene.kt`）。该路径已经实际调用 `SettlementGen.L1.assembly(seed)`、`SettlementGen.L1.streetIso(seed)` 和 `farmlandStrips()`，并使用 `WorldGen` 生成建筑/人物变体，生态由 `Ecology` 提供。故不能声称正式3D村庄完全没有接入聚落生成器。
-- 本次新增的 `ProceduralWorldData` 适配层尚未接入 `IsoProceduralScene`；当前主3D场景仍直接消费 `SettlementGen.L1` 的专用 `Placed` 类型。这是本批代码下一步需要完成的真实接线工作。
-- `WorldStream.kt` 有分块/LOD/缓存数据结构，但本次尚未证明它已驱动 `IsoProceduralScene` 的真实可见区加载。
+- 本分支已新增 `ProceduralWorldData`，并将主3D场景的 L1 建筑实例位置/尺寸改为从 `SettlementPlan` 米制坐标投影；旧 `SettlementGen.L1.assembly` 暂时仅保留为材质/形制视觉变体来源。该接线已提交，但尚未通过编译、单测或真机验证。
+- `WorldStream.kt` 有分块/LOD/缓存数据结构，但本次仍未证明它已驱动 `IsoProceduralScene` 的真实可见区加载。
+- 新增 `ProceduralWorldData.WorldSeed` 使用 UTF-8 FNV-1a 和分域派生；但 `WorldGen.worldSeed`、`WorldGen.buildings`、`WorldGen.trees` 等通用路径仍使用 `String.hashCode()`，全局世界种子尚未统一。
+- `IsoProceduralScene` 目前仍单独通过 `SettlementGen.L1.streetIso(seed)` 生成主街投影；统一 `SettlementPlan.roads` 尚未成为主街渲染的唯一权威数据源。
 
 ### Godot / Canglan 仓库
 
@@ -99,6 +101,27 @@
 - 尚未对高度场资源进行二进制格式、空间坐标和版本兼容测试。
 - 尚未执行本分支代码修改、Android 构建、CI 或真机测试。
 
-## 7. 本分支下一步
+## 7. 本分支实施进展与下一步
 
-先完成 PG0：把新建的统一 `SettlementPlan` 适配层接入现有 `IsoProceduralScene`，替代其对 `SettlementGen.L1.Placed` 的直接依赖；必须保留现有 77户+8公共建筑、农田、入口和视觉变体行为，并添加等价性回归测试。随后再审计高度场和水文数据复用。
+### 已提交（未验收）
+
+- 新增 `ProceduralWorldData.kt`：稳定世界种子、分域子种子、米制坐标、聚落/建筑/道路/兽群数据模型，并适配现有 L1 生成器。
+- `IsoScene.kt` 的 L1 建筑实例位置、尺寸和入口已改为从统一 `SettlementPlan` 投影；现有 `Placed` 结构暂时作为渲染兼容层，旧装配仅提供视觉变体。
+- 新增 `ProceduralWorldDataTest.kt`：覆盖种子稳定性、域分离、L1拓扑、同种子可复现、不同种子差异、建筑坐标/尺寸保真、主街端点一致性和建筑 ID 唯一。
+- 当前分支对应最新提交尚无可核实的 Actions workflow run；不得把没有运行记录解释为通过。
+
+### 复核发现
+
+- `WorldSeed` 目前只用于新 L1 数据接线；`WorldGen` 通用建筑/树木等路径仍使用 `String.hashCode()`，应抽取统一稳定哈希/派生规则并建立跨路径测试。
+- `IsoScene` 仍单独调用 `SettlementGen.L1.streetIso(seed)` 绘制主街；下一步应让主街消费 `SettlementPlan.roads`，并用投影等价测试锁定坐标方向和长度。
+- `WorldStream` 仍是独立的纯逻辑模块；尚无证据表明其预取集合、LOD、缓存和 DeltaStore 已接入主3D场景生命周期。
+- Android `TerrainReclaim.heightM` 已有确定性高度场及河谷切割，但尚未证明主3D地表、河流、道路和聚落选址都消费同一高度/水文数据。
+- 本次按先前提及的路径读取 Godot 地形文件返回 404；应先列出 `canglan-world` 仓库目录并定位真实路径，再做格式/坐标/原生依赖审计，不得据此断言文件不存在。
+
+### 下一步顺序
+
+1. 统一 `WorldGen` 的字符串种子派生，消除通用生成路径对 `String.hashCode()` 的依赖；保留兼容迁移策略，避免旧存档无提示换世界。
+2. 将 `SettlementPlan.roads` 接入主街渲染，验证道路端点、朝向、长度与旧投影一致。
+3. 定位并审计 Godot 高度场/地形分区真实文件；同时核对 Android `TerrainReclaim` 的采样与主场景地表接线。
+4. 设计并实现最小可运行 chunk 生命周期：可见区计算、后台生成、就绪提交、离屏卸载、Delta 恢复；先单测，再接主场景。
+5. 取得对应最新提交的 Android 构建和单测结果后，才考虑将 PR 从 draft 转为 ready；真机 QA 仍是最终门禁。
