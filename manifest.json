@@ -6,24 +6,21 @@
   "minimum_client_version": 1,
   "maximum_client_version": 9999,
   "release_notes": [
-    "全屏UI/HUD整改调试双框菜单浮签任务条",
-    "闪退重进弹窗一键复制bug码",
-    "视角仰望天顶俯仰修复",
-    "植被降面+GLB转义修复",
-    "NPC气泡时辰天气货价门禁",
-    "按键瞬移根治+时间流速统一5分=1天",
+    "仰望极限-65°真过天顶能看天",
+    "镜头最低高修复",
+    "单测915条全绿",
     "固定签名直接覆盖勿卸载"
   ],
   "packages": [],
   "signature": {
     "key_id": "wanshi-release-1",
-    "value": "MEUCIQDyV7kdHxHF/tSxWWy/3zX+XzS7NLLvPfFKBth27/KcJQIgOY4A3CFP63z/+gq+FG/97TjpfQ0Q9mZqPxyeW0evAQ4="
+    "value": "MEUCIDsALzYP5igjU/PSUVOc8dLzoRKEq+kk/BeMXOOaa3r8AiEArRhd3VlXvR4JpQmmxmNTPMKR+oF3LbpAhQaf/kmyL50="
   },
   "apk": {
-    "version_code": 51,
-    "version_name": "0.4.29",
-    "url": "https://github.com/160701541-cell/wanshi-updates/releases/download/v0.4.29/wanshi-debug-v0.4.29.apk",
+    "version_code": 52,
+    "version_name": "0.4.30",
+    "url": "https://github.com/160701541-cell/wanshi-updates/releases/download/v0.4.30/wanshi-debug-v0.4.30.apk",
     "size": 42236902,
-    "sha256": "e08a520dcf52217f3ea0650f2c0d9b749df8a237f63d7f8084e1ca956ee343c8"
+    "sha256": "c7d2205bf060c76685190df7c498e8513bdb1e31cd00af6b41f4dcdd64aff865"
   }
 }
