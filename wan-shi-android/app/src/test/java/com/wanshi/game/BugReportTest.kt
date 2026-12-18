@@ -89,4 +89,55 @@ class BugReportTest {
         assertTrue(text.contains("WS-RENDER-"))
         assertTrue(text.contains("villageLoaded=false"))
     }
+
+    @Test fun nativeAddressDifferentSameCode() {
+        // 同一 native 闪退地址/pid/偏移每次不同, 必须同码才能归并
+        val a = "signal 11 SIGSEGV pc 0x7a1b2c3d pid=1234 tid=1235 libfilament.so (Engine.cpp:812) +4096"
+        val b = "signal 11 SIGSEGV pc 0x7f998877 pid=9876 tid=9877 libfilament.so (Engine.cpp:900) +8192"
+        assertEquals(
+            BugReport.code(BugReport.Category.CRASH, a),
+            BugReport.code(BugReport.Category.CRASH, b))
+    }
+
+    @Test fun classifyCrashKinds() {
+        assertTrue(BugReport.classifyCrash("系统退出记录: Native崩溃").contains("NATIVE"))
+        assertTrue(BugReport.classifyCrash("ANR无响应").contains("ANR"))
+        assertTrue(BugReport.classifyCrash("java.lang.OutOfMemoryError").contains("OOM"))
+        assertTrue(BugReport.classifyCrash("java.lang.NullPointerException").contains("JAVA"))
+        assertTrue(BugReport.classifyCrash(null).contains("UNKNOWN"))
+    }
+
+    @Test fun traceDigestKeepsMainThreadStack() {
+        // ANR trace 头部是进程信息, 主线程栈在深处, 只截头部定位不了
+        val filler = (1..400).joinToString("\n") { "filler line $it xxxxxxxxxxxxxxxxxxxx" }
+        val trace = "Cmdline: com.wanshi.game\n" + filler +
+            "\n\"main\" prio=5 tid=1\n  at com.wanshi.game.MainActivity.onCreate(MainActivity.kt:81)\n" + filler
+        val digest = BugReport.extractTraceDigest(trace)
+        assertTrue(digest.length <= 3000)
+        assertTrue(digest.contains("at com.wanshi.game.MainActivity.onCreate"))
+    }
+
+    @Test fun breadcrumbRingBounded() {
+        var crumbs: String? = null
+        repeat(30) { crumbs = BugReport.appendBreadcrumb(crumbs, "event-$it") }
+        val lines = crumbs!!.lines()
+        assertEquals(20, lines.size)
+        assertEquals("event-29", lines.last())
+        assertEquals("event-10", lines.first())
+    }
+
+    @Test fun renderShowsCrashVersionAndBreadcrumbs() {
+        val snap = BugReport.Snapshot(
+            versionName = "0.4.31", versionCode = 53,
+            device = "OnePlus Ace 5 Pro", android = "16 (SDK 36)",
+            timeIso = "2026-12-18 21:00:00",
+            screenState = "上次异常退出(闪退核实)",
+            lastCrash = "系统退出记录: Native崩溃 signal 11",
+            crashVersion = "v0.4.30 (code 52)",
+            breadcrumbs = "20:59:01 app-start\n20:59:40 scene-vanish batches=0")
+        val text = BugReport.render(BugReport.Category.CRASH, snap)
+        assertTrue(text.contains("闪退分类: NATIVE"))
+        assertTrue(text.contains("崩溃时版本: v0.4.30 (code 52)"))
+        assertTrue(text.contains("scene-vanish"))
+    }
 }

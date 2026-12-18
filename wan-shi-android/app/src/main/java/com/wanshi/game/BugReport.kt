@@ -33,7 +33,9 @@ val android: String,
 val timeIso: String,
 val screenState: String,
 val lastCrash: String?,
-val renderDiag: String? = null
+val renderDiag: String? = null,
+val crashVersion: String? = null,
+val breadcrumbs: String? = null
 )
 
 /** 纯函数：由类别与指纹文本生成精确错误码（同指纹同码）。 */
@@ -55,9 +57,59 @@ fun normalizeFingerprint(raw: String): String = raw
     .replace(Regex("rss=\\d+KB"), "rss=#KB")
     .replace(Regex("status=-?\\d+"), "status=#")
     .replace(Regex("thread=[^\\n]+"), "thread=#")
-    .replace(Regex("\\(\\w+\\.kt:\\d+\\)"), "(#)")
-    .replace(Regex("\\(\\w+\\.java:\\d+\\)"), "(#)")
+    .replace(Regex("\\(\\w+\\.(kt|java|cpp|cc|c|h):\\d+\\)"), "(#)")
+    .replace(Regex("0x[0-9a-fA-F]+"), "0x#")
+    .replace(Regex("\\b(pid|tid|uid)=\\d+"), "$1=#")
+    .replace(Regex("\\bBuildId: [0-9a-fA-F]+"), "BuildId: #")
+    .replace(Regex("\\+\\d+\\b"), "+#")
+    .replace(Regex("\\d{4}-\\d{2}-\\d{2}[ T]\\d{2}:\\d{2}:\\d{2}"), "#time")
     .trim()
+
+/** 纯函数: 闪退分类定位, 报告首行先给类别, 不靠人肉读堆栈猜。 */
+fun classifyCrash(detail: String?): String {
+    if (detail.isNullOrBlank()) return "UNKNOWN(无堆栈)"
+    val d = detail
+    return when {
+        d.contains("ANR") || d.contains("无响应") -> "ANR(主线程阻塞)"
+        d.contains("OutOfMemoryError") || d.contains("低内存") -> "OOM(内存不足)"
+        d.contains("资源超限") -> "RESOURCE(资源超限被杀)"
+        d.contains("Native崩溃") || d.contains("signal ") || d.contains("SIGSEGV") ||
+            d.contains("SIGABRT") || d.contains("backtrace:") -> "NATIVE(native层崩溃)"
+        d.contains("被信号杀死") -> "SIGNAL(被信号杀死)"
+        d.contains("Exception") || d.contains("Error") -> "JAVA(Java/Kotlin异常)"
+        else -> "UNKNOWN(未分类)"
+    }
+}
+
+/**
+ * 纯函数: trace 摘要提取。ANR/native trace 可达 MB 级, 只截头部 3000 字
+ * 往往只剩进程头信息, 主线程栈在后面被截掉 = 有日志也定位不了。
+ * 优先抽 signal/abort/backtrace/main 线程段, 再补头部, 总长有界。
+ */
+fun extractTraceDigest(trace: String, maxChars: Int = 3000): String {
+    if (trace.length <= maxChars) return trace
+    val lines = trace.lines()
+    val keep = linkedSetOf<Int>()
+    val keys = listOf("signal ", "SIGSEGV", "SIGABRT", "Abort message", "backtrace:",
+        "\"main\"", "at com.wanshi", "native: #", "Cmdline:", "pid:")
+    lines.forEachIndexed { i, line ->
+        if (keys.any { line.contains(it) }) {
+            for (j in maxOf(0, i - 1)..minOf(lines.lastIndex, i + 12)) keep.add(j)
+        }
+    }
+    val picked = keep.sorted().joinToString("\n") { lines[it] }
+    val head = trace.take(600)
+    val merged = if (picked.isBlank()) head + "\n...(trace截断)..." + trace.takeLast(maxChars - 700)
+        else head + "\n...(关键段提取)...\n" + picked
+    return if (merged.length <= maxChars) merged else merged.take(maxChars)
+}
+
+/** 纯函数: 面包屑环形追加, 只留最近 max 条, 每条截断防 prefs 膨胀。 */
+fun appendBreadcrumb(existing: String?, event: String, max: Int = 20): String {
+    val clean = event.replace("\n", " ").take(160)
+    val items = (existing?.lines()?.filter { it.isNotBlank() } ?: emptyList()) + clean
+    return items.takeLast(max).joinToString("\n")
+}
 
 /** 纯函数: 有界读 trace, ANR/native trace 可达 MB 级, 旧版 readText 全量进内存有 OOM 风险。 */
 fun readBounded(reader: java.io.Reader, maxChars: Int = 3000): String {
@@ -99,12 +151,18 @@ val fingerprint = snap.lastCrash?.takeIf { it.isNotBlank() }
 val bugCode = code(category, fingerprint)
 return buildString {
 appendLine("$bugCode（${category.label}）")
+if (category == Category.CRASH) appendLine("闪退分类: ${classifyCrash(snap.lastCrash)}")
 appendLine("版本: v${snap.versionName} (code ${snap.versionCode})")
+if (!snap.crashVersion.isNullOrBlank()) appendLine("崩溃时版本: ${snap.crashVersion}")
 appendLine("机型: ${snap.device}")
 appendLine("系统: Android ${snap.android}")
 appendLine("时间: ${snap.timeIso}")
 appendLine("画面状态: ${snap.screenState}")
 if (!snap.renderDiag.isNullOrBlank()) appendLine("渲染诊断: ${snap.renderDiag}")
+if (!snap.breadcrumbs.isNullOrBlank()) {
+appendLine("面包屑(最近事件):")
+appendLine(snap.breadcrumbs)
+}
 if (!snap.lastCrash.isNullOrBlank()) {
 appendLine("最近崩溃堆栈:")
 appendLine(snap.lastCrash.take(3000))
@@ -119,16 +177,38 @@ private const val KEY_CRASH_TS = "last_crash_ts"
 private const val KEY_SEEN_EXIT_TS = "seen_exit_ts"
 const val KEY_RENDER_DIAG = "last_render_diag"
 const val KEY_RENDER_DIAG_TS = "last_render_diag_ts"
+private const val KEY_CRASH_VERSION = "crash_version"
+private const val KEY_BREADCRUMBS = "breadcrumbs"
 @Volatile private var crashCaptureInstalled = false
 
 /**
 * 安装崩溃捕获：崩溃时先把堆栈落盘，再交给系统默认处理（不吞崩溃）。
 * 下次进游戏点「反馈」即可带上堆栈生成 WS-CRASH 码。
 */
+/** 记录一条面包屑: 闪退前最后发生了什么, 靠它复现路径, 不靠猜。 */
+fun recordBreadcrumb(context: Context, event: String) {
+runCatching {
+val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+val ts = SimpleDateFormat("HH:mm:ss", Locale.CHINA).format(Date())
+prefs.edit().putString(KEY_BREADCRUMBS,
+appendBreadcrumb(prefs.getString(KEY_BREADCRUMBS, null), "$ts $event")).apply()
+}
+}
+
+fun lastBreadcrumbs(context: Context): String? =
+context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_BREADCRUMBS, null)
+
 fun installCrashCapture(context: Context) {
 if (crashCaptureInstalled) return // Activity 重建不叠 handler 链
 crashCaptureInstalled = true
 val appContext = context.applicationContext
+// 崩溃时版本必须当场记: 热更新后重进弹窗若报新版本号, 会把旧版闪退误记到新版头上。
+runCatching {
+val pkg = appContext.packageManager.getPackageInfo(appContext.packageName, 0)
+appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+.putString(KEY_CRASH_VERSION, "v${pkg.versionName} (code ${pkg.longVersionCode.toInt()})").apply()
+}
+recordBreadcrumb(appContext, "app-start")
 val previous = Thread.getDefaultUncaughtExceptionHandler()
 Thread.setDefaultUncaughtExceptionHandler { thread, error ->
 runCatching {
@@ -149,6 +229,10 @@ fun lastRenderDiag(context: Context): String? =
 context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_RENDER_DIAG, null)
 
 fun saveRenderDiag(context: Context, diag: String, commit: Boolean = false) {
+val wasVanish = isSceneVanishDiag(lastRenderDiag(context))
+val nowVanish = isSceneVanishDiag(diag)
+if (nowVanish && !wasVanish) recordBreadcrumb(context, "scene-vanish $diag")
+if (!nowVanish && wasVanish) recordBreadcrumb(context, "scene-recovered $diag")
 val e = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
 .putString(KEY_RENDER_DIAG, diag)
 .putLong(KEY_RENDER_DIAG_TS, System.currentTimeMillis())
@@ -180,7 +264,9 @@ android = "${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})",
 timeIso = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA).format(Date()),
 screenState = screenState,
 lastCrash = crash,
-renderDiag = diag
+renderDiag = diag,
+crashVersion = prefs.getString(KEY_CRASH_VERSION, null),
+breadcrumbs = lastBreadcrumbs(context)
 )
 val text = render(category, snap)
 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -216,7 +302,7 @@ if (info != null && latest != null &&
 shouldReportExit(latest.reason, latest.timestamp, info.timestamp, seenTs)) {
 exitTs = info.timestamp
 val trace = runCatching {
-info.traceInputStream?.bufferedReader()?.use { readBounded(it) }
+info.traceInputStream?.bufferedReader()?.use { extractTraceDigest(readBounded(it, 60000)) }
 }.getOrNull()
 exitDetail = "系统退出记录: ${exitReasonLabel(info.reason)} status=${info.status} " +
 "pss=${info.pss}KB rss=${info.rss}KB 描述=${info.description ?: ""}" +
@@ -239,7 +325,9 @@ android = "${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})",
 timeIso = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA).format(Date(ts)),
 screenState = "上次异常退出(闪退核实)",
 lastCrash = detail,
-renderDiag = lastRenderDiag(context))
+renderDiag = lastRenderDiag(context),
+crashVersion = prefs.getString(KEY_CRASH_VERSION, null),
+breadcrumbs = lastBreadcrumbs(context))
 return PendingCrash(code(Category.CRASH, detail), render(Category.CRASH, snap), ts)
 }
 
