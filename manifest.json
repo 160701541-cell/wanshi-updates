@@ -6,20 +6,20 @@
   "minimum_client_version": 1,
   "maximum_client_version": 9999,
   "release_notes": [
-    "一条街密度:8家店面货架招牌绿植",
-    "NPC状态气泡",
+    "恢复帧率+触摸数字默认开:用户铁律常显",
+    "同步单测与设置文案",
     "固定签名直接覆盖安装勿卸载"
   ],
   "packages": [],
   "signature": {
     "key_id": "wanshi-release-1",
-    "value": "MEYCIQCBNNBx5O6NmU2NFz0uhSwilhseOjeh/OUgTg+8zjSiIgIhAMWKfxAIllGnmdghbRuGpNvMSmfK5LCp6kq/JRdJe3au"
+    "value": "MEUCIQCVTfVVQeh2oFTb48FdpRxLbTZtXSBwBYXyZuV8BVLfegIgcaM+WOz+8ck1g9wEfkFNBRcmeITIsS2FtAAn/8v/qCo="
   },
   "apk": {
-    "version_code": 48,
-    "version_name": "0.4.26",
-    "url": "https://github.com/160701541-cell/wanshi-updates/releases/download/v0.4.26/wanshi-debug-v0.4.26.apk",
-    "size": 42023848,
-    "sha256": "4d95895aadf81624c8c614fb21d0c8302b310685b6f7ce0a4686d4dab9a48427"
+    "version_code": 49,
+    "version_name": "0.4.27",
+    "url": "https://github.com/160701541-cell/wanshi-updates/releases/download/v0.4.27/wanshi-debug-v0.4.27.apk",
+    "size": 42073004,
+    "sha256": "0671c004a3e22a933574d5ef9a7e20671f6b5fb13e9fff341a057bfa74990369"
   }
 }
