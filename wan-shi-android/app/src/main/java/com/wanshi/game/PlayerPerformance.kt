@@ -10,6 +10,15 @@ import kotlin.math.abs
  * 操作与世界状态一一对应可见。纯逻辑，可单测。
  */
 object PlayerPerformance {
+    // Match normalized player coordinates to IsoScene's 33x57 iso-unit projection.
+    const val METRES_PER_ISO_UNIT = 2.615f
+    const val ISO_X_UNITS_PER_NORMALIZED = 33f
+    const val ISO_Y_UNITS_PER_NORMALIZED = 57f
+    const val PLAYER_X_METRES = ISO_X_UNITS_PER_NORMALIZED * METRES_PER_ISO_UNIT
+    const val PLAYER_Y_METRES = ISO_Y_UNITS_PER_NORMALIZED * METRES_PER_ISO_UNIT
+
+    fun distanceMeters(dxNormalized: Float, dyNormalized: Float): Float =
+        kotlin.math.hypot(dxNormalized * PLAYER_X_METRES, dyNormalized * PLAYER_Y_METRES)
 
     enum class Kind(val label: String) {
         TRAVEL("赶路"), TALK("交谈"), LABOR("劳作"),
@@ -68,7 +77,7 @@ object PlayerPerformance {
         // 只有赶路需要移动到场景目标；其他行为发生在玩家当前所在位置。
         val (tx, ty) = if (kind == Kind.TRAVEL) targetFor(kind, seed) else fromX to fromY
         // 演出时长按米制路程和疾走速度计算，不再把任意距离塞进固定2.6秒。
-        val distanceM = kotlin.math.hypot((tx - fromX) * 150f, (ty - fromY) * 126f)
+        val distanceM = distanceMeters(tx - fromX, ty - fromY)
         val duration = (distanceM / 3.4f).coerceAtLeast(0.7f)
         return Performance(kind, fromX, fromY, tx, ty, duration)
     }
