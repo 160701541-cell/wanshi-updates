@@ -21,12 +21,21 @@ def main():
              ("performance.frame_work_ms_60fps_max",cfg.get("performance",{}).get("frame_work_ms_60fps_max"),11),
              ("stability.blocking_crashes_max",cfg.get("stability",{}).get("blocking_crashes_max"),0)]
         for name,val,want in exp:
-            (ok if val==want else fails.append)(f"threshold {name}={val} want {want}") if val==want else None
+            if val==want: ok(f"threshold {name}={val} want {want}")
+            else: fails.append(f"threshold {name}={val} want {want}")
         for cat in ["building","character","vegetation","terrain","road","lighting","scene"]:
             if cat in cfg.get("asset_budgets",{}): ok(f"asset budget category {cat}")
             else: fails.append(f"missing asset budget category {cat}")
-    for doc in ["docs/QUALITY_GATE_V1.md","docs/ART_BIBLE.md","docs/LOD_GEOMETRY_POLICY.md","docs/STANDARDS_INDEX.md"]:
-        (ok if (app/doc).exists() else fails.append)(f"doc {doc}") if (app/doc).exists() else None
+    docs=cfg.get("global_standards",{}).get("required_docs",["docs/GLOBAL_STANDARDS.md","docs/QUALITY_GATE_V1.md","docs/ART_BIBLE.md","docs/LOD_GEOMETRY_POLICY.md","docs/STANDARDS_INDEX.md"])
+    for doc in docs:
+        if (app/doc).exists(): ok(f"doc {doc}")
+        else: fails.append(f"missing doc {doc}")
+    gdoc=app/"docs/GLOBAL_STANDARDS.md"
+    if gdoc.exists():
+        gt=gdoc.read_text(encoding="utf-8",errors="ignore")
+        for sec in cfg.get("global_standards",{}).get("required_sections",[]):
+            if sec in gt: ok(f"global standards section {sec}")
+            else: fails.append(f"global standards missing section {sec}")
     legacy=[]
     for p in app.rglob("*.kt"):
         if "test" in str(p).lower():

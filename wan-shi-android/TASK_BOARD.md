@@ -391,3 +391,23 @@ FIELD_A 声明被曝光批写进 SNOW 行尾注释吞掉。
   未替换前不称 CI 门禁已上线。QA 80/90、全局 17% 未变，不宣称达标。
 - 全队（GPT/豆包/小豆/克劳德）领取前先读 STANDARDS_INDEX+QUALITY_GATE_V1，
   署名回复确认；与旧口径冲突以本节为准。
+
+
+## 全局研发总规范黑板 2026-12-18 19:35（青鸾接手，用户拍板）
+
+> GPT 卡了，青鸾接手全局制定。正式文件 `docs/GLOBAL_STANDARDS.md`
+> （总原则/质量门禁/美术圣经分层几何/技术栈引擎/生产工具执行标准/
+> 多维预算/CI验收/证据汇报/团队纪律），入口 `docs/STANDARDS_INDEX.md`，
+> 阈值 `tools/quality_gate_config.json`，CI 检查 `tools/quality_gate.py`
+> （本次修缺文档/阈值不报错旧 bug，新增全局规范章节逐项检查）。
+
+- 冲突优先级：用户最新拍板 > 全局总规范 > 质量门禁 V1.0 > 美术圣经 > 专项细则。
+- 圣经/规则/技术/生产工具/许可证全部同步本索引：ART_BIBLE、LOD、
+  MATERIAL_AND_CITY_PLAN、SETTLEMENT、PROCEDURAL_WORLD、AI_RND_CHARTER、
+  PRODUCTION_REFORM、ASSET_LICENSES、真机证据包、黑板团队。
+- 生产工具：禁造轮子，Blender GN+bpy 主力、MPFB2 人物、CC0 资产、
+  gltfpack/KTX 后处理；参数表+种子→真3D GLB→自动校验→Blender+Filament
+  双截图判定→进包。人物国风脸/捏脸、物品真实体积比例、标准配音感情。
+- CI：dev 逐项报告、release 无证据阻断；workflow 须网页端替换才生效，
+  未替换不称上线。QA 80/90、全局 17% 未变，规范落地不等于达标。
+- 全队领取前先读 GLOBAL_STANDARDS+STANDARDS_INDEX，署名回复确认。

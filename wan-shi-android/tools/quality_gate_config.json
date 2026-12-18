@@ -113,5 +113,46 @@
   "legacy": {
     "abolished_hard_gate": "village_static_triangles<=120000",
     "policy": "statistics_only_multidimensional_budget"
+  },
+  "global_standards": {
+    "doc": "docs/GLOBAL_STANDARDS.md",
+    "required_docs": [
+      "docs/GLOBAL_STANDARDS.md",
+      "docs/QUALITY_GATE_V1.md",
+      "docs/ART_BIBLE.md",
+      "docs/LOD_GEOMETRY_POLICY.md",
+      "docs/STANDARDS_INDEX.md",
+      "docs/ASSET_LICENSES.md",
+      "docs/AI_RND_CHARTER.md",
+      "docs/PRODUCTION_REFORM.md"
+    ],
+    "required_sections": [
+      "总原则",
+      "质量门禁",
+      "美术圣经",
+      "技术栈",
+      "生产工具",
+      "CI",
+      "证据",
+      "团队"
+    ],
+    "production_tools": [
+      "Blender Geometry Nodes+bpy",
+      "MPFB2/MakeHuman",
+      "CC0 assets",
+      "gltfpack/gltf-transform/KTX"
+    ],
+    "forbidden": [
+      "造轮子",
+      "手搓冒充管线",
+      "2D预览冒充3D",
+      "纸片人",
+      "白模冒充最终资产",
+      "12万三角硬门禁"
+    ],
+    "device_tiers": {
+      "high": "一加 Ace 5 Pro 吃满配置 avg>=55 P90>=50 P99>=30",
+      "mid_low": "明确画质档位与稳定帧率，禁闪退卡死处理性能不足"
+    }
   }
 }
