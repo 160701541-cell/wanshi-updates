@@ -95,6 +95,14 @@ def main():
                 assert f.exists() and f.stat().st_size > 0, f"缺 {n},需按OPEN_SOURCE_STACK拉取"
                 got[n] = f"{f.stat().st_size}B sha{sha(f)[:12]}"
             return f"CC0样本核验 {got}"
+        def colorgate():
+            rc, out = run(f"python3 {SCRIPT_DIR}/gate.py")
+            assert rc == 0, f"颜色/部件/比例门禁红: {out}"
+            rc2, out2 = run(f"python3 {SCRIPT_DIR}/generators.py preview {p.dir}/pipeline-preview.png")
+            assert rc2 == 0, out2
+            return out.strip().replace("\n", "; ") + "; 预览图 pipeline-preview.png"
+        p.stage("0-自动补色/参数化建模门禁", colorgate)
+
         p.stage("1-开源资产拉取核验", fetch)
 
         def unify():

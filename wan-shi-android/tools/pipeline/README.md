@@ -16,3 +16,9 @@ python3 tools/pipeline/run_all.py --skip-build --quick   # 并行构建忙时
 
 每阶段计时落盘，报告在 ~/workspace/your_files/pipeline-out/<时间戳>/report.md，
 失败阶段如实标记不冒充全绿。管线锁防并发。
+
+## 自动识别补色 + 参数化建模（2026-12-18）
+- `palette.json` 语义色板（33 语义色）+ 必备部件表 + 比例区间 + 门禁阈值，唯一颜色来源。
+- `autocolor.py scan <VillageMesh.kt>` 扫散落内联色，未登记野色报警并给最近语义色；`assign <语义>` 缺色 exit 1。
+- `generators.py` 房屋/摊位/树/人物按尺寸参数生成部件表，部件自动语义补色，比例（门高/层高/坡度/身高）自动校验；`preview out.png` 一键出图验收。
+- `gate.py` CI 门禁：颜色数≥20、部件完整、比例达标、野色=0，任一不达标 exit 1。CI workflow 加一步 `python3 wan-shi-android/tools/pipeline/gate.py`。

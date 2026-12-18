@@ -1,0 +1,101 @@
+{
+  "version": 1,
+  "comment": "语义色板: 部件按语义取色, 禁止散落内联色值。缺语义=缺色报警。",
+  "roles": {
+    "wall.plaster": "E8E0D0",
+    "wall.rammed": "C8A878",
+    "wall.brick": "6B7280",
+    "roof.tile": "4A5560",
+    "roof.thatch": "B09A68",
+    "wood": "8A6844",
+    "wood.dark": "5C4430",
+    "accent.vermilion": "9E3B32",
+    "stone": "9A968C",
+    "ground.road": "A68B64",
+    "ground.grass": "7A9A52",
+    "leaf.mid": "5E8C46",
+    "leaf.deep": "3E6B34",
+    "leaf.top": "7FAE56",
+    "trunk": "6E5540",
+    "water.river": "5E8A94",
+    "snow": "E9EDF0",
+    "field.a": "9AB05E",
+    "field.b": "C2B280",
+    "paper.window": "D9C9A8",
+    "lantern.red": "C0392B",
+    "accent.gold": "D8B878",
+    "skin": "E0B898",
+    "ink.dark": "2E2A26",
+    "cloth.blue": "5A6E7E",
+    "cloth.brown": "8A5A3A",
+    "goods.orange": "C98A4A",
+    "goods.red": "B03A2E",
+    "mountain.far": "7E94A4",
+    "mountain.near": "4E6A5E",
+    "leaf.bush.deep": "35602E",
+    "leaf.bush.mid": "55853E",
+    "paper.gate": "E4D6B4"
+  },
+  "required_parts": {
+    "house": [
+      "台基",
+      "墙体",
+      "墙裙",
+      "屋顶",
+      "屋脊",
+      "门",
+      "窗",
+      "柱廊",
+      "灯笼",
+      "台阶"
+    ],
+    "stall": [
+      "摊台",
+      "棚柱",
+      "棚顶",
+      "货物",
+      "酒坛"
+    ],
+    "tree": [
+      "主干",
+      "分叉枝",
+      "树冠深层",
+      "树冠中层",
+      "树冠顶层",
+      "根盘",
+      "灌木"
+    ],
+    "person": [
+      "头",
+      "躯干",
+      "左臂",
+      "右臂",
+      "左腿",
+      "右腿",
+      "发髻",
+      "衣纹"
+    ]
+  },
+  "proportions": {
+    "door_h_m": [
+      1.9,
+      2.2
+    ],
+    "wall_h_m": [
+      2.6,
+      3.4
+    ],
+    "roof_slope_deg": [
+      24,
+      38
+    ],
+    "person_h_m": [
+      1.5,
+      1.9
+    ]
+  },
+  "gate": {
+    "min_distinct_colors": 20,
+    "max_unregistered_inline": 0
+  }
+}
