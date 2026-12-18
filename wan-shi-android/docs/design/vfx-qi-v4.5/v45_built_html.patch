@@ -1,0 +1,58 @@
+--- a/qi-v4.html
++++ b/qi-v4.html
+@@ -462,7 +462,8 @@
+ precision highp float;
+ in float vT; in float vSide; in vec3 vCol; in float vA;
+ uniform sampler2D uFlow, uChar;
+-uniform float uTime, uResY, uAspect, uFit;
++uniform float uTime, uResY, uAspect, uFit, uFlowK;
++uniform vec3 uHot;
+ const vec2 CC = vec2(0.0, -0.10);
+ const float CH_L = 0.86, CH_P = 1.34, CHAR_ASP = 0.6666667;
+ out vec4 outColor;
+@@ -478,19 +479,23 @@
+ 
+   float q = abs(vSide) * 3.0;
+   float core = exp(-q * q * 2.6);
+-  float halo = exp(-q * q * 0.60) * 0.30;
+-  float a = (core + halo) * aa;
++  // 气机流光：亮脉冲沿气丝向上（腰腹→百会）运行，像灵气被抽引上行
++  float surge = pow(0.5 + 0.5 * sin((vT * 3.0 - uTime * 0.75 * uFlowK) * 6.28318), 5.0);
++  float halo = exp(-q * q * 0.60) * 0.30 * (1.0 + 1.30 * surge);
++  float a = (core * (1.0 + 0.95 * surge) + halo) * aa;
+   float n1 = 0.5 + 0.5 * sin(vT * 6.0 - uTime * 2.6 + vSide * 2.4);
+   float n2 = 0.5 + 0.5 * sin(vT * 11.0 + uTime * 1.4 - vSide * 4.0 + 1.9);
+   float n3 = 0.5 + 0.5 * sin(vT * 17.0 - uTime * 3.2 + vSide * 1.2 + 3.4);
+-  a *= 0.42 + 0.42 * n1 + 0.26 * n2 + 0.14 * n3;
++  a *= 0.33 + 0.36 * n1 + 0.22 * n2 + 0.12 * n3;
+   a *= smoothstep(0.0, 0.09, vT) * (1.0 - smoothstep(0.80, 1.0, vT));
+ 
+   // 立体关系：绕到背后的气丝被人物身体挡住；绕到身前的贴着衣袍更亮
+   a *= mix(1.0, 0.06, back * mask);
+   a *= 1.0 + (1.0 - back) * mask * 0.55;
+ 
+-  outColor = vec4(vCol * a, 1.0);
++  // 流光段向丹田核心色提亮（金白高光），让气机脉动在衣面/空气里都读得出来
++  vec3 fc = mix(vCol, uHot, clamp(surge * 0.85, 0.0, 1.0));
++  outColor = vec4(fc * a, 1.0);
+ }`;
+ 
+   // ---------- 精灵（光尘/光点，instanced quad）----------
+@@ -677,7 +682,7 @@
+     return o;
+   }
+   var Ubg = U(P.bg, ['uRes','uTime','uGlow','uDust','uDot','uChar','uRing','uTint','uHot','uMistW','uRayK']);
+-  var Urib = U(P.rib, ['uAspect','uFit','uFlow','uTime','uChar','uResY']);
++  var Urib = U(P.rib, ['uAspect','uFit','uFlow','uTime','uChar','uResY','uFlowK','uHot']);
+   var Uspr = U(P.spr, ['uAspect','uFit','uTex','uChar','uRes','uTint','uHot','uTime','uChH','uD0','uD1','uSpat','uRise','uSzK','uBrK','uBreath']);
+   var Ubok = U(P.bokeh, ['uAspect','uFit','uDot','uTint','uHot','uTime','uChH','uD0','uD1','uSpat','uRise','uBokehK']);
+   var Ubright = U(P.bright, ['uSrc','uTexel']);
+@@ -948,6 +953,8 @@
+     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, tex.char); gl.uniform1i(Urib.uChar, 1);
+     gl.uniform1f(Urib.uResY, fs2.h);
+     gl.uniform1f(Urib.uTime, t);
++    gl.uniform1f(Urib.uFlowK, (ROOTS[cur].spK === undefined) ? 1.0 : ROOTS[cur].spK);
++    gl.uniform3fv(Urib.uHot, hot);
+     gl.drawArrays(gl.TRIANGLES, 0, ribVerts);
+ 
+     // 光尘（无状态：只传 uniform，位置由 VS 复算）
