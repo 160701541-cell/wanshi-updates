@@ -78,6 +78,13 @@ class MainActivity : ComponentActivity() {
         audioDirector?.onPause()
     }
 
+    override fun onDestroy() {
+        // Release static AudioTracks and detach the global event subscription.
+        audioDirector?.close()
+        audioDirector = null
+        super.onDestroy()
+    }
+
     override fun onResume() {
         super.onResume()
         hideSystemBars()
