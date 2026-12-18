@@ -211,7 +211,8 @@ object ActionLibrary {
 
     /** 步频=速度/步长，动画播放速率须跟速度走，防滑步（沿用 PathSpeed 口径）。 */
     fun stepFreqHz(speedMs: Float) =
-        if (!speedMs.isFinite() || speedMs <= 0.01f) 0f else // speedMs / (0.55f + speedMs * 0.16f).coerceIn(0.6f, 1.15f)
+        if (!speedMs.isFinite() || speedMs <= 0.01f) 0f
+        else speedMs / (0.55f + speedMs * 0.16f).coerceIn(0.6f, 1.15f)
 }
 
 /**
