@@ -31,9 +31,10 @@
 
 仓库：`160701541-cell/canglan-world`，默认分支 `main`。
 
-- `godot3d/scripts/terrain/heightfield.gd` 是明确标注为离线生成的高度场工具，避免在手机主线程生成 2K/8K 高度图。
-- `godot3d/scripts/valley_terrain_500.gd` 使用原生 Terrain3D，配置 2km 地形、区域数据、LOD、动态碰撞和河流网格；该路径依赖 Terrain3D 原生库及打包的地形资源。
-- `docs/NATIVE_TERRAIN_APK_INTEGRATION.md` 记录了 Terrain3D APK 接入约束、离线生成资源、原生库和真机验收要求。
+- `godot3d/scripts/terrain/heightfield.gd` 是明确标注为离线生成的高度场工具，避免在手机主线程生成 2K/8K 高度图；其坐标约定为北 -Z、西 -X，单位米，中心城区目标高程 26m，水位规则 12m。
+- `godot3d/scripts/valley_terrain_500.gd` 使用原生 Terrain3D，配置 2km 地形、512m区域、8级 clipmap、动态碰撞和河流网格；该路径依赖 Terrain3D 原生库及 `res://assets/terrain/canglan_2km` 下打包的地形资源。
+- `docs/NATIVE_TERRAIN_APK_INTEGRATION.md` 记录了 Terrain3D APK 接入约束、离线生成资源、原生库和真机验收要求；文档描述了 Godot 原生APK整合路径，不构成 Kotlin APK 已集成证明。
+- `godot3d/scripts/world_partition.gd` 文件头明确标注为“ARCHITECTURE NOT IMPLEMENTATION”；256m cell / 128 cells per region 和距离细节策略只是架构策略函数，不是已运行的巨型世界分区流式引擎。
 - 当前 Android Kotlin 仓库与 Godot 仓库是不同运行时/不同代码路径。本次审计未找到可证明 Godot Terrain3D 生成结果已被 Kotlin Android 正式场景直接消费的证据。不得把 Godot 仓库中的 Terrain3D 能力计作 Kotlin APK 已具备能力。
 
 ## 3. 技术决策
@@ -97,7 +98,7 @@
 
 - 已证明主3D村庄场景调用 `SettlementGen.L1` 和 `WorldGen`；尚未证明它通过新建的统一 `ProceduralWorldData` 契约消费数据。
 - 尚未证明 `WorldStream` 驱动主3D场景的分块加载。
-- 尚未证明 Godot Terrain3D 资源已被当前 Kotlin APK 使用。
+- 已核实 Godot 侧有 Terrain3D 原生运行时接入脚本与离线高度场生成工具；但没有证据表明这些资源/原生库已被当前 Android Kotlin APK 使用。
 - 尚未对高度场资源进行二进制格式、空间坐标和版本兼容测试。
 - 尚未执行本分支代码修改、Android 构建、CI 或真机测试。
 
@@ -116,7 +117,7 @@
 - `IsoScene` 仍单独调用 `SettlementGen.L1.streetIso(seed)` 绘制主街；下一步应让主街消费 `SettlementPlan.roads`，并用投影等价测试锁定坐标方向和长度。
 - `WorldStream` 仍是独立的纯逻辑模块；尚无证据表明其预取集合、LOD、缓存和 DeltaStore 已接入主3D场景生命周期。
 - Android `TerrainReclaim.heightM` 已有确定性高度场及河谷切割，但尚未证明主3D地表、河流、道路和聚落选址都消费同一高度/水文数据。
-- 本次按先前提及的路径读取 Godot 地形文件返回 404；应先列出 `canglan-world` 仓库目录并定位真实路径，再做格式/坐标/原生依赖审计，不得据此断言文件不存在。
+- Godot 地形脚本已按仓库树定位并读取；`world_partition.gd` 明确是架构说明而非实现，必须防止把它误报为已完成世界流式系统。
 
 ### 下一步顺序
 
@@ -125,3 +126,12 @@
 3. 定位并审计 Godot 高度场/地形分区真实文件；同时核对 Android `TerrainReclaim` 的采样与主场景地表接线。
 4. 设计并实现最小可运行 chunk 生命周期：可见区计算、后台生成、就绪提交、离屏卸载、Delta 恢复；先单测，再接主场景。
 5. 取得对应最新提交的 Android 构建和单测结果后，才考虑将 PR 从 draft 转为 ready；真机 QA 仍是最终门禁。
+
+
+## 8. Godot 地形复用审计补充
+
+- 高度场为离线工具，输出 `Image.FORMAT_RF` 高度图、RF control 图、RGBA8 颜色图，以及高程范围/覆盖统计；初始 2048，最大 8192。它不是可直接供 Kotlin `TerrainReclaim.heightM` 调用的共享库。
+- Godot 高度场以北 -Z、西 -X、米制坐标定义；中心城区目标高程 26m，水位规则 12m。Android `TerrainReclaim` 则使用另一套多频正弦+河谷切割公式，并将村中心台地局部压平。两者地形函数、原点/高度基准和水系定义不同，当前不能声称数据一致。
+- Godot `valley_terrain_500.gd` 运行时通过 `ClassDB` 实例化 Terrain3D，读取打包的 `terrain_assets.tres` 和 region 数据，依赖原生 Terrain3D 类与资源。其 2km 地形、512m region、8级 clipmap、碰撞构建与河流网格属于 Godot 运行时。
+- `world_partition.gd` 文件明确声明“ARCHITECTURE NOT IMPLEMENTATION”；其256m cell与区域层级只是策略/坐标辅助，不是已实现的大世界加载器。
+- 结论：可复用的是已验证的世界坐标约定、离线高度/材质数据导出思路和地形约束；不能直接把 Godot Terrain3D Node、原生库或 region 资源当作 Kotlin Compose Canvas 的可用渲染对象。若要跨运行时复用，需定义明确的中立二进制高度/控制数据格式、坐标原点/轴向/高程基准、版本号和采样测试，再由 Kotlin 渲染器独立读取。
