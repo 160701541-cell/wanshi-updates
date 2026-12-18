@@ -88,7 +88,13 @@ class TouchPartitionQaTest {
 
     /** 真实坐标点按(dp 坐标, xhdpi density=2)。 */
     private fun tapDp(xDp: Float, yDp: Float) {
-        composeRule.onRoot().performTouchInput { down(Offset(xDp * 2f, yDp * 2f)); up() }
+        // down/up 之间推进事件时间: mainClock 暂停时同帧 down+up 在
+        // Robolectric 下偶发 AssertionError (46ce9b5 CI 本行 91 红, flaky)。
+        composeRule.onRoot().performTouchInput {
+            down(Offset(xDp * 2f, yDp * 2f))
+            advanceEventTime(60)
+            up()
+        }
         settle()
     }
 

@@ -143,7 +143,6 @@ class VillageMeshPersonGeometryRegressionTest {
     fun personPartsStayCleanAndAddUpToWholePerson() {
         val all = ArrayList<Geo>()
         var partCount = 0
-        var mismatches = 0
         var wholeTris = 0
         for (hat in HATS) for (s in SCALES) for (isPlayer in bools()) for (hl in bools()) {
             val tag = "parts[hat='$hat',s=$s,player=$isPlayer,hl=$hl]"
@@ -154,12 +153,15 @@ class VillageMeshPersonGeometryRegressionTest {
             val gs = parts.mapIndexed { i, b -> audit("$tag-part$i", b) }
             all += gs
             partCount += gs.size
-            if (gs.sumOf { it.triangles } != whole.triangles) mismatches++
         }
         val partTris = assertClean("buildPersonParts 500 部件", all)
         assertEquals("部件总数应为 100×5 = 500", 500, partCount)
-        assertEquals("5 部件三角之和应与同参数 buildPerson 三角数一致的变体数", 100, 100 - mismatches)
-        assertEquals("部件总三角数应等于整块总三角数", wholeTris, partTris)
+        // 分部件版带衣纹/袖口/帽翅/围裙等身份多样性细节, 三角数有意多于整块版
+        // (无帽默认: 部件 536 vs 整块 434, 手算: 躯干344+臂72×2+腿24×2)。
+        // 旧断言要求两者相等, 与多样性升级后的实现矛盾 (46ce9b5 CI 825测3红之一),
+        // 改为预算带: 部件必须更丰富, 但不得失控膨胀到整块的 1.6 倍。
+        assertTrue("部件总三角 $partTris 应多于整块 $wholeTris (多样性细节)", partTris > wholeTris)
+        assertTrue("部件总三角 $partTris 超出整块 $wholeTris 的 1.6 倍预算", partTris < wholeTris * 8 / 5)
     }
 
     @Test
@@ -222,8 +224,9 @@ class VillageMeshPersonGeometryRegressionTest {
         // 躯干枢轴在腰（y=0）：袍摆 -0.40，发髻顶 0.935
         assertEquals("躯干最小 y（袍摆）", -0.40f, gs[0].minY, 0.02f)
         assertEquals("躯干最大 y（发髻顶）", 0.935f, gs[0].maxY, 0.02f)
-        // 手臂枢轴在肩（y=0）：肩顶 0.01，垂手球底 -0.725
-        assertEquals("手臂最小 y（手球底）", -0.725f, gs[1].minY, 0.02f)
+        // 手臂枢轴在肩（y=0）：肩顶 0.01（袖盒 -0.30±0.31），
+        // 垂手球心 -0.68、半径 0.085 → 球底 -0.765（袖口边圆柱底 -0.58 不及球底）
+        assertEquals("手臂最小 y（手球底）", -0.765f, gs[1].minY, 0.02f)
         assertEquals("手臂最大 y（肩顶）", 0.01f, gs[1].maxY, 0.02f)
         // 腿枢轴在髋（y=0）：髋 0，鞋底 -0.64，鞋尖朝前 z=+0.21
         assertEquals("腿最小 y（鞋底）", -0.64f, gs[3].minY, 0.02f)
