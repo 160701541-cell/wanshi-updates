@@ -702,6 +702,50 @@ private fun Iso.roofLite(x: Float, y: Float, z: Float, dx: Float, dy: Float, rh:
  * 另加烟囱/篱笆/院落道具；公共建筑按形制区分：祠堂高台红柱重檐、私塾白墙蓝牌、
  * 医馆绿牌药架、集市凉棚摊位、铁匠铺石墙高烟囱炉火、水井八角井栏小亭。
  */
+/**
+ * Renderer adapter: authoritative positions/dimensions come from the shared
+ * renderer-neutral SettlementPlan. Existing L1 assembly is retained only for
+ * proven visual variant metadata, preventing a visual regression during migration.
+ */
+private fun l1RenderInstances(
+    plan: com.wanshi.game.ProceduralWorldData.SettlementPlan,
+    visualVariants: List<SettlementGen.L1.Placed>
+): List<SettlementGen.L1.Placed> {
+    require(plan.violations.isEmpty()) { "Invalid L1 settlement plan: " + plan.violations }
+    require(plan.buildings.size == visualVariants.size) {
+        "L1 plan/visual variant count mismatch: " + plan.buildings.size + "/" + visualVariants.size
+    }
+    return plan.buildings.mapIndexed { index, building ->
+        val style = visualVariants[index]
+        val isoX = SettlementGen.L1.ISO_CENTER + building.center.xMeters * SettlementGen.L1.ISO_PER_METER
+        val isoY = SettlementGen.L1.ISO_CENTER - building.center.zMeters * SettlementGen.L1.ISO_PER_METER
+        val isoWidth = building.widthMeters * SettlementGen.L1.ISO_PER_METER * 0.987
+        val isoDepth = building.depthMeters * SettlementGen.L1.ISO_PER_METER * 0.458
+        val entranceX = SettlementGen.L1.ISO_CENTER +
+            building.entrance.xMeters * SettlementGen.L1.ISO_PER_METER
+        val entranceY = SettlementGen.L1.ISO_CENTER -
+            building.entrance.zMeters * SettlementGen.L1.ISO_PER_METER
+        style.copy(
+            kind = when (building.role) {
+                com.wanshi.game.ProceduralWorldData.BuildingRole.RESIDENTIAL -> "住宅"
+                com.wanshi.game.ProceduralWorldData.BuildingRole.ANCESTRAL_HALL -> "祠堂"
+                com.wanshi.game.ProceduralWorldData.BuildingRole.SCHOOL -> "私塾"
+                com.wanshi.game.ProceduralWorldData.BuildingRole.CLINIC -> "医馆"
+                com.wanshi.game.ProceduralWorldData.BuildingRole.MARKET -> "集市"
+                com.wanshi.game.ProceduralWorldData.BuildingRole.FORGE -> "铁匠铺"
+                com.wanshi.game.ProceduralWorldData.BuildingRole.WELL -> "水井"
+            },
+            x = isoX - isoWidth / 2.0,
+            y = isoY - isoDepth / 2.0,
+            dx = isoWidth,
+            dy = isoDepth,
+            entranceX = entranceX,
+            entranceY = entranceY,
+            public = building.publicBuilding
+        )
+    }
+}
+
 private fun Iso.l1Building(p: SettlementGen.L1.Placed, lit: Boolean, winter: Boolean = false) {
     // 宅体收进地块留巷道呼吸感（原贴满地块房子挤成一团），院墙仍按地块走。
     val inset = if (p.public) 0.01f else 0.01f + SceneDynamics.hash01(p.variant * 389 + 7) * 0.01f // v0.4.0 真实尺度: 面宽3.75u=9.8m不再二次收缩
@@ -1358,7 +1402,16 @@ fun IsoProceduralScene(
         (WorldGen.worldSeed(state.name + state.lifeNumber) xor state.location.hashCode())
             .let { ((it % 100000) + 100000) % 100000 + 1 }
     }
-    val l1Assembly = remember(l1Seed) { SettlementGen.L1.assembly(l1Seed) }
+    val l1Plan = remember(l1Seed) {
+        com.wanshi.game.ProceduralWorldData.generateL1Village(
+            com.wanshi.game.ProceduralWorldData.WorldSeed(l1Seed)
+        )
+    }
+    // Preserve established visual signatures while the shared plan owns placement.
+    val l1VisualVariants = remember(l1Seed) { SettlementGen.L1.assembly(l1Seed) }
+    val l1Assembly = remember(l1Plan, l1VisualVariants) {
+        l1RenderInstances(l1Plan, l1VisualVariants)
+    }
     val l1Street = remember(l1Seed) { SettlementGen.L1.streetIso(l1Seed) }
     // v0.4.0 性能: 生态/聚落/田条按天 remember，不再每帧重算（内容不变）
     val ecoDayKey = Relationships.absoluteDay(state)
