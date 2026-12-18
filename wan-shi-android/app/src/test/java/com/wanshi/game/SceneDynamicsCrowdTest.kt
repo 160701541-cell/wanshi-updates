@@ -174,12 +174,52 @@ class WorldGenTest {
 
 class NamedNpcInSceneTest {
     @org.junit.Test fun namedNpcsWalkInSceneNotPaperRow() {
+        // 作息气泡落地后命名NPC按时辰×职业行动(Crowd.routineOf)，
+        // 不再全员 WALK/TALK：开局7时周掌柜摆摊(LABOR)、许秀才读书
+        // (TALK)、青衣修士打坐或赶路。旧断言与作息表冲突是期望过期
+        // (CI#131)，不是NPC变纸片人——改按作息口径验真行动。
         val state = GameState()
+        org.junit.Assert.assertEquals(7, state.hour)
         val named = Crowd.namedAgents(state)
         org.junit.Assert.assertTrue("同地点命名NPC应进场景", named.isNotEmpty())
         org.junit.Assert.assertTrue(named.all { it.eventTag == "命名" })
-        org.junit.Assert.assertTrue(named.all {
-            it.action == Crowd.CrowdAction.WALK || it.action == Crowd.CrowdAction.TALK })
+        org.junit.Assert.assertTrue("作息标签应非空(气泡同源)",
+            named.all { it.routine.isNotEmpty() })
+        val byName = named.associateBy { it.name }
+        org.junit.Assert.assertEquals("7时商贩应摆摊劳作",
+            Crowd.CrowdAction.LABOR, byName.getValue("周掌柜").action)
+        org.junit.Assert.assertEquals("摆摊", byName.getValue("周掌柜").routine)
+        org.junit.Assert.assertEquals("7时读书人应读书交谈态",
+            Crowd.CrowdAction.TALK, byName.getValue("许秀才").action)
+        org.junit.Assert.assertTrue("7时修士应打坐或赶路",
+            byName.getValue("青衣修士").action in
+                setOf(Crowd.CrowdAction.REST, Crowd.CrowdAction.WALK))
+        // 不是底部纸片人一排：落点横向散开、纵深分行
+        org.junit.Assert.assertTrue("命名NPC落点应散开",
+            named.map { it.x0 }.distinct().size == named.size)
+        org.junit.Assert.assertTrue("命名NPC应分行站位",
+            named.map { it.laneY }.distinct().size >= 2)
+        // 行走者真移动、静止者原地(posAt 口径)，防假走路
+        for (a in named) {
+            val p0 = Crowd.posAt(a, 0f); val p1 = Crowd.posAt(a, 20f)
+            if (a.action == Crowd.CrowdAction.WALK) {
+                org.junit.Assert.assertTrue("${a.name}行走应位移",
+                    kotlin.math.abs(p1.x - p0.x) > 0.01f || p0.moving || p1.moving)
+            } else {
+                org.junit.Assert.assertEquals("${a.name}静止作息不应漂移",
+                    p0.x, p1.x, 0f)
+            }
+        }
+        // 夜里23时作息：非官差/修士/江湖应睡觉(REST)，不许夜里摆摊劳作
+        val night = GameState().apply { hour = 23 }
+        val nightNamed = Crowd.namedAgents(night)
+        org.junit.Assert.assertTrue("夜里命名NPC不应劳作/交谈",
+            nightNamed.none {
+                it.action == Crowd.CrowdAction.LABOR ||
+                    it.action == Crowd.CrowdAction.TALK })
+        org.junit.Assert.assertTrue("夜里多数应睡觉歇息",
+            nightNamed.count { it.action == Crowd.CrowdAction.REST } >=
+                nightNamed.size - 1)
         // 人群列表包含命名NPC（渲染层骨骼小人+名牌避让），且名字与 state.people 对应
         val all = Crowd.agents(state, 3)
         val presentNames = state.people.filter { it.location == state.location }

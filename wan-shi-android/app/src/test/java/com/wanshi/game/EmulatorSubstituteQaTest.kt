@@ -13,6 +13,8 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.onAllNodes
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
@@ -214,11 +216,24 @@ class EmulatorSubstituteQaTest {
             // 「不在你所在」的位置门控，防刷计数永远涨不起来（真回归根因）。
             composeRule.onNodeWithText("☰").performClick(); settle()
             composeRule.onNodeWithText("自由行动").performClick(); settle()
-            composeRule.onNodeWithText("自由行动…")
+            // 输入框只有 placeholder「自由行动…」：那是独立 Text 节点、无
+            // EditableText/SetText，按文本找它 performTextInput 必红（CI#131
+            // 根因，非输入框被折叠）。按 SetText 动作定位可编辑节点，
+            // placeholder 与 contentDescription 仍须可见作双重证据。
+            assertTrue("自由行动输入框 placeholder 应可见",
+                composeRule.onAllNodesWithText("自由行动…")
+                    .fetchSemanticsNodes().isNotEmpty())
+            assertTrue("首屏应恰有一个可编辑输入框(自由行动)",
+                composeRule.onAllNodes(hasSetTextAction())
+                    .fetchSemanticsNodes().size == 1)
+            assertTrue("自由行动输入框应带 contentDescription",
+                composeRule.onAllNodesWithContentDescription("自由行动输入框")
+                    .fetchSemanticsNodes().isNotEmpty())
+            composeRule.onAllNodes(hasSetTextAction())[0]
                 .performTextInput("去集市")
             composeRule.onNodeWithText("执行").performClick(); settle()
             repeat(6) {
-                composeRule.onNodeWithText("自由行动…")
+                composeRule.onAllNodes(hasSetTextAction())[0]
                     .performTextInput("询问周掌柜：近况")
                 composeRule.onNodeWithText("执行").performClick(); settle()
             }

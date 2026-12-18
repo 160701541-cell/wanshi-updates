@@ -1009,6 +1009,7 @@ private fun WanshiApp() {
                             OutlinedTextField(
                                 value = action, onValueChange = { action = it },
                                 modifier = Modifier.weight(1f)
+                                    .semantics { contentDescription = "自由行动输入框" }
                                     .background(Color(0xCC0D1210), RoundedCornerShape(10.dp)),
                                 placeholder = { Text("自由行动…") },
                                 singleLine = true
