@@ -69,8 +69,6 @@ data class GameSettings(
                     ?.coerceIn(0.5f, 3.0f) ?: defaults.worldClockSpeed,
                 ambushWarning = fields["ambushWarning"]?.toBooleanStrictOrNull()
                     ?: defaults.ambushWarning,
-                worldClockSpeed = fields["worldClockSpeed"]?.toFloatOrNull()
-                    ?.coerceIn(0.5f, 3.0f) ?: defaults.worldClockSpeed,
                 warReportDetail = fields["warReportDetail"]?.toIntOrNull()
                     ?.coerceIn(0, 2) ?: defaults.warReportDetail,
                 lastTab = fields["lastTab"]?.takeIf { it.isNotBlank() } ?: defaults.lastTab
