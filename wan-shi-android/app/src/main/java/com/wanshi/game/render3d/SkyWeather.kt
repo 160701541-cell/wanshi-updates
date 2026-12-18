@@ -40,23 +40,33 @@ object SkyWeather {
 
     fun sky(hourFloat: Float, weather: Int): SkyColors {
         val h = ((hourFloat % 24f) + 24f) % 24f
-        val day = h in 7f..16.5f
         val dusk = h in 5f..7f || h in 16.5f..19.5f
-        var zen = when {
-            day -> floatArrayOf(0.22f, 0.45f, 0.78f)
-            dusk -> floatArrayOf(0.30f, 0.36f, 0.62f)
-            else -> floatArrayOf(0.03f, 0.06f, 0.16f)
+        // 天幕色连续渐变（光照线）：旧版 day/dusk/night 三档整档切换，
+        // 16:30/19:30/05:00/07:00 天空一帧跳色 = "天突然黑"的一半根因。
+        // 改关键帧 smoothstep 插值，锚点色与旧三档完全一致，只消除跳变。
+        val zenNight = floatArrayOf(0.03f, 0.06f, 0.16f)
+        val zenDusk = floatArrayOf(0.30f, 0.36f, 0.62f)
+        val zenDay = floatArrayOf(0.22f, 0.45f, 0.78f)
+        val horNight = floatArrayOf(0.13f, 0.18f, 0.32f)
+        val horDusk = floatArrayOf(0.98f, 0.58f, 0.34f)
+        val horDay = floatArrayOf(0.72f, 0.82f, 0.92f)
+        fun keyed(night: FloatArray, duskC: FloatArray, dayC: FloatArray): FloatArray {
+            // 锚点: 4.5夜 6黎明 8白天 16白天 18黄昏 20夜（与 GI 关键帧同节奏）
+            val keys = listOf(0f to night, 4.5f to night, 6f to duskC, 8f to dayC,
+                16f to dayC, 18f to duskC, 20f to night, 24f to night)
+            val i = keys.indexOfLast { it.first <= h }.coerceIn(0, keys.size - 2)
+            val (h0, c0) = keys[i]; val (h1, c1) = keys[i + 1]
+            val x = ((h - h0) / (h1 - h0)).coerceIn(0f, 1f)
+            return mix(c0, c1, x * x * (3f - 2f * x))
         }
-        var hor = when {
-            day -> floatArrayOf(0.72f, 0.82f, 0.92f)
-            dusk -> floatArrayOf(0.98f, 0.58f, 0.34f)
-            else -> floatArrayOf(0.13f, 0.18f, 0.32f)
-        }
+        var zen = keyed(zenNight, zenDusk, zenDay)
+        var hor = keyed(horNight, horDusk, horDay)
         val cloud = when (weather) { 1 -> 0.75f; 2 -> 0.95f; 3 -> 0.85f; 4 -> 0.6f; else -> 0.3f }
         val dim = when (weather) { 1 -> 0.55f; 2 -> 0.35f; 3 -> 0.5f; 4 -> 0.45f; else -> 1f }
         if (weather >= 1) { // 阴雨雪雾: 天空压灰
-            val grey = if (day || dusk) floatArrayOf(0.55f, 0.58f, 0.62f)
-                       else floatArrayOf(0.08f, 0.10f, 0.16f)
+            val greyDay = floatArrayOf(0.55f, 0.58f, 0.62f)
+            val greyNight = floatArrayOf(0.08f, 0.10f, 0.16f)
+            val grey = keyed(greyNight, greyDay, greyDay)
             zen = mix(zen, grey, 0.65f); hor = mix(hor, grey, 0.55f)
         }
         val night = h !in 6f..18.5f
