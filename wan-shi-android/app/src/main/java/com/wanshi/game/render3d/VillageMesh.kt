@@ -44,7 +44,9 @@ object VillageMesh {
         val triangles: Int, val bytes: Int,
         val spanXM: Float = WORLD_W, val spanZM: Float = WORLD_D,
         val mainStreetWidthM: Float = MAIN_STREET_WIDTH_M,
-        val lotSpacingM: Float = LOT_SPACING_M
+        val lotSpacingM: Float = LOT_SPACING_M,
+        /** 一条街密度: 参数化店面数 + 街面小物件(货架/招牌/绿植/桌椅/货箱)计数。 */
+        val shopfronts: Int = 0, val densityProps: Int = 0
     )
 
     // 色板 (圣经 §2)
@@ -605,6 +607,120 @@ object VillageMesh {
         m.sphere(lx2, 2.18f, lz2, 0.19f, c(0xFF7A4D), 9, 6, scaleY = 0.88f)
     }
 
+
+    /**
+     * 一条街密度模块库 (2026-12-18 对标等距经营游戏): 摊位/货架/招牌/绿植
+     * 参数化预制件, kind 换色换货出新店 (药铺/面摊/茶棚/杂货/铁匠/客栈/布庄/花摊)。
+     * 全部写入基础层同一 Mesh = 静态合并单 draw, 重复物件同材质顶点色,
+     * 不新增 DrawCall; 返回小物件计数供 Layout 密度验收, 禁止手搓单件。
+     */
+    private fun shopfront(m: Mesh, cx: Float, cz: Float, yaw: Float, seed: Int,
+                          winter: Boolean, kind: Int): Int {
+        fun L(lx: Float, lz: Float): Pair<Float, Float> {
+            val co = cos(yaw); val si = sin(yaw)
+            return (cx + lx * co + lz * si) to (cz - lx * si + lz * co)
+        }
+        fun bx(lx: Float, cy: Float, lz: Float, sx: Float, sy: Float, sz: Float, col: FloatArray) {
+            val (x, z) = L(lx, lz); m.box(x, cy, z, sx, sy, sz, col, yaw)
+        }
+        var props = 0
+        val accents = listOf(c(0x3E7A5A), c(0xB03A2E), c(0x8A6A3A), c(0x5A6E8A),
+            c(0x4A4A52), c(0x9E3B32), c(0x7A5A8A), c(0xC96A8A))
+        val accent = accents[kind % accents.size]
+        val goodsCols = listOf(c(0xD86A3A), c(0x6FA843), c(0xE8B84A), c(0xB03A2E),
+            c(0xF0E6D2), c(0x5A8A9A), c(0xC98A4A), c(0x8FB84E))
+        // 柜台 + 台面
+        bx(0f, 0.52f, 0.9f, 4.6f, 1.04f, 0.95f, WOOD); props++
+        bx(0f, 1.09f, 0.9f, 4.8f, 0.1f, 1.1f, DARKWOOD)
+        bx(0f, 0.52f, 1.39f, 4.6f, 0.72f, 0.04f, shade(accent, 0.9f)) // 柜台前饰面
+        // 三层货架 (背墙): 立柱+层板+满货小件, 货品按 kind 换色序
+        for (sx in listOf(-2.2f, -0.75f, 0.75f, 2.2f)) bx(sx, 1.25f, -0.55f, 0.12f, 2.5f, 0.5f, DARKWOOD)
+        for (tier in 0 until 3) {
+            val y = 0.55f + tier * 0.72f
+            bx(0f, y, -0.55f, 4.6f, 0.08f, 0.55f, WOOD); props++
+            for (i in 0 until 7) {
+                val gx = -1.95f + i * 0.65f
+                val col = goodsCols[(kind + tier * 3 + i) % goodsCols.size]
+                when ((seed + tier + i) % 3) {
+                    0 -> bx(gx, y + 0.24f, -0.55f, 0.42f, 0.4f, 0.4f, col) // 货箱/药匣
+                    1 -> { val (px, pz) = L(gx, -0.55f)
+                        m.cylinder(px, y + 0.04f, pz, 0.16f, 0.19f, 0.42f, col, 8) } // 陶罐
+                    else -> bx(gx, y + 0.2f, -0.55f, 0.36f, 0.32f, 0.44f, shade(col, 1.06f)) // 布匹/书册
+                }
+                props++
+            }
+        }
+        // 横招牌: 牌面 + 字形竖笔 (远看可读色块, 不冒充真字) + 两侧灯笼
+        bx(0f, 2.92f, 0.55f, 3.6f, 0.62f, 0.1f, DARKWOOD); props++
+        bx(0f, 2.92f, 0.62f, 3.4f, 0.46f, 0.04f, accent)
+        for (i in 0 until 4) {
+            bx(-1.2f + i * 0.8f, 2.92f, 0.66f, 0.34f, 0.34f, 0.03f, c(0xFFF2CC)); props++
+        }
+        for (sx in listOf(-2.35f, 2.35f)) {
+            bx(sx, 1.55f, 0.55f, 0.14f, 3.1f, 0.14f, VERMILION) // 店柱
+            val (px, pz) = L(sx, 0.85f)
+            m.box(px, 2.62f, pz, 0.03f, 0.24f, 0.03f, DARK)
+            m.sphere(px, 2.36f, pz, 0.2f, c(0xFF7A4D), 8, 6, scaleY = 0.88f); props++
+        }
+        // 布棚斜檐
+        val (ax, az) = L(0f, 0.35f)
+        m.roof(ax, 3.28f, az, 5.4f, 2.6f, 0.5f, if (winter) mix(accent, SNOW, 0.4f) else accent, yaw, accent)
+        // 门前绿植花箱: 箱体+灌木球+花点 (一花一草分层, 冬季覆雪)
+        for (sx in listOf(-2.7f, 2.7f)) {
+            bx(sx, 0.3f, 1.55f, 1.15f, 0.6f, 0.62f, shade(BRICK, 0.95f)); props++
+            val (px, pz) = L(sx, 1.55f)
+            val leaf = if (winter) mix(LEAF, SNOW, 0.45f) else LEAF
+            m.sphere(px, 0.82f, pz, 0.52f, leaf, 8, 6, scaleY = 0.72f)
+            m.sphere(px - 0.34f, 0.72f, pz + 0.12f, 0.36f, shade(leaf, 1.1f), 7, 5, scaleY = 0.75f)
+            m.sphere(px + 0.34f, 0.72f, pz - 0.1f, 0.36f, shade(leaf, 0.92f), 7, 5, scaleY = 0.75f)
+            props += 3
+            if (!winter) for (f in 0 until 5) {
+                val a = f * 1.256f + hash(seed, f) * 0.6f
+                m.sphere(px + sin(a) * 0.42f, 1.02f, pz + cos(a) * 0.3f, 0.09f,
+                    listOf(c(0xE87A9A), c(0xF2C14E), c(0xE85A4A))[f % 3], 6, 4)
+                props++
+            }
+        }
+        // 桌椅组 + 货箱堆 + 酒坛 (街面生活气, 不挡通道: 全在店前 2.6m 内)
+        bx(-1.55f, 0.74f, 2.35f, 1.1f, 0.08f, 1.1f, shade(WOOD, 1.05f)); props++
+        for (dx in listOf(-0.44f, 0.44f)) for (dz in listOf(-0.44f, 0.44f))
+            bx(-1.55f + dx, 0.36f, 2.35f + dz, 0.1f, 0.72f, 0.1f, DARKWOOD)
+        for (dx in listOf(-2.45f, -0.65f)) {
+            bx(dx, 0.46f, 2.35f, 0.42f, 0.08f, 0.42f, WOOD); props++ // 方凳
+            bx(dx, 0.22f, 2.35f, 0.34f, 0.44f, 0.34f, DARKWOOD)
+        }
+        val (tx, tz) = L(-1.55f, 2.35f)
+        m.cylinder(tx, 0.78f, tz, 0.14f, 0.17f, 0.24f, c(0x8A5A44), 8); props++ // 桌上茶壶坛
+        for (i in 0 until 3) {
+            bx(1.85f + (i % 2) * 0.72f, 0.34f + (i / 2) * 0.68f, 2.3f,
+                0.66f, 0.66f, 0.66f, shade(c(0xB09A68), 0.92f + i * 0.07f)); props++
+        }
+        val (jx, jz) = L(2.95f, 2.35f)
+        m.sphere(jx, 0.44f, jz, 0.44f, shade(c(0x8A5A44), 0.92f), 9, 7, scaleY = 0.95f); props++
+        m.cylinder(jx, 0.82f, jz, 0.19f, 0.23f, 0.16f, c(0x7A4E3A), 8)
+        return props
+    }
+
+    /** 街边花坛绿植带: 石缘+土+灌木+花点, 沿街重复实例化式摆布。 */
+    private fun planterStrip(m: Mesh, cx: Float, cz: Float, seed: Int, winter: Boolean): Int {
+        m.box(cx, 0.22f, cz, 3.4f, 0.44f, 0.95f, STONE)
+        m.box(cx, 0.46f, cz, 3.2f, 0.08f, 0.78f, c(0x5C4430))
+        var props = 1
+        val leaf = if (winter) mix(LEAF, SNOW, 0.45f) else LEAF
+        for (i in 0 until 4) {
+            val px = cx - 1.25f + i * 0.83f
+            m.sphere(px, 0.78f, cz, 0.46f, shade(leaf, 0.9f + hash(seed, i) * 0.25f), 8, 6, scaleY = 0.78f)
+            props++
+            if (!winter) for (f in 0 until 3) {
+                m.sphere(px + (hash(seed, 10 + i * 3 + f) - 0.5f) * 0.6f, 1.08f,
+                    cz + (hash(seed, 20 + i * 3 + f) - 0.5f) * 0.5f, 0.085f,
+                    listOf(c(0xE87A9A), c(0xF2C14E), c(0xFFFFFF))[(i + f) % 3], 6, 4)
+                props++
+            }
+        }
+        return props
+    }
+
     /** 兼容旧调用: 只回基础层 GLB + 全村布局统计。新主画面用 buildVillageParts。 */
     fun buildVillage(seed: Int, winter: Boolean): Pair<ByteArray, Layout> {
         val parts = buildVillageParts(seed, winter)
@@ -742,6 +858,25 @@ object VillageMesh {
             stall(m, 28f + i * 10.5f, -9f, 0f, seed + 500 + i, winter); stalls++
             stall(m, 33f + i * 10.5f, 9f, 3.14159f, seed + 600 + i, winter); stalls++
         }
+        // 一条街做满: 西段主街两侧 8 家参数化店面 (药铺/面摊/茶棚/杂货/
+        // 铁匠/客栈/布庄/花摊), 店前货架招牌绿植桌椅货箱全满, 通道留中街。
+        var shopfronts = 0; var densityProps = 0
+        val shopKinds = listOf(0, 1, 2, 3, 4, 5, 6, 7)
+        for (i in 0 until 4) {
+            densityProps += shopfront(m, -64f + i * 15f, -10.5f, 0f, seed + 2000 + i, winter, shopKinds[i])
+            shopfronts++
+            densityProps += shopfront(m, -56f + i * 15f, 10.5f, 3.14159f, seed + 2100 + i, winter, shopKinds[i + 4])
+            shopfronts++
+        }
+        // 街边花坛绿植带: 主街两侧每 11m 一段 (避开南北大道与集市摊位区)
+        for (i in -7..7) {
+            if (i == 0) continue
+            val px = i * 11f + 3f
+            if (px > 18f) continue // 东段集市已有摊位密度
+            densityProps += planterStrip(m, px, -6.9f, seed + 2200 + i, winter)
+            if (kotlin.math.abs(px + 13f) > 6f) // 避井台
+                densityProps += planterStrip(m, px + 5f, 6.9f, seed + 2300 + i, winter)
+        }
         // 灯笼杆 (主街, 落地杆不悬空)
         for (i in -4..4) {
             if (i == 0) continue
@@ -824,7 +959,8 @@ object VillageMesh {
         val totalTris = m.triangles + buildings.sumOf { it.triangles }
         val totalBytes = glb.size + buildings.sumOf { it.opaque.size }
         return VillageParts(glb, buildings,
-            Layout(houses, stalls, trees, totalTris, totalBytes))
+            Layout(houses, stalls, trees, totalTris, totalBytes,
+                shopfronts = shopfronts, densityProps = densityProps))
     }
 
     /** 人物 GLB: 袍身/头/发/臂/腿/腰带/帽, 身高约1.7m*heightScale。 */

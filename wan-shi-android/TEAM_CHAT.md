@@ -1,3 +1,5 @@
+[2026-12-18 14:30] 青鸾：一条街密度施工（用户令开始做）——VillageMesh 新增参数化店面模块库 shopfront（柜台/三层货架满货/横招牌/绿植花箱/桌椅/货箱/酒坛/灯笼，kind 换色换货出药铺面摊茶棚杂货铁匠客栈布庄花摊 8 家）+街边花坛绿植带，全部静态合并进基础层单 draw 不增 DrawCall，Layout 新增 shopfronts/densityProps 密度计数；Village3DScene 新增 NPC 状态气泡（近处 8 人，交谈/劳作/歇息/吆喝/事件，赶路不刷屏）；升版 v0.4.26/code48。验收：CI 单测+模拟器截图对照标杆密度，用户真机判定，未判定前不称达标。
+
 [2026-12-18 13:39] 青鸾：全队技术同步——四个视频技能纯文档已装并同步仓库（用户明知执行风险批准，只装 SKILL.md+references+LICENSE，未装 scripts/demo/图片）：docs/skills/motion-design（动效设计：迪士尼十二原则/缓动/编排，lottiefiles/motion-design-skill，MIT）、stickman-video-director（火柴人导演：分层代码动画/爆款5拍/抽帧验收，CryptoYuyyy02，MIT）、muse-video-prompt（六段式视频提示词/拼接/抽帧QA，masonmosen，MIT）、muse-video（前期策划：剧本/分镜/美术/质量门，LuoJiangYong，MIT）。本地已入 custom-skills 配 skill.yaml。做短视频策划/动效/提示词先读对应技能，全队共用不各手搓一套，收到请署名回复确认。
 
 

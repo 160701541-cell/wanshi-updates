@@ -21,6 +21,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.graphics.nativeCanvas
 import com.wanshi.game.Crowd
 import com.wanshi.game.GameState
 import com.wanshi.game.Seasons
@@ -324,6 +325,52 @@ fun Village3DScene(
             },
             modifier = Modifier.matchParentSize()
         )
+        // NPC 状态气泡 (等距经营标杆): 近处 NPC 头顶小气泡讲状态,
+        // 一眼懂在干什么不用点面板; 只显最近 8 人防刷屏, 投影同目标标记口径。
+        androidx.compose.foundation.Canvas(modifier = Modifier.matchParentSize()) {
+            val rig = ThirdPersonCamera.rig(
+                VillageMesh.worldX(playerX), VillageMesh.worldZ(playerY), playerAltM,
+                camAzimuthDeg, camPitch, camZoom)
+            val aspect = (size.width / size.height.coerceAtLeast(1f)).toDouble()
+            val near = agents.map { a -> a to Crowd.posAt(a, tSec) }
+                .map { (a, pos) ->
+                    val dx = VillageMesh.worldX(pos.x) - VillageMesh.worldX(playerX)
+                    val dz = VillageMesh.worldZ(pos.y) - VillageMesh.worldZ(playerY)
+                    Triple(a, pos, dx * dx + dz * dz)
+                }
+                .filter { it.third < 30f * 30f }
+                .sortedBy { it.third }.take(8)
+            val paint = android.graphics.Paint().apply {
+                isAntiAlias = true; textAlign = android.graphics.Paint.Align.CENTER
+                textSize = 30f; color = android.graphics.Color.rgb(46, 42, 38)
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+            }
+            for ((a, pos, _) in near) {
+                val label = NpcBubble.label(a) ?: continue
+                val proj = Occlusion.project(
+                    VillageMesh.worldX(pos.x).toDouble(), 2.35,
+                    VillageMesh.worldZ(pos.y).toDouble(), rig, aspect) ?: continue
+                val cx = proj.first * size.width; val cy = proj.second * size.height
+                if (cx < 40f || cx > size.width - 40f || cy < 40f) continue
+                val w = paint.measureText(label) + 28f; val h = 44f
+                drawRoundRect(
+                    color = androidx.compose.ui.graphics.Color(0xF2FFF8E8),
+                    topLeft = Offset(cx - w / 2, cy - h),
+                    size = androidx.compose.ui.geometry.Size(w, h),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(16f, 16f))
+                drawRoundRect(
+                    color = androidx.compose.ui.graphics.Color(0xFFB03A2E),
+                    topLeft = Offset(cx - w / 2, cy - h),
+                    size = androidx.compose.ui.geometry.Size(w, h),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(16f, 16f),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2f))
+                val tail = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(cx - 7f, cy - 2f); lineTo(cx + 7f, cy - 2f); lineTo(cx, cy + 10f); close()
+                }
+                drawPath(tail, androidx.compose.ui.graphics.Color(0xF2FFF8E8))
+                drawContext.canvas.nativeCanvas.drawText(label, cx, cy - h / 2 + 11f, paint)
+            }
+        }
         // 目标标记透视: HUD 层菱形标记, 建筑遮挡也看得见选中目标在哪
         val targetAgent = agents.firstOrNull { it.seed == highlightSeed }
         if (targetAgent != null) {
@@ -401,4 +448,22 @@ internal fun rayToGround(
     if (dy >= -0.001) return null
     val t = -camY / dy
     return (camX + dx * t).toFloat() to (camZ + dz * t).toFloat()
+}
+
+/**
+ * NPC 状态气泡文案 (纯逻辑可单测): 优先事件/对话提示, 其次当前动作;
+ * 赶路不常驻刷屏 (返回 null), 交谈/劳作/歇息/病卧/被抱才冒泡。
+ */
+internal object NpcBubble {
+    fun label(a: Crowd.Agent): String? = when {
+        a.eventTag.isNotBlank() -> a.eventTag
+        a.dialogue.isNotBlank() -> "有话说"
+        a.action == Crowd.CrowdAction.TALK -> "交谈中"
+        a.action == Crowd.CrowdAction.LABOR -> "劳作中"
+        a.action == Crowd.CrowdAction.REST -> "歇息"
+        a.action == Crowd.CrowdAction.LIE -> "病卧"
+        a.action == Crowd.CrowdAction.HELD -> "被抱着"
+        a.role == Crowd.Role.VENDOR -> "吆喝中"
+        else -> null
+    }
 }

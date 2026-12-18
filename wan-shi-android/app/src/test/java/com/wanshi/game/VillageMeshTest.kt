@@ -92,3 +92,17 @@ class VillageMeshTest {
 }
 
 // CI 重跑验证: 上轮单测 exit1, 本地 VillageMeshTest 5/5 通过, 疑似 flaky
+
+/** 一条街密度验收: 8 家参数化店面 + 街面小物件计数, 三角面仍在预算内。 */
+class StreetDensityTest {
+    @org.junit.Test
+    fun streetIsDense() {
+        val (_, layout) = VillageMesh.buildVillage(12345, winter = false)
+        org.junit.Assert.assertEquals(8, layout.shopfronts)
+        org.junit.Assert.assertTrue("densityProps=${layout.densityProps}", layout.densityProps >= 400)
+        org.junit.Assert.assertTrue("triangles=${layout.triangles}", layout.triangles in 5000..120000)
+        val winter = VillageMesh.buildVillage(12345, winter = true).second
+        org.junit.Assert.assertEquals(8, winter.shopfronts)
+        org.junit.Assert.assertTrue(winter.densityProps >= 300)
+    }
+}
