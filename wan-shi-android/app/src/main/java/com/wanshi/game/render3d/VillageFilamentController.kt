@@ -287,6 +287,7 @@ class VillageFilamentController(private val context: Context, private val surfac
         for (ent in lanternEntities) {
             lm.getInstance(ent).takeIf { it != 0 }?.let { lm.setIntensity(it, p.lanternIntensity) }
         }
+        camera?.setExposure(p.aperture, 1f / 60f, p.iso)
     }
 
     /** 天空穹顶/降水/雾层: 时段或天气变才重建, 每帧随玩家平移+降水循环下落。 */
@@ -429,11 +430,11 @@ class VillageFilamentController(private val context: Context, private val surfac
             .build(e, moonEntity)
         scene?.addEntity(moonEntity)
         // 灯笼点光源: 主街灯笼杆 + 集市棚角, 夜里暖光照亮街面与行人
-        for (pos in NightLighting.streetLanterns + NightLighting.marketLanterns) {
+        for (pos in NightLighting.streetLanterns + NightLighting.shopLanterns + NightLighting.marketLanterns) {
             val ent = EntityManager.get().create()
             LightManager.Builder(LightManager.Type.POINT)
                 .color(1f, 0.62f, 0.32f).intensity(0f)
-                .position(pos[0], pos[1], pos[2]).falloff(24f).castShadows(false)
+                .position(pos[0], pos[1], pos[2]).falloff(20f).castShadows(false)
                 .build(e, ent)
             scene?.addEntity(ent); lanternEntities.add(ent)
         }

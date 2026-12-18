@@ -18,7 +18,9 @@ object NightLighting {
         val skyR: Float, val skyG: Float, val skyB: Float,
         /** 灯笼点光源强度 (candela, Filament 物理单位); 白天 0。 */
         val lanternIntensity: Float,
-        val isNight: Boolean
+        val isNight: Boolean,
+        /** 相机曝光: 夜里开大光圈提 ISO, 灯笼暖光才压得过月夜底光。 */
+        val aperture: Float, val iso: Float
     )
 
     fun params(hour: Int): Params {
@@ -43,12 +45,14 @@ object NightLighting {
             ambG = if (night) 0.65f else 0.82f,
             ambB = if (night) 0.95f else 0.95f,
             // 夜空深蓝不死黑, 与远山雾色衔接
-            skyR = if (night) 0.10f else 0.35f + 0.3f * dayF + if (warm) 0.18f else 0f,
-            skyG = if (night) 0.15f else 0.42f + 0.32f * dayF,
-            skyB = if (night) 0.30f else 0.62f + 0.24f * dayF - if (warm) 0.15f else 0f,
+            skyR = if (night) 0.16f else 0.35f + 0.3f * dayF + if (warm) 0.18f else 0f,
+            skyG = if (night) 0.22f else 0.42f + 0.32f * dayF,
+            skyB = if (night) 0.42f else 0.62f + 0.24f * dayF - if (warm) 0.15f else 0f,
             // 灯笼夜里点亮 (黄昏半亮), 白天熄
-            lanternIntensity = when { night -> 26000f; dusk || h == 17 -> 14000f; else -> 0f },
-            isNight = night
+            lanternIntensity = when { night -> 220000f; dusk || h == 17 -> 110000f; else -> 0f },
+            isNight = night,
+            aperture = if (night) 5.6f else 16f,
+            iso = if (night) 320f else 100f
         )
     }
 
@@ -57,6 +61,12 @@ object NightLighting {
         (-4..4).filter { it != 0 }.map { floatArrayOf(it * 17f, 3.02f, -5.98f) }
 
     /** 集市摊位灯笼位置 (摊位排 z=±9, 灯笼挂棚角高约 2.3m)。 */
+    /** 一条街店面灯笼 (南北两排店前, 与 shopfront 同坐标)。 */
+    val shopLanterns: List<FloatArray> =
+        (0..3).flatMap { i -> listOf(
+            floatArrayOf(-64f + i * 15f, 2.6f, -8.2f),
+            floatArrayOf(-56f + i * 15f, 2.6f, 8.2f)) }
+
     val marketLanterns: List<FloatArray> = listOf(
         floatArrayOf(33f, 2.3f, -7.6f), floatArrayOf(54f, 2.3f, -7.6f),
         floatArrayOf(38f, 2.3f, 7.6f), floatArrayOf(59f, 2.3f, 7.6f)

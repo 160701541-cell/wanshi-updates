@@ -3,6 +3,7 @@ package com.wanshi.game.ui
 import com.wanshi.game.Crowd
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NpcBubbleTest {
@@ -13,11 +14,13 @@ class NpcBubbleTest {
         phase = 0f, bodyWidth = 1f, eventTag = event, dialogue = dialogue)
 
     @Test fun bubbleLabels() {
-        assertEquals("交谈中", NpcBubble.label(agent(Crowd.CrowdAction.TALK)))
+        val talk = NpcBubble.label(agent(Crowd.CrowdAction.TALK))!!
+        assertTrue("真台词非状态词: $talk", talk != "交谈中" && talk.length >= 4)
         assertEquals("劳作中", NpcBubble.label(agent(Crowd.CrowdAction.LABOR)))
-        assertEquals("吆喝中", NpcBubble.label(agent(Crowd.CrowdAction.WALK, Crowd.Role.VENDOR)))
+        val cry = NpcBubble.label(agent(Crowd.CrowdAction.WALK, Crowd.Role.VENDOR))!!
+        assertTrue("吆喝显货品价格: $cry", cry != "吆喝中" && cry.contains("文"))
         assertEquals("赶集", NpcBubble.label(agent(Crowd.CrowdAction.WALK, event = "赶集")))
-        assertEquals("有话说", NpcBubble.label(agent(Crowd.CrowdAction.WALK, dialogue = "客官")))
+        assertEquals("客官来啦", NpcBubble.label(agent(Crowd.CrowdAction.WALK, dialogue = "客官来啦，里边请。")))
         assertNull(NpcBubble.label(agent(Crowd.CrowdAction.WALK)))
     }
 }

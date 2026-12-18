@@ -346,7 +346,7 @@ fun Village3DScene(
                 typeface = android.graphics.Typeface.DEFAULT_BOLD
             }
             for ((a, pos, _) in near) {
-                val label = NpcBubble.label(a) ?: continue
+                val label = NpcBubble.label(a, tSec) ?: continue
                 val proj = Occlusion.project(
                     VillageMesh.worldX(pos.x).toDouble(), 2.35,
                     VillageMesh.worldZ(pos.y).toDouble(), rig, aspect) ?: continue
@@ -455,15 +455,46 @@ internal fun rayToGround(
  * 赶路不常驻刷屏 (返回 null), 交谈/劳作/歇息/病卧/被抱才冒泡。
  */
 internal object NpcBubble {
-    fun label(a: Crowd.Agent): String? = when {
-        a.eventTag.isNotBlank() -> a.eventTag
-        a.dialogue.isNotBlank() -> "有话说"
-        a.action == Crowd.CrowdAction.TALK -> "交谈中"
-        a.action == Crowd.CrowdAction.LABOR -> "劳作中"
-        a.action == Crowd.CrowdAction.REST -> "歇息"
-        a.action == Crowd.CrowdAction.LIE -> "病卧"
-        a.action == Crowd.CrowdAction.HELD -> "被抱着"
-        a.role == Crowd.Role.VENDOR -> "吆喝中"
-        else -> null
+    private val GOODS = listOf(
+        "炊饼" to "三文", "青菜" to "五文一把", "粗布" to "十二文一尺",
+        "草药" to "二十文一包", "馄饨" to "八文一碗", "灯笼" to "十五文一只",
+        "豆腐脑" to "四文一碗", "花布" to "十八文一尺", "凉茶" to "两文一碗",
+        "糖人儿" to "五文一个")
+    private fun occupation(a: Crowd.Agent) = when (a.role) {
+        Crowd.Role.FARMER -> "农户"; Crowd.Role.VENDOR -> "商贩"
+        Crowd.Role.SCHOLAR -> "读书人"; Crowd.Role.JIANGHU -> "旅人"
+        Crowd.Role.CULTIVATOR -> "修士"; Crowd.Role.WOMAN -> "农户"
+        Crowd.Role.CHILD -> "旅人"; Crowd.Role.OFFICIAL -> "差役"
+        Crowd.Role.MONK -> "旅人"; Crowd.Role.ELDER -> "旅人"
+    }
+    /** 取真台词首句截短, 气泡一眼读完; 每 6 秒轮换一句。 */
+    private fun excerpt(line: String): String {
+        val first = line.split('。','！','？','；').firstOrNull { it.isNotBlank() } ?: line
+        val t = first.trim()
+        return if (t.length <= 18) t else t.take(17) + "…"
+    }
+    fun label(a: Crowd.Agent, tSec: Float = 0f): String? {
+        val bucket = (tSec / 6f).toInt()
+        return when {
+            a.dialogue.isNotBlank() -> excerpt(a.dialogue)
+            a.role == Crowd.Role.VENDOR -> {
+                val (goods, price) = GOODS[Math.floorMod(a.seed, GOODS.size)]
+                val line = com.wanshi.game.DialogueCorpusPack.bubbleLine(
+                    "商贩", "集市吆喝", a.seed + bucket * 131, goods, price)
+                if (line == null) "$goods $price" else excerpt(line)
+                    .let { if (price in it || goods in it) it else "$goods$price，$it" }
+            }
+            a.action == Crowd.CrowdAction.TALK -> {
+                val line = com.wanshi.game.DialogueCorpusPack.bubbleLine(
+                    occupation(a), "", a.seed + bucket * 131)
+                line?.let { excerpt(it) } ?: "交谈中"
+            }
+            a.eventTag.isNotBlank() && a.eventTag != "命名" -> a.eventTag
+            a.action == Crowd.CrowdAction.LABOR -> "劳作中"
+            a.action == Crowd.CrowdAction.REST -> "歇息"
+            a.action == Crowd.CrowdAction.LIE -> "病卧"
+            a.action == Crowd.CrowdAction.HELD -> "被抱着"
+            else -> null
+        }
     }
 }

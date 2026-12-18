@@ -1259,6 +1259,17 @@ object DialogueCorpusPack {
         else -> true
     }
 
+    /** 气泡真台词: 按职业/topic 从语料取一句, 货名价钱真填充 (吆喝显货品价格)。 */
+    fun bubbleLine(occupation: String, topic: String, seed: Int,
+                   goods: String = "", price: String = ""): String? {
+        val aliases = occupationAliases(occupation)
+        val pool = entries.filter { it.occupation in aliases &&
+            (topic.isBlank() || it.topic == topic) }
+        if (pool.isEmpty()) return null
+        val e = pool[Math.floorMod(seed, pool.size)]
+        return DialogueTemplates.fill(e.text, goods = goods, price = price)
+    }
+
     fun select(
         occupation: String,
         region: String,
