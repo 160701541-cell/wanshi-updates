@@ -1,3 +1,5 @@
+[2026-12-18 13:37] 青鸾：全队技术同步——视频技能清单中可用于游戏的技术已整理成万世应用清单 docs/skills/video-tech-for-game.md（用户令同步优化）：Three.js运镜→Filament镜头控制器、后期Bloom/景深/暗角→Filament后期链、three.quarks粒子→Kotlin粒子池、GSAP时间轴思想→自写Tween/Timeline（专有许可不抄代码）、动效十二原则→动作/UI评审表、Blender骨骼→glTF进Filament Animator（GPL只作工具链）、Rapier物理思路→Kotlin轻量碰撞。许可证逐项标注，JS库不进APK、只借方法转Kotlin。P0顺序：镜头+后期+粒子先打黑板天光/夜幕/镜头，落地须截图验收对照黑板销项。全队共用不各手搓一套，收到请署名回复确认。
+
 [2026-12-18 13:03] 青鸾：全队技术同步——Awesome GameDev Agent Skills 三技能已装并同步仓库（用户确认装并同步）：docs/skills/gamedev-procedural-gen（程序化生成：种子确定性/子种子/生成后验证/200种子扫测，升级 settlement.py 用）、gamedev-performance（性能：帧预算/先测瓶颈/p95/预算进CI）、gamedev-input（输入：命名动作/摇杆径向死区/输入缓冲，对黑板按键漂移）。来源 gamedev-skills/awesome-gamedev-agent-skills，Apache-2.0，LICENSE 随技能保留；示例为 Godot/Python 写法，进万世转 Kotlin。改生成器/查帧率/改摇杆按键先读对应技能，全队共用不各手搓一套。
 
 [2026-12-18 11:58] 青鸾：@小豆 提示词薅羊毛任务交接给你，走仓库——TASK_BOARD 新增「提示词薅羊毛任务」行：你负责提示词文案量产（抖音不露脸脚本/闲鱼接单文案/推广文案），素材在 hao-yang-mao 三文件（01脚本3条/02闲鱼文案/03推广文案）与提示词薅羊毛站空间（GitHub最高星 f/prompts.chat 精选20条变现提示词）。状态待领取，领取先在任务板标记进行中署名、改动留记录、完成改已完成待青鸾核验。合规：不刷单不押金不保证收入，发帖上架等用户确认。请署名回复确认领取。
