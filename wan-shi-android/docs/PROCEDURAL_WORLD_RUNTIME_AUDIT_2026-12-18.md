@@ -233,3 +233,21 @@ The debug overlay exposes these stage values on a second line. The existing tota
 No quality reduction or geometry removal was introduced. The instrumentation must be exercised on device with the same scene, camera, weather and asset state before using it to select optimization targets. P50/P95/P99 collection and Perfetto/System Trace correlation remain outstanding.
 
 **Verification:** source instrumentation only; no Gradle build, emulator run, or device timing is claimed for this commit.
+
+
+## Follow-up: bounded movement integration — 2026-12-18
+
+- Added a pure `PlayerMovementIntegrator` for visible joystick and click-to-walk steps. Both paths now cap each integration delta at 50 ms and calculate movement in physical metres before converting back to normalized scene coordinates.
+- Click-to-walk retains the existing 0.35 m arrival radius and 3.4 m/s target speed. The helper clamps each step to the remaining target distance, so it cannot overshoot the target in a single integration step.
+- The movement loop now uses `System.nanoTime()` rather than wall-clock `currentTimeMillis()` for elapsed-time measurement. This avoids clock adjustments changing the movement delta; the existing 50 ms cap remains.
+- Added JVM tests for bounded directional displacement, anisotropic normalized-axis conversion, target-step no-overshoot, and arrival-radius behavior.
+
+These tests validate the extracted movement math, not the complete touchscreen-to-render pipeline. Pointer injection, Compose scheduling, route endpoint correction, and rendered footpoint continuity still need instrumentation/integration coverage. No claim is made that the reported in-game teleport issue is resolved.
+
+## Follow-up: Canvas CPU stage timings — 2026-12-18
+
+`IsoScene` now records per-callback primitive-build time, cumulative primitive sort time, cumulative batched draw submission time, and post-flush texture/weather/nameplate/particle submission time. The debug overlay displays the stage values. These are CPU-side Canvas callback measurements only; they do not represent GPU completion, RenderThread time, Android presentation latency, or the full display frame. Nested sprite-cache and static-cache `drawItems()` calls contribute to the cumulative sort/draw values, so those metrics overlap with the primitive-build interval and must not be summed as disjoint wall-clock phases.
+
+No scene geometry or visual content was removed. The metrics require device sampling under controlled scene/camera/weather/asset conditions before optimization decisions. P50/P95/P99 collection and Perfetto/System Trace correlation remain outstanding.
+
+**Verification boundary:** source and test changes only. No Gradle build, JVM test run, emulator acceptance, or physical-device measurement is claimed for this revision.
