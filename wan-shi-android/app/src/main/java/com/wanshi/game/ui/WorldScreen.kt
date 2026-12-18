@@ -52,40 +52,7 @@ fun WorldScreen(state: GameState, onTravel: (String) -> Unit) {
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            WanshiSectionHeading("山河行旅", "世俗城镇与修行之地，共同构成这方天地")
-        }
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth()
-                    .border(1.dp, Color(0xFF8A744A), RoundedCornerShape(12.dp)),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF16201C))
-            ) {
-                Row(
-                    modifier = Modifier.padding(12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    ProceduralScene(state = state, tSec = rememberFrameTime(true),
-                        modifier = Modifier.weight(1.25f).height(150.dp)
-                            .clip(RoundedCornerShape(10.dp)), crowdTier = 2)
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Text("此刻所在", style = MaterialTheme.typography.labelMedium, color = Color(0xFFD8B878))
-                        Text(state.location, style = MaterialTheme.typography.headlineSmall, color = Color(0xFFF0E6D2))
-                        Text(scene.description, style = MaterialTheme.typography.bodySmall, color = Color(0xFFC0C5B9), maxLines = 3)
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            WanshiMetricChip("时辰", state.dateText())
-                            WanshiMetricChip("银钱", Money.formatSilver(state.silver))
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            WanshiMetricChip("时令", Seasons.of(state).season.label + "季·" + Seasons.of(state).phase)
-                            WanshiMetricChip("天气", Weather.of(state).label)
-                        }
-                    }
-                }
-            }
-        }
-        item {
-            WanshiSectionHeading("区域路线图", "示意山路、溪流与地点联系；选中地点后可查看路程并确认出发")
+            WanshiSectionHeading("山河大地图", "点选地点看路程并确认出发 · 上滑查看此刻所在与附近地点")
         }
         item {
             WanshiRegionalMap(
@@ -126,6 +93,39 @@ fun WorldScreen(state: GameState, onTravel: (String) -> Unit) {
                             }, modifier = Modifier.weight(1.2f)) {
                                 Text("确认出发")
                             }
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            WanshiSectionHeading("此刻所在", "当前落脚之处与风物概况")
+        }
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth()
+                    .border(1.dp, Color(0xFF8A744A), RoundedCornerShape(12.dp)),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF16201C))
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ProceduralScene(state = state, tSec = rememberFrameTime(true),
+                        modifier = Modifier.weight(1.25f).height(150.dp)
+                            .clip(RoundedCornerShape(10.dp)), crowdTier = 2)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text("此刻所在", style = MaterialTheme.typography.labelMedium, color = Color(0xFFD8B878))
+                        Text(state.location, style = MaterialTheme.typography.headlineSmall, color = Color(0xFFF0E6D2))
+                        Text(scene.description, style = MaterialTheme.typography.bodySmall, color = Color(0xFFC0C5B9), maxLines = 3)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            WanshiMetricChip("时辰", state.dateText())
+                            WanshiMetricChip("银钱", Money.formatSilver(state.silver))
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            WanshiMetricChip("时令", Seasons.of(state).season.label + "季·" + Seasons.of(state).phase)
+                            WanshiMetricChip("天气", Weather.of(state).label)
                         }
                     }
                 }
@@ -234,8 +234,8 @@ fun WorldScreen(state: GameState, onTravel: (String) -> Unit) {
                         Text("〰 河流", color = Color(0xFF7FA8C9), style = MaterialTheme.typography.labelSmall)
                         Text("▦ 田地", color = Color(0xFF9FC49A), style = MaterialTheme.typography.labelSmall)
                     }
-                    Text("聚落校验 " + SettlementGen.L1.summary(state.location.hashCode()) +
-                        " · 违规0", color = Color(0xFF8A978C),
+                    Text("点选上方路线图上的地点，即可查看路程并出发；此图仅示意街巷格局。",
+                        color = Color(0xFF8A978C),
                         style = MaterialTheme.typography.labelSmall, maxLines = 1)
                 }
             }

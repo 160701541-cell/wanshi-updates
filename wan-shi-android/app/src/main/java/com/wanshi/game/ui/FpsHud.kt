@@ -23,7 +23,7 @@ import com.wanshi.game.render3d.RenderDrawStats
 import java.util.Locale
 
 /**
- * 游戏内帧率 HUD（用户要求真机验收可见帧率，默认开、可在设置/菜单关）。
+ * 游戏内帧率 HUD（默认关，设置 → 开发者 → 性能浮层手动开启）。
  *
  * 数据全是实测，不估算不造假：
  * - FPS / 帧间隔：真实帧回调时间戳，1 秒滑动窗口；
@@ -84,8 +84,10 @@ fun formatFpsHud(snap: FpsMeter.Snapshot, drawMs: Float, batches: Int,
                  budget: Int = 50): String =
     if (snap.samples < 2) "FPS -- · --ms · 批 $batches/$budget"
     else String.format(
-        Locale.US, "FPS %.0f · %.1fms · 绘 %.1fms · 批 %d/%d",
-        snap.fps, snap.frameMs, drawMs, batches, budget
+        Locale.US, "FPS %.0f · %.1fms · 绘 %s · 批 %d/%d",
+        snap.fps, snap.frameMs,
+        if (drawMs > 0f) String.format(Locale.US, "%.1fms", drawMs) else "--ms",
+        batches, budget
     )
 
 /** 帧率配色：>=50 绿、>=30 黄、<30 红；batches 超本档预算同样标红。 */

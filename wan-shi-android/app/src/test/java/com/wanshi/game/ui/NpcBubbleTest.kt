@@ -24,4 +24,11 @@ class NpcBubbleTest {
         assertEquals("客官来啦，里边请", NpcBubble.label(agent(Crowd.CrowdAction.WALK, dialogue = "客官来啦，里边请。")))
         assertNull(NpcBubble.label(agent(Crowd.CrowdAction.WALK)))
     }
+
+    @Test fun internalNamedTagNeverLeaksAsBubble() {
+        // eventTag="命名" 只是名牌/点选的内部标记，不能当玩家可见气泡
+        assertNull(NpcBubble.label(agent(Crowd.CrowdAction.WALK, event = "命名")))
+        val talk = NpcBubble.label(agent(Crowd.CrowdAction.TALK, event = "命名"))
+        assertTrue(talk == null || !talk.contains("命名"))
+    }
 }

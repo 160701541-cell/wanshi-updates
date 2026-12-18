@@ -247,14 +247,13 @@ class EmulatorSubstituteQaTest {
         launch().use {
             clickBottomTab("地图")
             screenshot("12-map-before-travel.png")
-            // 横屏地图页目的地在折叠下方: 用 LazyColumn 的 ScrollToIndex
-            // 语义动作确定性滚到区域路线图(item 3), 不靠 swipe 猜落点
-            // (swipe 中心压在场景画布/地图节点上会被子手势吞掉, 云端实锤)。
+            // HUD V2 地图页已把山河大地图前置到 LazyColumn item 1，
+            // 用语义动作滚到地图，不靠 swipe 猜落点(swipe 中心压在场景/节点会被吞)。
             val scrollers = composeRule.onAllNodes(hasScrollAction()).fetchSemanticsNodes()
             assertTrue("地图页找不到可滚动列表", scrollers.isNotEmpty())
             val listIdx = scrollers.indexOf(scrollers.maxByOrNull { it.boundsInRoot.height }!!)
             composeRule.onAllNodes(hasScrollAction())[listIdx]
-                .performSemanticsAction(SemanticsActions.ScrollToIndex) { it(3) }
+                .performSemanticsAction(SemanticsActions.ScrollToIndex) { it(1) }
             settle()
             assertTrue("地图页找不到目的地：集市",
                 composeRule.onAllNodesWithText("集市").fetchSemanticsNodes().isNotEmpty())

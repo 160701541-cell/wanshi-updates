@@ -805,40 +805,53 @@ private fun WanshiApp() {
                 )
                 // 玩家小人已进 IsoScene 骨骼渲染（金圈+名牌避让）。
                 // 不再全屏压暗渐变(实机判定黑条压画面);HUD各自带底衬。
-                // 紧急整改B: 顶部一条状态栏。左侧 weight(1f)+省略号收口,
-                // 右侧时辰胶囊固定宽度, 两者同排永不重叠/截断首字。
+                // HUD V2: 顶部状态胶囊完整显示姓名/境界/层数/气血/体力/银钱，
+                // 整块可点直接进角色页，不再把角色入口藏进菜单。
                 Row(
-                    Modifier.fillMaxWidth().consumeHudTouches()
+                    Modifier.fillMaxWidth()
                         .padding(start = 8.dp, end = 8.dp, top = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(7.dp),
-                        modifier = Modifier.widthIn(max = 300.dp)
-                            .background(Color(0xB30D1210), RoundedCornerShape(12.dp))
-                            .border(1.dp, Color(0x66D8B878), RoundedCornerShape(12.dp))
+                        modifier = Modifier.widthIn(max = 344.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xCC0D1210))
+                            .border(1.dp, Color(0x88D8B878), RoundedCornerShape(12.dp))
+                            .clickable {
+                                showMoreMenu = false; showControlPanel = false
+                                selectedTab = AppTab.CHARACTER
+                            }
+                            .semantics { contentDescription = "角色面板，点按查看完整角色信息" }
                             .padding(horizontal = 8.dp, vertical = 4.dp)) {
                         ProceduralAvatar(state.name,
                             Modifier.size(28.dp).clip(CircleShape)
                                 .border(horizonTier.borderDp.dp, accent, CircleShape))
-                        Column(Modifier.weight(1f)) {
-                            Text(state.name + " · " + Cultivation.realm(state).label,
-                                color = Color(0xFFF0E6D2),
-                                style = MaterialTheme.typography.titleSmall,
-                                maxLines = 1,
-                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                            // UI重构: 状态条化(气血/体力), 数值详情去角色页, 顶栏不堆字
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(state.name + " · " + Cultivation.realm(state).label +
+                                        "·" + Cultivation.layer(state) + "层",
+                                    color = Color(0xFFF0E6D2),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f))
+                                Text("角色 ›", color = Color(0xFFD8B878),
+                                    style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                            }
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.width(72.dp).height(6.dp)
+                                Box(Modifier.width(46.dp).height(6.dp)
                                     .clip(RoundedCornerShape(3.dp))
                                     .background(Color(0x553A1410))) {
                                     Box(Modifier.fillMaxWidth(
                                         (state.health / 100f).coerceIn(0f, 1f))
                                         .height(6.dp).background(Color(0xFFC0392B)))
                                 }
-                                Box(Modifier.width(72.dp).height(6.dp)
+                                Text(state.health.toString(), color = Color(0xFFFFB4A8),
+                                    style = MaterialTheme.typography.labelSmall)
+                                Box(Modifier.width(46.dp).height(6.dp)
                                     .clip(RoundedCornerShape(3.dp))
                                     .background(Color(0x553A2E14))) {
                                     Box(Modifier.fillMaxWidth(
@@ -846,6 +859,13 @@ private fun WanshiApp() {
                                             .toFloat()).coerceIn(0f, 1f))
                                         .height(6.dp).background(Color(0xFFD8A03C)))
                                 }
+                                Text(state.stamina.toString(), color = Color(0xFFFFD76A),
+                                    style = MaterialTheme.typography.labelSmall)
+                                Text("修为" + state.cultivation + " · 银" + state.silver,
+                                    color = Color(0xFFC0C5B9),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                             }
                         }
                     }
@@ -933,11 +953,10 @@ private fun WanshiApp() {
                         modifier = Modifier.align(Alignment.TopStart)
                             .padding(start = 8.dp, top = 118.dp)
                     )
-                    // 左上: 舆图(58dp,点开大地图)+目标条在其右侧, 同排构造上不可能互遮。
+                    // HUD V2: 小地图即大地图入口(点按直达 WORLD 全屏大地图)，不再叫生僻的「舆图」。
                     Row(
                         Modifier.align(Alignment.TopStart)
-                            .padding(start = 8.dp, top = 54.dp)
-                            .consumeHudTouches(),
+                            .padding(start = 8.dp, top = 54.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.Top
                     ) {
@@ -945,7 +964,11 @@ private fun WanshiApp() {
                             Modifier.size(HUDLayout.MINIMAP_DP.dp)
                                 .background(Color(0x660D1A14), RoundedCornerShape(10.dp))
                                 .border(1.5.dp, Color(0xFFD8B878), RoundedCornerShape(10.dp))
-                                .clickable { selectedTab = AppTab.WORLD }
+                                .semantics { contentDescription = "打开大地图" }
+                                .clickable {
+                                    showMoreMenu = false; showControlPanel = false
+                                    selectedTab = AppTab.WORLD
+                                }
                                 .padding(3.dp)
                         ) {
                             Canvas(Modifier.fillMaxSize()) {
@@ -974,7 +997,7 @@ private fun WanshiApp() {
                                     Offset(mw * pf0.x.coerceIn(0.05f, 0.95f),
                                         mh * (1f - pf0.y.coerceIn(0.4f, 1.05f) + 0.4f).coerceIn(0.05f, 0.95f)))
                             }
-                            Text("舆图", color = Color(0xFFF0E6D2),
+                            Text("地图 ›", color = Color(0xFFFFE9A8),
                                 style = MaterialTheme.typography.labelSmall,
                                 modifier = Modifier.align(Alignment.BottomStart)
                                     .background(Color(0x990D1210), RoundedCornerShape(5.dp))
@@ -1022,6 +1045,7 @@ private fun WanshiApp() {
                             Modifier.size(HUDLayout.touchDp(44f, hudButtonScale).dp).clip(CircleShape)
                                 .background(Color(0xB30D1A14))
                                 .border(1.dp, Color(0x88D8B878), CircleShape)
+                                .semantics { contentDescription = "打开功能菜单（地图/角色/行囊/纪事/设置）" }
                                 .clickable {
                                     showMoreMenu = !showMoreMenu
                                     lastHudToggleMs = System.currentTimeMillis()
@@ -1479,7 +1503,7 @@ private fun WanshiApp() {
 
             // 世界动态条：首屏融入场景顶部（见场景内浮层），其他页在场景下。
             val feed = HorizonUi.worldFeed(state, max = 4).firstOrNull()
-            if (selectedTab != AppTab.LIFE) Row(
+            if (selectedTab != AppTab.LIFE && selectedTab != AppTab.WORLD) Row(
                 Modifier.fillMaxWidth().background(Color(0xFF101613))
                     .border(1.dp, Color(0xFF3A453E))
                     .clickable { selectedTab = AppTab.WORLD }

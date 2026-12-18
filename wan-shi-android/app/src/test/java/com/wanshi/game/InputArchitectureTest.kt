@@ -80,6 +80,12 @@ class InputArchitectureTest {
         assertEquals(1f, air.vyMs, 0.001f)
         assertTrue(PlayerController.startJump(
             PlayerController.JumpState(), flying = true).grounded)
+        // 半空中点跃给玩家话，不外露内部状态词「未落地」
+        val airborne = ContextActions.actions(null, flying = false, grounded = false)
+            .first { it.id == ContextActions.Id.JUMP }
+        assertFalse(airborne.enabled)
+        assertEquals("还在半空，落地再跃", airborne.disabledReason)
+        assertFalse(airborne.disabledReason.contains("未落地"))
     }
 
     @Test fun contextActionsRequireSelectedTarget() {
