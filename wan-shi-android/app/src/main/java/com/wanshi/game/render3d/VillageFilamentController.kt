@@ -72,6 +72,8 @@ class VillageFilamentController(private val context: Context, private val surfac
     private val uiHelper = UiHelper(UiHelper.ContextErrorPolicy.DONT_CHECK)
     private var sunEntity = 0
     private var ambientEntity = 0
+    private var moonEntity = 0
+    private val lanternEntities = ArrayList<Int>()
     private var running = false
     private var villageKey: String? = null
     private var lastHour = -1
@@ -256,23 +258,23 @@ class VillageFilamentController(private val context: Context, private val surfac
 
     private fun updateSun(hour: Int) {
         val e = engine ?: return
-        // 昼夜: 太阳强度/色温/天空随小时 (圣经 §5)
-        val dayF = when (hour) {
-            in 7..16 -> 1f; 6, 17 -> 0.65f; 5, 18 -> 0.35f; else -> 0.12f
-        }
-        val warm = hour in 5..7 || hour in 17..19
-        scene?.skybox = Skybox.Builder().color(
-            0.35f + 0.3f * dayF + if (warm) 0.18f else 0f,
-            0.42f + 0.32f * dayF,
-            0.62f + 0.24f * dayF - if (warm) 0.15f else 0f, 1f).build(e)
+        // 昼夜参数走 NightLighting 纯逻辑 (夜幕月光+环境底限+灯笼点光,
+        // 修真机 21-23 时人物建筑全黑剪影)
+        val p = NightLighting.params(hour)
+        scene?.skybox = Skybox.Builder().color(p.skyR, p.skyG, p.skyB, 1f).build(e)
         val lm = e.lightManager
-        val sunInst = lm.getInstance(sunEntity)
-        if (sunInst != 0) {
-            lm.setIntensity(sunInst, 56000f * dayF)
-            if (warm) lm.setColor(sunInst, 1f, 0.72f, 0.5f) else lm.setColor(sunInst, 1f, 0.95f, 0.88f)
+        lm.getInstance(sunEntity).takeIf { it != 0 }?.let {
+            lm.setIntensity(it, p.sunIntensity); lm.setColor(it, p.sunR, p.sunG, p.sunB)
         }
-        val ambInst = lm.getInstance(ambientEntity)
-        if (ambInst != 0) lm.setIntensity(ambInst, 24000f + 20000f * dayF)
+        lm.getInstance(moonEntity).takeIf { it != 0 }?.let {
+            lm.setIntensity(it, p.moonIntensity)
+        }
+        lm.getInstance(ambientEntity).takeIf { it != 0 }?.let {
+            lm.setIntensity(it, p.ambientIntensity); lm.setColor(it, p.ambR, p.ambG, p.ambB)
+        }
+        for (ent in lanternEntities) {
+            lm.getInstance(ent).takeIf { it != 0 }?.let { lm.setIntensity(it, p.lanternIntensity) }
+        }
     }
 
     fun start() {
@@ -355,9 +357,25 @@ class VillageFilamentController(private val context: Context, private val surfac
         ambientEntity = EntityManager.get().create()
         LightManager.Builder(LightManager.Type.DIRECTIONAL)
             .color(0.75f, 0.82f, 0.95f).intensity(44000f)
-            .direction(0.3f, -1f, 0.4f).castShadows(false)
+            .direction(0.55f, -0.45f, 0.7f).castShadows(false)
             .build(e, ambientEntity)
         scene?.addEntity(ambientEntity)
+        // 月光: 冷蓝斜打, 夜里竖直面/人物轮廓靠它 (白天强度 0)
+        moonEntity = EntityManager.get().create()
+        LightManager.Builder(LightManager.Type.DIRECTIONAL)
+            .color(0.62f, 0.72f, 1f).intensity(0f)
+            .direction(-0.55f, -0.75f, 0.35f).castShadows(false)
+            .build(e, moonEntity)
+        scene?.addEntity(moonEntity)
+        // 灯笼点光源: 主街灯笼杆 + 集市棚角, 夜里暖光照亮街面与行人
+        for (pos in NightLighting.streetLanterns + NightLighting.marketLanterns) {
+            val ent = EntityManager.get().create()
+            LightManager.Builder(LightManager.Type.POINT)
+                .color(1f, 0.62f, 0.32f).intensity(0f)
+                .position(pos[0], pos[1], pos[2]).falloff(24f).castShadows(false)
+                .build(e, ent)
+            scene?.addEntity(ent); lanternEntities.add(ent)
+        }
         materialProvider = UbershaderProvider(e)
         assetLoader = AssetLoader(e, materialProvider!!, EntityManager.get())
         resourceLoader = ResourceLoader(e)

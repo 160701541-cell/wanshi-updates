@@ -194,6 +194,36 @@ object VillageMesh {
             }
         }
 
+
+        /** 两点间斜圆柱 (树枝分叉/布匹横卷): 旧版枝条全竖直圆柱, 剪影成棒棒糖。 */
+        fun cylinderBetween(x0: Float, y0: Float, z0: Float, x1: Float, y1: Float, z1: Float,
+                            r0: Float, r1: Float, color: FloatArray, seg: Int = 6) {
+            val dx = x1 - x0; val dy = y1 - y0; val dz = z1 - z0
+            val len = sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(0.001f)
+            val ax = dx / len; val ay = dy / len; val az = dz / len
+            // 与轴不平行的参考向量求正交基
+            val rx = if (kotlin.math.abs(ay) < 0.9f) 0f else 1f
+            val ry = if (kotlin.math.abs(ay) < 0.9f) 1f else 0f
+            var ux = ry * az - 0f * ay; var uy = 0f * ax - rx * az; var uz = rx * ay - ry * ax
+            val ul = sqrt(ux * ux + uy * uy + uz * uz).coerceAtLeast(0.001f)
+            ux /= ul; uy /= ul; uz /= ul
+            val vx = ay * uz - az * uy; val vy = az * ux - ax * uz; val vz = ax * uy - ay * ux
+            val ring0 = ArrayList<Int>(); val ring1 = ArrayList<Int>()
+            for (i in 0 until seg) {
+                val a = i.toFloat() / seg * 6.28318f
+                val nx = ux * cos(a) + vx * sin(a)
+                val ny = uy * cos(a) + vy * sin(a)
+                val nz = uz * cos(a) + vz * sin(a)
+                val n = floatArrayOf(nx, ny, nz)
+                ring0.add(v(x0 + nx * r0, y0 + ny * r0, z0 + nz * r0, n, color))
+                ring1.add(v(x1 + nx * r1, y1 + ny * r1, z1 + nz * r1, n, shade(color, 1.05f)))
+            }
+            for (i in 0 until seg) {
+                val j = (i + 1) % seg
+                quad(ring0[i], ring0[j], ring1[j], ring1[i])
+            }
+        }
+
         fun cone(cx: Float, cy: Float, cz: Float, r: Float, h: Float, color: FloatArray, seg: Int = 8) =
             cylinder(cx, cy, cz, 0.02f, r, h, color, seg)
 
@@ -219,10 +249,12 @@ object VillageMesh {
                 val h0 = heights[i]; val h1 = heights[i + 1]
                 val f = if (i % 2 == 0) 1f else 0.9f
                 // 前坡(朝村): 脊线到山脚
-                quad(p(x0, 0f, depth / 2, nFront, shade(color, 0.82f * f)),
-                     p(x1, 0f, depth / 2, nFront, shade(color, 0.82f * f)),
-                     p(x1, h1, 0f, nFront, shade(color, 1.08f * f)),
-                     p(x0, h0, 0f, nFront, shade(color, 1.08f * f)))
+                // 山脚雾色 (大气透视) -> 脊顶受光, 夜里也不是纯黑剪影
+                val fog = mix(color, c(0x8FA8BC), 0.55f)
+                quad(p(x0, 0f, depth / 2, nFront, shade(fog, f)),
+                     p(x1, 0f, depth / 2, nFront, shade(fog, f)),
+                     p(x1, h1, 0f, nFront, shade(color, 1.12f * f)),
+                     p(x0, h0, 0f, nFront, shade(color, 1.12f * f)))
                 // 后坡
                 quad(p(x1, 0f, -depth / 2, nBack, shade(color, 0.7f * f)),
                      p(x0, 0f, -depth / 2, nBack, shade(color, 0.7f * f)),
@@ -235,14 +267,14 @@ object VillageMesh {
             }
         }
 
-        fun sphere(cx: Float, cy: Float, cz: Float, r: Float, color: FloatArray, seg: Int = 8, rings: Int = 5) {
+        fun sphere(cx: Float, cy: Float, cz: Float, r: Float, color: FloatArray, seg: Int = 8, rings: Int = 5, scaleY: Float = 1f) {
             for (j in 0 until rings) {
                 val phi0 = (j.toFloat() / rings) * 3.14159f; val phi1 = ((j + 1).toFloat() / rings) * 3.14159f
                 for (i in 0 until seg) {
                     val a0 = (i.toFloat() / seg) * 6.28318f; val a1 = ((i + 1).toFloat() / seg) * 6.28318f
                     fun sp(phi: Float, a: Float): Int {
                         val nx = sin(phi) * sin(a); val ny = cos(phi); val nz = sin(phi) * cos(a)
-                        return v(cx + nx * r, cy + ny * r, cz + nz * r, floatArrayOf(nx, ny, nz), color)
+                        return v(cx + nx * r, cy + ny * r * scaleY, cz + nz * r, floatArrayOf(nx, ny, nz), color)
                     }
                     quad(sp(phi0, a0), sp(phi1, a0), sp(phi1, a1), sp(phi0, a1))
                 }
@@ -325,7 +357,7 @@ object VillageMesh {
             bx(lx, topY - 0.14f, lz, 0.035f, 0.28f, 0.035f, DARK)
             bx(lx, topY - 0.3f, lz, 0.3f, 0.07f, 0.3f, DARKWOOD)
             val (px, pz) = L(lx, lz)
-            m.sphere(px, topY - 0.56f, pz, 0.24f, c(0xC0392B), 9, 6)
+            m.sphere(px, topY - 0.56f, pz, 0.24f, c(0xFF7A4D), 9, 6)
             bx(lx, topY - 0.82f, lz, 0.26f, 0.06f, 0.26f, DARKWOOD)
             bx(lx, topY - 0.96f, lz, 0.05f, 0.22f, 0.05f, c(0xD8B878))
         }
@@ -402,26 +434,32 @@ object VillageMesh {
         m.cylinder(cx, 0f, cz, 0.55f * scale, 0.68f * scale, 0.16f, shade(GRASS, 0.72f), 10) // 根盘草
         // 五根分叉枝向外上伸入树冠
         val topX = cx + leanX; val topZ = cz + leanZ
-        for (i in 0 until 5) {
-            val a = i * 1.256f + hash(seed, 10 + i) * 0.7f
-            val reach = (0.85f + hash(seed, 20 + i) * 0.65f) * scale
-            m.cylinder(topX + sin(a) * reach * 0.55f, h * (0.72f + hash(seed, 30 + i) * 0.14f),
-                topZ + cos(a) * reach * 0.55f, 0.035f * scale, 0.085f * scale, h * 0.38f, shade(TRUNK, 0.94f), 6)
+        for (i in 0 until 6) {
+            val a = i * 1.047f + hash(seed, 10 + i) * 0.7f
+            val reach = (0.95f + hash(seed, 20 + i) * 0.75f) * scale
+            val by = h * (0.66f + hash(seed, 30 + i) * 0.16f)
+            // 斜分叉: 从主干向外上伸进冠层, 再分一根细梢
+            m.cylinderBetween(topX, by, topZ,
+                topX + sin(a) * reach, by + h * 0.34f, topZ + cos(a) * reach,
+                0.09f * scale, 0.035f * scale, shade(TRUNK, 0.94f), 6)
+            m.cylinderBetween(topX + sin(a) * reach * 0.6f, by + h * 0.2f, topZ + cos(a) * reach * 0.6f,
+                topX + sin(a + 0.5f) * reach * 1.05f, by + h * 0.48f, topZ + cos(a + 0.5f) * reach * 1.05f,
+                0.04f * scale, 0.018f * scale, shade(TRUNK, 1.02f), 5)
         }
         // 层叠树冠: 深中浅三层叶团错落, 顶层受光亮、底层深 (第一张图树冠)
         val leafDeep = if (winter) mix(c(0x3E6B34), SNOW, 0.38f) else c(0x3E6B34)
         val leafMid = if (winter) mix(LEAF, SNOW, 0.42f) else LEAF
         val leafTop = if (winter) mix(c(0x7FAE56), SNOW, 0.5f) else c(0x7FAE56)
         val cy = h + 1.05f * scale
-        m.sphere(topX, cy - 0.42f * scale, topZ, 1.38f * scale, leafDeep, 8, 6)
+        m.sphere(topX, cy - 0.42f * scale, topZ, 1.45f * scale, leafDeep, 9, 6, scaleY = 0.72f)
         for (i in 0 until 5) {
             val a = i * 1.256f + hash(seed, 40 + i) * 0.6f
             val rr = (0.95f + hash(seed, 50 + i) * 0.4f) * scale
             m.sphere(topX + sin(a) * rr, cy - 0.1f * scale + hash(seed, 60 + i) * 0.35f * scale,
-                topZ + cos(a) * rr, (0.78f + hash(seed, 70 + i) * 0.3f) * scale,
-                if (i % 2 == 0) leafMid else shade(leafMid, 0.9f), 9, 6)
+                topZ + cos(a) * rr, (0.82f + hash(seed, 70 + i) * 0.34f) * scale,
+                if (i % 2 == 0) leafMid else shade(leafMid, 0.9f), 9, 6, scaleY = 0.78f)
         }
-        m.sphere(topX, cy + 0.42f * scale, topZ, 1.08f * scale, leafMid, 8, 6)
+        m.sphere(topX, cy + 0.42f * scale, topZ, 1.12f * scale, leafMid, 9, 6, scaleY = 0.8f)
         m.sphere(topX + 0.42f * scale, cy + 0.88f * scale, topZ - 0.25f * scale, 0.72f * scale, leafTop, 9, 6)
         m.sphere(topX - 0.55f * scale, cy + 0.72f * scale, topZ + 0.3f * scale, 0.62f * scale, shade(leafTop, 0.94f), 8, 6)
         if (winter) m.sphere(topX, cy + 1.06f * scale, topZ, 0.66f * scale, mix(SNOW, leafTop, 0.25f), 9, 5) // 冠顶积雪
@@ -471,7 +509,7 @@ object VillageMesh {
             m.box(cx + px, 6.82f, cz + 1.78f, 0.62f, 0.2f, 0.4f, DARKWOOD) // 斗拱
         }
         for (wx in listOf(-2.6f, 2.6f)) for (sz in listOf(1.74f, -1.74f)) {
-            m.box(cx + wx, 5.65f, cz + sz, 1.35f, 1.5f, 0.08f, c(0xE4D6B4))
+            m.box(cx + wx, 5.65f, cz + sz, 1.35f, 1.5f, 0.08f, c(0xFFD9A0))
             for (dx in listOf(-0.44f, -0.15f, 0.15f, 0.44f))
                 m.box(cx + wx + dx, 5.65f, cz + sz + if (sz > 0) 0.05f else -0.05f, 0.05f, 1.54f, 0.04f, VERMILION)
             for (dy in listOf(5.22f, 5.65f, 6.08f))
@@ -484,7 +522,7 @@ object VillageMesh {
         m.roof(cx, 7.15f, cz, 9.8f, 5.6f, 2.15f, roofCol, 0f, PLASTER)
         for (lx in listOf(-2.6f, 2.6f)) {
             m.box(cx + lx, 6.72f, cz + 2.05f, 0.035f, 0.3f, 0.035f, DARK)
-            m.sphere(cx + lx, 6.34f, cz + 2.05f, 0.27f, c(0xC0392B), 9, 6)
+            m.sphere(cx + lx, 6.34f, cz + 2.05f, 0.27f, c(0xFF7A4D), 9, 6)
             m.box(cx + lx, 6.02f, cz + 2.05f, 0.05f, 0.24f, 0.05f, GOLD)
         }
         // 两侧翼墙
@@ -509,13 +547,49 @@ object VillageMesh {
         val awning = listOf(c(0x8A5A3A), c(0x5A6E7E), c(0x9E3B32), c(0x7A9A52))[(hash(seed, 3) * 4).toInt().coerceIn(0, 3)]
         val (ax, az) = L(0f, 0f)
         m.roof(ax, 2.5f, az, 3.3f, 2.2f, 0.55f, if (winter) mix(awning, SNOW, 0.4f) else awning, yaw, awning)
-        // 货物: 筐/坛/布匹
+        bx(0f, 2.38f, 1.08f, 3.3f, 0.26f, 0.04f, shade(awning, 0.82f)) // 布棚前檐垂边
+        // 货物形态: 果蔬堆(球)/陶坛(罐身+口沿)/布匹横卷/竹筐, 不再全是方块
         for (i in 0 until 4) {
             val gx = -0.95f + i * 0.63f
-            val goods = listOf(c(0xC98A4A), c(0xB03A2E), c(0x7A9A52), c(0xE8E0D0))[(hash(seed, 20 + i) * 4).toInt().coerceIn(0, 3)]
-            bx(gx, 1.42f, 0f, 0.5f, 0.42f, 0.7f, goods)
+            val (px, pz) = L(gx, 0f)
+            when ((hash(seed, 20 + i) * 4).toInt().coerceIn(0, 3)) {
+                0 -> { // 果蔬堆: 筐 + 三层果球
+                    m.cylinder(px, 1.21f, pz, 0.3f, 0.24f, 0.24f, c(0xB09A68), 9)
+                    val fruit = listOf(c(0xD86A3A), c(0xB03A2E), c(0xE8B84A))[(hash(seed, 30 + i) * 3).toInt().coerceIn(0, 2)]
+                    for (k in 0 until 5) {
+                        val a = k * 1.256f
+                        m.sphere(px + sin(a) * 0.16f, 1.5f, pz + cos(a) * 0.16f, 0.11f, fruit, 7, 5)
+                    }
+                    m.sphere(px, 1.62f, pz, 0.12f, shade(fruit, 1.08f), 7, 5)
+                }
+                1 -> { // 陶坛: 鼓腹 + 窄口 + 红布封口
+                    m.sphere(px, 1.45f, pz, 0.27f, c(0x8A5A44), 9, 6, scaleY = 0.92f)
+                    m.cylinder(px, 1.66f, pz, 0.13f, 0.16f, 0.12f, c(0x7A4E3A), 9)
+                    m.cylinder(px, 1.78f, pz, 0.15f, 0.15f, 0.05f, VERMILION, 9)
+                }
+                2 -> { // 布匹横卷: 两卷叠放
+                    val cloth = listOf(c(0x5A6E8A), c(0x9E3B32), c(0xE8E0D0), c(0x7A9A52))[(hash(seed, 40 + i) * 4).toInt().coerceIn(0, 3)]
+                    val (x0, z0) = L(gx - 0.26f, -0.12f); val (x1, z1) = L(gx + 0.26f, -0.12f)
+                    m.cylinderBetween(x0, 1.36f, z0, x1, 1.36f, z1, 0.13f, 0.13f, cloth, 8)
+                    val (x2, z2) = L(gx - 0.26f, 0.16f); val (x3, z3) = L(gx + 0.26f, 0.16f)
+                    m.cylinderBetween(x2, 1.36f, z2, x3, 1.36f, z3, 0.13f, 0.13f, shade(cloth, 0.88f), 8)
+                    m.cylinderBetween(x0, 1.58f, z0, x1, 1.58f, z1, 0.11f, 0.11f, shade(cloth, 1.06f), 8)
+                }
+                else -> { // 粮袋: 圆鼓袋身 + 扎口
+                    m.sphere(px, 1.42f, pz, 0.28f, c(0xC8B088), 9, 6, scaleY = 0.85f)
+                    m.cylinder(px, 1.64f, pz, 0.09f, 0.13f, 0.14f, c(0xA68B64), 8)
+                }
+            }
         }
-        bx(1.7f, 0.4f, 0.5f, 0.7f, 0.8f, 0.7f, shade(BRICK, 0.85f)) // 酒坛
+        // 摊旁酒坛 + 挂牌 + 棚角灯笼 (夜里与点光源同位)
+        val (jx, jz) = L(1.7f, 0.5f)
+        m.sphere(jx, 0.42f, jz, 0.42f, shade(c(0x8A5A44), 0.9f), 10, 7, scaleY = 0.95f)
+        m.cylinder(jx, 0.78f, jz, 0.18f, 0.22f, 0.16f, c(0x7A4E3A), 9)
+        bx(-1.45f, 2.05f, 0.82f, 0.34f, 0.72f, 0.05f, DARKWOOD) // 招牌
+        bx(-1.45f, 2.05f, 0.86f, 0.24f, 0.6f, 0.02f, c(0xE8D8A8))
+        val (lx2, lz2) = L(1.3f, 0.8f)
+        m.box(lx2, 2.42f, lz2, 0.03f, 0.22f, 0.03f, DARK)
+        m.sphere(lx2, 2.18f, lz2, 0.19f, c(0xFF7A4D), 9, 6, scaleY = 0.88f)
     }
 
     /** 兼容旧调用: 只回基础层 GLB + 全村布局统计。新主画面用 buildVillageParts。 */
@@ -541,6 +615,16 @@ object VillageMesh {
         val ground = if (winter) mix(GRASS, SNOW, 0.78f) else GRASS
         // 大地 + 远山山脊(非锥体) + 大气透视: 近脊深青灰, 远脊淡蓝灰
         m.plane(0f, -0.08f, 0f, 560f, 460f, shade(ground, 1.02f))
+        // 草地色调分层: 确定性色块拼贴打破整块灰板感 (村域内, 避开街道河道)
+        for (gx in -5..5) for (gz in -3..3) {
+            val px = gx * 26f + (hash(seed, 3000 + gx * 31 + gz) - 0.5f) * 8f
+            val pz = gz * 24f + (hash(seed, 3100 + gx * 31 + gz) - 0.5f) * 8f
+            if (kotlin.math.abs(pz) < 9f || kotlin.math.abs(px) < 8f) continue
+            if (pz in 44f..64f) continue
+            val tone = 0.9f + hash(seed, 3200 + gx * 31 + gz) * 0.22f
+            val patch = if (winter) shade(ground, tone) else mix(shade(GRASS, tone), c(0x9AB05E), hash(seed, 3300 + gx + gz) * 0.35f)
+            m.plane(px, -0.045f, pz, 24f, 22f, patch)
+        }
         fun ridgeHeights(base: Float, amp: Float, k0: Int): FloatArray =
             FloatArray(25) { i ->
                 val edge = kotlin.math.min(i, 24 - i) / 6f
@@ -554,6 +638,10 @@ object VillageMesh {
         m.ridge(30f, 198f, 540f, 80f, ridgeHeights(20f, 24f, 300), farMtn)
         m.ridge(-235f, 0f, 460f, 75f, ridgeHeights(18f, 22f, 400), nearMtn, yaw = 1.5708f)
         m.ridge(235f, -20f, 460f, 75f, ridgeHeights(18f, 22f, 500), farMtn, yaw = 1.5708f)
+        // 山脚雾带: 淡蓝灰长条衔接远山与平原
+        val mist = mix(c(0xA8BCC8), SNOW, if (winter) 0.4f else 0.15f)
+        m.plane(0f, 0.012f, -150f, 520f, 26f, mist)
+        m.plane(0f, 0.012f, 168f, 520f, 24f, mist)
         // 主街 (东西) + 南北大道 + 石板路质感条
         val roadCol = if (winter) mix(ROAD, SNOW, 0.35f) else ROAD
         m.plane(0f, 0.02f, 0f, 196f, MAIN_STREET_WIDTH_M, roadCol)
@@ -563,6 +651,11 @@ object VillageMesh {
         m.plane(-38f, 0.018f, 0f, 4.6f, 84f, shade(roadCol, 0.96f))
         m.plane(38f, 0.018f, 0f, 4.6f, 84f, shade(roadCol, 0.96f))
         for (i in -13..13) m.plane(i * 7.2f, 0.055f, 0f, 6f, 9.4f, shade(roadCol, if (i % 2 == 0) 1.05f else 0.97f))
+        // 路缘石条 + 街面车辙暗带, 街道边缘不再生硬切块
+        m.plane(0f, 0.065f, -5.85f, 196f, 0.55f, shade(STONE, 0.94f))
+        m.plane(0f, 0.065f, 5.85f, 196f, 0.55f, shade(STONE, 0.94f))
+        m.plane(0f, 0.06f, -1.9f, 196f, 0.7f, shade(roadCol, 0.88f))
+        m.plane(0f, 0.06f, 1.9f, 196f, 0.7f, shade(roadCol, 0.88f))
         // 河流 (村南) + 石拱桥
         m.plane(0f, 0.0f, 54f, 320f, 13f, if (winter) mix(RIVER, SNOW, 0.55f) else RIVER)
         m.plane(0f, 0.04f, 46.9f, 320f, 1.2f, STONE)
@@ -580,6 +673,12 @@ object VillageMesh {
             val fx = -90f + colI * 36f; val fz = 80f + row * 26f
             val fc = if (winter) mix(FIELD_B, SNOW, 0.7f) else if ((row + colI) % 2 == 0) FIELD_A else FIELD_B
             m.plane(fx, 0.03f, fz, 33f, 23f, fc)
+            // 田埂: 四边土埂条, 田块边缘有过渡不生硬
+            val ridgeCol = shade(c(0x8A7A52), if (winter) 1.15f else 1f)
+            m.box(fx, 0.09f, fz - 11.4f, 33f, 0.18f, 0.7f, ridgeCol)
+            m.box(fx, 0.09f, fz + 11.4f, 33f, 0.18f, 0.7f, ridgeCol)
+            m.box(fx - 16.4f, 0.09f, fz, 0.7f, 0.18f, 23f, ridgeCol)
+            m.box(fx + 16.4f, 0.09f, fz, 0.7f, 0.18f, 23f, ridgeCol)
             if (!winter) for (r in 0 until 6)
                 m.plane(fx, 0.09f, fz - 9f + r * 3.6f, 31f, 0.9f, shade(FIELD_A, 0.82f))
             fi++
@@ -623,6 +722,9 @@ object VillageMesh {
         // 集市 (主街东段两侧摊位) —— 周掌柜所在集市实体
         var stalls = 0
         m.plane(50f, 0.032f, 0f, 66f, 25f, yardCol) // 集市广场空地, 摊位不挤街道
+        for (tx in 0 until 11) for (tz in 0 until 4) // 广场石板拼缝色差
+            m.plane(20f + tx * 6f, 0.045f, -9.4f + tz * 6.25f, 5.7f, 5.95f,
+                shade(yardCol, if ((tx + tz) % 2 == 0) 1.04f else 0.96f))
         for (i in 0 until 5) {
             stall(m, 28f + i * 10.5f, -9f, 0f, seed + 500 + i, winter); stalls++
             stall(m, 33f + i * 10.5f, 9f, 3.14159f, seed + 600 + i, winter); stalls++
@@ -633,7 +735,7 @@ object VillageMesh {
             val lx = i * 17f
             m.cylinder(lx, 0f, -6.8f, 0.07f, 0.09f, 3.6f, DARKWOOD, 6)
             m.box(lx, 3.35f, -6.35f, 0.09f, 0.09f, 0.9f, DARKWOOD)
-            m.sphere(lx, 3.02f, -5.98f, 0.27f, c(0xC0392B), 8, 5)
+            m.sphere(lx, 3.02f, -5.98f, 0.27f, c(0xFF7A4D), 8, 5)
         }
         // 树: 屋后/路边/河岸/井边/祠后, 不挡门不压房
         var trees = 0
