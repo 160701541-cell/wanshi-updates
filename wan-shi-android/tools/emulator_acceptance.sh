@@ -96,7 +96,7 @@ PYEOF
 )
     if [ -z "$coords" ]; then echo "dismiss: no dialog round $round"; return 0; fi
     echo "dismiss: tapping $coords"
-    set -- $coords; shift; adb shell input tap "$1" "$2" || true; sleep 3
+    xy=$(echo "$coords" | awk '{print $(NF-1), $NF}'); set -- $xy; adb shell input tap "$1" "$2" || true; sleep 3
   done
   return 0
 }
