@@ -68,6 +68,11 @@ class VillageFilamentController(private val context: Context, private val surfac
     private var smoothCam: DoubleArray? = null
     private val actorAssets = HashMap<Int, List<FilamentAsset>>()
     private val actorHeading = HashMap<Int, Float>()
+    // NPC 动作过渡: 每人记上帧姿态与当前动作, 动作切换时 0.38s 混合不瞬跳
+    private class PoseBlend(var action: Int, var from: GaitPose.ActionPose,
+                            var startT: Float, var last: GaitPose.ActionPose)
+    private val actorPose = HashMap<Int, PoseBlend>()
+    private var lastFrameT = -1f
     private val actorKeys = HashMap<Int, String>()
     private val uiHelper = UiHelper(UiHelper.ContextErrorPolicy.DONT_CHECK)
     private var sunEntity = 0
@@ -186,7 +191,7 @@ class VillageFilamentController(private val context: Context, private val surfac
             actorAssets.remove(id)?.forEach { old ->
                 scene?.removeEntities(old.entities); assetLoader?.destroyAsset(old)
             }
-            actorKeys.remove(id); actorHeading.remove(id)
+            actorKeys.remove(id); actorHeading.remove(id); actorPose.remove(id)
         }
         val tm = e.transformManager
         for ((id, actor) in wanted) {
@@ -204,23 +209,38 @@ class VillageFilamentController(private val context: Context, private val surfac
             }
             val assets = actorAssets[id] ?: continue
             if (assets.size < 5) continue
-            // 真步态: 摆臂摆腿+上下起伏+前倾, 朝向最短弧平滑(不再木头人漂移)
+            // 真步态+动作库: 行走走步态, 其余按 Actor.action 取动作姿态;
+            // 动作切换 (停步/坐下/起身/倒地/开打) 0.38s 姿态混合, 不瞬跳。
             val sw = GaitPose.swing(f.tSec, actor.speedMs, actor.seed)
-            val pose = if (actor.speedMs < 0.4f) GaitPose.actionPose(actor.action, f.tSec, actor.seed) else null
-            val legSwing = sw.legL; val armSwing = sw.armL
+            val target = if (actor.speedMs < 0.4f)
+                GaitPose.actionPose(actor.action, f.tSec, actor.seed) ?: GaitPose.swingPose(sw)
+            else GaitPose.swingPose(sw)
+            val effAction = if (actor.speedMs < 0.4f) actor.action else GaitPose.ACTION_WALK
+            val blend = actorPose[id]
+            val pose = if (blend == null) {
+                actorPose[id] = PoseBlend(effAction, target, f.tSec, target)
+                target
+            } else if (blend.action != effAction) {
+                blend.from = blend.last; blend.action = effAction; blend.startT = f.tSec
+                GaitPose.blendPose(blend.from, target, 0f)
+            } else GaitPose.blendPose(blend.from, target,
+                (f.tSec - blend.startT) / GaitPose.TRANSITION_SEC)
+            actorPose[id]?.last = pose
+            // 转身按真实 dt 平滑 (30/60/120Hz 同速), 端点停步时转身不侧滑
+            val dt = if (lastFrameT < 0f) 0.016f else (f.tSec - lastFrameT).coerceIn(0f, 0.1f)
             val heading = GaitPose.lerpHeading(
-                actorHeading[id] ?: actor.headingRad, actor.headingRad, 0.25f)
+                actorHeading[id] ?: actor.headingRad, actor.headingRad, GaitPose.turnK(dt))
             actorHeading[id] = heading
             val root = GaitPose.rootMatPitch(actor.x,
-                actor.altM + (pose?.rootY?.times(app.heightScale) ?: sw.bob), actor.z,
-                heading + sw.twist, pose?.rootPitch ?: 0f)
+                actor.altM + pose.rootY * app.heightScale, actor.z,
+                heading + pose.twist, pose.rootPitch)
             val hs = app.heightScale
             val pivots = arrayOf(
-                Triple(0f, 0.95f * hs, 0f) to (pose?.lean ?: sw.lean),
-                Triple(-0.36f * hs, 1.38f * hs, 0f) to (pose?.armL ?: armSwing),
-                Triple(0.36f * hs, 1.38f * hs, 0f) to (pose?.armR ?: sw.armR),
-                Triple(-0.13f * hs, 0.64f * hs, 0f) to (pose?.legL ?: legSwing),
-                Triple(0.13f * hs, 0.64f * hs, 0f) to (pose?.legR ?: sw.legR)
+                Triple(0f, 0.95f * hs, 0f) to pose.lean,
+                Triple(-0.36f * hs, 1.38f * hs, 0f) to pose.armL,
+                Triple(0.36f * hs, 1.38f * hs, 0f) to pose.armR,
+                Triple(-0.13f * hs, 0.64f * hs, 0f) to pose.legL,
+                Triple(0.13f * hs, 0.64f * hs, 0f) to pose.legR
             )
             for (i in 0..4) {
                 val (pv, swingX) = pivots[i]
@@ -229,6 +249,7 @@ class VillageFilamentController(private val context: Context, private val surfac
                 if (inst != 0) tm.setTransform(inst, mat)
             }
         }
+        lastFrameT = f.tSec
     }
 
     private fun updateCamera(f: Frame) {

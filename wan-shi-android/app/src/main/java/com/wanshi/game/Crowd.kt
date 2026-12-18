@@ -315,7 +315,10 @@ object Crowd {
         val span = abs(agent.x1 - agent.x0).coerceAtLeast(0.05f)
         val period = 2f * span / agent.speed.coerceAtLeast(0.004f)
         val u = SceneDynamics.frac((tSec + agent.phase * 10f) / period)
-        val tri = if (u < 0.5f) u * 2f else 2f - u * 2f
+        // 停步转身: 每段路程 smoothstep 缓入缓出, 端点速度->0 再掉头,
+        // 不再三角波瞬时反向+满速侧滑 (僵尸漂移)。中段峰值 1.5 倍均速。
+        val leg = if (u < 0.5f) u * 2f else 2f - u * 2f
+        val tri = leg * leg * (3f - 2f * leg)
         val x = agent.x0 + (agent.x1 - agent.x0) * tri
         val facing = if ((agent.x1 > agent.x0) == (u < 0.5f)) 1f else -1f
         // 纵深随行走微变，营造斜穿街道感。

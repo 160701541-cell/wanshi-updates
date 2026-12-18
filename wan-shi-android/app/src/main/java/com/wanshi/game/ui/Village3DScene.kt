@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.graphics.nativeCanvas
 import com.wanshi.game.Crowd
+import com.wanshi.game.NpcAnimState
 import com.wanshi.game.ui.HudTokens
 import com.wanshi.game.GameState
 import com.wanshi.game.Seasons
@@ -176,11 +177,27 @@ fun Village3DScene(
                         val vx = (VillageMesh.worldX(ahead.x) - ax) / 0.12f
                         val vz = (VillageMesh.worldZ(ahead.y) - az) / 0.12f
                         val spd = sqrt(vx * vx + vz * vz)
-                        val heading = if (spd > 0.05f) atan2(vx, vz)
-                            else if (pos.facing >= 0) 1.5708f else -1.5708f
+                        // NPC 动作接线: 行为状态->动作库 id 必须传进 Actor,
+                        // 此前不传恒默认 0, 劳作/交谈/歇息/病卧全站着不动。
+                        val anim = NpcAnimState.of(a, spd)
+                        val heading = when {
+                            spd > 0.05f -> atan2(vx, vz)
+                            // 交谈面对面: 朝最近同伴, 无同伴朝玩家, 不再东西两档
+                            anim == NpcAnimState.TALK -> NpcAnimState.talkHeading(
+                                ax, az,
+                                agentsFrameState.value.filter { it.seed != a.seed }.map { o ->
+                                    val op = Crowd.posAt(o, t)
+                                    VillageMesh.worldX(op.x) to VillageMesh.worldZ(op.y)
+                                },
+                                fallback = pwx to pwz
+                            ) ?: (if (pos.facing >= 0) 1.5708f else -1.5708f)
+                            pos.facing >= 0 -> 1.5708f
+                            else -> -1.5708f
+                        }
                         Triple(if (a.seed == highlightState.value) -1f else dx * dx + dz * dz,
                             a, VillageFilamentController.Actor(
-                                a.seed, ax, az, 0f, heading, spd, a.seed))
+                                a.seed, ax, az, 0f, heading, spd, a.seed,
+                                action = anim.gaitAction))
                     }.sortedBy { it.first }.take(profileState.value.npcCap).map { it.third },
                     azimuthDeg = cam.first, pitch = cam.second, zoom = cam.third,
                     hour = hourState.value, tSec = t,
