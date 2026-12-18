@@ -121,8 +121,11 @@ class TouchPartitionQaTest {
             // swipe 的时序注入在 Robolectric 下抛 AssertionError(115行, flaky)。
             composeRule.onRoot().performTouchInput {
                 down(Offset(0.40f * width, 0.50f * height))
+                advanceEventTime(50)
                 moveTo(Offset(0.51f * width, 0.50f * height))
+                advanceEventTime(50)
                 moveTo(Offset(0.62f * width, 0.50f * height))
+                advanceEventTime(50)
                 up()
             }
             settle()
@@ -131,8 +134,11 @@ class TouchPartitionQaTest {
             // 5. 双指先后落下再抬起: 不点地
             composeRule.onRoot().performTouchInput {
                 down(0, Offset(0.52f * width, 0.50f * height))
+                advanceEventTime(50)
                 down(1, Offset(0.68f * width, 0.50f * height))
+                advanceEventTime(50)
                 up(1)
+                advanceEventTime(50)
                 up(0)
             }
             settle()
@@ -141,8 +147,11 @@ class TouchPartitionQaTest {
             // 6. 拖摇杆走动: 不点地, 且手势不卡死(后续点地仍可用, 见第 8 步)
             composeRule.onRoot().performTouchInput {
                 down(Offset(46f * 2f, (412f - 50f) * 2f))
+                advanceEventTime(50)
                 moveTo(Offset(66f * 2f, (412f - 50f) * 2f))
+                advanceEventTime(50)
                 moveTo(Offset(86f * 2f, (412f - 50f) * 2f))
+                advanceEventTime(50)
                 up()
             }
             settle()
