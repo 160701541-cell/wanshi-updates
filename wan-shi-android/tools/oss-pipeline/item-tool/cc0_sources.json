@@ -1,0 +1,461 @@
+{
+ "license_policy": "CC0 only",
+ "checked": "2026-12-18",
+ "assets": [
+  {
+   "id": "chinese_tea_table",
+   "kind": "model",
+   "source": "Poly Haven",
+   "license": "CC0",
+   "page_url": "https://polyhaven.com/a/chinese_tea_table",
+   "files": [
+    {
+     "file": "chinese_tea_table_1k.gltf",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/chinese_tea_table/chinese_tea_table_1k.gltf",
+     "bytes": 2793,
+     "sha256": "4c1987aa1978c4fe1dfd0f5f10739df399346fc4c9373315d8d4b0cc798d8b01",
+     "md5_official": "742112f24cdcf8c357aacc8f255664e5"
+    },
+    {
+     "file": "textures/chinese_tea_table_arm_1k.jpg",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/chinese_tea_table/chinese_tea_table_arm_1k.jpg",
+     "bytes": 504125,
+     "sha256": "5d93474de9d0560d8a9a46a498fc6f64fb030f9cec6e6eb8f95c36dfc8e09e94",
+     "md5_official": "c87805fa83058c7d08056446b0589f7e"
+    },
+    {
+     "file": "chinese_tea_table.bin",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/chinese_tea_table/chinese_tea_table.bin",
+     "bytes": 78792,
+     "sha256": "e584dbcf8d654c662ef849ef6111b11dc9f87e9a7ea8dc98c7d32dbfe10b7e52",
+     "md5_official": "8dcb405bff1e509e3c846278ce2f3ad9"
+    },
+    {
+     "file": "textures/chinese_tea_table_nor_gl_1k.jpg",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/chinese_tea_table/chinese_tea_table_nor_gl_1k.jpg",
+     "bytes": 548449,
+     "sha256": "4b6eea9bbf344912313a1046fd3e5183970a907b6dbd55d1ef465e27dd2d0859",
+     "md5_official": "f3398ab803461ee8247b05ad9b9992ba"
+    },
+    {
+     "file": "textures/chinese_tea_table_diff_1k.jpg",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/chinese_tea_table/chinese_tea_table_diff_1k.jpg",
+     "bytes": 447131,
+     "sha256": "beaff8984d8fd498b7cfecc2e5decd4db3ba6c87583acc41d18767326cb3ae3c",
+     "md5_official": "eec9f6e3d2c3f7335abd4760e3a30ba2"
+    }
+   ]
+  },
+  {
+   "id": "chinese_armchair",
+   "kind": "model",
+   "source": "Poly Haven",
+   "license": "CC0",
+   "page_url": "https://polyhaven.com/a/chinese_armchair",
+   "files": [
+    {
+     "file": "chinese_armchair_1k.gltf",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/chinese_armchair/chinese_armchair_1k.gltf",
+     "bytes": 2816,
+     "sha256": "e0649ac9e63135627b824035e9a45a7c06411062589b971e633e5ab5f9e17f04",
+     "md5_official": "ecad26c95dbf2c7e631f848711700678"
+    },
+    {
+     "file": "textures/chinese_armchair_arm_1k.jpg",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/chinese_armchair/chinese_armchair_arm_1k.jpg",
+     "bytes": 618850,
+     "sha256": "5daef0846dd4f4a32a50106ee12930e547c8a577d60687e6e88b370f0ed84d28",
+     "md5_official": "ed3bece412754abf3aa2c5f6bc6aa9de"
+    },
+    {
+     "file": "textures/chinese_armchair_nor_gl_1k.jpg",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/chinese_armchair/chinese_armchair_nor_gl_1k.jpg",
+     "bytes": 483304,
+     "sha256": "8599f79dcd01b20ba4916a959a2e0dcf4beaa21597356acc6abe0c13cb330eff",
+     "md5_official": "ba905cf32062cf2869ec39f7adbb95b8"
+    },
+    {
+     "file": "chinese_armchair.bin",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/chinese_armchair/chinese_armchair.bin",
+     "bytes": 81428,
+     "sha256": "7e72b5360513057bdc453d6c03d5a837d32a8c9a2e6185f1b016c1bc62dc5b27",
+     "md5_official": "7575b1f0e7de094e7c1cbebf610e5da0"
+    },
+    {
+     "file": "textures/chinese_armchair_diff_1k.jpg",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/chinese_armchair/chinese_armchair_diff_1k.jpg",
+     "bytes": 516908,
+     "sha256": "41332d6df2c5abad15ba227382bda160e55e9c75f2b4ecc079f8171aecd8d689",
+     "md5_official": "5ae99f09fe8a767d4ecd49c86539d46d"
+    }
+   ]
+  },
+  {
+   "id": "chinese_console_table",
+   "kind": "model",
+   "source": "Poly Haven",
+   "license": "CC0",
+   "page_url": "https://polyhaven.com/a/chinese_console_table",
+   "files": [
+    {
+     "file": "chinese_console_table_1k.gltf",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/chinese_console_table/chinese_console_table_1k.gltf",
+     "bytes": 2861,
+     "sha256": "d028085b14277ce3772445d5991572c95e8c80630bcb401f90129d3c972c5425",
+     "md5_official": "7afbbc2473741124afb17b8b7a92f1dd"
+    },
+    {
+     "file": "textures/chinese_console_table_arm_1k.jpg",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/chinese_console_table/chinese_console_table_arm_1k.jpg",
+     "bytes": 851730,
+     "sha256": "c819a43214165b1241392a599f5f3076263569e1aaad54ef92a57ba52e34e47e",
+     "md5_official": "3aa4e460645083b231b20846b4d01df0"
+    },
+    {
+     "file": "textures/chinese_console_table_diff_1k.jpg",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/chinese_console_table/chinese_console_table_diff_1k.jpg",
+     "bytes": 731482,
+     "sha256": "82ecf04fa7793ffa6a5b11993944bf9a8f9a7179777ffaa63ef70295b044d4a4",
+     "md5_official": "1b6e339d5610bff8fd018ad8cbd7022c"
+    },
+    {
+     "file": "textures/chinese_console_table_nor_gl_1k.jpg",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/chinese_console_table/chinese_console_table_nor_gl_1k.jpg",
+     "bytes": 700938,
+     "sha256": "d07e9efc41896c4a77bc91f003341c4e0a64be05320862bf2457817220c3f86b",
+     "md5_official": "ae12146cca5c94fd82b9de395e46b994"
+    },
+    {
+     "file": "chinese_console_table.bin",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/chinese_console_table/chinese_console_table.bin",
+     "bytes": 505184,
+     "sha256": "70be61585b2b44f8496116cb3665a0f2d121dd2dddac6778aec1c01d2ca9d338",
+     "md5_official": "08e53d44d181263d5d4e731f7cd713c3"
+    }
+   ]
+  },
+  {
+   "id": "wooden_crate_02",
+   "kind": "model",
+   "source": "Poly Haven",
+   "license": "CC0",
+   "page_url": "https://polyhaven.com/a/wooden_crate_02",
+   "files": [
+    {
+     "file": "wooden_crate_02_1k.gltf",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/wooden_crate_02/wooden_crate_02_1k.gltf",
+     "bytes": 4150,
+     "sha256": "e90985d317664668988cb95ce707784c94ab0ccc6d13c980ca789fa69a5cf7b6",
+     "md5_official": "a69eb62fd20e6badb6bb56f052930e06"
+    },
+    {
+     "file": "textures/wooden_crate_02_diff_1k.jpg",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/wooden_crate_02/wooden_crate_02_diff_1k.jpg",
+     "bytes": 716110,
+     "sha256": "a6e57123110d2899af9493c22b1918174f1c96c707e7126ac67738d98ee10c07",
+     "md5_official": "45bca8f49da9d541e06bc926ab001c81"
+    },
+    {
+     "file": "textures/wooden_crate_02_arm_1k.jpg",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/wooden_crate_02/wooden_crate_02_arm_1k.jpg",
+     "bytes": 819577,
+     "sha256": "a76af97005a66fe8c7cdcabf20174f06813e6a6d5cd9502157c93a57f3c89d5a",
+     "md5_official": "a7537612dbfb7fd25e756074eec5624e"
+    },
+    {
+     "file": "wooden_crate_02.bin",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/wooden_crate_02/wooden_crate_02.bin",
+     "bytes": 150064,
+     "sha256": "e68e272641f704e5241e4108894f0b97363d511944db8b991a48787d0160ea5e",
+     "md5_official": "08d98507231cdeda1070d1a2d0646254"
+    },
+    {
+     "file": "textures/wooden_crate_02_nor_gl_1k.jpg",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/wooden_crate_02/wooden_crate_02_nor_gl_1k.jpg",
+     "bytes": 546319,
+     "sha256": "59342f730c9f336950f796ef5e4c3b8c794ce5adbd54d98a2ecb679a7e4ae5e8",
+     "md5_official": "314226b31765168cd8070898f8a7e18e"
+    }
+   ]
+  },
+  {
+   "id": "wooden_lantern_01",
+   "kind": "model",
+   "source": "Poly Haven",
+   "license": "CC0",
+   "page_url": "https://polyhaven.com/a/wooden_lantern_01",
+   "files": [
+    {
+     "file": "wooden_lantern_01_1k.gltf",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/wooden_lantern_01/wooden_lantern_01_1k.gltf",
+     "bytes": 9540,
+     "sha256": "2380275a5c90bf3442c426f3363e826e6b1ceff12a7e65f83b03cc8fac70a099",
+     "md5_official": "e31edca6461023e076183cb74721b0b9"
+    },
+    {
+     "file": "textures/wooden_lantern_01_nor_gl_1k.jpg",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/wooden_lantern_01/wooden_lantern_01_nor_gl_1k.jpg",
+     "bytes": 747945,
+     "sha256": "06a7d3bb7342b5aa96d8c22d46883153df8948b59cab26e19f0e91ba82dba9ef",
+     "md5_official": "9db1fa975880b3cf6da5e6c30853e0cf"
+    },
+    {
+     "file": "textures/wooden_lantern_01_diff_1k.jpg",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/wooden_lantern_01/wooden_lantern_01_diff_1k.jpg",
+     "bytes": 712250,
+     "sha256": "5a346e7e3335e9502eb4e25178d16ba29ae49786b75853d7bd36b386edf7a30d",
+     "md5_official": "8f9f537ab312b1ec85acb1f5aaf7ad17"
+    },
+    {
+     "file": "textures/wooden_lantern_01_glass_nor_gl_1k.jpg",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/wooden_lantern_01/wooden_lantern_01_glass_nor_gl_1k.jpg",
+     "bytes": 216436,
+     "sha256": "0aaab86f76172aeb7ccfa5f5c7f047f616726e6b3ce6636e162caf633f173c0a",
+     "md5_official": "38549e36957f90dc61587010c3a8ff3a"
+    },
+    {
+     "file": "textures/wooden_lantern_01_glass_arm_1k.jpg",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/wooden_lantern_01/wooden_lantern_01_glass_arm_1k.jpg",
+     "bytes": 561615,
+     "sha256": "2d549dde55d65c690872f148581d81b3468100e8a0eb22847f31273e47d8f1fb",
+     "md5_official": "890c1dd6ad9c37521f9f0a0d9d08fba2"
+    },
+    {
+     "file": "textures/wooden_lantern_01_arm_1k.jpg",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/wooden_lantern_01/wooden_lantern_01_arm_1k.jpg",
+     "bytes": 842111,
+     "sha256": "6bbe63887f60d20445df75dcaef75653b86cb47fe9e139baab717de542cab429",
+     "md5_official": "87b5bdc9f3d5853caef38a00589541ae"
+    },
+    {
+     "file": "textures/wooden_lantern_01_glass_diff_1k.jpg",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/wooden_lantern_01/wooden_lantern_01_glass_diff_1k.jpg",
+     "bytes": 410747,
+     "sha256": "1bfced8c9470ea01e73085439e8cee0c44c8ee8199b806a22cc4f2434ae2f151",
+     "md5_official": "c1e45d48f344f86726d02c81679af6a4"
+    },
+    {
+     "file": "wooden_lantern_01.bin",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/wooden_lantern_01/wooden_lantern_01.bin",
+     "bytes": 268136,
+     "sha256": "65c6b1a776c66d4170dab3657f0809b1a8a88219507589d6c9aad70ffbe687a3",
+     "md5_official": "3784667126369ce5c21db3c7436409cb"
+    }
+   ]
+  },
+  {
+   "id": "wooden_bookshelf_worn",
+   "kind": "model",
+   "source": "Poly Haven",
+   "license": "CC0",
+   "page_url": "https://polyhaven.com/a/wooden_bookshelf_worn",
+   "files": [
+    {
+     "file": "wooden_bookshelf_worn_1k.gltf",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/wooden_bookshelf_worn/wooden_bookshelf_worn_1k.gltf",
+     "bytes": 2849,
+     "sha256": "a1c5b3f1e71ae0b5eb73047e8097bceaa5f17e5d2d0d7ae1b8053d5ec0878fc6",
+     "md5_official": "f8bb25dfb3c646e5c4f420d800276928"
+    },
+    {
+     "file": "textures/wooden_bookshelf_worn_nor_gl_1k.jpg",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/wooden_bookshelf_worn/wooden_bookshelf_worn_nor_gl_1k.jpg",
+     "bytes": 993276,
+     "sha256": "90ffb1b3f7bb638d5a7e1a2b244a260d623e314a6010a6b8c23c57203e510ac9",
+     "md5_official": "0e6f33c00eec432dd17178a4e5feb4f2"
+    },
+    {
+     "file": "wooden_bookshelf_worn.bin",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/4k/wooden_bookshelf_worn/wooden_bookshelf_worn.bin",
+     "bytes": 267964,
+     "sha256": "170758113b50132380ab46943f6eab18f2714460dead065aae37241a94abf0f9",
+     "md5_official": "3842de1943f58cdafb3a25d384b2400f"
+    },
+    {
+     "file": "textures/wooden_bookshelf_worn_arm_1k.jpg",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/wooden_bookshelf_worn/wooden_bookshelf_worn_arm_1k.jpg",
+     "bytes": 713979,
+     "sha256": "41b3aca38fb55cb300d971016a597c80425da3744a6d33d82fe78f9dbe609eaa",
+     "md5_official": "7252efe4bd18f6dfdc014a9f4ccdf065"
+    },
+    {
+     "file": "textures/wooden_bookshelf_worn_diff_1k.jpg",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/wooden_bookshelf_worn/wooden_bookshelf_worn_diff_1k.jpg",
+     "bytes": 799126,
+     "sha256": "970f60178decadd0d8fb1e5872f718350a49b027fd69469210c41ead350cba56",
+     "md5_official": "8f92c92e6473010e7df9b11f32d1234a"
+    }
+   ]
+  },
+  {
+   "id": "Planks037A",
+   "kind": "material_1k_jpg",
+   "source": "ambientCG",
+   "license": "CC0 1.0",
+   "page_url": "https://ambientcg.com/view?id=Planks037A",
+   "download_url": "https://ambientcg.com/get?file=Planks037A_1K-JPG.zip",
+   "zip_bytes": 5823702,
+   "zip_sha256": "df255df16475bad251f194eb173017c46d5354d572348d435808717c478cf144",
+   "files": [
+    {
+     "file": "Planks037A_1K-JPG_Color.jpg",
+     "bytes": 1317443,
+     "sha256": "e584e1db148c27a4185b5e2397b1bc708beaab2ee88fc46f938ba65fd56d33bc"
+    },
+    {
+     "file": "Planks037A_1K-JPG_NormalGL.jpg",
+     "bytes": 986087,
+     "sha256": "eff680947108272c090927344cca34e5e92140ee2274d48bc843e8262731aaa4"
+    },
+    {
+     "file": "Planks037A_1K-JPG_Roughness.jpg",
+     "bytes": 559789,
+     "sha256": "b90f02676f75f1b82dd00d7568c436095846b9006117aac14be80d2449a50df3"
+    }
+   ]
+  },
+  {
+   "id": "Bricks097",
+   "kind": "material_1k_jpg",
+   "source": "ambientCG",
+   "license": "CC0 1.0",
+   "page_url": "https://ambientcg.com/view?id=Bricks097",
+   "download_url": "https://ambientcg.com/get?file=Bricks097_1K-JPG.zip",
+   "zip_bytes": 5172084,
+   "zip_sha256": "97b5df360161e48bcfed609aef361e8115b680ddc0aea4ad9321d4b00e222ad0",
+   "files": [
+    {
+     "file": "Bricks097_1K-JPG_Color.jpg",
+     "bytes": 831880,
+     "sha256": "218f7343091f1c0d9044fd642247d23dd322087271df1b45c8f51fdff91042dd"
+    },
+    {
+     "file": "Bricks097_1K-JPG_NormalGL.jpg",
+     "bytes": 907097,
+     "sha256": "3c13ff7b8018983e0d1529fa330b2d4494f92da299b72db19dbc76282f3f23e7"
+    },
+    {
+     "file": "Bricks097_1K-JPG_Roughness.jpg",
+     "bytes": 386766,
+     "sha256": "a629784339b79cff67079a34f313ec5de18b8b6eb478455ac9b8df09c615b37d"
+    }
+   ]
+  },
+  {
+   "id": "Plaster001",
+   "kind": "material_1k_jpg",
+   "source": "ambientCG",
+   "license": "CC0 1.0",
+   "page_url": "https://ambientcg.com/view?id=Plaster001",
+   "download_url": "https://ambientcg.com/get?file=Plaster001_1K-JPG.zip",
+   "zip_bytes": 7414156,
+   "zip_sha256": "944b4831016e42ace4a89422e4e7190912ca2f7fed6f561354c48ec7bb54d3a4",
+   "files": [
+    {
+     "file": "Plaster001_1K-JPG_Color.jpg",
+     "bytes": 828790,
+     "sha256": "d3fe43282859ab7293ad41f2fa3c29f02df077e5bc326cf90a65cc588a4ac5a4"
+    },
+    {
+     "file": "Plaster001_1K-JPG_NormalGL.jpg",
+     "bytes": 2091491,
+     "sha256": "ea293c335a0b9243f0a825573b81304b8f99e60b2c067e493d0792adf96dfc72"
+    },
+    {
+     "file": "Plaster001_1K-JPG_Roughness.jpg",
+     "bytes": 367391,
+     "sha256": "6028dbe3cb2ea250eacf3fb87d2c4e5ae8c2a7ff10ecad7883c27d721f2f8e88"
+    }
+   ]
+  },
+  {
+   "id": "RoofingTiles013A",
+   "kind": "material_1k_jpg",
+   "source": "ambientCG",
+   "license": "CC0 1.0",
+   "page_url": "https://ambientcg.com/view?id=RoofingTiles013A",
+   "download_url": "https://ambientcg.com/get?file=RoofingTiles013A_1K-JPG.zip",
+   "zip_bytes": 4347855,
+   "zip_sha256": "d2718f7b70f61b14ce68a8682f26ee9386223a530687d09428c6025fc4925101",
+   "files": [
+    {
+     "file": "RoofingTiles013A_1K-JPG_Color.jpg",
+     "bytes": 403258,
+     "sha256": "13779a23d342e1f80001d380889744eb6795460e8b8b993f7b9bb89da78089d4"
+    },
+    {
+     "file": "RoofingTiles013A_1K-JPG_NormalGL.jpg",
+     "bytes": 718594,
+     "sha256": "08d9718bd62c5de5c4cc886a68cf3dbad5996136f52f16249b07a896e0c29005"
+    },
+    {
+     "file": "RoofingTiles013A_1K-JPG_Roughness.jpg",
+     "bytes": 564671,
+     "sha256": "4cb93f5e8d84b97f3247aad4051c3805ea51f88a05a6c703abe32ab0bcec65c6"
+    }
+   ]
+  },
+  {
+   "id": "Fabric086",
+   "kind": "material_1k_jpg",
+   "source": "ambientCG",
+   "license": "CC0 1.0",
+   "page_url": "https://ambientcg.com/view?id=Fabric086",
+   "download_url": "https://ambientcg.com/get?file=Fabric086_1K-JPG.zip",
+   "zip_bytes": 7733757,
+   "zip_sha256": "f36d944b15b9c1088dc880c46e2f5286d93cdfd44a5e68a63c1b61e6cc193fbb",
+   "files": [
+    {
+     "file": "Fabric086_1K-JPG_Color.jpg",
+     "bytes": 1054450,
+     "sha256": "ef0213d21babbd6f9d7bfceb19859257c1071d54dbcf4be94ea6f7b2d1380158"
+    },
+    {
+     "file": "Fabric086_1K-JPG_NormalGL.jpg",
+     "bytes": 1805619,
+     "sha256": "88f949d88ec0158e9a13b80a406ca0dbc2f06e63bde7ccb2ea29753ff045ebde"
+    },
+    {
+     "file": "Fabric086_1K-JPG_Roughness.jpg",
+     "bytes": 657002,
+     "sha256": "7854da49cf3b0505c9041a9efb08154a7fde396d559f7af68233c7181d86b46f"
+    }
+   ]
+  }
+ ],
+ "screening": [
+  {
+   "source": "Poly Haven",
+   "license": "CC0",
+   "license_url": "https://polyhaven.com/license",
+   "used": true
+  },
+  {
+   "source": "ambientCG",
+   "license": "CC0 1.0",
+   "license_url": "https://docs.ambientcg.com/license/",
+   "used": true
+  },
+  {
+   "source": "Kenney",
+   "license": "CC0",
+   "license_url": "https://kenney.nl/assets/furniture-kit",
+   "used": false,
+   "reason": "现代扁平低模,与中式写实风格拼贴;登记备选"
+  },
+  {
+   "source": "Quaternius",
+   "license": "per-pack CC0 or QAL",
+   "license_url": "https://quaternius.com/license.html",
+   "used": false,
+   "reason": "QAL包禁再分发资产本身,逐包核查+itch手动下载,本批不用"
+  },
+  {
+   "source": "OpenGameArt",
+   "license": "per-asset mixed CC0/CC-BY/CC-BY-SA/OGA-BY/GPL",
+   "license_url": "https://opengameart.org/content/faq",
+   "used": false,
+   "reason": "逐件混合许可,只收CC0需逐件审,本批无合适中式物品"
+  }
+ ]
+}

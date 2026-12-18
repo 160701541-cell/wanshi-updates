@@ -1,0 +1,225 @@
+[
+ {
+  "age": 24,
+  "belt": "绣花腰带",
+  "build": "slim",
+  "clothing": "交领长裙",
+  "decorations": [
+   "香囊",
+   "玉佩"
+  ],
+  "fabric": "细棉",
+  "face": "瓜子脸",
+  "gender": "女",
+  "hair": "盘发",
+  "hair_accessory": "银簪+绢花",
+  "job": "绣娘",
+  "name": "样本1-绣娘",
+  "palette": {
+   "belt": "#8c4a3c",
+   "hair": "#241a14",
+   "robe": "#4f7d74",
+   "trim": "#e8dcc0"
+  },
+  "pattern": "floral",
+  "seed": 26226,
+  "shoes": "绣花鞋",
+  "skin": "白皙",
+  "wealth": "殷实"
+ },
+ {
+  "age": 15,
+  "belt": "布腰带",
+  "build": "slim",
+  "clothing": "素色长袍",
+  "decorations": [
+   "书卷"
+  ],
+  "fabric": "细棉",
+  "face": "长脸",
+  "gender": "男",
+  "hair": "束发",
+  "hair_accessory": "儒巾",
+  "job": "读书人",
+  "name": "样本2-读书人",
+  "palette": {
+   "belt": "#4a4238",
+   "hair": "#201612",
+   "robe": "#b9c4c6",
+   "trim": "#5a6d72"
+  },
+  "pattern": "dark_pattern",
+  "seed": 234054,
+  "shoes": "布鞋",
+  "skin": "白皙",
+  "wealth": "中等"
+ },
+ {
+  "age": 18,
+  "belt": "绣花腰带",
+  "build": "slim",
+  "clothing": "交领长裙",
+  "decorations": [
+   "香囊",
+   "玉佩"
+  ],
+  "fabric": "细棉",
+  "face": "瓜子脸",
+  "gender": "女",
+  "hair": "盘发",
+  "hair_accessory": "银簪+绢花",
+  "job": "绣娘",
+  "name": "样本3-绣娘",
+  "palette": {
+   "belt": "#8c4a3c",
+   "hair": "#241a14",
+   "robe": "#4f7d74",
+   "trim": "#e8dcc0"
+  },
+  "pattern": "floral",
+  "seed": 709571,
+  "shoes": "绣花鞋",
+  "skin": "白皙",
+  "wealth": "殷实"
+ },
+ {
+  "age": 20,
+  "belt": "皮腰带",
+  "build": "normal",
+  "clothing": "玄色劲装",
+  "decorations": [
+   "佩剑",
+   "玉佩"
+  ],
+  "fabric": "细棉",
+  "face": "长脸",
+  "gender": "男",
+  "hair": "高马尾",
+  "hair_accessory": "发带",
+  "job": "落魄修士",
+  "name": "样本4-落魄修士",
+  "palette": {
+   "belt": "#241c16",
+   "hair": "#100c0a",
+   "robe": "#2e3440",
+   "trim": "#9aa7b4"
+  },
+  "pattern": "diamond",
+  "seed": 33327,
+  "shoes": "长靴",
+  "skin": "冷白",
+  "wealth": "中等"
+ },
+ {
+  "age": 23,
+  "belt": "绣花腰带",
+  "build": "slim",
+  "clothing": "交领长裙",
+  "decorations": [
+   "香囊",
+   "玉佩"
+  ],
+  "fabric": "细棉",
+  "face": "瓜子脸",
+  "gender": "女",
+  "hair": "盘发",
+  "hair_accessory": "银簪+绢花",
+  "job": "绣娘",
+  "name": "样本5-绣娘",
+  "palette": {
+   "belt": "#8c4a3c",
+   "hair": "#241a14",
+   "robe": "#4f7d74",
+   "trim": "#e8dcc0"
+  },
+  "pattern": "floral",
+  "seed": 229259,
+  "shoes": "绣花鞋",
+  "skin": "白皙",
+  "wealth": "殷实"
+ },
+ {
+  "age": 66,
+  "belt": "草绳腰带",
+  "build": "sturdy",
+  "clothing": "粗布短褐+长裤",
+  "decorations": [
+   "背篓",
+   "锄头"
+  ],
+  "fabric": "粗麻",
+  "face": "方脸",
+  "gender": "男",
+  "hair": "花白发髻",
+  "hair_accessory": "草帽",
+  "job": "农户",
+  "name": "样本6-农户",
+  "palette": {
+   "belt": "#a8894f",
+   "hair": "#b8b4ac",
+   "robe": "#7a6a4f",
+   "trim": "#5d5040"
+  },
+  "pattern": "patch",
+  "seed": 588509,
+  "shoes": "草鞋",
+  "skin": "黝黑",
+  "wealth": "贫"
+ },
+ {
+  "age": 34,
+  "belt": "皮腰带",
+  "build": "normal",
+  "clothing": "玄色劲装",
+  "decorations": [
+   "佩剑",
+   "玉佩"
+  ],
+  "fabric": "细棉",
+  "face": "长脸",
+  "gender": "男",
+  "hair": "高马尾",
+  "hair_accessory": "发带",
+  "job": "落魄修士",
+  "name": "样本7-落魄修士",
+  "palette": {
+   "belt": "#241c16",
+   "hair": "#100c0a",
+   "robe": "#2e3440",
+   "trim": "#9aa7b4"
+  },
+  "pattern": "diamond",
+  "seed": 231149,
+  "shoes": "长靴",
+  "skin": "冷白",
+  "wealth": "中等"
+ },
+ {
+  "age": 34,
+  "belt": "皮腰带",
+  "build": "sturdy",
+  "clothing": "短打+绑腿",
+  "decorations": [
+   "弓箭",
+   "背篓"
+  ],
+  "fabric": "粗棉",
+  "face": "方脸",
+  "gender": "男",
+  "hair": "束发",
+  "hair_accessory": "头巾",
+  "job": "猎户",
+  "name": "样本8-猎户",
+  "palette": {
+   "belt": "#5a3a22",
+   "hair": "#181008",
+   "robe": "#5d5a3a",
+   "trim": "#7a4a2c"
+  },
+  "pattern": "stripe",
+  "seed": 848750,
+  "shoes": "草鞋绑腿",
+  "skin": "黝黑",
+  "wealth": "贫"
+ }
+]

@@ -1,0 +1,18 @@
+{
+  "schema": "wanshi-oss-tools/v1",
+  "checked": "2026-12-18",
+  "local_machine": {"cpu_cores": 4, "ram_gib": 7.8, "gpu": null},
+  "tools": [
+    {"name":"Blender Geometry Nodes + bpy","license":"GPL (output owned by user)","local":"installed 4.2.9/5.3.1, headless GN proof PASS","role":"primary procedural generator","verdict":"adopt"},
+    {"name":"Houdini","license":"proprietary; Apprentice non-commercial+watermark; Indie ~$299/yr","local":"not installed","role":"reference only","verdict":"reject, replaced by Blender GN + Sverchok"},
+    {"name":"Godot 4.4.1","license":"MIT","local":"installed","role":"preview/acceptance","verdict":"adopt"},
+    {"name":"Unity","license":"proprietary; Personal free <=$200K revenue","local":"not installed","role":"none","verdict":"reject"},
+    {"name":"Meshroom/AliceVision","license":"MPL-2.0","local":"no CUDA GPU, RAM insufficient for dense","role":"photogrammetry (future, cloud)","verdict":"defer"},
+    {"name":"Instant Meshes","license":"BSD-3-Clause","local":"not installed, CPU feasible via pyinstantmeshes","role":"quad retopology post-process","verdict":"adopt pending install test"},
+    {"name":"TripoSR","license":"MIT code+weights","local":"~6GB VRAM official; CPU fallback untested locally","role":"image-to-3D batch","verdict":"adopt (license-cleanest AI)"},
+    {"name":"TRELLIS/TRELLIS.2","license":"MIT code+weights (check submodules/DINOv3)","local":"needs 16/24GB VRAM, cloud only","role":"image-to-3D quality PBR","verdict":"adopt via free cloud GPU, quota unverified"},
+    {"name":"Hunyuan3D 2.1","license":"Tencent Community (excl. EU/UK/KR, >1M MAU needs license)","local":"10/21/29GB VRAM, cannot run","role":"image-to-3D","verdict":"caution, not primary"},
+    {"name":"Stable Fast 3D","license":"Stability Community (<$1M revenue, registration, gated weights)","local":"~6GB VRAM, CPU fallback untested","role":"image-to-3D UV+PBR","verdict":"backup"},
+    {"name":"xatlas/trimesh/meshoptimizer/glTF-Transform","license":"MIT","local":"gltfpack+gltf-transform installed; xatlas/trimesh pending","role":"UV/validate/LOD/GLB post-process","verdict":"adopt"}
+  ]
+}

@@ -1,0 +1,182 @@
+{
+  "tiles": [
+    {
+      "id": 0,
+      "name": "PLASTER",
+      "cn": "白灰泥",
+      "tintMultiplier": [
+        1.05,
+        1.025,
+        0.9818
+      ],
+      "tintSpread": 0.0682
+    },
+    {
+      "id": 1,
+      "name": "BRICK",
+      "cn": "青砖",
+      "tintMultiplier": [
+        0.8999,
+        0.9624,
+        1.05
+      ],
+      "tintSpread": 0.1501
+    },
+    {
+      "id": 2,
+      "name": "ROOF_TILE",
+      "cn": "黛瓦",
+      "tintMultiplier": [
+        0.8726,
+        0.9554,
+        1.05
+      ],
+      "tintSpread": 0.1774
+    },
+    {
+      "id": 3,
+      "name": "THATCH",
+      "cn": "茅草",
+      "tintMultiplier": [
+        1.05,
+        1.0009,
+        0.8862
+      ],
+      "tintSpread": 0.1638
+    },
+    {
+      "id": 4,
+      "name": "WOOD",
+      "cn": "梁柱木",
+      "tintMultiplier": [
+        1.05,
+        0.9476,
+        0.8452
+      ],
+      "tintSpread": 0.2048
+    },
+    {
+      "id": 5,
+      "name": "STONE_SLAB",
+      "cn": "青石板",
+      "tintMultiplier": [
+        0.9681,
+        1.0091,
+        1.05
+      ],
+      "tintSpread": 0.0819
+    },
+    {
+      "id": 6,
+      "name": "DIRT_ROAD",
+      "cn": "夯土路",
+      "tintMultiplier": [
+        1.05,
+        0.979,
+        0.8726
+      ],
+      "tintSpread": 0.1774
+    },
+    {
+      "id": 7,
+      "name": "GRASS",
+      "cn": "草地",
+      "tintMultiplier": [
+        0.8964,
+        1.05,
+        0.8452
+      ],
+      "tintSpread": 0.2048
+    },
+    {
+      "id": 8,
+      "name": "LEAF",
+      "cn": "树冠",
+      "tintMultiplier": [
+        0.8498,
+        1.05,
+        0.8316
+      ],
+      "tintSpread": 0.2184
+    },
+    {
+      "id": 9,
+      "name": "RAMMED",
+      "cn": "夯土墙",
+      "tintMultiplier": [
+        1.05,
+        0.9899,
+        0.8999
+      ],
+      "tintSpread": 0.1501
+    },
+    {
+      "id": 10,
+      "name": "CLOTH",
+      "cn": "衣料棚布",
+      "tintMultiplier": [
+        1.05,
+        1.05,
+        1.05
+      ],
+      "tintSpread": 0.0
+    },
+    {
+      "id": 11,
+      "name": "WATER",
+      "cn": "河水",
+      "tintMultiplier": [
+        0.8589,
+        0.9927,
+        1.05
+      ],
+      "tintSpread": 0.1911
+    },
+    {
+      "id": 12,
+      "name": "SNOW",
+      "cn": "积雪",
+      "tintMultiplier": [
+        0.9818,
+        1.0136,
+        1.05
+      ],
+      "tintSpread": 0.0682
+    },
+    {
+      "id": 13,
+      "name": "FIELD",
+      "cn": "田土垄",
+      "tintMultiplier": [
+        0.9608,
+        1.05,
+        0.8589
+      ],
+      "tintSpread": 0.1911
+    },
+    {
+      "id": 14,
+      "name": "BARK",
+      "cn": "树干",
+      "tintMultiplier": [
+        1.05,
+        0.9481,
+        0.8589
+      ],
+      "tintSpread": 0.1911
+    },
+    {
+      "id": 15,
+      "name": "GENERIC",
+      "cn": "通用颗粒",
+      "tintMultiplier": [
+        1.05,
+        1.05,
+        1.05
+      ],
+      "tintSpread": 0.0
+    }
+  ],
+  "errors": [],
+  "pass": true
+}
