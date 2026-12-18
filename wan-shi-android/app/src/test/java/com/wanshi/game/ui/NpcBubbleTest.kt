@@ -155,8 +155,11 @@ class NpcBubbleLogicTest {
         assertEquals("话题串轮换不重复", 3, lines.toSet().size)
         // 第4个轮换回到话题开头, 不是新话题
         assertEquals(lines[0], NpcBubble.label(a, 18f, ctx(11, "雪")))
-        val night = NpcBubble.label(a, 0f, ctx(23))!!
+        val night = NpcBubble.label(a, 0f, ctx(21))!!
         assertTrue("夜谈不谈集市: $night", !night.contains("集市") && !night.contains("文"))
+        // 深夜(23-4)睡了, 交谈气泡不出
+        assertNull(NpcBubble.label(a, 0f, ctx(23)))
+        assertNull(NpcBubble.label(a, 0f, ctx(2)))
     }
 
     @Test fun familiarRelationshipAddressed() {
@@ -165,5 +168,80 @@ class NpcBubbleLogicTest {
         assertTrue("熟络称老主顾: $s", s.contains("老主顾"))
         val stranger = NpcBubble.label(agent(1, Crowd.Role.VENDOR), 0f, ctx(11))!!
         assertTrue("陌生不称老主顾: $stranger", !stranger.contains("老主顾"))
+    }
+}
+
+
+class RoutineScheduleTest {
+    private fun agent(role: Crowd.Role, action: Crowd.CrowdAction,
+                      routine: String = "", dialogue: String = "",
+                      affinity: Int = 0) = Crowd.Agent(
+        seed = 1, name = "测", role = role, stage = Crowd.LifeStage.ADULT,
+        action = action, laneY = 0.8f, x0 = 0.4f, x1 = 0.6f, speed = 0.01f,
+        phase = 0f, bodyWidth = 1f, dialogue = dialogue,
+        routine = routine, affinity = affinity)
+
+    @Test fun deepNightMostSleepExceptionsAwake() {
+        for (role in Crowd.Role.values()) for (hour in listOf(23, 0, 2, 3))
+            for (roll in listOf(0f, 0.3f, 0.6f, 0.9f)) {
+                val r = Crowd.routineOf(role, Crowd.LifeStage.ADULT, hour, roll)
+                assertTrue("$role ${hour}时作息 $r",
+                    r in setOf(Crowd.Routine.SLEEP, Crowd.Routine.PATROL,
+                        Crowd.Routine.CULTIVATE, Crowd.Routine.ERRAND))
+            }
+        // 孩童老人深夜必睡, 不巡街不赶路
+        for (stage in listOf(Crowd.LifeStage.CHILD, Crowd.LifeStage.OLD))
+            assertEquals(Crowd.Routine.SLEEP,
+                Crowd.routineOf(Crowd.Role.FARMER, stage, 1, 0.1f))
+    }
+
+    @Test fun daytimeRoutineByRole() {
+        assertEquals(Crowd.Routine.MARKET,
+            Crowd.routineOf(Crowd.Role.VENDOR, Crowd.LifeStage.ADULT, 10, 0.5f))
+        assertEquals(Crowd.Routine.MARKET, // 午市不离摊
+            Crowd.routineOf(Crowd.Role.VENDOR, Crowd.LifeStage.ADULT, 12, 0.5f))
+        assertEquals(Crowd.Routine.MEAL,
+            Crowd.routineOf(Crowd.Role.FARMER, Crowd.LifeStage.ADULT, 12, 0.5f))
+        assertEquals(Crowd.Routine.NAP,
+            Crowd.routineOf(Crowd.Role.ELDER, Crowd.LifeStage.OLD, 13, 0.5f))
+        assertEquals(Crowd.Routine.PLAY,
+            Crowd.routineOf(Crowd.Role.CHILD, Crowd.LifeStage.CHILD, 15, 0.5f))
+        assertEquals(Crowd.Routine.STUDY,
+            Crowd.routineOf(Crowd.Role.SCHOLAR, Crowd.LifeStage.ADULT, 9, 0.1f))
+        // 21时孩童老人已睡
+        assertEquals(Crowd.Routine.SLEEP,
+            Crowd.routineOf(Crowd.Role.CHILD, Crowd.LifeStage.CHILD, 21, 0.1f))
+    }
+
+    @Test fun sleepingBubbleSilentEvenWithDialogue() {
+        val sleeper = agent(Crowd.Role.CULTIVATOR, Crowd.CrowdAction.REST,
+            routine = "睡觉", dialogue = "道友请留步。")
+        assertNull(NpcBubble.label(sleeper, 0f, NpcBubble.Context(23)))
+        assertNull(NpcBubble.label(sleeper, 0f, NpcBubble.Context(11)))
+        // 深夜预置台词不出, 白天出
+        val talker = agent(Crowd.Role.CULTIVATOR, Crowd.CrowdAction.TALK,
+            dialogue = "道友请留步。")
+        assertNull(NpcBubble.label(talker, 0f, NpcBubble.Context(2)))
+        assertEquals("道友请留步",
+            NpcBubble.label(talker, 0f, NpcBubble.Context(11)))
+        // 夜巡/打坐醒着, 深夜有气泡
+        assertEquals("夜巡中", NpcBubble.label(
+            agent(Crowd.Role.OFFICIAL, Crowd.CrowdAction.WALK, routine = "巡街"),
+            0f, NpcBubble.Context(1)))
+        assertEquals("打坐调息", NpcBubble.label(
+            agent(Crowd.Role.CULTIVATOR, Crowd.CrowdAction.REST, routine = "打坐"),
+            0f, NpcBubble.Context(1)))
+    }
+
+    @Test fun mealAndAffinityBubble() {
+        val meal = NpcBubble.label(
+            agent(Crowd.Role.FARMER, Crowd.CrowdAction.TALK, routine = "吃饭"),
+            0f, NpcBubble.Context(12))!!
+        assertTrue("午饭话: $meal", meal.contains("饭"))
+        // 亲密度接线: 熟络商贩称老主顾, 无需调用方传 relationship
+        val vendor = agent(Crowd.Role.VENDOR, Crowd.CrowdAction.LABOR,
+            routine = "摆摊", affinity = 80)
+        val cry = NpcBubble.label(vendor, 0f, NpcBubble.Context(11))!!
+        assertTrue("亲密称老主顾: $cry", cry.contains("老主顾"))
     }
 }

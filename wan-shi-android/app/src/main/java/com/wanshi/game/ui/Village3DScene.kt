@@ -418,7 +418,12 @@ fun Village3DScene(
             for ((a, pos, _) in near) {
                 val label = NpcBubble.label(a, tSec, NpcBubble.Context(
                     hour = state.hour, weather = Weather.of(state).label,
-                    place = state.location)) ?: continue
+                    place = state.location,
+                    relationship = when {
+                        a.affinity >= 60 -> "熟络"
+                        a.affinity >= 25 -> "相识"
+                        else -> "陌生"
+                    })) ?: continue
                 val proj = Occlusion.project(
                     VillageMesh.worldX(pos.x).toDouble(), 2.35,
                     VillageMesh.worldZ(pos.y).toDouble(), rig, aspect) ?: continue
@@ -605,8 +610,9 @@ internal object NpcBubble {
             .any { place.contains(it) }
     }
 
-    private fun familiar(ctx: Context): Boolean =
-        ctx.relationship in setOf("熟络", "亲近", "至亲至信", "相识")
+    private fun familiar(ctx: Context, a: Crowd.Agent? = null): Boolean =
+        ctx.relationship in setOf("熟络", "亲近", "至亲至信", "相识") ||
+            (a != null && a.affinity >= 25)
 
     // ---- 商贩: 摊型固定, 货价绑定, 时辰/天气/地点门禁 ----
     // 每条吆喝自带货名+价钱+单位, 不再与随机语料句拼接。
@@ -715,7 +721,7 @@ internal object NpcBubble {
                 else "梳子八文一把，柏木的梳头不挂发")
         }
         var line = lines[Math.floorMod(a.seed / 5 + bucket, lines.size)]
-        if (familiar(ctx) && phase != 3) {
+        if (familiar(ctx, a) && phase != 3) {
             line = "老主顾，还是这个价，" + line
         }
         return line
@@ -807,24 +813,47 @@ internal object NpcBubble {
         }
         val thread = threads[Math.floorMod(a.seed, threads.size)]
         var line = thread[Math.floorMod(bucket, thread.size)]
-        if (familiar(ctx) && Math.floorMod(bucket, thread.size) == 0) {
+        if (familiar(ctx, a) && Math.floorMod(bucket, thread.size) == 0) {
             line = "自家人不说外道话，" + line
         }
         return line
+    }
+
+    /** 吃饭气泡: 按时辰分早/午/晚, 不在饭点冒吃饭话。 */
+    private fun mealLine(a: Crowd.Agent, bucket: Int, hour: Int): String {
+        val lines = when (hour) {
+            in 6..8 -> listOf("趁热吃口早饭再下地", "炊饼就咸菜，简单对付一口", "吃饱了才有力气干活")
+            12 -> listOf("晌午了，先吃饭歇口气", "饭菜端上桌，趁热吃", "吃完午饭再接着干")
+            in 18..19 -> listOf("天快黑了，回家吃晚饭", "晚饭有着落，心里就踏实", "忙了一天，吃口热乎的")
+            else -> listOf("先吃口饭再说")
+        }
+        return lines[Math.floorMod(a.seed + bucket, lines.size)]
     }
 
     fun label(a: Crowd.Agent, tSec: Float = 0f, ctx: Context = Context()): String? {
         val bucket = (tSec / 6f).toInt()
         val hour = ((ctx.hour % 24) + 24) % 24
         val night = hour >= 21 || hour < 5
+        val deepNight = hour >= 23 || hour < 4
+        // 作息门禁: 睡着的人不出气泡, 预置台词也一样(旧版 dialogue
+        // 无条件优先, 半夜照样冒白天台词)。夜巡/打坐是醒着的例外。
+        if (a.routine == "睡觉" || a.routine == "午歇") return null
+        if (deepNight && a.routine !in setOf("巡街", "打坐", "赶路")) return null
         return when {
             a.dialogue.isNotBlank() -> excerpt(a.dialogue)
+            a.routine == "吃饭" -> mealLine(a, bucket, hour)
+            a.routine == "打坐" -> "打坐调息"
+            a.routine == "巡街" -> if (night) "夜巡中" else "巡街中"
+            a.routine == "玩耍" -> "玩耍中"
+            a.routine == "回家" -> "回家路上"
+            a.routine == "晨起" -> "刚起身"
             a.role == Crowd.Role.VENDOR &&
                 (a.action == Crowd.CrowdAction.WALK || a.action == Crowd.CrowdAction.LABOR) ->
                 vendorLine(a, bucket, ctx)
-            a.action == Crowd.CrowdAction.TALK -> talkLine(a, bucket, ctx)
-            a.eventTag.isNotBlank() && a.eventTag != "命名" -> when {
-                // 赶集/婚嫁/送葬都是白天的事, 夜里不冒这个气泡
+            a.action == Crowd.CrowdAction.TALK ->
+                if (deepNight) null else talkLine(a, bucket, ctx)
+            a.eventTag.isNotBlank() && a.eventTag != "命名" &&
+                !a.eventTag.startsWith("修士可见") -> when {
                 night && a.eventTag in setOf("赶集", "婚嫁", "送葬") -> null
                 a.eventTag == "赶集" && !isMarketPlace(ctx.place) -> null
                 else -> a.eventTag
@@ -832,9 +861,11 @@ internal object NpcBubble {
             a.action == Crowd.CrowdAction.LABOR -> when {
                 ctx.weather.contains("雪") -> "扫雪中"
                 ctx.weather.contains("雨") -> "冒雨劳作"
+                a.routine == "摆摊" -> "摆摊中"
                 else -> "劳作中"
             }
-            a.action == Crowd.CrowdAction.REST -> "歇息"
+            a.action == Crowd.CrowdAction.REST ->
+                if (a.routine.isNotBlank()) a.routine else "歇息"
             a.action == Crowd.CrowdAction.LIE -> "病卧"
             a.action == Crowd.CrowdAction.HELD -> "被抱着"
             else -> null

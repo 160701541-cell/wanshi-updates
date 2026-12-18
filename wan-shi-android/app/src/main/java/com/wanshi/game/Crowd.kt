@@ -46,6 +46,98 @@ object Crowd {
         LIE("病卧"), HELD("被抱着")
     }
 
+    /** 作息：时辰×职业×年龄决定在干什么，动作与气泡都从这里出，
+     * 不再随机抽动作（旧版夜里劳作交谈、孩童半夜赶集全是这么来的）。 */
+    enum class Routine(val label: String, val action: CrowdAction) {
+        SLEEP("睡觉", CrowdAction.REST), WAKE("晨起", CrowdAction.WALK),
+        WORK("劳作", CrowdAction.LABOR), MARKET("摆摊", CrowdAction.LABOR),
+        STUDY("读书", CrowdAction.TALK), CULTIVATE("打坐", CrowdAction.REST),
+        PATROL("巡街", CrowdAction.WALK), PLAY("玩耍", CrowdAction.WALK),
+        MEAL("吃饭", CrowdAction.TALK), NAP("午歇", CrowdAction.REST),
+        HOME("回家", CrowdAction.WALK), REST("歇息", CrowdAction.REST),
+        TALK("交谈", CrowdAction.TALK), ERRAND("赶路", CrowdAction.WALK)
+    }
+
+    /** 作息表。roll 0..1 只在该时辰允许的活动里选，不跨作息乱抽。
+     * 夜睡 23-4（官差夜巡/修士打坐/江湖赶夜路为例外）、5晨起、
+     * 6-8早饭晨作、9-11正业、12午饭、13午歇、14-17正业、
+     * 18-19晚饭收摊、20归家、21-22睡前。孩童老人早睡晚起。 */
+    fun routineOf(role: Role, stage: LifeStage, hour: Int, roll: Float): Routine {
+        val h = ((hour % 24) + 24) % 24
+        val youngOld = stage == LifeStage.CHILD || stage == LifeStage.OLD || role == Role.CHILD || role == Role.ELDER
+        return when {
+            h >= 23 || h < 4 -> when {
+                role == Role.OFFICIAL && roll < 0.6f -> Routine.PATROL
+                role == Role.CULTIVATOR && roll < 0.7f -> Routine.CULTIVATE
+                role == Role.JIANGHU && roll < 0.35f -> Routine.ERRAND
+                else -> Routine.SLEEP
+            }
+            h == 4 -> when {
+                role == Role.MONK || role == Role.CULTIVATOR -> Routine.CULTIVATE
+                role == Role.FARMER || role == Role.VENDOR -> if (roll < 0.5f) Routine.WAKE else Routine.SLEEP
+                else -> Routine.SLEEP
+            }
+            h == 5 -> when {
+                youngOld -> if (roll < 0.4f) Routine.WAKE else Routine.SLEEP
+                role == Role.MONK || role == Role.CULTIVATOR -> Routine.CULTIVATE
+                else -> Routine.WAKE
+            }
+            h in 6..8 -> when (role) {
+                Role.VENDOR -> Routine.MARKET
+                Role.FARMER, Role.WOMAN -> if (roll < 0.65f) Routine.WORK else Routine.MEAL
+                Role.SCHOLAR -> Routine.STUDY
+                Role.MONK -> if (roll < 0.5f) Routine.CULTIVATE else Routine.ERRAND
+                Role.CHILD -> if (roll < 0.5f) Routine.PLAY else Routine.MEAL
+                Role.OFFICIAL -> Routine.PATROL
+                Role.CULTIVATOR -> if (roll < 0.6f) Routine.CULTIVATE else Routine.ERRAND
+                else -> if (roll < 0.5f) Routine.MEAL else Routine.ERRAND
+            }
+            h in 9..11 || h in 14..17 -> when (role) {
+                Role.VENDOR -> Routine.MARKET
+                Role.FARMER, Role.WOMAN -> if (roll < 0.75f) Routine.WORK else Routine.TALK
+                Role.SCHOLAR -> if (roll < 0.7f) Routine.STUDY else Routine.TALK
+                Role.OFFICIAL -> Routine.PATROL
+                Role.CHILD -> Routine.PLAY
+                Role.ELDER -> if (roll < 0.5f) Routine.REST else Routine.TALK
+                Role.MONK -> if (roll < 0.5f) Routine.CULTIVATE else Routine.ERRAND
+                Role.CULTIVATOR -> if (roll < 0.5f) Routine.CULTIVATE else Routine.TALK
+                else -> if (roll < 0.6f) Routine.ERRAND else Routine.TALK
+            }
+            h == 12 -> when (role) {
+                Role.VENDOR -> Routine.MARKET // 午市正忙, 轮换吃饭不离摊
+                Role.OFFICIAL -> if (roll < 0.5f) Routine.PATROL else Routine.MEAL
+                else -> Routine.MEAL
+            }
+            h == 13 -> when {
+                youngOld -> Routine.NAP
+                role == Role.VENDOR -> Routine.MARKET
+                role == Role.SCHOLAR -> Routine.STUDY
+                roll < 0.45f -> Routine.NAP
+                else -> Routine.REST
+            }
+            h in 18..19 -> when (role) {
+                Role.VENDOR -> if (roll < 0.6f) Routine.MARKET else Routine.HOME
+                Role.OFFICIAL -> Routine.PATROL
+                Role.CHILD -> Routine.HOME
+                else -> if (roll < 0.55f) Routine.MEAL else Routine.HOME
+            }
+            h == 20 -> when (role) {
+                Role.OFFICIAL -> Routine.PATROL
+                Role.CULTIVATOR -> Routine.CULTIVATE
+                Role.SCHOLAR -> Routine.STUDY
+                else -> if (roll < 0.5f) Routine.TALK else Routine.HOME
+            }
+            else -> when { // 21-22 睡前
+                youngOld -> Routine.SLEEP
+                role == Role.OFFICIAL && roll < 0.5f -> Routine.PATROL
+                role == Role.CULTIVATOR -> Routine.CULTIVATE
+                role == Role.SCHOLAR && roll < 0.5f -> Routine.STUDY
+                roll < 0.35f -> Routine.TALK
+                else -> Routine.SLEEP
+            }
+        }
+    }
+
     enum class DayEvent(val label: String) {
         NONE(""), WEDDING("婚嫁"), FUNERAL("送葬"), BIRTH("添丁"), FAIR("赶集")
     }
@@ -66,7 +158,11 @@ object Crowd {
         val hasBaby: Boolean = false,
         val eventTag: String = "",
         /** v0.4.2 点选对话（可见修士等特殊在场者）。 */
-        val dialogue: String = ""
+        val dialogue: String = "",
+        /** 作息状态（睡觉/晨起/劳作/午饭/收摊/夜巡/打坐…），气泡与动作同源。 */
+        val routine: String = "",
+        /** 与玩家亲密度（命名NPC），气泡称呼据此分陌生/熟络。 */
+        val affinity: Int = 0
     )
 
     data class Pos(val x: Float, val y: Float, val facing: Float, val moving: Boolean)
@@ -191,13 +287,8 @@ object Crowd {
             if (i == 0 && count >= 8) stage = LifeStage.OLD
             if (i == 1 && count >= 8) stage = LifeStage.CHILD
             val role = roleFor(state.location, h(2), stage)
-            val action = when {
-                i == 2 && count >= 14 -> CrowdAction.LIE // 病卧者，靠边躺卧
-                h(3) < 0.52f -> CrowdAction.WALK
-                h(3) < 0.72f -> CrowdAction.LABOR
-                h(3) < 0.88f -> CrowdAction.TALK
-                else -> CrowdAction.REST
-            }
+            val routine = routineOf(role, stage, state.hour, h(3))
+            val action = if (i == 2 && count >= 14) CrowdAction.LIE else routine.action
             val laneY = 0.60f + h(4) * 0.34f
             val x0 = 0.04f + h(5) * 0.85f
             val span = 0.25f + h(6) * 0.6f
@@ -215,11 +306,13 @@ object Crowd {
                     (if (stage == LifeStage.CHILD) 1.5f else if (stage == LifeStage.OLD) 0.55f else 1f),
                 phase = h(11) * 6.28f,
                 bodyWidth = 0.8f + h(12) * 0.5f,
-                hasBaby = role == Role.WOMAN && h(13) < 0.18f
+                hasBaby = role == Role.WOMAN && h(13) < 0.18f,
+                routine = if (action == CrowdAction.LIE) "病卧" else routine.label
             )
         }
         // 当日生老病死事件小队：婚嫁红队 / 送葬白队 / 添丁抱婴。
-        when (dayEvent(state.location, day)) {
+        // 都是白天的事: 夜里(21-5)不出队, 不半夜迎亲送葬。
+        when (if (state.hour in 6..20) dayEvent(state.location, day) else DayEvent.NONE) {
             DayEvent.WEDDING -> {
                 list += eventAgent(baseSeed, 901, "新郎官", Role.SCHOLAR, LifeStage.ADULT,
                     0.30f, 0.78f, "婚嫁")
@@ -273,25 +366,27 @@ object Crowd {
     fun namedAgents(state: GameState): List<Agent> =
         state.people.filter { it.location == state.location }.take(6).mapIndexed { i, person ->
             val seed = person.id.hashCode()
+            val role = when {
+                person.occupation.contains("修士") -> Role.CULTIVATOR
+                person.occupation.contains("商") || person.occupation.contains("掌柜") -> Role.VENDOR
+                person.occupation.contains("农") -> Role.FARMER
+                person.occupation.contains("医") || person.occupation.contains("郎中") -> Role.ELDER
+                person.occupation.contains("官") -> Role.OFFICIAL
+                person.occupation.contains("僧") -> Role.MONK
+                else -> Role.SCHOLAR
+            }
+            val stage = if (seed % 3 == 0) LifeStage.MIDDLE else LifeStage.ADULT
+            val routine = routineOf(role, stage, state.hour,
+                SceneDynamics.hash01(seed + state.hour * 131))
             Agent(
-                seed = seed, name = person.name,
-                role = when {
-                    person.occupation.contains("修士") -> Role.CULTIVATOR
-                    person.occupation.contains("商") || person.occupation.contains("掌柜") -> Role.VENDOR
-                    person.occupation.contains("农") -> Role.FARMER
-                    person.occupation.contains("医") || person.occupation.contains("郎中") -> Role.ELDER
-                    person.occupation.contains("官") -> Role.OFFICIAL
-                    person.occupation.contains("僧") -> Role.MONK
-                    else -> Role.SCHOLAR
-                },
-                stage = if (seed % 3 == 0) LifeStage.MIDDLE else LifeStage.ADULT,
-                action = if (i % 2 == 0) CrowdAction.WALK else CrowdAction.TALK,
+                seed = seed, name = person.name, role = role, stage = stage,
+                action = routine.action,
                 laneY = 0.62f + (i % 3) * 0.11f,
-                x0 = 0.14f + i * 0.15f, x1 = (0.14f + i * 0.15f + if (i % 2 == 0) 0.30f else -0.10f)
+                x0 = 0.14f + i * 0.15f, x1 = (0.14f + i * 0.15f + if (routine.action == CrowdAction.WALK) 0.30f else -0.10f)
                     .coerceIn(0.05f, 0.95f),
                 speed = 0.020f + (i % 3) * 0.006f,
                 phase = (seed % 628) / 100f, bodyWidth = 0.92f + (seed % 5) * 0.07f,
-                eventTag = "命名"
+                eventTag = "命名", routine = routine.label, affinity = person.affinity
             )
         }
 
@@ -303,7 +398,8 @@ object Crowd {
         action = if (tag == "添丁") CrowdAction.TALK else CrowdAction.WALK,
         laneY = laneY, x0 = x, x1 = (x + 0.45f).coerceAtMost(0.96f),
         speed = if (tag == "送葬") 0.012f else 0.022f,
-        phase = slot * 0.7f, bodyWidth = 1f, hasBaby = hasBaby, eventTag = tag
+        phase = slot * 0.7f, bodyWidth = 1f, hasBaby = hasBaby, eventTag = tag,
+        routine = tag
     )
 
     /** 小人位置：行走者沿路径往返，劳作/交谈/休息/病卧原地。 */
