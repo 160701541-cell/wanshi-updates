@@ -27,6 +27,7 @@ import com.wanshi.game.Seasons
 import com.wanshi.game.Weather
 import com.wanshi.game.WorldGen
 import com.wanshi.game.render3d.QualityDetector
+import com.wanshi.game.render3d.RenderEnv
 import com.wanshi.game.render3d.VillageFilamentController
 import com.wanshi.game.render3d.VillageMesh
 import kotlin.math.cos
@@ -61,7 +62,10 @@ fun Village3DScene(
 ) {
     val context = LocalContext.current
     var failed by remember { mutableStateOf<String?>(null) }
-    if (failed != null) {
+    // 模拟器/Robolectric/软件渲染: Filament 原生库不可用会拖死模拟器,
+    // 直接 Canvas 回退(玩法/HUD/手势不变), 验收能截到真界面。真机不受影响。
+    val disableFilament = remember { RenderEnv.shouldDisableFilament(context) }
+    if (disableFilament || failed != null) {
         // GPU 路径失败回退手绘, 游戏可玩优先; 失败原因进日志不冒充真3D。
         IsoProceduralScene(state, tSec, modifier, crowdTier, highlightSeed, onCrowdTap,
             playerAgent, playerX, playerY, playerFacing, onGroundTap, pathIso,
@@ -284,9 +288,11 @@ fun Village3DScene(
                 } catch (t: Throwable) {
                     android.util.Log.w("Wanshi3D", "high refresh request failed", t)
                 }
-                val c = VillageFilamentController(ctx, surface, profile)
-                controller[0] = c
                 try {
+                    // 构造也在 try 内: UiHelper/原生库在异常环境构造即抛
+                    // UnsupportedOperationException, 旧版在 try 外导致整页崩。
+                    val c = VillageFilamentController(ctx, surface, profile)
+                    controller[0] = c
                     c.start()
                     // 村落由 LaunchedEffect 后台生成后补喂, 工厂不在主线程建网格
                     if (controller[0]?.pendingVillage == null) {
