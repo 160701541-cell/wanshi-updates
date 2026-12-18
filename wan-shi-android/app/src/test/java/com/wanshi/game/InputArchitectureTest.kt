@@ -124,6 +124,12 @@ class InputArchitectureTest {
         assertEquals(0.5f, PlayerController.cooldownProgress(0L, 350L, 700L), 0.001f)
         val (vx, vy) = PlayerController.worldMoveDir(1f, 0f)
         assertEquals(1f, kotlin.math.sqrt(vx * vx + vy * vy), 0.001f)
+        // Analog input strength must survive camera-relative rotation.
+        val (halfX, halfZ) = PlayerController.worldMoveDir(0.5f, 0f, 0f)
+        assertEquals(0.5f, halfX, 0.001f)
+        assertEquals(0f, halfZ, 0.001f)
+        val (diagX, diagZ) = PlayerController.worldMoveDir(0.3f, -0.4f, 90f)
+        assertEquals(0.5f, kotlin.math.sqrt(diagX * diagX + diagZ * diagZ), 0.001f)
         // 相机相对: 方位0(相机在南看北) 摇杆上=向北(-Z), 右=向东(+X)
         val up = PlayerController.worldMoveDir(0f, -1f, 0f)
         assertEquals(0f, up.first, 0.001f); assertEquals(-1f, up.second, 0.001f)
