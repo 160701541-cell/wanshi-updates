@@ -41,11 +41,11 @@ class WorldStreamTimeFlightTest {
     @Test fun deltaCodecPreservesArbitraryTextAndMigratesLegacy() {
         val store = WorldStream.DeltaStore()
         val chunk = "世界|1,2"
-        val entity = "房屋;甲=乙\\t\\n"
-        val change = "状态=烧毁|屋顶;备注\\t换行\\n第二行"
+        val entity = "房屋;甲=乙\t\n"
+        val change = "状态=烧毁|屋顶;备注\t换行\n第二行"
         store.record(chunk, entity, change)
         val encoded = store.encode()
-        assertTrue(encoded.startsWith("wsd1\\n"))
+        assertTrue(encoded.startsWith("wsd1\n"))
         val restored = WorldStream.DeltaStore().apply { decode(encoded) }
         assertEquals(change, restored.changes(chunk)[entity])
         assertEquals(encoded, restored.encode())
@@ -55,7 +55,7 @@ class WorldStreamTimeFlightTest {
         }
         assertEquals("roof=burned", legacy.changes("7:0,0")["house_12"])
         assertEquals("hp:40", legacy.changes("7:0,0")["bridge_1"])
-        assertTrue(legacy.encode().startsWith("wsd1\\n"))
+        assertTrue(legacy.encode().startsWith("wsd1\n"))
     }
 
     @Test fun timeAndFastTravel() {
