@@ -36,7 +36,6 @@ jobs:
       - name: Save failure summary to repo
         if: failure()
         run: |
-          set -e
           F=wan-shi-android/docs/ci_last_failure_hud_v3.txt
           {
             echo "# HUD V3 gate failure $(date -u +%FT%TZ)"
@@ -44,11 +43,12 @@ jobs:
             echo '## test failures'; grep -nE 'FAILED|tests completed|What went wrong|AssertionError|Exception' /tmp/test.log | head -80 || true
             echo '## build'; tail -n 40 /tmp/build.log 2>/dev/null || true
           } > "$F"
+          grep -E '^e: |error: |FAILED|What went wrong' /tmp/test.log | head -9 | cut -c1-600 | while IFS= read -r line; do echo "::notice title=HUD V3 gate::$line"; done
           git config user.name "hud-v3-bot"
           git config user.email "actions@users.noreply.github.com"
           git add "$F"
-          git commit -m "ci(hud): 记录 HUD V3 门禁失败摘要"
-          git pull --rebase origin main
+          git commit -m "ci(hud): 记录 HUD V3 门禁失败摘要" || true
+          git pull --rebase --autostash origin main
           git push origin HEAD:main
       - name: Commit only if green
         run: |
@@ -64,5 +64,5 @@ jobs:
             wan-shi-android/app/src/test/java/com/wanshi/game/HudTokensTest.kt
           git diff --cached --quiet && echo 'nothing to commit' && exit 0
           git commit -m "feat(hud): HUD V3 设计Token落地：统一色板/分层血条/墨签气泡/任务条渐隐/菜单热区44dp，帧率与触摸数字默认关"
-          git pull --rebase origin main
+          git pull --rebase --autostash origin main
           git push origin HEAD:main
