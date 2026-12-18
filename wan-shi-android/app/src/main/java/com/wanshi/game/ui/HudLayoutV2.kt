@@ -52,6 +52,64 @@ object HudLayoutV2 {
     fun debugTouchTopDp(fpsShown: Boolean): Float =
         if (fpsShown) DEBUG_TOUCH_TOP_WITH_FPS_DP else DEBUG_TOUCH_TOP_ALONE_DP
 
+    // ---- 全屏响应式整改（2026-12-18 UI/HUD 整批，竖屏/低高度实证缺口）----
+    // 旧版任务条固定 max360dp 贴小地图右侧：竖屏 393dp 时
+    // 12+84+8+360=464>393 右端溢出屏外；选中条 top54 与任务条
+    // top64..108 重叠；菜单/视角面板限高 300/308dp 在横屏 360dp
+    // 高时底边压右下按钮簇；菜单条目热区约36dp<44；结果浮签
+    // 居中56%宽压左摇杆区(34%宽×180dp)并 consume 触摸挡摇杆。
+    const val MENU_ITEM_MIN_H_DP = 48f
+    const val PANEL_TOP_DP = 58f
+    const val QUEST_TOP_DP = 64f
+    const val QUEST_ROW_H_DP = 44f
+
+    /** 任务条最大宽：小地图右侧到右安全边，封顶360，永不溢出。 */
+    fun questMaxWidthDp(screenWDp: Float): Float =
+        min(360f, screenWDp - SAFE_LEFT_DP - MINIMAP_DP - 8f - SAFE_RIGHT_DP - 24f) // 24=刘海/安全区预留
+            .coerceAtLeast(0f)
+
+    /** 顶栏状态胶囊最大宽：给时辰胶囊+菜单留位，竖屏自动收窄。 */
+    fun statusMaxWidthDp(screenWDp: Float): Float =
+        min(344f, screenWDp * 0.52f).coerceAtLeast(160f)
+
+    /** 菜单/视角面板最大高：底边避开右下簇(托盘44+间距12+主键60+底8)。 */
+    fun panelMaxHeightDp(screenHDp: Float): Float =
+        min(308f, screenHDp - PANEL_TOP_DP - (TRAY_TOGGLE_H_DP + GAP_DP + PRIMARY_DP + SAFE_BOTTOM_DP) - MIN_CLEARANCE_DP)
+            .coerceAtLeast(120f)
+
+    /** 选中条 top：横屏排任务条下方；窄屏避开小地图+调试双框。 */
+    fun targetBarTopDp(screenWDp: Float): Float =
+        if (screenWDp >= 640f) QUEST_TOP_DP + QUEST_ROW_H_DP + MIN_CLEARANCE_DP else 202f
+
+    fun targetBarMaxWidthDp(screenWDp: Float): Float =
+        min(520f, screenWDp * 0.72f).coerceAtLeast(200f)
+
+    /** 结果浮签可用中带宽：左摇杆区(34%)与右下簇(预留188)之间。 */
+    fun resultMiddleWidthDp(screenWDp: Float): Float =
+        screenWDp - screenWDp * 0.34f - 188f - 16f
+
+    /** 结果浮签宽占比：中带够宽走中带，窄屏收至86%并抬到摇杆区上方。 */
+    fun resultWidthFraction(screenWDp: Float): Float =
+        if (resultMiddleWidthDp(screenWDp) >= 240f)
+            (resultMiddleWidthDp(screenWDp) / screenWDp).coerceIn(0.30f, 0.56f)
+        else 0.86f
+
+    /** 结果浮签中心横移：对齐中带中心；窄屏居中不移。 */
+    fun resultCenterOffsetDp(screenWDp: Float): Float {
+        if (resultMiddleWidthDp(screenWDp) < 240f) return 0f
+        val middleLeft = screenWDp * 0.34f + 8f
+        val middleCenter = middleLeft + resultMiddleWidthDp(screenWDp) / 2f
+        return middleCenter - screenWDp / 2f
+    }
+
+    /** 结果浮签底距：中带够宽84；窄屏抬过摇杆区180+8防挡摇杆。 */
+    fun resultBottomDp(screenWDp: Float): Float =
+        if (resultMiddleWidthDp(screenWDp) >= 240f) 84f else 188f
+
+    /** 弹窗正文最大高：随屏高收，标题+按钮常驻不截断。 */
+    fun dialogBodyMaxHeightDp(screenHDp: Float): Float =
+        (screenHDp - 140f).coerceIn(160f, 320f)
+
     const val SAFE_LEFT_DP = 12f
     const val SAFE_TOP_DP = 8f
     const val SAFE_RIGHT_DP = 12f
@@ -221,7 +279,9 @@ object HudLayoutV2 {
         val cultivateProgress: Slot? = if (mode == Mode.CULTIVATE) {
             val cw = min(CULTIVATE_MAX_W_DP, w * 0.30f)
             val left = (w - cw) / 2f
-            Slot("cultivate_progress", RectDp(left, safeTop + 4f, left + cw, safeTop + 4f + CULTIVATE_H_DP))
+            // 窄屏居中进度条与左上状态栏间距不足8dp，改排状态栏下方。
+            val cTop = if (w < 640f) safeTop + STATUS_H_DP + GAP_DP else safeTop + 4f
+            Slot("cultivate_progress", RectDp(left, cTop, left + cw, cTop + CULTIVATE_H_DP))
         } else null
 
         return Layout(

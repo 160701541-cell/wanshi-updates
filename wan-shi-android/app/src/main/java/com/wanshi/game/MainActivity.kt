@@ -38,6 +38,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -245,6 +246,8 @@ private fun HudSlotButton(
 @Composable
 private fun WanshiApp() {
     val context = LocalContext.current
+    val screenWDp = LocalConfiguration.current.screenWidthDp.toFloat()
+    val screenHDp = LocalConfiguration.current.screenHeightDp.toFloat()
     val prefs = remember { context.getSharedPreferences("wanshi-save-v2", 0) }
     // Save format, migration and corruption handling live in SaveCodec
     // (pure Kotlin, JVM-tested). This UI layer only moves strings between
@@ -882,7 +885,7 @@ private fun WanshiApp() {
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(7.dp),
-                        modifier = Modifier.widthIn(max = 344.dp)
+                        modifier = Modifier.widthIn(max = HudLayoutV2.statusMaxWidthDp(screenWDp).dp)
                             .clip(RoundedCornerShape(4.dp))
                             // 无硬边框：左实右渐隐的深色底衬 + 文字阴影，亮暗场景都可读。
                             .background(Brush.horizontalGradient(listOf(
@@ -983,8 +986,9 @@ private fun WanshiApp() {
                     (showFreeInput || moveLabel.isNotEmpty() || latestResult.isNotEmpty())) {
                     Column(
                         Modifier.align(Alignment.BottomCenter)
-                            .fillMaxWidth(0.56f)
-                            .padding(bottom = 84.dp) // 让开左摇杆与右下按钮簇，窄屏不被固定边距压扁
+                            .offset(x = HudLayoutV2.resultCenterOffsetDp(screenWDp).dp)
+                            .fillMaxWidth(HudLayoutV2.resultWidthFraction(screenWDp))
+                            .padding(bottom = HudLayoutV2.resultBottomDp(screenWDp).dp) // 中带对齐让开摇杆/按钮簇，窄屏抬过摇杆区
                             .consumeHudTouches(),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -1133,7 +1137,7 @@ private fun WanshiApp() {
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                             // 任务追踪：左实右渐隐、无硬边框；放宽到 420dp 少截字。
                             // 热区≥44dp (F5 同口径): 旧版字高+7dp 内边距约34dp, 横屏易误触小地图
-                            modifier = Modifier.widthIn(max = 360.dp).heightIn(min = 44.dp)
+                            modifier = Modifier.widthIn(max = HudLayoutV2.questMaxWidthDp(screenWDp).dp).heightIn(min = 44.dp)
                                 .semantics { contentDescription = "任务目标自动寻路" }
                                 .background(
                                     Brush.horizontalGradient(listOf(
@@ -1152,8 +1156,11 @@ private fun WanshiApp() {
                                 state.stamina).hint,
                         color = HudC(HudTokens.TEXT_MAIN),
                         style = MaterialTheme.typography.labelMedium, maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         modifier = Modifier.align(Alignment.TopCenter)
-                            .padding(top = 54.dp).consumeHudTouches()
+                            .padding(top = HudLayoutV2.targetBarTopDp(screenWDp).dp)
+                            .widthIn(max = HudLayoutV2.targetBarMaxWidthDp(screenWDp).dp)
+                            .consumeHudTouches()
                             .background(HudC(HudTokens.TARGET_BG), RoundedCornerShape(4.dp))
                             .border(1.dp, HudC(HudTokens.DANGER), RoundedCornerShape(4.dp))
                             .padding(horizontal = 10.dp, vertical = 5.dp))
@@ -1179,7 +1186,7 @@ private fun WanshiApp() {
                     if (showControlPanel) Column(
                         Modifier.align(Alignment.TopEnd)
                             .padding(end = 8.dp, top = 58.dp)
-                            .heightIn(max = 300.dp)
+                            .heightIn(max = HudLayoutV2.panelMaxHeightDp(screenHDp).dp)
                             .verticalScroll(rememberScrollState())
                             .background(Color(0xD90D1210), RoundedCornerShape(12.dp))
                             .border(1.dp, Color(0x55D8B878), RoundedCornerShape(12.dp))
@@ -1520,7 +1527,7 @@ private fun WanshiApp() {
                             // v0.4.2 横屏菜单: 双列网格面板,下拉菜单在横屏低高度下溢出屏幕
                             Column(
                                 Modifier.align(Alignment.TopEnd).padding(top = 58.dp, end = 8.dp)
-                                    .heightIn(max = 308.dp)
+                                    .heightIn(max = HudLayoutV2.panelMaxHeightDp(screenHDp).dp)
                                     .verticalScroll(rememberScrollState())
                                     .background(Color(0xF20D1210), RoundedCornerShape(14.dp))
                                     .border(1.dp, Color(0x88D8B878), RoundedCornerShape(14.dp))
@@ -1538,7 +1545,7 @@ private fun WanshiApp() {
                                         row.forEach { (label, tab) ->
                                             Text(label, color = Color(0xFFF0E6D2),
                                                 style = MaterialTheme.typography.labelLarge,
-                                                modifier = Modifier.width(86.dp)
+                                                modifier = Modifier.width(86.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
                                                     .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
                                                     .clickable { selectedTab = tab; showMoreMenu = false }
                                                     .padding(horizontal = 12.dp, vertical = 8.dp))
@@ -1549,13 +1556,13 @@ private fun WanshiApp() {
                                     Text("时速固定",
                                         color = Color(0xFFF0E6D2),
                                         style = MaterialTheme.typography.labelLarge,
-                                        modifier = Modifier.width(86.dp)
+                                        modifier = Modifier.width(86.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
                                             .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
                                             .clickable { /* 流速统一固定,不可调 */ }
                                             .padding(horizontal = 12.dp, vertical = 8.dp))
                                     Text("视角控制", color = Color(0xFFF0E6D2),
                                         style = MaterialTheme.typography.labelLarge,
-                                        modifier = Modifier.width(86.dp)
+                                        modifier = Modifier.width(86.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
                                             .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
                                             .clickable {
                                                 showMoreMenu = false; showControlPanel = true
@@ -1564,7 +1571,7 @@ private fun WanshiApp() {
                                             .padding(horizontal = 12.dp, vertical = 8.dp))
                                     Text("反馈", color = Color(0xFFF0E6D2),
                                         style = MaterialTheme.typography.labelLarge,
-                                        modifier = Modifier.width(86.dp)
+                                        modifier = Modifier.width(86.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
                                             .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
                                             .clickable { showMoreMenu = false; copyBugReport() }
                                             .padding(horizontal = 12.dp, vertical = 8.dp))
@@ -1572,13 +1579,13 @@ private fun WanshiApp() {
                                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text("自由行动", color = Color(0xFFFFD76A),
                                         style = MaterialTheme.typography.labelLarge,
-                                        modifier = Modifier.width(86.dp)
+                                        modifier = Modifier.width(86.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
                                             .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
                                             .clickable { showFreeInput = true; showMoreMenu = false }
                                             .padding(horizontal = 12.dp, vertical = 8.dp))
                                     Text("人生详情", color = Color(0xFFF0E6D2),
                                         style = MaterialTheme.typography.labelLarge,
-                                        modifier = Modifier.width(86.dp)
+                                        modifier = Modifier.width(86.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
                                             .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
                                             .clickable { showLifeDetail = true; showMoreMenu = false }
                                             .padding(horizontal = 12.dp, vertical = 8.dp))
@@ -1586,7 +1593,7 @@ private fun WanshiApp() {
                                 Text(if (gameSettings.showFpsHud) "隐藏帧率显示" else "显示帧率显示",
                                     color = Color(0xFF9AA79D),
                                     style = MaterialTheme.typography.labelLarge,
-                                    modifier = Modifier.width(176.dp)
+                                    modifier = Modifier.width(176.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
                                         .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
                                         .clickable {
                                             val updated = gameSettings.copy(
@@ -1603,7 +1610,7 @@ private fun WanshiApp() {
                                 Text(if (gameSettings.showTouchFeedback) "隐藏触摸数字" else "显示触摸数字",
                                     color = Color(0xFF9AA79D),
                                     style = MaterialTheme.typography.labelLarge,
-                                    modifier = Modifier.width(176.dp)
+                                    modifier = Modifier.width(176.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
                                         .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
                                         .clickable {
                                             val updated = gameSettings.copy(
@@ -1620,7 +1627,7 @@ private fun WanshiApp() {
                                 Text(if (gameSettings.showTouchZones) "隐藏测试分区框" else "显示测试分区框",
                                     color = Color(0xFF9AA79D),
                                     style = MaterialTheme.typography.labelLarge,
-                                    modifier = Modifier.width(176.dp)
+                                    modifier = Modifier.width(176.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
                                         .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
                                         .clickable {
                                             val updated = gameSettings.copy(
@@ -1900,7 +1907,7 @@ private fun WanshiApp() {
             title = { Text("开局身份池 · 新人生") },
             text = {
                 Column(
-                    Modifier.heightIn(max = 320.dp) // 横屏低高度: 480dp 正文+标题按钮溢出截断
+                    Modifier.heightIn(max = HudLayoutV2.dialogBodyMaxHeightDp(screenHDp).dp) // 随屏高收: 标题按钮常驻不截断
                         .verticalScroll(rememberScrollState())
                 ) { poolContent(false) }
             },
