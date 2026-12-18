@@ -20,8 +20,10 @@
 - `SettlementGen.kt` 已有种子驱动的聚落数据生成。基础链条声明为 seed → terrain/river → roads → plots → buildings → population/land；当前实现中，基础 `generate` 仍以归一化二维坐标、随机河线/道路线和地块避让为主。
 - `SettlementGen.L1` 已有米制村庄样板、道路角度、住宅/公共建筑、畜群、农田条带、建筑装配与多种子约束验证。它是当前最接近可落地的聚落样板，必须优先复用，而不是另起一套聚落算法。
 - `WorldStream.kt` 已定义 128m chunk、三档 LOD、预加载集合、差异化状态 DeltaStore 和内存缓存等基础数据结构。
-- `WorldScreen.kt` 的“此刻所在”卡片使用 `ProceduralScene`。其场景绘制代码仍可见固定数量房屋（46个）及屏幕归一化坐标散布；本次查看的该调用路径没有显示它消费 `WorldGen`、`SettlementGen` 或 `WorldStream` 的输出。
-- `WorldGen.kt`、`SettlementGen.kt`、`WorldStream.kt` 本次检索到的文件自身定义了生成/流式接口；不能仅凭存在这些类就认定它们已接入正式场景。
+- Android 至少存在两条不同的场景路径，不能混为一谈：`WorldScreen.kt` 的“此刻所在”地图卡片使用轻量 `ProceduralScene` 预览；该预览中仍有固定数量房屋（46个）及屏幕归一化坐标散布。它不是主3D村庄场景。
+- 主3D村庄场景路径为 `Village3DScene.kt` → `IsoProceduralScene`（定义于 `IsoScene.kt`）。该路径已经实际调用 `SettlementGen.L1.assembly(seed)`、`SettlementGen.L1.streetIso(seed)` 和 `farmlandStrips()`，并使用 `WorldGen` 生成建筑/人物变体，生态由 `Ecology` 提供。故不能声称正式3D村庄完全没有接入聚落生成器。
+- 本次新增的 `ProceduralWorldData` 适配层尚未接入 `IsoProceduralScene`；当前主3D场景仍直接消费 `SettlementGen.L1` 的专用 `Placed` 类型。这是本批代码下一步需要完成的真实接线工作。
+- `WorldStream.kt` 有分块/LOD/缓存数据结构，但本次尚未证明它已驱动 `IsoProceduralScene` 的真实可见区加载。
 
 ### Godot / Canglan 仓库
 
@@ -91,11 +93,12 @@
 
 ## 6. 本次审计的明确缺口
 
-- 尚未证明 Kotlin 正式场景调用 `WorldGen`、`SettlementGen`、`WorldStream` 的生成结果。
+- 已证明主3D村庄场景调用 `SettlementGen.L1` 和 `WorldGen`；尚未证明它通过新建的统一 `ProceduralWorldData` 契约消费数据。
+- 尚未证明 `WorldStream` 驱动主3D场景的分块加载。
 - 尚未证明 Godot Terrain3D 资源已被当前 Kotlin APK 使用。
 - 尚未对高度场资源进行二进制格式、空间坐标和版本兼容测试。
 - 尚未执行本分支代码修改、Android 构建、CI 或真机测试。
 
 ## 7. 本分支下一步
 
-先完成 PG0：从现有 L1 聚落样板抽取统一世界数据适配层，并为正式场景提供可测试的生成结果；随后只替换柳溪镇样板的空间数据来源，不扩大范围到全九州，也不先做大规模美术资产生产。
+先完成 PG0：把新建的统一 `SettlementPlan` 适配层接入现有 `IsoProceduralScene`，替代其对 `SettlementGen.L1.Placed` 的直接依赖；必须保留现有 77户+8公共建筑、农田、入口和视觉变体行为，并添加等价性回归测试。随后再审计高度场和水文数据复用。
