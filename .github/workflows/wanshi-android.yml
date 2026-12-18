@@ -1,6 +1,8 @@
 name: Wanshi Android APK
 on:
   workflow_dispatch:
+  pull_request:
+    paths: ['wan-shi-android/**', '.github/workflows/wanshi-android.yml']
   push:
     branches: [main]
     paths: ['wan-shi-android/**', '.github/workflows/wanshi-android.yml']
@@ -35,7 +37,6 @@ jobs:
           if-no-files-found: error
       - name: Run simulation unit tests
         working-directory: wan-shi-android
-        continue-on-error: true
         env:
           WANSHI_DEBUG_KS_B64: ${{ secrets.WANSHI_DEBUG_KS_B64 }}
         run: gradle testDebugUnitTest

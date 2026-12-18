@@ -117,7 +117,7 @@ class SceneDynamicsCrowdTest {
         assertTrue(events.contains(Crowd.DayEvent.BIRTH))
     }
 
-    @Test fun playerPerformanceClassifyAndMove() {
+    @Test fun playerPerformanceClassifyAndKeepLocalActionsInPlace() {
         assertEquals(PlayerPerformance.Kind.TRAVEL, PlayerPerformance.classify("去集市"))
         assertEquals(PlayerPerformance.Kind.TALK, PlayerPerformance.classify("询问周掌柜：近况"))
         assertEquals(PlayerPerformance.Kind.COMBAT, PlayerPerformance.classify("迎战"))
@@ -128,10 +128,13 @@ class SceneDynamicsCrowdTest {
         val start = PlayerPerformance.frameAt(perf, 0f)
         val mid = PlayerPerformance.frameAt(perf, perf.durationSec / 2)
         val end = PlayerPerformance.frameAt(perf, perf.durationSec + 1f)
-        assertTrue(start.moving && mid.x > start.x)
+        assertTrue(start.moving && mid.moving)
+        assertEquals(start.x, mid.x, 0.001f)
+        assertEquals(start.y, mid.y, 0.001f)
         assertFalse(end.moving)
         assertEquals(Crowd.CrowdAction.TALK, end.action)
-        assertEquals(perf.toX, end.x, 0.001f)
+        assertEquals(0.2f, end.x, 0.001f)
+        assertEquals(0.86f, end.y, 0.001f)
     }
 
     @Test fun iconGlyphCoversAllCategories() {
