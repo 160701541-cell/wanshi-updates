@@ -1,5 +1,5 @@
 // 黑板15条移植组2：夜光颜色纹理参数之夜光池（色板43色/材质12种见 docs/BLACKBOARD_PORT.md）。
-package com.wanshi.game.render3d // 进包时改到现行包名；本文件未接入 v0.4.30，未编译验证
+package com.wanshi.game.render3d // 已接线 VillageFilamentController 夜光登记（2026-12-18）
 import com.google.android.filament.*
 import kotlin.math.*
 
@@ -13,9 +13,9 @@ data class LightSource(val id: Int, val x: Float, val y: Float, val z: Float,
     val kind: Kind, val houseId: Int = -1) {
     enum class Kind(val r: Float, val g: Float, val b: Float,
         val candela: Float, val falloff: Float, val emissive: Float, val flicker: Float) {
-        LANTERN(1f, .706f, .361f, 18f, 8f, 2.2f, .06f),   // #FFB45C ~2700K
-        WINDOW (1f, .788f, .475f, 10f, 6f, 1.6f, 0f),     // #FFC978，整屋一盏
-        HEARTH (1f, .478f, .2f,   22f, 9f, 2.8f, .12f)     // #FF7A33
+        LANTERN(1f, .706f, .361f, 7200f, 20f, 2.2f, .06f) // cd口径与GI lanternCd对齐(旧18cd在56000lux太阳下不可见),   // #FFB45C ~2700K
+        WINDOW (1f, .788f, .475f, 4000f, 14f, 1.6f, 0f),     // #FFC978，整屋一盏
+        HEARTH (1f, .478f, .2f,   8800f, 22f, 2.8f, .12f)     // #FF7A33
     }
 }
 
@@ -64,7 +64,7 @@ class NightLightPool(private val engine: Engine, private val scene: Scene, budge
                 .build(engine, e)
         }
     }
-    fun destroy() { slots.forEach { scene.removeEntity(it); EntityManager.get().destroy(it) } }
+    fun destroy() { slots.forEach { scene.removeEntity(it); engine.destroyEntity(it); EntityManager.get().destroy(it) } }
 }
 
 /** 月光：游戏化 1200 lux（真实 0.1-0.3 不可玩），银蓝 #B9CBE8，唯一夜阴影光。 */

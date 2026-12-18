@@ -17,6 +17,8 @@ object RenderDrawStats {
     @Volatile var batches: Int = 0
     @Volatile var budget: Int = 50
     @Volatile var updatedAtMs: Long = 0L
+    /** 批0告警(场景消失嫌疑): 控制器置位,HUD/反馈须显式提示不静默。 */
+    @Volatile var batchZeroAlarm: Boolean = false
 
     fun publish(batches: Int, budget: Int, nowMs: Long) {
         this.batches = batches.coerceAtLeast(0)
@@ -29,6 +31,6 @@ object RenderDrawStats {
         if (updatedAtMs > 0L && nowMs - updatedAtMs in 0..maxAgeMs) batches to budget else null
 
     fun reset() {
-        batches = 0; budget = 50; updatedAtMs = 0L
+        batches = 0; budget = 50; updatedAtMs = 0L; batchZeroAlarm = false
     }
 }

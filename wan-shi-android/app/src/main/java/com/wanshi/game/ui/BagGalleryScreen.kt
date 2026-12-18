@@ -41,6 +41,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.wanshi.game.*
+import com.wanshi.game.blackboard.BlackboardWiring
 
 /** Inventory-first presentation: visual item grid, quick filters and compact details. */
 @Composable
@@ -154,7 +155,10 @@ fun BagGalleryScreen(state: GameState) {
                             Text(Business.summary(state), style = MaterialTheme.typography.bodySmall)
                             if (localStock.none { it.value > 0 }) Text("当前地点没有记录到专门库存。", style = MaterialTheme.typography.bodySmall)
                             else localStock.filterValues { it > 0 }.forEach { (name, count) ->
-                                Text("$name · 库存 $count · 参考价 ${state.marketPrices[name] ?: ItemCatalog.find(name)?.basePrice ?: 0} 两", style = MaterialTheme.typography.bodySmall)
+                                // 黑板组5接线: 商店价走ItemHudEngine显示价=成交价同源
+                                Text("$name · 库存 $count · " + BlackboardWiring.shopPriceLine(name,
+                                    "参考价 ${state.marketPrices[name] ?: ItemCatalog.find(name)?.basePrice ?: 0} 两"),
+                                    style = MaterialTheme.typography.bodySmall)
                             }
                             Text("行动指令：买白米3、卖木料1、看物价、钱庄借贷、还贷、买田、买房、雇工。",
                                 color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
@@ -179,6 +183,11 @@ fun BagGalleryScreen(state: GameState) {
                     Text("来源：${definition?.source ?: "未知"}")
                     Text("重量：${definition?.weight ?: 0.0} · 参考价：${definition?.basePrice ?: 0}两")
                     Text(if (definition?.tradable == false) "不可交易" else "可交易" + if (definition?.perishable == true) " · 易腐" else "")
+                    // 黑板组5接线: 背包详情显示可用性/使用动作/买卖价(显示价=成交价),
+                    // 材料不可用给原因,不再物品拿着不能用也不知道为什么。
+                    BlackboardWiring.itemDetailLine(name)?.let {
+                        Text(it, color = Color(0xFFD8B878), style = MaterialTheme.typography.bodySmall)
+                    }
                 }
             },
             confirmButton = { TextButton(onClick = { selectedItem = null }) { Text("收起") } }

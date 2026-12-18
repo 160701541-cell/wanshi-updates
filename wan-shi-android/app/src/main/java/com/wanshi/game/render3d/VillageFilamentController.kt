@@ -25,6 +25,7 @@ import com.google.android.filament.gltfio.ResourceLoader
 import com.google.android.filament.gltfio.UbershaderProvider
 import com.google.android.filament.utils.Utils
 import com.wanshi.game.BugReport
+import com.wanshi.game.blackboard.BlackboardWiring
 import com.wanshi.game.ui.Occlusion
 import com.wanshi.game.ui.ThirdPersonCamera
 import java.nio.ByteBuffer
@@ -107,9 +108,15 @@ class VillageFilamentController(private val context: Context, private val surfac
     private var lastHour = -1
     private var lastWeather = -1
     private var skyAsset: FilamentAsset? = null
+    private var haloAsset: FilamentAsset? = null
+    private var cloudAsset: FilamentAsset? = null
     private var precipAsset: FilamentAsset? = null
-    private var fogAsset: FilamentAsset? = null
     private var skyKey: String? = null
+    // 黑板接线: 夜光池(登记场景灯源,预算按档) + 天气1.5s渐变 + 批0告警
+    private var nightLightPool: NightLightPool? = null
+    private var nightSources: List<LightSource> = emptyList()
+    private var weatherBlend: BlackboardWiring.WeatherBlend? = null
+    private var batchZeroAlarmed = false
     // 闪退/场景消失定位 (2026-12-18 F6/F7): Skybox 句柄必须持有并销毁旧的,
     // 旧版每换时辰新建 Skybox 不销毁, native 资源只涨不落; 渲染心跳节流落盘,
     // 闪退后 BugReport 带出后端/时辰/批数/村落是否加载, 不再靠猜白紫黑。
@@ -128,7 +135,7 @@ class VillageFilamentController(private val context: Context, private val surfac
             "hour=${f?.hour ?: -1} weather=${f?.weather ?: -1} " +
             "batches=$lastBatches budget=${profile.batchBudget} " +
             "swapChain=${swapChain != null} surface=${surfaceW}x$surfaceH " +
-            "failed=${failed ?: "none"}"
+            "batchZeroAlarm=$batchZeroAlarmed failed=${failed ?: "none"}"
     }
 
     private fun persistDiag(commit: Boolean = false) {
@@ -235,7 +242,17 @@ class VillageFilamentController(private val context: Context, private val surfac
                     1 + vegetationAssets.count { it != null } +
                         buildingStates.count { (if (it.isFaded) it.faded else it.opaque) != null } +
                         actorAssets.values.sumOf { it.size } +
-                        vfxSlots.values.count { it.asset != null && it.shownFrame >= 0 }
+                        vfxSlots.values.count { it.asset != null && it.shownFrame >= 0 } +
+                        listOf(skyAsset, haloAsset, cloudAsset, precipAsset).count { it != null }
+                // 批0告警: 村落已加载且呈现过却批0=场景消失嫌疑,落诊断不静默(边界A2/D4)
+                val alarm = BlackboardWiring.batchZeroAlarm(
+                    lastBatches, villageAsset != null, lastPresentedMs > 0L)
+                if (alarm && !batchZeroAlarmed) {
+                    batchZeroAlarmed = true
+                    android.util.Log.e("Wanshi3D", "WS-RENDER batch0 alarm " + diagString())
+                    persistDiag(commit = true)
+                } else if (!alarm) batchZeroAlarmed = false
+                RenderDrawStats.batchZeroAlarm = batchZeroAlarmed
                 RenderDrawStats.publish(
                     batches = lastBatches,
                     budget = profile.batchBudget,
@@ -461,6 +478,8 @@ class VillageFilamentController(private val context: Context, private val surfac
                 prev[1] + (resolved.camY - prev[1]) * 0.65,
                 prev[2] + (resolved.camZ - prev[2]) * 0.65)
         smoothCam = cam
+        // 仰望沉地钳制: 平滑后相机高>=玩家高+0.35m(边界D1,无钳制-65°沉0.07m穿地)
+        cam[1] = BlackboardWiring.clampCamY(cam[1], f.player.altM)
         val rig = resolved.copy(camX = cam[0], camY = cam[1], camZ = cam[2])
         camera?.lookAt(rig.camX, rig.camY, rig.camZ,
             rig.lookX, rig.lookY, rig.lookZ, 0.0, 1.0, 0.0)
@@ -491,12 +510,18 @@ class VillageFilamentController(private val context: Context, private val surfac
      * 288x 流速下约 20Hz, 视觉连续且不每帧重建 IBL/天空盒。
      */
     private fun updateLighting(f: Frame) {
+        // 天气切换1.5s渐变: 切换瞬间曝光/雾不跳变(边界A3)
+        val blend = weatherBlend ?: BlackboardWiring.WeatherBlend(f.weather, f.weather, f.tSec)
+            .also { weatherBlend = it }
+        blend.retarget(f.weather, f.tSec)
+        val blending = blend.factor(f.tSec) < 1f
         val dh = kotlin.math.abs(f.hourFloat - lastLightHour)
-        if (f.weather == lastLightWeather && dh < 0.004f && dh < 12f) return
+        if (!blending && f.weather == lastLightWeather && dh < 0.004f && dh < 12f) return
         lastLightHour = f.hourFloat; lastLightWeather = f.weather
         lastHour = f.hour; lastWeather = f.weather
         val e = engine ?: return
         val p = GlobalIllumination.params(f.hourFloat, f.weather)
+        val pPrev = if (blending) GlobalIllumination.params(f.hourFloat, blend.previous) else p
         val lm = e.lightManager
         val d = SkyWeather.sunDir(f.hourFloat)
         lm.getInstance(sunEntity).takeIf { it != 0 }?.let {
@@ -513,17 +538,32 @@ class VillageFilamentController(private val context: Context, private val surfac
             lm.setIntensity(it, p.fillIntensity)
             lm.setColor(it, p.fillColor[0], p.fillColor[1], p.fillColor[2])
         }
-        for (ent in lanternEntities) {
-            lm.getInstance(ent).takeIf { it != 0 }?.let { lm.setIntensity(it, p.lanternCd) }
-        }
-        camera?.setExposure(p.aperture, 1f / 60f, p.iso)
+        // 夜光登记: 灯源已登记进 NightLightPool(预算12/8/4),按黄昏因子点亮,
+        // 不再全量 lanternEntities 点光(双份灯光+超预算)。emissive回调暂无
+        // 逐灯材质句柄,传空实现并如实登记缺陷(灯罩自发光未分层)。
+        nightLightPool?.update(
+            System.currentTimeMillis(), f.player.x, f.player.z,
+            p.duskFactor, nightSources) { _, _ -> }
+        // 曝光天气渐变: ISO/光圈在新旧天气间1.5s插值
+        camera?.setExposure(
+            blend.blendValue(pPrev.aperture, p.aperture, f.tSec), 1f / 60f,
+            blend.blendValue(pPrev.iso, p.iso, f.tSec))
+        // 防双天空: 天穹几何(BlackboardSky)是唯一天空,Skybox只作首帧底色,
+        // 天穹就绪后摘除Skybox,不再逐帧换单色天空盒与天穹叠加。
         val skyDelta = (0..2).maxOf { kotlin.math.abs(p.skyColor[it] - lastSkyboxColor[it]) }
-        if (skyDelta > 0.008f) {
-            lastSkyboxColor = p.skyColor.copyOf()
-            val newSkyBox = Skybox.Builder().color(p.skyColor[0], p.skyColor[1], p.skyColor[2], 1f).build(e)
-            scene?.skybox = newSkyBox
-            skyBox?.let { e.destroySkybox(it) }
-            skyBox = newSkyBox
+        if (skyAsset != null && skyBox != null) {
+            scene?.skybox = null
+            skyBox?.let { e.destroySkybox(it) }; skyBox = null
+        }
+        // 雾: Filament指数雾密度随天气1.5s渐变(能见度表同源BlackboardSky)
+        view?.fogOptions = View.FogOptions().apply {
+            enabled = true
+            density = blend.fogDensity(f.tSec)
+            height = 2.5f
+            heightFalloff = 0.06f
+            color = floatArrayOf(p.skyColor[0], p.skyColor[1], p.skyColor[2])
+            fogColorFromIbl = false
+            maximumOpacity = 0.96f
         }
         val iblDelta = if (lastIblIntensity > 0f)
             kotlin.math.abs(p.iblIntensity - lastIblIntensity) / lastIblIntensity else 1f
@@ -539,43 +579,45 @@ class VillageFilamentController(private val context: Context, private val surfac
         }
     }
 
-    /** 天空穹顶/降水/雾层: 时段或天气变才重建, 每帧随玩家平移+降水循环下落。 */
+    /**
+     * 天空接线(黑板组1): BlackboardSky 真几何天穹+日月星+云+降水为唯一天空,
+     * 替代 VillageMesh.buildSky/buildPrecipitation/buildFogLayer 与单色 Skybox
+     * 双天空。SkyWeather 只保留方向光方位(与天体同源防影子错位)。
+     * 重建键 0.2 游戏小时/天气;资产随玩家平移,降水循环下落。
+     */
     private fun updateSky(e: Engine, f: Frame) {
-        // 穹顶按 0.25 游戏小时重建 (旧整点: 日月位置/天幕色一帧跳)
-        val key = "${(f.hourFloat * 4).toInt()}/${f.weather}"
+        val kind = BlackboardWiring.weatherKind(f.weather)
+        val key = BlackboardSky.skyStateKey(f.hourFloat.toDouble(), kind, 0L)
         if (key != skyKey) {
             skyKey = key
-            skyAsset?.let { scene?.removeEntities(it.entities); assetLoader?.destroyAsset(it) }
-            precipAsset?.let { scene?.removeEntities(it.entities); assetLoader?.destroyAsset(it) }
-            fogAsset?.let { scene?.removeEntities(it.entities); assetLoader?.destroyAsset(it) }
-            skyAsset = loadAsset(VillageMesh.buildSky(f.hourFloat, f.weather, 42),
-                castShadow = false)
-            precipAsset = VillageMesh.buildPrecipitation(f.weather, 77)
-                ?.let { loadAsset(it, castShadow = false) }
-            fogAsset = if (f.weather == 4 || f.weather == 2)
-                loadAsset(VillageMesh.buildFogLayer(99), castShadow = false) else null
-            // 太阳/月亮方向光与强度统一走 updateLighting 连续驱动 (此处不再叠 sunDim 双重压暗)
+            listOf(skyAsset, haloAsset, cloudAsset, precipAsset).forEach { a ->
+                a?.let { scene?.removeEntities(it.entities); assetLoader?.destroyAsset(it) }
+            }
+            // 日期口径: Frame未带年积日/绝对日,暂用固定冬至附近(12-18)与0日,
+            // 月相不随存档日期走——缺陷如实登记,待Frame扩字段。
+            val assets = BlackboardSky.buildSky(
+                f.hourFloat.toDouble(), 352, 0L, kind,
+                BlackboardWiring.skyTier(profile.tier.name))
+            skyAsset = loadAsset(assets.opaque, castShadow = false)
+            haloAsset = assets.halo?.let { loadAsset(it, castShadow = false) }
+            cloudAsset = loadAsset(assets.clouds, castShadow = false)
+            precipAsset = assets.precip?.let { loadAsset(it, castShadow = false) }
         }
         val tm = e.transformManager
-        fun place(asset: FilamentAsset?, y: Float) {
+        fun place(asset: FilamentAsset?, y: Float, sway: Float = 0f) {
             val a = asset ?: return
             val inst = tm.getInstance(a.root)
             if (inst != 0) tm.setTransform(inst,
-                GaitPose.rootMat(f.player.x, y, f.player.z, 0f))
+                GaitPose.rootMat(f.player.x + sway, y, f.player.z, 0f))
         }
-        place(skyAsset, 0f)
-        val speed = SkyWeather.precipSpeed(f.weather)
-        if (speed > 0f) {
-            val fall = (f.tSec * speed) % 32f
-            val sway = if (f.weather == 3) sin(f.tSec * 0.9f) * 1.6f else 0f
-            val a = precipAsset
-            if (a != null) {
-                val inst = tm.getInstance(a.root)
-                if (inst != 0) tm.setTransform(inst,
-                    GaitPose.rootMat(f.player.x + sway, -fall, f.player.z, 0f))
-            }
+        place(skyAsset, 0f); place(haloAsset, 0f); place(cloudAsset, 0f)
+        val visual = BlackboardSky.WEATHER_TABLE.getValue(kind)
+        if (visual.precipSpeedMs > 0f) {
+            val fall = (f.tSec * visual.precipSpeedMs) % 32f
+            val sway = if (kind == com.wanshi.game.Weather.Kind.SNOW)
+                sin(f.tSec * 0.9f) * 1.6f else 0f
+            place(precipAsset, -fall, sway)
         }
-        place(fogAsset, 0f)
     }
 
     fun start() {
@@ -687,14 +729,15 @@ class VillageFilamentController(private val context: Context, private val surfac
             .direction(-0.55f, -0.75f, 0.35f).castShadows(false)
             .build(e, moonEntity)
         scene?.addEntity(moonEntity)
-        // 灯笼点光源: 主街灯笼杆 + 集市棚角, 夜里暖光照亮街面与行人
-        for (pos in NightLighting.streetLanterns + NightLighting.shopLanterns + NightLighting.marketLanterns) {
-            val ent = EntityManager.get().create()
-            LightManager.Builder(LightManager.Type.POINT)
-                .color(1f, 0.62f, 0.32f).intensity(0f)
-                .position(pos[0], pos[1], pos[2]).falloff(20f).castShadows(false)
-                .build(e, ent)
-            scene?.addEntity(ent); lanternEntities.add(ent)
+        // 夜光登记(黑板组2): 主街/店面/集市灯笼登记为 LightSource 进池,
+        // 真点光预算按档12/8/4,近距优先+滞回,其余只靠emissive/月光。
+        nightSources = (NightLighting.streetLanterns + NightLighting.shopLanterns +
+            NightLighting.marketLanterns).mapIndexed { i, pos ->
+            LightSource(i, pos[0], pos[1], pos[2], LightSource.Kind.LANTERN)
+        }
+        scene?.let { sc ->
+            nightLightPool = NightLightPool(
+                e, sc, BlackboardWiring.nightLightBudget(profile.tier.name))
         }
         materialProvider = UbershaderProvider(e)
         assetLoader = AssetLoader(e, materialProvider!!, EntityManager.get())
@@ -749,8 +792,11 @@ class VillageFilamentController(private val context: Context, private val surfac
         actorAssets.clear(); actorKeys.clear(); actorHeading.clear(); actorPose.clear()
         vfxSlots.values.forEach { destroyAsset(it.asset) }; vfxSlots.clear()
         destroyAsset(skyAsset); skyAsset = null
+        destroyAsset(haloAsset); haloAsset = null
+        destroyAsset(cloudAsset); cloudAsset = null
         destroyAsset(precipAsset); precipAsset = null
-        destroyAsset(fogAsset); fogAsset = null
+        nightLightPool?.destroy(); nightLightPool = null
+        weatherBlend = null; batchZeroAlarmed = false
         skyKey = null; villageKey = null; pendingVillage = null; frame = null
         for (ent in listOf(sunEntity, ambientEntity, moonEntity) + lanternEntities) {
             if (ent != 0) {

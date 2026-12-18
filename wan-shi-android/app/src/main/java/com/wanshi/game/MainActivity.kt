@@ -58,6 +58,7 @@ import com.wanshi.game.audio.AudioDirector
 import com.wanshi.game.audio.ProceduralAudioBackend
 import java.util.concurrent.Executors
 import com.wanshi.game.ui.*
+import com.wanshi.game.blackboard.*
 
 class MainActivity : ComponentActivity() {
     // T03 音频：程序化合成后端（无 res/raw 素材也能出声），生命周期随 Activity。
@@ -84,20 +85,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         super.onPause()
-        BugReport.recordBreadcrumb(this, "app-pause")
         audioDirector?.onPause()
-    }
-
-    override fun onTrimMemory(level: Int) {
-        super.onTrimMemory(level)
-        // 低内存边界: 被杀前最后压力级别进面包屑, 与 ApplicationExitInfo 低内存记录对照。
-        BugReport.recordBreadcrumb(this,
-            "trim-memory level=$level ${BugReport.trimLevelLabel(level)}")
     }
 
     override fun onResume() {
         super.onResume()
-        BugReport.recordBreadcrumb(this, "app-resume")
         hideSystemBars()
         audioDirector?.onResume()
     }
@@ -117,7 +109,6 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        BugReport.recordBreadcrumb(this, "app-destroy")
         audioDirector?.close()
         audioDirector = null
         super.onDestroy()
@@ -281,15 +272,6 @@ private fun WanshiApp() {
 
     var revision by remember { mutableIntStateOf(0) }
     var selectedTab by remember { mutableStateOf(AppTab.LIFE) }
-    // 切场景/切页边界进面包屑: 闪退后靠它复现路径, 不靠猜点哪崩的。
-    LaunchedEffect(selectedTab) {
-        BugReport.recordBreadcrumb(context, "tab=${selectedTab.name}")
-    }
-    LaunchedEffect(Unit) {
-        if (loadedSave.warnings.isNotEmpty()) {
-            BugReport.recordSaveWarning(context, loadedSave.warnings)
-        }
-    }
     var action by remember { mutableStateOf("") }
     var latestResult by remember { mutableStateOf("左摇杆走动，右拖转镜头，双指缩放，点目标自动寻路，点人交谈。") } // v0.4.2 开局引导
     // HUD V3: 半空/冷却/起落这类短提示 1.8 秒自动淡出；战斗结算、对话、
@@ -462,6 +444,7 @@ private fun WanshiApp() {
     LaunchedEffect(Unit) {
         var lastMs = System.currentTimeMillis()
         var velX = 0f; var velZ = 0f // 当前速度(m/s,渲染世界坐标),平滑积分
+        val velocityController = VelocityController() // 黑板组4速度积分器:dt钳制+子步防瞬移
         while (true) {
             delay(16L)
             val now = System.currentTimeMillis()
@@ -524,8 +507,11 @@ private fun WanshiApp() {
                         (route.lengthM - pathDistM).toInt().coerceAtLeast(0) + "m"
                 }
             }
-            val (nvx, nvz) = Controls.smoothVelocity(velX, velZ, targetVelX, targetVelZ, dt)
-            velX = nvx; velZ = nvz
+            // 黑板组4接线: 目标速度经 VelocityController 限加速度积分,
+            // 卡帧dt钳0.05s+120Hz子步,按键不瞬移/不漂移。
+            velocityController.vel = BbVec2(velX, velZ)
+            velocityController.step(BbVec2(targetVelX, targetVelZ), dt)
+            velX = velocityController.vel.x; velZ = velocityController.vel.y
             val actualSpeed = kotlin.math.sqrt(velX * velX + velZ * velZ)
             if (actualSpeed > 0.001f) {
                 playerX = (playerX + velX * dt / 150f).coerceIn(-3f, 4f)
@@ -1309,10 +1295,13 @@ private fun WanshiApp() {
                                     onDragCancel = { joyActive = false; joyDx = 0f; joyDy = 0f }
                                 ) { change, _ ->
                                     change.consume()
-                                    val v = Controls.joystickVector(
-                                        change.position.x - origin.x,
-                                        change.position.y - origin.y, radiusPx)
-                                    joyDx = v.first; joyDy = v.second
+                                    // 黑板组4接线: 径向死区0.14+响应曲线1.35(StickInput),
+                                    // 斜向模长封顶1,轻触不窜。
+                                    val raw = BbVec2(
+                                        (change.position.x - origin.x) / radiusPx,
+                                        (change.position.y - origin.y) / radiusPx)
+                                    val v = StickInput.radialDeadzone(raw)
+                                    joyDx = v.x; joyDy = v.y
                                     if (v.first != 0f || v.second != 0f) {
                                         playerPerf = null; pathRoute = null // 摇杆打断自动寻路
                                     }
@@ -1443,7 +1432,14 @@ private fun WanshiApp() {
                         lastActionMs = System.currentTimeMillis()
                         val cult = ctxActions.first {
                             it.id == ContextActions.Id.CULTIVATE }
-                        if (cult.enabled) {
+                        // 黑板组4接线: 修炼地点门禁,大街/市集拒绝并给去处,
+                        // 不再大街打坐。速度/体力同源判定,战斗态暂无标志传false(缺陷)。
+                        val verdict = BlackboardWiring.cultivateVerdict(
+                            state.location, moveSpeedMs, false, 0, state.stamina)
+                        if (!verdict.allowed) {
+                            latestResult = verdict.reason + verdict.suggestion
+                            revision++
+                        } else if (cult.enabled) {
                             val before = state.cultivation
                             runAction("修炼")
                             latestResult = VillageLoop.cultivateText(

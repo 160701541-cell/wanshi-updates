@@ -129,8 +129,12 @@ object GlobalIllumination {
         val moon0 = logLerp(a.moon, b.moon, t) * if (w >= 1) 0.6f else 1f
         val ambient = logLerp(a.ambient, b.ambient, t) * AMB_DIM[w]
         val lantern = logLerp(a.lanternCd, b.lanternCd, t) * if (w == 3) 0.7f else 1f
-        val aperture = lerp(a.aperture, b.aperture, t)
-        val iso = lerp(a.iso, b.iso, t) * ISO_DIM[w]
+        // 曝光过渡带宽10°(边界门禁): 光圈/ISO按太阳高度角sigmoid连续过渡,
+        // 不再只靠关键帧小时插值——黄昏带宽过窄曾致ΔEV0.405/5min天一下子黑。
+        val elevForExposure = sunElevationDeg(h)
+        val dayW = com.wanshi.game.blackboard.BlackboardWiring.dayWeight(elevForExposure.toDouble())
+        val aperture = lerp(12f, 16f, dayW)
+        val iso = lerp(130f, 100f, dayW) * ISO_DIM[w]
         val sky = FloatArray(3) { lerp(a.sky[it], b.sky[it], t) }
         // 环境预算拆 IBL/补光/回补主光，总量守恒（同 LightingPipeline）
         val ibl = min(ambient * IBL_SHARE, IBL_CAP)
