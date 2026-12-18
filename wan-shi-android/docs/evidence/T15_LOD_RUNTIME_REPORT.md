@@ -2,7 +2,8 @@
 
 - 任务：按相机距离逐实体选择 LOD 网格，降级迟滞 4m；LOD0 近景几何不削减。
 - 分支：`feat/lod-runtime-integration`
-- 当前阶段：独立状态跟踪器与回归测试源码已提交；尚未接入 Filament 控制器，尚无构建/测试运行证据。
+- 当前阶段：独立状态跟踪器与回归测试源码已提交；PR #3（Draft）已建立；尚未接入 Filament 控制器，尚无构建/测试运行证据。
+- 首次进展（2026-12-18 23:05 CST）：`LodRuntimeState.kt` 提交 `db0bdb464d579e19869c0086ab6018f5ae054525`；测试源码提交 `d6d0db6f6cb3c6550e8db6418a539abd5b29891c`；报告提交 `de7a400a21f0c7ef4125e7d9448f746ecd27eb23`。PR：`https://github.com/160701541-cell/wanshi-updates/pull/3`。按该 HEAD 查询未返回 pull_request workflow runs，CI 尚未触发/无运行证据。
 - 新增：
   - `app/src/main/java/com/wanshi/game/render3d/LodRuntimeState.kt`
   - `app/src/test/java/com/wanshi/game/render3d/LodRuntimeStateTest.kt`
