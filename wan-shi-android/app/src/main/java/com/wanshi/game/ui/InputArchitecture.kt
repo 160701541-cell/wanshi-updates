@@ -52,8 +52,7 @@ object HUDLayout {
     fun visibility(ctx: Context, immersive: Boolean): Visibility = when {
         immersive && ctx == Context.EXPLORE ->
             Visibility(true, true, true, true, false, false)
-        ctx == Context.COMBAT ->
-            Visibility(true, false, true, true, false, true)
+        ctx == Context.COMBAT -> Visibility(true, false, true, true, false, true)
         else -> Visibility(true, true, true, true, true, true)
     }
 }
@@ -225,7 +224,7 @@ object ContextActions {
             enabled = grounded && !flying,
             disabledReason = when {
                 flying -> "已在空中"
-                !grounded -> "未落地"
+                !grounded -> "还在半空，落地再跃"
                 else -> ""
             }
         )
@@ -259,12 +258,9 @@ object HudModes {
         cultivating -> Plan(Mode.CULTIVATE, false, false, false, true, false, false, "修炼中·点修炼收功")
         selectedTarget != null && distM != null && distM <= attackRangeM ->
             Plan(Mode.COMBAT, true, true, true, false, false, false, "可攻击·也可交谈")
-        selectedTarget != null ->
-            Plan(Mode.INTERACT, false, true, true, false, false, false,
-                if (distM != null && distM <= interactRangeM) "可交谈" else "走近交谈")
-        stamina <= 30 ->
-            Plan(Mode.LIFE, false, false, true, trayExpanded, true, true, "体力低·宜休息")
-        else ->
-            Plan(Mode.EXPLORE, false, false, true, trayExpanded, trayExpanded, true, "探索")
+        selectedTarget != null -> Plan(Mode.INTERACT, false, true, true, false, false, false,
+            if (distM != null && distM <= interactRangeM) "可交谈" else "走近交谈")
+        stamina <= 30 -> Plan(Mode.LIFE, false, false, true, trayExpanded, true, true, "体力低·宜休息")
+        else -> Plan(Mode.EXPLORE, false, false, true, trayExpanded, trayExpanded, true, "探索")
     }
 }

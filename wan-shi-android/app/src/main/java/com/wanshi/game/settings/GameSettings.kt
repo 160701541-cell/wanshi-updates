@@ -15,10 +15,11 @@ data class GameSettings(
     // 画面
     val fontScale: Float = 1.0f,
     val animationsEnabled: Boolean = true,
-    // 帧率 HUD（FPS/帧时间/batches）：默认开，便于真机验收卡顿，设置/菜单可关。
-    val showFpsHud: Boolean = true,
-    // 触摸数字（触→帧延迟小字）：默认开保留验收，设置/菜单可关。
-    val showTouchFeedback: Boolean = true,
+    // 帧率 HUD（FPS/帧时间/batches）：默认关，避免开发数字挡玩家画面；
+    // 设置 → 开发者 → 性能浮层手动开，真机排查卡顿时再开。
+    val showFpsHud: Boolean = false,
+    // 触摸数字（触→帧延迟小字）：默认关，随性能浮层一起在开发者项开启。
+    val showTouchFeedback: Boolean = false,
     // 测试分区框（摇杆/镜头/按钮彩色框+触摸点轨迹）：默认关隐藏，
     // 2026-12-17用户判定测试框挡画面；需要排查触摸时设置/菜单手动开。
     val showTouchZones: Boolean = false,
@@ -68,6 +69,8 @@ data class GameSettings(
                     ?.coerceIn(0.5f, 3.0f) ?: defaults.worldClockSpeed,
                 ambushWarning = fields["ambushWarning"]?.toBooleanStrictOrNull()
                     ?: defaults.ambushWarning,
+                worldClockSpeed = fields["worldClockSpeed"]?.toFloatOrNull()
+                    ?.coerceIn(0.5f, 3.0f) ?: defaults.worldClockSpeed,
                 warReportDetail = fields["warReportDetail"]?.toIntOrNull()
                     ?.coerceIn(0, 2) ?: defaults.warReportDetail,
                 lastTab = fields["lastTab"]?.takeIf { it.isNotBlank() } ?: defaults.lastTab
