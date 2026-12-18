@@ -3,9 +3,10 @@ package com.wanshi.game
 import android.content.Context
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.onAllNodes
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.performTouchInput
@@ -88,23 +89,18 @@ class TouchPartitionQaTest {
                 .fetchSemanticsNodes().isNotEmpty()
 
     /**
-     * 手势注入重试: Robolectric 下 performTouchInput 内部偶发无消息
-     * AssertionError(2026-12-18 CI 0f9f792 两 workflow 分别倒在第4步拖动
-     * 与第5步双指, 825测1红, 抛错行均为 performTouchInput 调用行而非断言行)。
-     * 重试后仍由后续 assertFalse/assertTrue 判定是否穿透, 不掩盖真穿透。
+     * 手势注入选主根: 2026-12-18 CI 92c949a 全堆栈确诊——测试中途出现
+     * 第二个语义根(698x822px, 疑弹窗/浮层窗口), onRoot() 因 isRoot 命中
+     * 2 个节点抛 AssertionError, 重试无用(第二根不消失)。改选最宽的根
+     * (主窗口 1830x824px)注入; 后续 assertFalse/assertTrue 判定不变,
+     * 不掩盖真穿透。
      */
     private fun gesture(block: TouchInjectionScope.() -> Unit) {
-        var last: AssertionError? = null
-        repeat(3) {
-            try {
-                composeRule.onRoot().performTouchInput(block)
-                return
-            } catch (e: AssertionError) {
-                last = e
-                settle()
-            }
-        }
-        throw last ?: AssertionError("gesture injection failed")
+        val roots = composeRule.onAllNodes(isRoot())
+        val nodes = roots.fetchSemanticsNodes()
+        check(nodes.isNotEmpty()) { "no semantics root" }
+        val mainIdx = nodes.indices.maxByOrNull { nodes[it].boundsInRoot.width } ?: 0
+        roots[mainIdx].performTouchInput(block)
     }
 
     /** 真实坐标点按(dp 坐标, xhdpi density=2)。 */
