@@ -448,10 +448,10 @@ private fun WanshiApp() {
                 if (route != null) {
                     val gait = PathSpeed.Gait.HURRY
                     val baseSpeed = PathSpeed.speedMs(gait, terrain).toFloat()
-                    // 赶路快进：长途时间压缩，现实耗时封顶约25秒（途中事件打断）
-                    val compression = TimeFlight.fastTravel(route.lengthM, baseSpeed.toDouble())
-                        .compression.toFloat().coerceAtMost(60f)
-                    val speed = baseSpeed * compression
+                    // 屏幕内的实体寻路必须按真实步速移动。
+                    // TimeFlight 压缩倍率只适用于不显示角色连续位移的抽象长途结算；
+                    // 直接乘到可见坐标上会让角色以数十倍步速滑过村庄。
+                    val speed = baseSpeed
                     pathDistM += speed * rawDt
                     if (pathDistM >= route.lengthM.toFloat()) {
                         val (ex, ey) = route.points.last()
@@ -491,8 +491,20 @@ private fun WanshiApp() {
             (System.currentTimeMillis() % 100000).toInt())
         playerPerf = perf
         playerPerfStartMs = System.currentTimeMillis()
-        // 不瞬移: 记下走位目标, 移动循环以疾走速度走过去
-        walkTargetX = perf.toX; walkTargetY = perf.toY
+        // 只有明确的赶路指令才驱动角色移动。互动/修炼/休息/劳作
+        // 都在当前位置发生，不能把玩家送到一组与当前目标无关的固定坐标。
+        if (perf.kind == PlayerPerformance.Kind.TRAVEL) {
+            walkTargetX = perf.toX
+            walkTargetY = perf.toY
+            pathRoute = null
+            pathDistM = 0f
+        } else {
+            walkTargetX = null
+            walkTargetY = null
+            pathRoute = null
+            pathDistM = 0f
+            moveSpeedMs = 0f
+        }
         val outcome = WorldEngine.perform(state, command)
         latestResult = outcome.message + if (outcome.minutesSpent > 0) "（耗时${outcome.minutesSpent}分钟）" else ""
         if (outcome.minutesSpent > 0) {
@@ -735,11 +747,20 @@ private fun WanshiApp() {
                 val perf0 = playerPerf
                 val elapsed0 = if (perf0 == null) 99f else
                     (System.currentTimeMillis() - playerPerfStartMs) / 1000f
-                val pf0 = if (perf0 == null)
+                // 位置只由真实移动循环写入。演出时间轴只决定动作状态，
+                // 不再用独立的固定时长插值覆盖 playerX/playerY（否则掉帧后会瞬移）。
+                val actionFrame = if (perf0 == null)
                     PlayerPerformance.Frame(playerX, playerY, playerFacingState,
                         moveSpeedMs > 0f,
                         if (moveSpeedMs > 0f) Crowd.CrowdAction.WALK else Crowd.CrowdAction.TALK)
                 else PlayerPerformance.frameAt(perf0, elapsed0)
+                val pf0 = actionFrame.copy(
+                    x = playerX,
+                    y = playerY,
+                    facing = if (moveSpeedMs > 0f) playerFacingState else actionFrame.facing,
+                    moving = moveSpeedMs > 0f,
+                    action = if (moveSpeedMs > 0f) Crowd.CrowdAction.WALK else actionFrame.action
+                )
                 // 自动寻路(点任务目标/点地共用):A*沿路前往,摇杆随时打断
                 fun startRoute(gx: Float, gy: Float, label: String) {
                     val seed = (WorldGen.worldSeed(state.name + state.lifeNumber) xor
