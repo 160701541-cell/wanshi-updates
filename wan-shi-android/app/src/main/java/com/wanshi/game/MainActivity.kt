@@ -720,7 +720,7 @@ private fun WanshiApp() {
                 "pitch=${"%.2f".format(camPitch)} scale=fixed " +
                 "fly=$flying rev=$revision fps=[${FpsHudState.lastText}] " +
                 "touch=[${TouchFeedbackState.lastText}] " +
-                "last=${latestResult.take(60)}"
+                "last=${latestResult.take(60)} ${InputDiagnostics.snapshot()}"
             val bugCode = BugReport.copyToClipboard(context, screenState)
             latestResult = "bug码 $bugCode 已复制，粘贴发仓库即可定位。"
             revision++

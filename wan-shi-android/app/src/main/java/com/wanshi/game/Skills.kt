@@ -162,10 +162,10 @@ object Skills {
      * merchant wealth still move by exactly matching amounts.
      */
     fun buyUnitPrice(state: GameState, marketPrice: Int): Int =
-        max(1, marketPrice * (100 - levelOf(state, TRADE)) / 100)
+        PriceGuard.scalePercent(marketPrice, 100 - levelOf(state, TRADE))
 
     fun sellUnitPrice(state: GameState, marketPrice: Int): Int =
-        max(1, marketPrice * (60 + 2 * levelOf(state, TRADE)) / 100)
+        PriceGuard.scalePercent(marketPrice, 60 + 2 * levelOf(state, TRADE))
 
     /** One-line summary for the life page. */
     fun summary(state: GameState): String {

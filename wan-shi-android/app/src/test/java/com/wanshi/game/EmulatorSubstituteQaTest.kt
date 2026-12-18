@@ -214,19 +214,26 @@ class EmulatorSubstituteQaTest {
             // 玩家开局在柳溪镇，必须先去集市当面问；在镇里连问只会吃
             // 「不在你所在」的位置门控，防刷计数永远涨不起来（真回归根因）。
             composeRule.onNodeWithText("☰").performClick(); settle()
+            // 菜单面板横屏412dp高装不下7行、带 verticalScroll,「自由行动」
+            // 在第6行、首屏视口外:不先滚到它,performClick 的落点在
+            // 面板可视区外,点击可能不派发,showFreeInput 根本没打开
+            // (7f8a1be 只改定位、没处理这一层,故仍红)。
+            composeRule.onNodeWithText("自由行动").performScrollTo(); settle()
             composeRule.onNodeWithText("自由行动").performClick(); settle()
-            // 输入框只有 placeholder「自由行动…」：那是独立 Text 节点、无
-            // EditableText/SetText，按文本找它 performTextInput 必红（CI#131
-            // 根因，非输入框被折叠）。按 SetText 动作定位可编辑节点，
-            // placeholder 与 contentDescription 仍须可见作双重证据。
-            assertTrue("自由行动输入框 placeholder 应可见",
-                composeRule.onAllNodesWithText("自由行动…")
-                    .fetchSemanticsNodes().isNotEmpty())
+            screenshot("10a-free-input-open.png")
+            // 先断言可编辑节点存在:若仍红,红在这里=输入框没打开(菜单层),
+            // 与 placeholder 语义合并问题分得开,不再一红到底分不清。
             assertTrue("首屏应恰有一个可编辑输入框(自由行动)",
                 composeRule.onAllNodes(hasSetTextAction())
                     .fetchSemanticsNodes().size == 1)
             assertTrue("自由行动输入框应带 contentDescription",
                 composeRule.onAllNodesWithContentDescription("自由行动输入框")
+                    .fetchSemanticsNodes().isNotEmpty())
+            // placeholder 是 OutlinedTextField 的子 Text,语义被合并进
+            // 输入框节点,合并树里没有独立的「自由行动…」文本节点,
+            // 默认 onAllNodesWithText 查不到;须查未合并树。
+            assertTrue("自由行动输入框 placeholder 应可见",
+                composeRule.onAllNodesWithText("自由行动…", useUnmergedTree = true)
                     .fetchSemanticsNodes().isNotEmpty())
             composeRule.onAllNodes(hasSetTextAction())[0]
                 .performTextInput("去集市")

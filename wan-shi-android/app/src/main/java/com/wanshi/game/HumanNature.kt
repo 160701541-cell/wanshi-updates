@@ -233,7 +233,7 @@ return if (buying) {
 
 fun adjustPrice(state: GameState, merchant: PersonState, buying: Boolean, base: Int): Int {
 val pct = pricePercent(state, merchant, buying)
-return maxOf(1, base * (100 + pct) / 100)
+return PriceGuard.scalePercent(base, 100 + pct)
 }
 
 // ---- 指令：看人品 / 因果账本 / 救助接济 --------------------------

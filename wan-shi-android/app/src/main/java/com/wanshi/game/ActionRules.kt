@@ -144,7 +144,7 @@ object ActionRules {
      */
     fun safeUnitPrice(state: GameState, definition: ItemDefinition): Int {
         val stored = state.marketPrices[definition.name] ?: definition.basePrice
-        return stored.coerceIn(max(1, definition.basePrice / 2), definition.basePrice * 2)
+        return PriceGuard.clampUnitPrice(stored.toLong(), definition.basePrice)
     }
 
     private fun stockMap(state: GameState, shop: Shop): MutableMap<String, Int> =
@@ -255,7 +255,11 @@ object ActionRules {
         val key = stockKey(shop, item)
         val currentStock = (stock[key] ?: 0).coerceAtLeast(0)
         return if (buying) {
-            val total = unitPrice * quantity
+            val totalLong = PriceGuard.totalPrice(unitPrice, quantity)
+            if (!PriceGuard.totalFitsInt(totalLong)) {
+                return ActionOutcome("这批货总价超出可结算上限，无法成交。", 0, false)
+            }
+            val total = totalLong.toInt()
             state.silver -= total
             stock[key] = currentStock - quantity
             state.inventory[item] = (state.inventory[item] ?: 0).coerceAtLeast(0) + quantity
@@ -275,7 +279,11 @@ object ActionRules {
                     state, shop.location, definition, currentStock
                 )
             ))
-            val total = sellPrice * quantity
+            val totalLong = PriceGuard.totalPrice(sellPrice, quantity)
+            if (!PriceGuard.totalFitsInt(totalLong)) {
+                return ActionOutcome("这批货总价超出可结算上限，无法成交。", 0, false)
+            }
+            val total = totalLong.toInt()
             state.inventory[item] = owned - quantity
             state.silver += total
             merchant.wealth -= total

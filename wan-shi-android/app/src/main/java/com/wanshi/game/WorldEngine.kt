@@ -1356,20 +1356,24 @@ object WorldEngine {
         }
         state.marketStock.forEach { (item, stock) ->
             val definition = ItemCatalog.find(item) ?: return@forEach
+            val base = max(1, definition.basePrice).toLong()
             val target = when {
-                stock <= 1 -> definition.basePrice * 150 / 100
-                stock <= 4 -> definition.basePrice * 120 / 100
-                stock >= 18 -> definition.basePrice * 80 / 100
-                stock >= 10 -> definition.basePrice * 90 / 100
-                else -> definition.basePrice
-            }.coerceAtLeast(1)
-            val previous = state.marketPrices[item] ?: definition.basePrice
+                stock <= 1 -> base * 150 / 100
+                stock <= 4 -> base * 120 / 100
+                stock >= 18 -> base * 80 / 100
+                stock >= 10 -> base * 90 / 100
+                else -> base
+            }.coerceAtLeast(1L)
+            val previous = (state.marketPrices[item] ?: definition.basePrice).toLong()
             // P4.1 seasonal/market/festival drift, still clamped to
             // [base/2, base*2] so echoes and seasons cannot stack into
             // runaway prices (same bound ActionRules.safeUnitPrice uses).
-            val seasonalTarget = target * Seasons.priceTargetPercent(seasonInfo) / 100
-            state.marketPrices[item] = (previous + (seasonalTarget - previous) / 3)
-                .coerceIn(max(1, definition.basePrice / 2), definition.basePrice * 2)
+            val seasonalTarget = target *
+                Seasons.priceTargetPercent(seasonInfo)
+                    .coerceIn(PriceGuard.MIN_PERCENT, PriceGuard.MAX_PERCENT) / 100
+            state.marketPrices[item] = PriceGuard.clampUnitPrice(
+                previous + (seasonalTarget - previous) / 3, definition.basePrice
+            )
         }
         state.journal.add(0, "集市日常盘货：时值" + season + "季" + seasonInfo.phase +
             (seasonInfo.festival?.let { "，今日" + it } ?: "") +

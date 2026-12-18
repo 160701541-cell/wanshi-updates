@@ -121,8 +121,9 @@ object RegionalMarkets {
             coefficientPercent(regionOf(location), definition.category) +
                 stockPressurePercent(stockCount)
         )
-        return (townPrice * percent / 100)
-            .coerceIn(max(1, definition.basePrice / 2), definition.basePrice * 2)
+        val scaled = townPrice.toLong() *
+            percent.coerceIn(PriceGuard.MIN_PERCENT, PriceGuard.MAX_PERCENT) / 100
+        return PriceGuard.clampUnitPrice(scaled, definition.basePrice)
     }
 
     /** What a merchant at [location] pays per unit, bargaining included. */

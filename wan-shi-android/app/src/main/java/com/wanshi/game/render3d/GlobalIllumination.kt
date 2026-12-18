@@ -129,12 +129,15 @@ object GlobalIllumination {
         val moon0 = logLerp(a.moon, b.moon, t) * if (w >= 1) 0.6f else 1f
         val ambient = logLerp(a.ambient, b.ambient, t) * AMB_DIM[w]
         val lantern = logLerp(a.lanternCd, b.lanternCd, t) * if (w == 3) 0.7f else 1f
-        // 曝光过渡带宽10°(边界门禁): 光圈/ISO按太阳高度角sigmoid连续过渡,
-        // 不再只靠关键帧小时插值——黄昏带宽过窄曾致ΔEV0.405/5min天一下子黑。
-        val elevForExposure = sunElevationDeg(h)
-        val dayW = com.wanshi.game.blackboard.BlackboardWiring.dayWeight(elevForExposure.toDouble())
-        val aperture = lerp(12f, 16f, dayW)
-        val iso = lerp(130f, 100f, dayW) * ISO_DIM[w]
+        // 光圈/ISO 用关键帧表自带锚点 smoothstep 插值(锚点本就为此而设):
+        // sigmoid(dayWeight) 渐近线永远到不了白天锚点——8时太阳高31°时
+        // dayW=0.957,光圈15.83/ISO101.3,gain=1.035,平台期 eff=103512
+        // 冲破102000爆白线(validateAll 70条);且黎明前 gain 先跌、光未起,
+        // 4:40 eff 反跌(3条黎明非单调)。关键帧插值平台期恰为16/100、
+        // 夜里恰为12/130,逐分钟相对变化与ΔEV/5min 均小于 sigmoid 版
+        // (Python 复刻:2.38%/min、0.169 vs 3.12%/min、0.221),不更陡。
+        val aperture = lerp(a.aperture, b.aperture, t)
+        val iso = lerp(a.iso, b.iso, t) * ISO_DIM[w]
         val sky = FloatArray(3) { lerp(a.sky[it], b.sky[it], t) }
         // 环境预算拆 IBL/补光/回补主光，总量守恒（同 LightingPipeline）
         val ibl = min(ambient * IBL_SHARE, IBL_CAP)
