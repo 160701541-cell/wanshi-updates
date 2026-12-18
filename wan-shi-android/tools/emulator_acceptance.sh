@@ -181,8 +181,10 @@ wait_device
 timeout 20 adb shell dumpsys activity activities > ci-artifacts/logs/activities.txt 2>/dev/null || true
 timeout 20 adb shell dumpsys window windows > ci-artifacts/logs/windows.txt 2>/dev/null || true
 save_logcat final || true
-if grep -E "FATAL EXCEPTION|Fatal signal|ANR in com.wanshi.game|am_crash|am_anr|AndroidRuntime.*com.wanshi" ci-artifacts/logs/logcat.txt 2>/dev/null | head -20; then
-  echo "::warning::Possible crash markers in logcat (see artifact)"
+if grep -E "FATAL EXCEPTION|Fatal signal|ANR in com.wanshi.game|am_crash|am_anr|AndroidRuntime.*com.wanshi" ci-artifacts/logs/logcat.txt > ci-artifacts/logs/crash-markers.txt 2>/dev/null; then
+  echo "::error::Crash/ANR markers detected; emulator acceptance must fail"
+  cat ci-artifacts/logs/crash-markers.txt | head -40
+  exit 1
 fi
 ls -R ci-artifacts || true
 COUNT=$(find ci-artifacts/screenshots -name '*.png' -size +5k | wc -l)
