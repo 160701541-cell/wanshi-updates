@@ -45,7 +45,7 @@ import com.wanshi.game.blackboard.BlackboardWiring
 
 /** Inventory-first presentation: visual item grid, quick filters and compact details. */
 @Composable
-fun BagGalleryScreen(state: GameState) {
+fun BagGalleryScreen(state: GameState, onAction: (String) -> Unit) {
     val frameT = rememberFrameTime(true)
     var search by remember { mutableStateOf("") }
     var category by remember { mutableStateOf("全部") }
@@ -188,6 +188,72 @@ fun BagGalleryScreen(state: GameState) {
                     BlackboardWiring.itemDetailLine(name)?.let {
                         Text(it, color = Color(0xFFD8B878), style = MaterialTheme.typography.bodySmall)
                     }
+                    // 按钮矩阵真回调走 runAction->WorldEngine.perform->ItemUse;
+                    // 按钮恒显示, 不可用禁用并给原因, 禁止静默消失。
+                    val spec = ItemUse.SPECS[name]
+                    val qty = state.inventory[name] ?: 0
+                    val shop = ActionRules.shops[state.location]
+                    val shopOpen = shop != null && state.hour in shop.openHours
+                    val canSell = definition?.tradable == true && qty > 0 && shopOpen &&
+                        definition.category in shop!!.buybackCategories
+                    val sellReason = when {
+                        definition?.tradable != true -> "不可交易"
+                        shop == null -> "此处无商铺，去集市等商铺才能卖"
+                        !shopOpen -> "商铺已歇业（" + shop.hoursText + "）"
+                        definition.category !in shop.buybackCategories ->
+                            "此处不收" + definition.category + "类货物"
+                        else -> ""
+                    }
+                    val equipped = spec != null && ItemUse.equippedIn(state, spec.slot) == name
+                    val useReason = when {
+                        spec == null -> "暂不能直接使用"
+                        qty <= 0 -> "行囊里没有了"
+                        spec.slot == "eat" && state.hunger <= 0 -> "已经吃饱了"
+                        spec.slot == "medicine" && state.health >= 100 &&
+                            state.injuryLevel <= 0 -> "气血充盈、无伤无痛"
+                        else -> ""
+                    }
+                    if (spec != null) {
+                        val fx = listOfNotNull(
+                            if (spec.hungerDelta != 0) "饥饿" + spec.hungerDelta else null,
+                            if (spec.healthDelta != 0) "气血+" + spec.healthDelta else null,
+                            if (spec.attackBonus != 0) "攻击+" + spec.attackBonus else null,
+                            if (spec.defenceBonus != 0) "防御+" + spec.defenceBonus else null
+                        ).joinToString(" · ")
+                        if (fx.isNotEmpty()) Text("效果：" + fx,
+                            color = Color(0xFFD8B878), style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (equipped) Text("已装备", color = Color(0xFFD8B878),
+                        style = MaterialTheme.typography.bodySmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (spec?.slot in setOf("eat", "medicine"))
+                            TextButton(enabled = useReason.isEmpty(),
+                                onClick = { onAction("使用物品:" + name); selectedItem = null }) {
+                                Text("使用")
+                            }
+                        if (spec?.slot in setOf("weapon", "tool", "clothing") && !equipped)
+                            TextButton(enabled = qty > 0,
+                                onClick = { onAction("装备物品:" + name); selectedItem = null }) {
+                                Text("装备")
+                            }
+                        if (equipped)
+                            TextButton(onClick = {
+                                onAction("卸下物品:" + name); selectedItem = null
+                            }) { Text("卸下") }
+                        TextButton(enabled = canSell,
+                            onClick = { onAction("卖出物品:" + name); selectedItem = null }) {
+                            Text("卖1件")
+                        }
+                    }
+                    if (useReason.isNotEmpty() && spec?.slot in setOf("eat", "medicine"))
+                        Text(useReason, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall)
+                    if (spec == null) Text("暂不能直接使用，可出售或留待扩表。",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall)
+                    if (sellReason.isNotEmpty()) Text(sellReason,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall)
                 }
             },
             confirmButton = { TextButton(onClick = { selectedItem = null }) { Text("收起") } }

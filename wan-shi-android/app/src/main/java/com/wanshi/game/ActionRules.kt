@@ -189,6 +189,9 @@ object ActionRules {
             val stock = (stockMap(state, shop)[stockKey(shop, item)] ?: 0).coerceAtLeast(0)
             val total = unitPrice.toLong() * quantity
             when {
+                // 满包只拦买入新增种类; 使用/装备/卸下/卖出永不因满包禁用
+                ItemUse.bagFullForNewKind(state, item) ->
+                    "行囊已装满 " + ItemUse.MAX_KINDS + " 种物品，先卖掉或用掉一些再买。"
                 stock < quantity ->
                     merchant.name + "这里的" + item + "库存不足，现有" + stock + "份。"
                 state.silver.toLong() < total ->

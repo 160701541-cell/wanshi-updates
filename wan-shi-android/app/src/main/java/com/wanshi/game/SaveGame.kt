@@ -45,6 +45,7 @@ object SaveCodec {
         "year", "month", "day", "hour", "minute", "location", "silver",
         "health", "stamina", "hunger", "literacy", "herbalism", "cultivation",
         "mainQuestStage", "mainQuestChoice", "journal", "inventory",
+        "equippedWeapon", "equippedTool", "equippedClothing",
         "marketStock", "marketPrices", "specialtyMarketStock", "people",
         "npcDebts", "npcFavorDays", "dialogueContexts", "npcKnowledge",
         "questClues", "questNpcKnowledge", "questFailure", "investigationLog",
@@ -135,6 +136,9 @@ object SaveCodec {
         "cultivation" to state.cultivation.toString(),
         "mainQuestStage" to state.mainQuestStage.toString(),
         "mainQuestChoice" to state.mainQuestChoice,
+        "equippedWeapon" to state.equippedWeapon,
+        "equippedTool" to state.equippedTool,
+        "equippedClothing" to state.equippedClothing,
         "journal" to encodeFields(state.journal),
         "inventory" to encodeMap(state.inventory),
         "marketStock" to encodeMap(state.marketStock),
@@ -470,6 +474,18 @@ object SaveCodec {
             if (sourceVersion >= CURRENT_SCHEMA_VERSION) target.clear()
             target.putAll(decoded)
         }
+        // 装备位: 旧档无键读入为空; 校验在 SPECS 且仍持有, 否则清掉
+        // 防坏档幽灵加成 (inventory 已在上方恢复完毕)。
+        fun restoreEquipped(key: String, slot: String): String {
+            val name = present[key] ?: ""
+            val spec = ItemUse.SPECS[name]
+            return if (spec != null && spec.slot == slot &&
+                (state.inventory[name] ?: 0) > 0) name else ""
+        }
+        state.equippedWeapon = restoreEquipped("equippedWeapon", "weapon")
+        state.equippedTool = restoreEquipped("equippedTool", "tool")
+        state.equippedClothing = restoreEquipped("equippedClothing", "clothing")
+
         restoreMarket("marketStock", state.marketStock)
         restoreMarket("marketPrices", state.marketPrices)
         restoreMarket("specialtyMarketStock", state.specialtyMarketStock)

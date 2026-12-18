@@ -25,6 +25,10 @@ data class GameState(
     var mainQuestStage: Int = 1,
     var mainQuestChoice: String = "",
     var inventory: MutableMap<String, Int> = mutableMapOf("粗粮饼" to 2),
+    // 装备位 (ItemUse 十件切片): 空=未装备, Combat 派生加成只认装备位+持有。
+    var equippedWeapon: String = "",
+    var equippedTool: String = "",
+    var equippedClothing: String = "",
     var marketStock: MutableMap<String, Int> = ItemCatalog.initialMarketStock(),
     var marketPrices: MutableMap<String, Int> = ItemCatalog.all.associate { it.name to it.basePrice }.toMutableMap(),
     var specialtyMarketStock: MutableMap<String, Int> = ItemCatalog.initialSpecialtyStock(),
@@ -357,6 +361,8 @@ data class GameState(
         investigationLog.clear(); investigationLog.putAll(other.investigationLog)
         alertLevel = other.alertLevel; alertLocation = other.alertLocation
         injuryLevel = other.injuryLevel; combatWins = other.combatWins
+        equippedWeapon = other.equippedWeapon; equippedTool = other.equippedTool
+        equippedClothing = other.equippedClothing
         combatLosses = other.combatLosses; lastCombatResult = other.lastCombatResult
         combatDays.clear(); combatDays.putAll(other.combatDays)
         echoesApplied.clear(); echoesApplied.addAll(other.echoesApplied)
@@ -592,6 +598,9 @@ object WorldEngine {
         }
         if (Medical.isMedicalCommand(input)) {
             return settleAction(state, Medical.command(state, input))
+        }
+        if (ItemUse.isItemCommand(input)) {
+            return settleAction(state, ItemUse.command(state, input))
         }
         if (HumanNature.isHumanNatureCommand(input)) {
             return settleAction(state, HumanNature.command(state, input))

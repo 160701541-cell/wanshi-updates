@@ -1572,6 +1572,22 @@ private fun WanshiApp() {
                                     .padding(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
+                                // 自由行动是核心入口, 放面板首行: 横屏412dp
+                                // 面板上限308dp, 埋第6行会被裁掉点不到。
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text("自由行动", color = Color(0xFFFFD76A),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        modifier = Modifier.width(86.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
+                                            .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
+                                            .clickable { showFreeInput = true; showMoreMenu = false }
+                                            .padding(horizontal = 12.dp, vertical = 8.dp))
+                                    Text("人生详情", color = Color(0xFFF0E6D2),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        modifier = Modifier.width(86.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
+                                            .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
+                                            .clickable { showLifeDetail = true; showMoreMenu = false }
+                                            .padding(horizontal = 12.dp, vertical = 8.dp))
+                                }
                                 val items = listOf(
                                     "地图" to AppTab.WORLD, "关系" to AppTab.PEOPLE,
                                     "行囊" to AppTab.BAG, "纪事" to AppTab.JOURNAL,
@@ -1611,20 +1627,6 @@ private fun WanshiApp() {
                                         modifier = Modifier.width(86.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
                                             .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
                                             .clickable { showMoreMenu = false; copyBugReport() }
-                                            .padding(horizontal = 12.dp, vertical = 8.dp))
-                                }
-                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text("自由行动", color = Color(0xFFFFD76A),
-                                        style = MaterialTheme.typography.labelLarge,
-                                        modifier = Modifier.width(86.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
-                                            .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
-                                            .clickable { showFreeInput = true; showMoreMenu = false }
-                                            .padding(horizontal = 12.dp, vertical = 8.dp))
-                                    Text("人生详情", color = Color(0xFFF0E6D2),
-                                        style = MaterialTheme.typography.labelLarge,
-                                        modifier = Modifier.width(86.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
-                                            .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
-                                            .clickable { showLifeDetail = true; showMoreMenu = false }
                                             .padding(horizontal = 12.dp, vertical = 8.dp))
                                 }
                                 Text(if (gameSettings.showFpsHud) "隐藏帧率显示" else "显示帧率显示",
@@ -1772,7 +1774,7 @@ private fun WanshiApp() {
                 }, onFreeTalk = { person, text ->
                     runNpcApi(person, text)
                 }, apiEnabled = apiConfig.enabled)
-                AppTab.BAG -> BagGalleryScreen(state = state)
+                AppTab.BAG -> BagGalleryScreen(state = state, onAction = { runAction(it) })
                 AppTab.JOURNAL -> JournalTimelineScreen(state = state)
                 AppTab.CHARACTER -> CharacterSheetScreen(state = state, onAction = { runAction(it) })
                 AppTab.QUEST -> QuestLogScreen(state = state, onAction = { runAction(it) })

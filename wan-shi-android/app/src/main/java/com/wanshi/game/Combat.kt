@@ -72,12 +72,16 @@ object Combat {
 
     fun isRanged(weapon: String): Boolean = weapon == "猎弓" || weapon == "弓箭"
 
-    fun playerAttack(state: GameState): Int =
-        6 + bestWeapon(state).second + state.cultivation / 20 +
-            Martial.attackBonus(state)
+    fun playerAttack(state: GameState): Int = 6 +
+        // 主动装备后以装备位为准 (换弱武器攻击真下降); 未装备保留旧
+        // 「持有最强」兼容旧档。
+        (if (state.equippedWeapon.isNotEmpty() || state.equippedTool.isNotEmpty())
+            ItemUse.equippedAttackBonus(state) else bestWeapon(state).second) +
+        state.cultivation / 20 + Martial.attackBonus(state)
 
     fun playerDefence(state: GameState): Int =
-        armourValue(state) + Martial.defenceBonus(state)
+        armourValue(state) + ItemUse.equippedDefenceBonus(state) +
+            Martial.defenceBonus(state)
 
     fun playerSpeed(state: GameState): Int =
         10 + state.cultivation / 30 - state.injuryLevel * 2 +

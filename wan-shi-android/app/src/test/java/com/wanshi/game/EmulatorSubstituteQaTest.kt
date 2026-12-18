@@ -236,12 +236,18 @@ class EmulatorSubstituteQaTest {
                 }
             }
             composeRule.onNodeWithText("自由行动").performClick(); settle()
+            // 首点被场景 tap 误关时重开一次 (同 openControlPanel 已验证写法);
+            // 自由行动已移菜单首行, 不再靠滚动找第 6 行被裁的入口。
+            if (composeRule.onAllNodes(hasSetTextAction())
+                    .fetchSemanticsNodes().isEmpty()) {
+                composeRule.onNodeWithText("☰").performClick(); settle()
+                composeRule.onNodeWithText("自由行动").performClick(); settle()
+            }
             screenshot("10a-free-input-open.png")
-            // 先断言可编辑节点存在:若仍红,红在这里=输入框没打开(菜单层),
-            // 与 placeholder 语义合并问题分得开,不再一红到底分不清。
-            assertTrue("首屏应恰有一个可编辑输入框(自由行动)",
-                composeRule.onAllNodes(hasSetTextAction())
-                    .fetchSemanticsNodes().size == 1)
+            val editableCount = composeRule.onAllNodes(hasSetTextAction())
+                .fetchSemanticsNodes().size
+            assertTrue("首屏应恰有一个可编辑输入框(自由行动), 实际=" + editableCount,
+                editableCount == 1)
             assertTrue("自由行动输入框应带 contentDescription",
                 composeRule.onAllNodesWithContentDescription("自由行动输入框")
                     .fetchSemanticsNodes().isNotEmpty())

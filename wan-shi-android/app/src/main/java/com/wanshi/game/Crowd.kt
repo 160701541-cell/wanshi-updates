@@ -162,7 +162,13 @@ object Crowd {
         /** 作息状态（睡觉/晨起/劳作/午饭/收摊/夜巡/打坐…），气泡与动作同源。 */
         val routine: String = "",
         /** 与玩家亲密度（命名NPC），气泡称呼据此分陌生/熟络。 */
-        val affinity: Int = 0
+        val affinity: Int = 0,
+        /** 命名 NPC 真职业（PersonState.occupation），气泡语料选取用；人群为空走 Role 兜底。 */
+        val occupation: String = "",
+        /** 命名 NPC 性格（DialogueLibrary.personalityOf），气泡语气权重用。 */
+        val personality: String = "",
+        /** 命名 NPC 贫富档（DialogueCorpusPack.wealthTier），气泡贫富门禁用。 */
+        val wealthTier: String = "温饱"
     )
 
     data class Pos(val x: Float, val y: Float, val facing: Float, val moving: Boolean)
@@ -386,7 +392,10 @@ object Crowd {
                     .coerceIn(0.05f, 0.95f),
                 speed = 0.020f + (i % 3) * 0.006f,
                 phase = (seed % 628) / 100f, bodyWidth = 0.92f + (seed % 5) * 0.07f,
-                eventTag = "命名", routine = routine.label, affinity = person.affinity
+                eventTag = "命名", routine = routine.label, affinity = person.affinity,
+                occupation = person.occupation,
+                personality = DialogueLibrary.personalityOf(person),
+                wealthTier = DialogueCorpusPack.wealthTier(person.wealth)
             )
         }
 

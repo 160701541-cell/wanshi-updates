@@ -1259,15 +1259,78 @@ object DialogueCorpusPack {
         else -> true
     }
 
-    /** 气泡真台词: 按职业/topic 从语料取一句, 货名价钱真填充 (吆喝显货品价格)。 */
-    fun bubbleLine(occupation: String, topic: String, seed: Int,
-                   goods: String = "", price: String = ""): String? {
-        val aliases = occupationAliases(occupation)
-        val pool = entries.filter { it.occupation in aliases &&
-            (topic.isBlank() || it.topic == topic) }
+    // 气泡权重/截断为命名常量默认值, 须拍板 (wiring-prep-0135 README):
+    // situation 命中权重 / 语气合性格权重 / 气泡首句截断字数。
+    private const val W_SITUATION = 3
+    private const val W_TONE = 1
+    private const val BUBBLE_MAX_CHARS = 36
+
+    private fun toneFitOf(personality: String): Set<String> = when (personality) {
+        "爽直" -> setOf("直白", "爽直", "爽快", "直接")
+        "谨慎" -> setOf("谨慎", "克制", "留余地", "严谨")
+        "温和" -> setOf("温和", "客气", "圆融", "周到")
+        "热心" -> setOf("热络", "爽快", "温和")
+        "寡言" -> setOf("克制", "含蓄", "疏离")
+        else -> emptySet()
+    }
+
+    // 池缓存: 每帧 label 对近 8 人调用, 禁止每帧全表扫 940 条。
+    // key=(occupation,relationship,topic,wealthTier), 语料静态进程内不失效。
+    private val bubblePoolCache =
+        java.util.concurrent.ConcurrentHashMap<String, List<CuratedDialogueEntry>>()
+
+    private fun bubblePool(occupation: String, relationship: String, topic: String,
+                           wealthTier: String): List<CuratedDialogueEntry> {
+        val key = "$occupation|$relationship|$topic|$wealthTier"
+        return bubblePoolCache.getOrPut(key) {
+            val aliases = occupationAliases(occupation)
+            entries.filter { e ->
+                e.occupation in aliases && relationship in e.relationshipTiers &&
+                    (topic.isBlank() || e.topic == topic) && wealthAllows(e.text, wealthTier)
+            }
+        }
+    }
+
+    private fun excerptBubble(t: String): String {
+        val first = t.split("。", "！", "？", "；").firstOrNull { it.isNotBlank() } ?: t
+        return if (first.length <= BUBBLE_MAX_CHARS) first
+        else first.take(BUBBLE_MAX_CHARS - 1) + "…"
+    }
+
+    /**
+     * 气泡语料选取: 职业别名+关系硬过滤, situation/语气只作权重,
+     * 占位符无真值整条剔除 (不兜底「这件货/这个价」), 同 NPC 冷却由
+     * 调用方传 recentIds。必须加权抽样, 禁止加权取最高分——权重差压过
+     * 抖动时永远同一句 (verify.py 复刻实证), 比旧版池深 3 更僵。
+     * situation 不作硬过滤: 农户/陌生/白日硬过滤池只剩 1 条。
+     */
+    fun bubbleSelect(
+        occupation: String, relationship: String, situation: String,
+        topic: String, personality: String, wealthTier: String,
+        seed: Int, bucket: Int, recentIds: List<String>,
+        goods: String = "", price: String = "", place: String = ""
+    ): Pair<String, String>? {
+        val pool = bubblePool(occupation, relationship, topic, wealthTier)
+            .filter { e ->
+                ("{货名}" !in e.text || goods.isNotBlank()) &&
+                    ("{价钱}" !in e.text || price.isNotBlank())
+            }
         if (pool.isEmpty()) return null
-        val e = pool[Math.floorMod(seed, pool.size)]
-        return DialogueTemplates.fill(e.text, goods = goods, price = price)
+        val fresh = pool.filter { it.id !in recentIds }
+        val cand = fresh.ifEmpty { pool }
+        val toneFit = toneFitOf(personality)
+        val weights = cand.map { e ->
+            1 + (if (situation in e.situationTags) W_SITUATION else 0) +
+                (if (e.tone in toneFit) W_TONE else 0)
+        }
+        val total = weights.sum()
+        var pick = Math.floorMod(seed * 2654435761L + bucket * 40503L, total.toLong()).toInt()
+        var best = cand.last()
+        for (i in cand.indices) { pick -= weights[i]; if (pick < 0) { best = cand[i]; break } }
+        val filled = DialogueTemplates.fill(best.text, place = place, price = price,
+            address = if (relationship in setOf("熟络", "亲近", "至亲至信")) "老主顾" else "客官",
+            goods = goods)
+        return best.id to excerptBubble(filled)
     }
 
     fun select(
@@ -1293,14 +1356,7 @@ object DialogueCorpusPack {
         if (eligible.isEmpty()) return null
         // Personality is a preference, not a gate: prefer lines whose
         // tone fits the persona when such lines exist in the pool.
-        val toneFit = when (personality) {
-            "爽直" -> setOf("直白", "爽直", "爽快", "直接")
-            "谨慎" -> setOf("谨慎", "克制", "留余地", "严谨")
-            "温和" -> setOf("温和", "客气", "圆融", "周到")
-            "热心" -> setOf("热络", "爽快", "温和")
-            "寡言" -> setOf("克制", "含蓄", "疏离")
-            else -> emptySet()
-        }
+        val toneFit = toneFitOf(personality)
         val preferred = eligible.filter { it.tone in toneFit }
         val pool = preferred.ifEmpty { eligible }
         return render(pool[Math.floorMod(seed, pool.size)].text, region)
