@@ -374,6 +374,12 @@ fun startNextLife(previous: GameState, fresh: GameState, path: Path): String {
 require(path!= Path.FRESH) { "新开局不走转世结算"}
 if (path == Path.HEIR) {
 val text = Succession.settleDeath(previous, fresh)
+fresh.dead = false
+fresh.deathSummary = ""
+if (fresh.health < 50) fresh.health = 50
+if (fresh.stamina < 40) fresh.stamina = 40
+fresh.playerIllness = 0
+fresh.injuryLevel = 0
 fresh.rebirthPath = Path.HEIR.id
 fresh.pastLifeMemories.clear()
 fresh.memoryAwakening = 0
@@ -411,6 +417,12 @@ Path.BODY_CROSS -> startBodyCross(previous, fresh, seed)
 else -> error("unreachable")
 }
 applyMemoryAttitudes(fresh)
+fresh.dead = false
+fresh.deathSummary = ""
+if (fresh.health < 50) fresh.health = 50
+if (fresh.stamina < 40) fresh.stamina = 40
+fresh.playerIllness = 0
+fresh.injuryLevel = 0
 fresh.journal.add(0, text)
 return text
 }
@@ -476,7 +488,9 @@ previous: GameState, fresh: GameState, seed: Int
 fresh.rebirthPath = Path.SOUL_POSSESSION.id
 // 宿主：前世常驻地附近刚断气/重病的躯壳，确定性选取。
 val candidates = previous.people.filter { it.location == previous.location}
-.ifEmpty { previous.people}
+.ifEmpty { previous.people }
+// 无宿主（people 为空的异常档）不得除零崩溃卡死：降级投胎入世。
+if (candidates.isEmpty()) return startSoulRebirth(previous, fresh, seed)
 val host = candidates[seed % candidates.size]
 fresh.name = host.name
 fresh.age = 18 + seed % 28

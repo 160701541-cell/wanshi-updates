@@ -43,7 +43,13 @@ object Vitality {
         if (state.playerIllness >= 1) damage += 4 * state.playerIllness
         if (state.injuryLevel >= 2) damage += 5
         if (healthBefore <= LOW_HEALTH) damage += 4
-        state.health = max(0, state.health - damage)
+        // 防误死（真机 16 岁气血耗尽）：单纯体力耗尽晕倒不是致命伤。
+        // 只有已气血垂危（<=LOW_HEALTH）或重病/重伤时，晕倒才可能夺命；
+        // 否则至少留 5 点气血并靠警示逼玩家休息就医，不无声磨死少年角色。
+        val faintCanKill = healthBefore <= LOW_HEALTH ||
+            state.playerIllness >= 2 || state.injuryLevel >= 3
+        state.health = if (faintCanKill) max(0, state.health - damage)
+            else max(5, state.health - damage)
         if (state.health > 0) {
             // 醒来只恢复约四成体力，仍虚弱，必须真正休息进食。
             state.stamina = max(state.stamina, LifeCycle.staminaCap(state) * 2 / 5)

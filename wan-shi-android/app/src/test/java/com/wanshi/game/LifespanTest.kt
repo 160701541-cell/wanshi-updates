@@ -113,4 +113,34 @@ class LifespanTest {
         assertTrue(Lifespan.settleDay(young, crossedYear = true).isEmpty())
         assertTrue(Lifespan.settleDay(critical, crossedYear = false).isEmpty())
     }
+
+    @Test fun deadWithBlankSummaryRefillsAndReincarnationStartsAlive() {
+        val previous = GameState(age = 16, health = 0, dead = true, deathSummary = "")
+        assertNull(Lifespan.checkDeath(previous))
+        assertTrue(previous.deathSummary.contains("享年16岁"))
+        // 新一世即使模板带 dead/气血0/重病重伤，也必须保活出生，不死循环。
+        val fresh = GameState(health = 0, stamina = 0, dead = true)
+        fresh.playerIllness = 3; fresh.injuryLevel = 3; fresh.hunger = 100
+        Lifespan.applyReincarnation(
+            previous, fresh, Reincarnation.Path.SOUL_REBIRTH
+        )
+        assertFalse(fresh.dead)
+        assertTrue(fresh.health >= 50)
+        assertTrue(fresh.stamina >= 40)
+        assertEquals(0, fresh.playerIllness)
+        assertEquals(0, fresh.injuryLevel)
+        assertNull(Lifespan.deathCause(fresh))
+    }
+
+    @Test fun possessionWithNoPeopleFallsBackInsteadOfCrashing() {
+        val previous = GameState(age = 16, health = 0)
+        Lifespan.checkDeath(previous)
+        previous.people.clear()
+        val fresh = GameState()
+        Lifespan.applyReincarnation(
+            previous, fresh, Reincarnation.Path.SOUL_POSSESSION
+        )
+        assertFalse(fresh.dead)
+        assertTrue(fresh.health >= 50)
+    }
 }

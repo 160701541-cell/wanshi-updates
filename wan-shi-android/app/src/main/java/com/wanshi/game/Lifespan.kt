@@ -129,6 +129,13 @@ object Lifespan {
      * 并置 dead，等待玩家选择轮回出身。返回结算文案或 null。
      */
     fun checkDeath(state: GameState): String? {
+        if (state.dead) {
+            // 旧档/异常路径已 dead 但结算文案为空：补齐，弹窗永不空白卡死。
+            if (state.deathSummary.isBlank()) {
+                state.deathSummary = lifeSummary(state, "气血耗尽")
+            }
+            return null
+        }
         val cause = deathCause(state) ?: return null
         Medical.recordDeath(state, cause)
         state.dead = true
@@ -187,6 +194,15 @@ object Lifespan {
                 Relationships.changePerson(fresh, person, closenessDelta = 3)
             }
         }
+        // 轮回出口保活：新一世绝不带着 dead/气血0/重病重伤出生，
+        // 否则弹窗关了立刻再死，形成真机卡死循环。
+        fresh.dead = false
+        fresh.deathSummary = ""
+        if (fresh.health < 50) fresh.health = 50
+        if (fresh.stamina < 40) fresh.stamina = 40
+        fresh.playerIllness = 0
+        fresh.injuryLevel = 0
+        if (fresh.hunger > 60) fresh.hunger = 60
     }
 
     /** 每日预警：进入暮年/寿元临界时克制写入纪事（每年至多一次）。 */

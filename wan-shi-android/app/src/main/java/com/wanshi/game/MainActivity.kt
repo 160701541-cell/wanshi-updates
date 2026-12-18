@@ -1769,10 +1769,7 @@ private fun WanshiApp() {
     // P4.27 开局池子：身份池卡片（稀有度/难度/接触面/继承点价）
     // + 天赋池抽取 + 物资包兑换 + 广告占位（不卖数值）。
     val poolContent: @Composable (Boolean) -> Unit = { reincarnating ->
-        Column(
-            Modifier.verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
                 "身份决定难度与接触面，不另选难度。农民接触农事，宗门弟子接触修行，" +
                     "官宦接触朝堂，商人接触行情——界面随身份不同，跨界要过门槛，后期汇通。",
@@ -1898,63 +1895,117 @@ private fun WanshiApp() {
         AlertDialog(
             onDismissRequest = { showNewLifeDialog = false },
             title = { Text("开局身份池 · 新人生") },
-            text = { poolContent(false) },
+            text = {
+                Column(
+                    Modifier.heightIn(max = 480.dp)
+                        .verticalScroll(rememberScrollState())
+                ) { poolContent(false) }
+            },
             confirmButton = { TextButton(onClick = { showNewLifeDialog = false }) { Text("暂不重开") } }
         )
     }
     if (state.dead) {
-        AlertDialog(
+        // 真机卡死修复：旧版 AlertDialog 正文 Column 不可滚 + 内嵌身份池
+        // 自带滚动 + confirmButton 为空，横屏高度不足时路径/身份按钮被
+        // 截断且无任何可见出口。改为安全区内近全屏 Dialog：标题固定、
+        // 中部单层滚动、底部主按钮常驻可见可点（≥56dp），不滚也能转世。
+        val heirs = Succession.livingChildren(state)
+        Dialog(
             onDismissRequest = {},
-            title = { Text("此世已终 · 轮回转世") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(state.deathSummary.ifBlank { Lifespan.lifeSummary(state, "寿终") })
-                    val heirs = Succession.livingChildren(state)
-                    if (heirs.isNotEmpty()) {
-                        // 主体连贯性：有后代直接承继，不走身份池抽取。
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                dismissOnBackPress = false,
+                dismissOnClickOutside = false
+            )
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(12.dp),
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surface
+            ) {
+                Column(
+                    Modifier.fillMaxSize().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        "此世已终 · 轮回转世",
+                        style = MaterialTheme.typography.titleLarge
+                    )
+                    Column(
+                        Modifier.weight(1f).fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         Text(
-                            "后代" + heirs.joinToString("、") { it.name } +
-                                "尚在人世，将承继家业与因果（遗产上限+遗产税，" +
-                                "仇家线索保留）。模式保持" +
-                                WorldClock.modeLabel(state) + "。",
-                            style = MaterialTheme.typography.bodySmall
+                            state.deathSummary.ifBlank {
+                                Lifespan.lifeSummary(state, "气血耗尽")
+                            }
                         )
-                        OutlinedButton(
-                            onClick = {
+                        if (heirs.isNotEmpty()) {
+                            Text(
+                                "后代" + heirs.joinToString("、") { it.name } +
+                                    "尚在人世，将承继家业与因果（遗产上限+遗产税，" +
+                                    "仇家线索保留）。模式保持" +
+                                    WorldClock.modeLabel(state) + "。点下方按钮继续。",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        } else {
+                            Text(
+                                "选择入世路径：转世重生保留前世记忆（识人/功法/地点/恩怨）；" +
+                                    "新开局角色无记忆、世界亦新。模式保持" +
+                                    WorldClock.modeLabel(state) +
+                                    "。可直接点下方按钮随机出身转世，" +
+                                    "或下滑选身份/天赋/物资包。",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            listOf(
+                                Reincarnation.Path.SOUL_REBIRTH,
+                                Reincarnation.Path.SOUL_POSSESSION,
+                                Reincarnation.Path.BODY_CROSS,
+                                Reincarnation.Path.FRESH
+                            ).forEach { path ->
+                                OutlinedButton(
+                                    onClick = { rebirthPathChoice = path.id },
+                                    modifier = Modifier.fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                ) {
+                                    Text(
+                                        (if (rebirthPathChoice == path.id) "✓ " else "") +
+                                            path.label + "：" + path.description
+                                    )
+                                }
+                            }
+                            poolContent(true)
+                        }
+                    }
+                    Button(
+                        onClick = {
+                            if (heirs.isNotEmpty()) {
                                 startNewLife(state.background, state.gameMode)
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text("由后代承继，继续这一世的因果") }
-                    } else {
-                        Text(
-                            "选择入世路径：转世重生保留前世记忆（识人/功法/地点/恩怨）；" +
-                                "新开局角色无记忆、世界亦新。模式保持" +
-                                WorldClock.modeLabel(state) + "。",
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                        listOf(
-                            Reincarnation.Path.SOUL_REBIRTH,
-                            Reincarnation.Path.SOUL_POSSESSION,
-                            Reincarnation.Path.BODY_CROSS,
-                            Reincarnation.Path.FRESH
-                        ).forEach { path ->
-                            OutlinedButton(
-                                onClick = { rebirthPathChoice = path.id },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    (if (rebirthPathChoice == path.id) "✓ " else "") +
-                                        path.label + "：" + path.description
+                            } else {
+                                val drawn = StartPools.drawIdentity(
+                                    System.currentTimeMillis()
+                                )
+                                startNewLife(
+                                    drawn, state.gameMode,
+                                    drawnTalents, selectedPacks,
+                                    Reincarnation.Path.values()
+                                        .firstOrNull { it.id == rebirthPathChoice }
                                 )
                             }
-                        }
-                        poolContent(true)
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                    ) {
+                        Text(
+                            if (heirs.isNotEmpty()) "由后代承继，继续这一世的因果"
+                            else "立即转世（随机出身）"
+                        )
                     }
                 }
-            },
-            confirmButton = {}
-        )
+            }
+        }
     }
 
 }
-

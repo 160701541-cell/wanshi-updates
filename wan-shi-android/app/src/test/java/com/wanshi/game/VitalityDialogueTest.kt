@@ -144,4 +144,14 @@ class VitalityDialogueTest {
         val ok = countyState()
         assertEquals(null, WorldEngine.entrySettlement(ok))
     }
+
+    @Test
+    fun faintAloneCannotKillHealthySixteenYearOld() {
+        // 真机回归：16 岁气血未垂危时，单纯体力耗尽晕倒不得直接气血耗尽死亡。
+        val state = GameState(age = 16, health = 30, stamina = 0, hunger = 95)
+        val out = WorldEngine.perform(state, "读书", seed = 7)
+        assertTrue(out.message.contains("晕倒"))
+        assertFalse(state.dead)
+        assertTrue(state.health >= 5)
+    }
 }
