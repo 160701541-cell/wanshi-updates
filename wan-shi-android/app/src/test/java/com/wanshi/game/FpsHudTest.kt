@@ -75,21 +75,21 @@ class FpsHudTest {
     }
 
     @Test
-    fun fpsHudDefaultsOffAndPersistsOn() {
-        assertFalse("帧率HUD默认关不挡画面（用户 2026-12-18 拍板）", GameSettings().showFpsHud)
-        assertFalse(GameSettings.decode(emptyMap()).showFpsHud)
-        val on = GameSettings(showFpsHud = true)
-        assertTrue(GameSettings.decode(on.encode()).showFpsHud)
-        assertEquals(on, GameSettings.decode(on.encode()))
+    fun fpsHudDefaultsOnAndPersistsOff() {
+        assertTrue("帧率HUD默认开常显（用户铁律）", GameSettings().showFpsHud)
+        assertTrue(GameSettings.decode(emptyMap()).showFpsHud)
+        val off = GameSettings(showFpsHud = false)
+        assertFalse(GameSettings.decode(off.encode()).showFpsHud)
+        assertEquals(off, GameSettings.decode(off.encode()))
     }
 
     @Test
     fun touchZonesDefaultHiddenNumbersKept() {
-        // 帧率/触摸数字默认关不挡画面（用户 2026-12-18 拍板）；测试分区框默认关；设置里可调
+        // 触摸数字默认开常显（用户铁律）；测试分区框默认关；设置里可调
         assertFalse("测试分区框默认关", GameSettings().showTouchZones)
         assertFalse(GameSettings.decode(emptyMap()).showTouchZones)
-        assertFalse("触摸数字默认关不挡画面", GameSettings().showTouchFeedback)
-        assertFalse(GameSettings.decode(emptyMap()).showTouchFeedback)
+        assertTrue("触摸数字默认开常显（用户铁律）", GameSettings().showTouchFeedback)
+        assertTrue(GameSettings.decode(emptyMap()).showTouchFeedback)
         val on = GameSettings(showTouchZones = true, showTouchFeedback = true)
         assertEquals(on, GameSettings.decode(on.encode()))
     }
