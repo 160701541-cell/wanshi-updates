@@ -23,6 +23,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.graphics.nativeCanvas
 import com.wanshi.game.Crowd
+import com.wanshi.game.MainScenePlan
+import com.wanshi.game.SettlementPlanV1
 import com.wanshi.game.NpcAnimState
 import com.wanshi.game.ui.HudTokens
 import com.wanshi.game.GameState
@@ -100,12 +102,29 @@ fun Village3DScene(
     val profile = remember { QualityDetector.detect(context) }
     val profileState = rememberUpdatedState(profile)
 
-    // 村落静态 GLB: 地点/季节变化时后台生成 (约1.4MB, 15k三角)
+    // 村落静态 GLB: 地点/季节变化时后台生成。主场景切图纸生成:
+    // MainScenePlan 按种子出 SettlementPlanV1 图纸, VillageMesh 按图纸
+    // 落位 (四季植被同口径); 图纸生成/校验失败才 fallback 旧手摆
+    // 并打日志, 不静默降级。
     LaunchedEffect(villageSeed, vegSeason, winter) {
-        val parts = withContext(Dispatchers.Default) {
-            VillageMesh.buildVillageParts(villageSeed, vegSeason, winter)
+        val result = withContext(Dispatchers.Default) {
+            MainSceneVillageBuilder.build(villageSeed, vegSeason, winter)
         }
-        controller[0]?.pendingVillage = "$villageSeed/$vegSeason/$winter" to parts
+        if (result.source == MainSceneVillageBuilder.SOURCE_PLAN) {
+            android.util.Log.i("Wanshi3D",
+                "main scene from SettlementPlanV1 seed=$villageSeed " +
+                    "season=$vegSeason winter=$winter " +
+                    "houses=${result.parts.layout.houses} " +
+                    "buildings=${result.parts.buildings.size} " +
+                    "triangles=${result.parts.layout.triangles}")
+        } else {
+            android.util.Log.w("Wanshi3D",
+                "main scene plan failed, fallback to legacy hand-placed village " +
+                    "seed=$villageSeed season=$vegSeason winter=$winter " +
+                    "error=${result.planError}")
+        }
+        controller[0]?.pendingVillage =
+            "${result.source}/$villageSeed/$vegSeason/$winter" to result.parts
     }
     // 外观表
     LaunchedEffect(agents, playerAgent, highlightSeed) {
@@ -429,6 +448,38 @@ fun Village3DScene(
     }
     DisposableEffect(Unit) {
         onDispose { controller[0]?.stop(); controller[0] = null }
+    }
+}
+
+/**
+ * 主场景村落构建（纯逻辑可单测）：图纸优先，旧手摆仅 fallback。
+ * 图纸路径 = MainScenePlan.planFor(seed) 全量校验后
+ * VillageMesh.buildVillageParts(plan, season, snowCover) 按图纸落位；
+ * 任一环节抛错（生成器/校验/落位）回退旧种子手摆入口，
+ * 并把失败原因带回调用方打日志，禁止静默把手摆冒充图纸。
+ */
+internal object MainSceneVillageBuilder {
+    const val SOURCE_PLAN = "plan"
+    const val SOURCE_FALLBACK = "fallback"
+
+    data class Result(
+        val parts: VillageMesh.VillageParts,
+        val source: String,
+        val planError: String?
+    )
+
+    fun build(
+        seed: Int, season: VegetationGen.Season, snowCover: Boolean,
+        planProvider: (Int) -> SettlementPlanV1 = { MainScenePlan.planFor(it) }
+    ): Result = try {
+        val plan = planProvider(seed)
+        Result(VillageMesh.buildVillageParts(plan, season, snowCover),
+            SOURCE_PLAN, null)
+    } catch (e: Exception) {
+        Result(
+            VillageMesh.buildVillageParts(seed, season, snowCover),
+            SOURCE_FALLBACK, e.message ?: e.javaClass.simpleName
+        )
     }
 }
 

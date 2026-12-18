@@ -1,5 +1,6 @@
 package com.wanshi.game
 
+import com.wanshi.game.render3d.VegetationGen
 import com.wanshi.game.render3d.VillageMesh
 import com.wanshi.game.ui.MainSceneVillageBuilder
 import org.junit.Assert.assertEquals
@@ -57,7 +58,7 @@ class MainScenePlanTest {
 
     @Test
     fun mainSceneBuilderUsesPlanNotHandPlaced() {
-        val result = MainSceneVillageBuilder.build(12345, winter = false)
+        val result = MainSceneVillageBuilder.build(12345, VegetationGen.Season.SUMMER, false)
         assertEquals(MainSceneVillageBuilder.SOURCE_PLAN, result.source)
         assertEquals(null, result.planError)
         val layout = result.parts.layout
@@ -74,14 +75,14 @@ class MainScenePlanTest {
             layout.triangles in 20000..120000)
         assertEquals("glTF", String(result.parts.base.copyOfRange(0, 4)))
 
-        val winter = MainSceneVillageBuilder.build(12345, winter = true)
+        val winter = MainSceneVillageBuilder.build(12345, VegetationGen.Season.WINTER, true)
         assertEquals(MainSceneVillageBuilder.SOURCE_PLAN, winter.source)
         assertEquals(8, winter.parts.layout.shopfronts)
         assertTrue("winter triangles=${winter.parts.layout.triangles}",
             winter.parts.layout.triangles <= 120000)
 
         // 不同村种子几何必不同（真按图纸生成，不是固定手摆换皮）
-        val other = MainSceneVillageBuilder.build(54321, winter = false)
+        val other = MainSceneVillageBuilder.build(54321, VegetationGen.Season.SUMMER, false)
         assertEquals(MainSceneVillageBuilder.SOURCE_PLAN, other.source)
         assertTrue(!result.parts.base.contentEquals(other.parts.base))
     }
@@ -99,7 +100,7 @@ class MainScenePlanTest {
 
     @Test
     fun fallbackOnlyWhenPlanFailsAndCarriesReason() {
-        val result = MainSceneVillageBuilder.build(12345, winter = false) {
+        val result = MainSceneVillageBuilder.build(12345, VegetationGen.Season.SUMMER, false) {
             throw IllegalArgumentException("boom-test-plan")
         }
         assertEquals(MainSceneVillageBuilder.SOURCE_FALLBACK, result.source)
