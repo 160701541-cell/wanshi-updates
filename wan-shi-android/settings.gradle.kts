@@ -8,6 +8,10 @@ dependencyResolutionManagement {
     repositories {
         maven { url = uri("local-maven") }
         google()
+        // Maven Central 官方 Google 镜像优先: repo.maven.apache.org 对 CI
+        // 出口 IP 429 限流 (2026-12-18 run 50217690991 android-all 下载失败),
+        // 镜像无此限流; 镜像缺失时回落 mavenCentral()。
+        maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }
         mavenCentral()
     }
 }

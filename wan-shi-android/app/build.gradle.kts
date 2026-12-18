@@ -1,4 +1,8 @@
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.Base64
+import java.util.zip.ZipFile
 
 // 必须定义在 android{} 之前: signingConfigs 在脚本求值期就执行解码,
 // 常量若定义在文件末尾此时尚未初始化为 null, Base64.decode 报 src null。
@@ -18,13 +22,71 @@ plugins {
 // (15 / 13954326 / i7), 升 Robolectric 时同步改这里, 否则离线模式报
 // "no artifacts for org.robolectric:android-all-instrumented:...".
 val robolectricAndroidAllVersion = "15-robolectric-13954326-i7"
-val robolectricAndroidAll by configurations.creating
-val copyRobolectricDeps by tasks.registering(Copy::class) {
-    from(robolectricAndroidAll)
-    // LocalDependencyResolver 在 dependency.dir 下平铺找
-    // android-all-instrumented-<version>.jar, 不是 Maven 目录布局。
-    into(layout.buildDirectory.dir("robolectric-deps"))
-    rename { "android-all-instrumented-$robolectricAndroidAllVersion.jar" }
+// android-all 不再走 Gradle 依赖解析下载: Maven Central 对 CI 出口 IP
+// 429 限流时 Gradle 无重试, 单测整批未执行即红 (2026-12-18 run
+// 50217690991 实证)。改任务内多镜像轮换+退避重试下载, 已有完整
+// jar 直接复用 (缓存), 校验 zip 可打开才落盘。
+val robolectricJarFile = layout.buildDirectory
+    .file("robolectric-deps/android-all-instrumented-$robolectricAndroidAllVersion.jar")
+val copyRobolectricDeps by tasks.registering {
+    inputs.property("robolectricAndroidAllVersion", robolectricAndroidAllVersion)
+    outputs.file(robolectricJarFile)
+    doLast {
+        val out = robolectricJarFile.get().asFile
+        fun validJar(f: File): Boolean =
+            f.isFile && f.length() > 10_000_000L &&
+                runCatching { ZipFile(f).use { it.size() > 0 } }.getOrDefault(false)
+        if (validJar(out)) {
+            logger.lifecycle("copyRobolectricDeps: 复用缓存 ${out.name} (${out.length()}B)")
+            return@doLast
+        }
+        out.parentFile.mkdirs()
+        val rel = "org/robolectric/android-all-instrumented/" +
+            "$robolectricAndroidAllVersion/" +
+            "android-all-instrumented-$robolectricAndroidAllVersion.jar"
+        val mirrors = listOf(
+            "https://maven-central.storage-download.googleapis.com/maven2",
+            "https://repo1.maven.org/maven2",
+            "https://repo.maven.apache.org/maven2",
+            "https://maven.aliyun.com/repository/central"
+        )
+        var lastError: Exception? = null
+        for (round in 1..6) {
+            for (mirror in mirrors) {
+                val tmp = File(out.parentFile, out.name + ".part")
+                try {
+                    val conn = URL("$mirror/$rel").openConnection() as HttpURLConnection
+                    conn.connectTimeout = 30_000
+                    conn.readTimeout = 120_000
+                    conn.setRequestProperty("User-Agent", "wanshi-ci-gradle")
+                    val code = conn.responseCode
+                    if (code == 429 || code >= 500) {
+                        val waitSec = conn.getHeaderField("Retry-After")?.toLongOrNull()
+                            ?: (round * 10L)
+                        logger.warn("copyRobolectricDeps: $mirror HTTP $code, 等 ${waitSec}s")
+                        Thread.sleep(waitSec * 1000)
+                        continue
+                    }
+                    check(code == 200) { "HTTP $code from $mirror" }
+                    conn.inputStream.use { input ->
+                        tmp.outputStream().use { input.copyTo(it, 1 shl 20) }
+                    }
+                    check(validJar(tmp)) { "下载文件校验失败 (${tmp.length()}B) from $mirror" }
+                    tmp.renameTo(out)
+                    logger.lifecycle(
+                        "copyRobolectricDeps: $mirror 下载完成 ${out.length()}B (round $round)"
+                    )
+                    return@doLast
+                } catch (e: Exception) {
+                    lastError = e
+                    logger.warn("copyRobolectricDeps: $mirror 失败 ${e.message}")
+                    tmp.delete()
+                }
+            }
+            Thread.sleep(round * 10_000L)
+        }
+        throw GradleException("android-all 多镜像重试下载失败", lastError)
+    }
 }
 
 android {
@@ -115,9 +177,6 @@ android {
     }
 }
 dependencies {
-    robolectricAndroidAll(
-        "org.robolectric:android-all-instrumented:$robolectricAndroidAllVersion"
-    )
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
     implementation(composeBom)
     implementation("androidx.activity:activity-compose:1.9.3")
