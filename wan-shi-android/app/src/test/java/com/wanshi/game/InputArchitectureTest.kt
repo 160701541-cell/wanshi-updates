@@ -55,7 +55,7 @@ class InputArchitectureTest {
     @Test fun cameraControllerClampsAndPresets() {
         val s = CameraController.applyDragPinch(CameraState(), 99f, 10000f, 10000f, 0f)
         assertEquals(CameraController.ZOOM_MAX, s.zoom, 0.001f)
-        assertEquals(-20f, s.azimuthDeg, 0.01f) // 360°回绕: 右拖取负，不再钳死在 -75°
+        assertEquals(-160f, s.azimuthDeg, 0.01f) // 360°回绕: 10000px*0.16°/px=1600°,回绕后-160°,右拖取负不再钳死
         assertTrue(s.pitch in 0.02f..1f) // 俯仰上限随 360°自由视角放宽到 1.0
         assertEquals(0.16f, CameraController.preset("俯瞰").zoom, 0.001f)
         assertEquals(1f, CameraController.preset("街景").zoom, 0.001f)

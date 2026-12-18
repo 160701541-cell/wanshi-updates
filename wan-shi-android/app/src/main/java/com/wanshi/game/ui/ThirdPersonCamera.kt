@@ -26,7 +26,7 @@ object ThirdPersonCamera {
     /** 注视点沿镜头前方前移 m: 玩家落到画面中下部, 前方路/NPC 进画面。 */
     const val LOOK_AHEAD_M = 2.1f
     /** 镜头最低高度 m: 防钻地。仰望时镜头须降到头顶以下,旧2.3m把仰角锁死。 */
-    const val MIN_CAM_HEIGHT_M = 0.45f
+    const val MIN_CAM_HEIGHT_M = 0.45 // Double: 0.45f转Double是0.44999…会跌破0.45下限
     /** 仰望极限(度,负=抬头): 画面中心朝上55°,FOV58上沿越过天顶,能看头顶天空。 */
     const val MAX_LOOK_UP_DEG = -55f
     /** 俯视极限(度): 近乎正上方俯瞰。 */
@@ -87,7 +87,7 @@ object ThirdPersonCamera {
         val camZ = lookZ - fwdZ * dist * cos(pi)
         // 地面碰撞: 镜头不低于地面0.45m;仰望时靠注视点抬高保住真实仰角,不钳平视线
         val camY = maxOf(lookY + dist * sin(pi),
-            playerAltM + MIN_CAM_HEIGHT_M.toDouble())
+            playerAltM + MIN_CAM_HEIGHT_M)
         return Rig(camX, camY, camZ, lookX, lookY.toDouble(), lookZ, dist, pDeg)
     }
 
