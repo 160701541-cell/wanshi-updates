@@ -6,6 +6,14 @@ import org.junit.Test
 
 class PlayerPerformanceMovementTest {
     @Test
+    fun normalizedAxesUseTheSamePhysicalScaleAsIsoSceneProjection() {
+        assertEquals(33f * PathSpeed.M_PER_UNIT.toFloat(), PlayerPerformance.PLAYER_X_METRES, 0.0001f)
+        assertEquals(57f * PathSpeed.M_PER_UNIT.toFloat(), PlayerPerformance.PLAYER_Y_METRES, 0.0001f)
+        assertEquals(PlayerPerformance.PLAYER_X_METRES, PlayerPerformance.distanceMeters(1f, 0f), 0.0001f)
+        assertEquals(PlayerPerformance.PLAYER_Y_METRES, PlayerPerformance.distanceMeters(0f, 1f), 0.0001f)
+    }
+
+    @Test
     fun nonTravelActionsDoNotMovePlayerToGlobalPresetCoordinates() {
         val x = 0.43f
         val y = 0.71f
@@ -23,10 +31,7 @@ class PlayerPerformanceMovementTest {
         val x = 0.46f
         val y = 0.86f
         val plan = PlayerPerformance.plan("去青河县", x, y, seed = 1234)
-        val distanceM = kotlin.math.hypot(
-            (plan.toX - x) * 150f,
-            (plan.toY - y) * 126f
-        )
+        val distanceM = PlayerPerformance.distanceMeters(plan.toX - x, plan.toY - y)
 
         assertTrue("travel command should have a non-zero destination", distanceM > 1f)
         assertEquals(distanceM / 3.4f, plan.durationSec, 0.001f)
