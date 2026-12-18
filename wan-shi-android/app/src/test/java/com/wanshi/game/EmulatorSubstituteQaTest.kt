@@ -14,7 +14,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.test.core.app.ActivityScenario
@@ -144,7 +143,7 @@ class EmulatorSubstituteQaTest {
             composeRule.onAllNodesWithText("近景").fetchSemanticsNodes().isNotEmpty())
     }
 
-    @Test
+    @Test(timeout = 180_000)
     fun sixPagesScreenshot() {
         launch().use {
             composeRule.onNodeWithText("跃").assertIsDisplayed() // UI重构: 探索情境只跃+行止, 互动选中才出
@@ -169,7 +168,7 @@ class EmulatorSubstituteQaTest {
         }
     }
 
-    @Test
+    @Test(timeout = 180_000)
     fun landscapeNearAndNight() {
         launch().use {
             openControlPanel()
@@ -186,7 +185,7 @@ class EmulatorSubstituteQaTest {
         }
     }
 
-    @Test
+    @Test(timeout = 180_000)
     fun rotateAzimuthAndPitch() {
         // v0.4.3 旋转方位角/俯角操作: 右旋30度+俯角加大后场景仍渲染,正南复位
         launch().use {
@@ -205,7 +204,7 @@ class EmulatorSubstituteQaTest {
         }
     }
 
-    @Test
+    @Test(timeout = 180_000)
     fun dialogueAntiSpamByTappingNpc() {
         launch().use {
             // 首屏无按钮墙：经右上菜单自由行动连问同一命名 NPC 近况，
@@ -218,7 +217,24 @@ class EmulatorSubstituteQaTest {
             // 在第6行、首屏视口外:不先滚到它,performClick 的落点在
             // 面板可视区外,点击可能不派发,showFreeInput 根本没打开
             // (7f8a1be 只改定位、没处理这一层,故仍红)。
-            composeRule.onNodeWithText("自由行动").performScrollTo(); settle()
+            // performScrollTo 的滚动动画靠帧时钟推进,与 launch() 的
+            // mainClock.autoAdvance=false 冲突会同步等待永不 idle
+            // (APK#180/#183 单测步挂 13-16min 无条数,此前整步约1m26s)。
+            // 改有界上滑查找(同 newLifeOpeningFlow 已验证写法),最多12次。
+            repeat(12) {
+                val node = composeRule.onAllNodesWithText("自由行动")
+                    .fetchSemanticsNodes().firstOrNull()
+                if (node == null || node.boundsInRoot.bottom > 720f) {
+                    val scrollers = composeRule.onAllNodes(hasScrollAction())
+                        .fetchSemanticsNodes()
+                    val target = scrollers.maxByOrNull { it.boundsInRoot.height }
+                    if (target != null) {
+                        composeRule.onAllNodes(hasScrollAction())[scrollers.indexOf(target)]
+                            .performTouchInput { swipeUp() }
+                    }
+                    settle()
+                }
+            }
             composeRule.onNodeWithText("自由行动").performClick(); settle()
             screenshot("10a-free-input-open.png")
             // 先断言可编辑节点存在:若仍红,红在这里=输入框没打开(菜单层),
@@ -251,7 +267,7 @@ class EmulatorSubstituteQaTest {
         }
     }
 
-    @Test
+    @Test(timeout = 180_000)
     fun faintOnEntryWhenStaminaZero() {
         launch { it.stamina = 0; it.health = 50 }.use {
             settle()
@@ -263,7 +279,7 @@ class EmulatorSubstituteQaTest {
         }
     }
 
-    @Test
+    @Test(timeout = 180_000)
     fun mapTravelByTappingDestination() {
         launch().use {
             clickBottomTab("地图")
@@ -294,7 +310,7 @@ class EmulatorSubstituteQaTest {
         }
     }
 
-    @Test
+    @Test(timeout = 180_000)
     fun newLifeOpeningFlow() {
         launch().use {
             clickBottomTab("设置")
