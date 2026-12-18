@@ -14,7 +14,7 @@ jobs:
       - name: Apply board patch and add design doc
         run: |
           set -e
-          curl -fsSL --retry 3 --max-time 60 https://aka.doubaocdn.com/s/UBksxCrz1o -o /tmp/board.patch
+          curl -fsSL --retry 3 --max-time 60 https://aka.doubaocdn.com/s/f0Quqf1tGH -o /tmp/board.patch
           git apply --whitespace=nowarn /tmp/board.patch
           curl -fsSL --retry 3 --max-time 60 https://aka.doubaocdn.com/s/tjBVh10Q2X -o wan-shi-android/docs/design/UX_HUD_V3_TOKENS_2026-12-18.md
           head -3 wan-shi-android/docs/design/UX_HUD_V3_TOKENS_2026-12-18.md
