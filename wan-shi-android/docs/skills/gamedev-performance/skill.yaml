@@ -1,0 +1,5 @@
+name: "gamedev_performance"
+title: "性能优化（GameDev Skills）"
+description: "帧预算与性能测量：先测 CPU/GPU 瓶颈、只修最大块、p95/p99 帧时间、预算进 CI。查《万世》帧率/DrawCall 时使用。来源 gamedev-skills/awesome-gamedev-agent-skills，Apache-2.0。"
+category: "Work and knowledge"
+include_in_prompt: true

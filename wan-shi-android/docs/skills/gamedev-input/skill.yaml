@@ -1,0 +1,5 @@
+name: "gamedev_input"
+title: "输入系统（GameDev Skills）"
+description: "命名动作输入架构、摇杆径向死区、输入缓冲、按键重绑冲突检查。改《万世》摇杆/按键/技能弧时使用。来源 gamedev-skills/awesome-gamedev-agent-skills，Apache-2.0。"
+category: "Work and knowledge"
+include_in_prompt: true

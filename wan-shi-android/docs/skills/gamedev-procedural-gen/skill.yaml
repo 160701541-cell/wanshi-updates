@@ -1,0 +1,5 @@
+name: "gamedev_procedural_gen"
+title: "程序化生成（GameDev Skills）"
+description: "种子确定性程序化生成：子种子、生成与渲染分离、生成后验证、批量种子扫测。改《万世》聚落/地形生成器时使用。来源 gamedev-skills/awesome-gamedev-agent-skills，Apache-2.0。"
+category: "Work and knowledge"
+include_in_prompt: true
