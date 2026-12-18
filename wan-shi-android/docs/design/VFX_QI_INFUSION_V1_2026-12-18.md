@@ -1,7 +1,14 @@
 # 灵气入体 VFX v1（五行版）— 2026-12-18
 
-> 负责人：豆包｜状态：贴图套件 + WebGL 实时样张已跑通，待接入 Android（Filament）
+> 负责人：豆包｜状态：贴图套件 + WebGL 实时样张 v1.1（已接带脸立绘、已适配竖屏）
 > 实时样张（交互）：https://4kgh9amup98qg.doubao.link/app/app_17m7ed11fbx
+
+## 0. v1.1 修正（用户反馈“像剪影、没脸”）
+- v1.0 用纯黑剪影遮罩当人物层 → 被批“像狗屎、没脸、跟概念图没关系”。根因：剪影只适合做遮挡/内光蒙版，不能当角色本体。
+- v1.1：新增带脸修士立绘 `char_rgba.png`（768×1152 RGBA，透明底，image_gen 出图后裁切），人物层改为直接绘制立绘贴图；alpha 同时作为遮挡 mask（内光/映衣/微光尘避让）、alpha 梯度作为轮廓光。
+- 竖屏适配：`fit=min(1,asp)` 归一化，角色高度横屏 0.90 / 竖屏 1.46（p 空间），按钮加 `white-space:nowrap` + 媒体查询缩字号，修正手机上“金/灵/根”竖排换行。
+- 丹田内光（立绘 uv 空间）：锚点 `DMu=(0.5,0.44)`（y 向上，≈图高 56% 处，肚脐与结印手之间）；`uSoft(gu*4.4)` 乘立绘 alpha 与衣料亮度调制，加 0.95 强度，叠体外溢光 0.06。
+- 光气层：`qiLayer(p,D,t,spin,speed,seed,sc)` 改为以丹田 D 为心的笛卡尔旋转+径向推进（无 atan 接缝），阈值软化到 smoothstep(0.46,0.97) 去掉弧线硬边，亮度 0.72。
 
 ## 1. 设计口径（用户已确认，不得回退）
 - 特效必须**专门制作**（手工贴图 + 手写着色器），禁止用程序化几何/默认粒子糊；不许塑料感（发光球、光柱、荧光带 = 塑料感）。
@@ -22,32 +29,38 @@
 | qi_heat.png | 512 RG | 热扰动（火/金灵根扭曲用） |
 | qi_soft_core.png | 256 RGBA | 柔核（alpha 通道为亮区） |
 | qi_mote.png | 32 | 微光尘柔点 |
-| qi_body_mask.png | 512 | 打坐人体剪影遮罩（正面盘坐） |
+| qi_body_mask.png | 512 | 打坐人体剪影遮罩（v1.0 遗留，仅作备用） |
+| char_rgba.png | 768×1152 RGBA | v1.1 新增：带脸打坐修士立绘（透明底），人物本体 + alpha 蒙版 |
 | qi_ramp_jin/mu/shui/huo/tu.png | 256×4 RGBA | 五行色带（暗部→主色→高光） |
 
 ## 3. 实时样张实现（`vfx-qi-v1/preview/qi-preview.html`，WebGL2 单文件）
 着色器管线顺序：
 1. 夜空渐变 + 月晕（uSoft）
-2. 远山两条山脊线（sin 组合，连续无块）
+2. 远山两条山脊线（sin 组合，以 p 空间计算，连续无块）
 3. 低处薄雾（uFbm 单行采样）
-4. **气层 ×2**：`qiLayer(p,t,spin,speed,seed)` — 绕丹田的旋转（角速度随半径衰减）+ 径向推进（采样坐标向外走 = 图案向内流），全程笛卡尔域，**无 atan 接缝**（v1 曾因 atan 域导数跨 ±π 产生矩形接缝块，已修）。输出过 `smoothstep(0.50,0.90)` 阈值，乘低频成团调制、乘径向包络 bnd，作为相加光叠加。
-5. 人物剪影（uMask，guard 在范围外回 0），布纹 uFbm；边缘 rim = 剪影梯度 × 气强度。
-6. **丹田内光**：`uSoft(gm*vec2(2.3,1.75)+0.5).a * cloth * breath`，**乘 mask** 只在体内，隔衣透出；另有 0.035 的体外溢光。丹田锚点 DM=(0.5,0.41)（uv 空间，已下移到小腹位置）。
-7. **微光尘**：极坐标等弧长格点（角度 30 格 × 径向 12 格/单位），per-cell hash 抖动 + 阈值 0.80，uMote 柔点；采样 y 随时间增大 → 尘点向内收；乘 `(1-mask*0.85)` 不盖在剪影上。
-8. 暗角 + 胶片颗粒。
+4. 身后月轮光（exp 衰减）
+5. **气层 ×2**：`qiLayer(p,D,...)` 绕丹田旋转 + 径向推进；输出 smoothstep(0.46,0.97) 阈值、低频成团调制、径向包络 bnd；相加光叠加 0.72。
+6. **修士本体**：`col = mix(col, chv.rgb, alpha)`；再叠光气映衣 `cMain*qiA*mask*0.12`。
+7. 轮廓光：立绘 alpha 中心差分梯度 × 光气强度。
+8. **丹田内光**：`uSoft((cq-DMu)*vec2(CHAR_ASP,1)*4.4).a * (0.60+0.50*cloth) * breath * mask * 0.95`；体外溢光 0.06。
+9. **微光尘**：极坐标等弧长格点（角度 30 格 × 径向 12 格/单位，随 char 缩放），per-cell hash 抖动 + 阈值 0.80，uMote 柔点；乘 `(1-mask*0.85)`。
+10. 暗角 + 胶片颗粒。
 
-关键修复记录：UNPACK_FLIP_Y_WEBGL=true；uSoft 亮区在 alpha；smoothstep 必须 edge0<edge1（反序用 1.0-smoothstep）；Mask 采样要 CLAMP_TO_EDGE、噪声类要 REPEAT。
+关键修复记录：UNPACK_FLIP_Y_WEBGL=true；uSoft 亮区在 alpha；smoothstep 必须 edge0<edge1；Mask/立绘与色带 CLAMP_TO_EDGE，噪声类 REPEAT；立绘上传为 media.doubao.com URL（CORS *）。
 
 ## 4. Android 实机接入方案（Filament / Godot 4）
-- **不做程序化几何**：气层 = 面向相机的单张 quad（片元着色器出光），或 2 层 sprite；粒子 = 一个 draw call 的 GPU 点精灵（10k–30k，顶点只存随机种子，位置在顶点着色器里按生命周期算）。
+- **角色本体必须是带细节的立绘/模型**（有脸、有衣纹），剪影只做蒙版；光气用面上片元着色器出光，不用程序化几何。
+- 粒子 = 一个 draw call 的 GPU 点精灵（10k–30k，顶点只存随机种子，位置在顶点着色器里按生命周期算）。
 - 后处理：Bloom 必须开（低阈值），否则光气无辉光；加轻微 heat 扰动。
 - 丹田内光：角色 shader 增加 body-mask 与发光中心 uniform（或单独叠加层），确保“在体内、隔衣透出”。
 - 打坐坐下：角色动画状态机 idle → sit_down → meditate → qi_in；引气起点在坐下动作完成后。
 - 战斗：跟身类挂角色根骨骼（随行）；打出类独立实体（生命周期 + 命中盒），命中回调 → 伤害结算（可含真实伤害=无视防御）→ hitstop 40–80ms、受击闪白、硬直、击退、环境破坏。破坏需物理/破坏系统（T01/T02 目前在 GPT 分支，需接入协议）。
 - 性能预算（单角色）：气层 2 quad（片元重，但只占屏部分区域）；微光尘 1 draw call ≤ 30k 点；总体目标 60fps / 中端机。
+- 落地方案 A（实时）优先；兜底 B：48 帧 RGBA 序列（预渲染每灵根一套，内存可控、质量最高）。
 
 ## 5. 待办
-- [ ] 把 13 张贴图 + 样张 html 放入仓库（本文件仅为文档；二进制走 `wan-shi-android/docs/design/vfx/` 或 asset 目录待定）。
+- [x] v1.1：接带脸立绘、竖屏适配、内光加强
+- [ ] 把 14 张贴图 + 样张 html 放入仓库（本文件仅为文档；二进制走 asset 目录待定）。
 - [ ] Android 端 shader 落地（GLSL → Filament .mat / Godot .gdshader 转换）。
 - [ ] 坐下动作 + 引气时序接入角色状态机。
 - [ ] 攻击/护体/命中破坏 3 类特效 v1。
