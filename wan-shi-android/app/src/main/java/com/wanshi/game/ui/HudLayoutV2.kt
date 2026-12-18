@@ -39,6 +39,19 @@ object HudLayoutV2 {
     const val CULTIVATE_MAX_W_DP = 220f
     const val CULTIVATE_H_DP = 44f
 
+    // 调试条（帧率+触摸数字常显铁律）：小地图 top64+84=底148，
+    // 帧率框 top154 高约18，触摸框必须在其下方 top176，禁止旧版 top142
+    // 压小地图底边与帧率框（2026-12-18 真机九图双框重叠根因）。
+    const val MINIMAP_TOP_DP = 64f
+    const val DEBUG_FPS_TOP_DP = 154f
+    const val DEBUG_LINE_H_DP = 18f
+    const val DEBUG_TOUCH_TOP_WITH_FPS_DP = 176f
+    const val DEBUG_TOUCH_TOP_ALONE_DP = 154f
+
+    /** 触摸数字框 top：帧率开时排在帧率框下方，关时顶替其位置，永不重叠。 */
+    fun debugTouchTopDp(fpsShown: Boolean): Float =
+        if (fpsShown) DEBUG_TOUCH_TOP_WITH_FPS_DP else DEBUG_TOUCH_TOP_ALONE_DP
+
     const val SAFE_LEFT_DP = 12f
     const val SAFE_TOP_DP = 8f
     const val SAFE_RIGHT_DP = 12f

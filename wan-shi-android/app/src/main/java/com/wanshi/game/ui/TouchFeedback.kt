@@ -363,8 +363,10 @@ fun TouchFeedbackOverlay(
             color = holder.panelColor,
             fontSize = 10.sp,
             fontFamily = FontFamily.Monospace,
+            maxLines = 1,
             modifier = Modifier.align(Alignment.TopStart)
-                .padding(start = 8.dp, top = if (fpsText.isNullOrBlank()) 118.dp else 142.dp)
+                .padding(start = 12.dp,
+                    top = HudLayoutV2.debugTouchTopDp(!fpsText.isNullOrBlank()).dp)
                 .semantics { contentDescription = "屏幕反馈检测 ${holder.panelText}" }
                 .background(Color(0xB30D1210), RoundedCornerShape(6.dp))
                 .border(1.dp, Color(0x66D8B878), RoundedCornerShape(6.dp))

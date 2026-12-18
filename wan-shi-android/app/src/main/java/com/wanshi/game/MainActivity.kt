@@ -731,7 +731,7 @@ private fun WanshiApp() {
                 primaryTabs.forEach { tab ->
                     val selected = selectedTab == tab
                     Column(
-                        Modifier.weight(1f).clickable {
+                        Modifier.weight(1f).heightIn(min = 48.dp).clickable {
                             selectedTab = tab
                             showMoreMenu = false
                         }.padding(vertical = 2.dp),
@@ -978,7 +978,8 @@ private fun WanshiApp() {
                     (showFreeInput || moveLabel.isNotEmpty() || latestResult.isNotEmpty())) {
                     Column(
                         Modifier.align(Alignment.BottomCenter)
-                            .padding(bottom = 84.dp, start = 150.dp, end = 190.dp) // 紧急整改B: 让开68dp摇杆与紧凑按钮组
+                            .fillMaxWidth(0.56f)
+                            .padding(bottom = 84.dp) // 让开左摇杆与右下按钮簇，窄屏不被固定边距压扁
                             .consumeHudTouches(),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -1126,7 +1127,7 @@ private fun WanshiApp() {
                             maxLines = 1,
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                             // 任务追踪：左实右渐隐、无硬边框；放宽到 420dp 少截字。
-                            modifier = Modifier.widthIn(max = 420.dp)
+                            modifier = Modifier.widthIn(max = 360.dp)
                                 .semantics { contentDescription = "任务目标自动寻路" }
                                 .background(
                                     Brush.horizontalGradient(listOf(
@@ -1172,6 +1173,8 @@ private fun WanshiApp() {
                     if (showControlPanel) Column(
                         Modifier.align(Alignment.TopEnd)
                             .padding(end = 8.dp, top = 58.dp)
+                            .heightIn(max = 300.dp)
+                            .verticalScroll(rememberScrollState())
                             .background(Color(0xD90D1210), RoundedCornerShape(12.dp))
                             .border(1.dp, Color(0x55D8B878), RoundedCornerShape(12.dp))
                             .consumeHudTouches()
@@ -1515,6 +1518,8 @@ private fun WanshiApp() {
                             // v0.4.2 横屏菜单: 双列网格面板,下拉菜单在横屏低高度下溢出屏幕
                             Column(
                                 Modifier.align(Alignment.TopEnd).padding(top = 58.dp, end = 8.dp)
+                                    .heightIn(max = 308.dp)
+                                    .verticalScroll(rememberScrollState())
                                     .background(Color(0xF20D1210), RoundedCornerShape(14.dp))
                                     .border(1.dp, Color(0x88D8B878), RoundedCornerShape(14.dp))
                                     .consumeHudTouches()

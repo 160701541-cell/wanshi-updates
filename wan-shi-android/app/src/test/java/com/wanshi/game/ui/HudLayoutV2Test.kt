@@ -73,6 +73,16 @@ class HudLayoutV2Test {
         }
     }
 
+    @Test fun debugStripNeverOverlapsMinimapOrFps() {
+        // 真机九图根因回归：触摸框旧 top142 压小地图底148 与帧率框154。
+        val minimapBottom = HudLayoutV2.MINIMAP_TOP_DP + HudLayoutV2.MINIMAP_DP
+        assertTrue(HudLayoutV2.DEBUG_FPS_TOP_DP >= minimapBottom + 6f)
+        assertTrue(HudLayoutV2.debugTouchTopDp(true) >=
+            HudLayoutV2.DEBUG_FPS_TOP_DP + HudLayoutV2.DEBUG_LINE_H_DP + 4f)
+        assertEquals(HudLayoutV2.DEBUG_FPS_TOP_DP,
+            HudLayoutV2.debugTouchTopDp(false), 0.01f)
+    }
+
     @Test fun dialogueAndCultivateHideClutter() {
         val dlg = HudLayoutV2.layout(927f, 421f, HudLayoutV2.Mode.DIALOGUE)
         assertNotNull(dlg.dialogue); assertNotNull(dlg.status)
