@@ -273,3 +273,15 @@ batch 36/36 seeds 全程 PASS、rules PASS（单调/材料登记/分期顺序/�
 未完成：Kotlin 消费改造队列、补偿积怨接 NPC 关系治安真数据、
 改造过程视觉（脚手架废墟棚屋）；未接运行时前不称已能拆除改造，
 任一无补偿强拆/瞬间消失变新/改造赶穷人复现即打回。
+
+## 黑板同步 2026-12-18 16:42（青鸾）：P0-CI 门禁 / P1-SettlementPlanV1 / PG0–PG3
+
+> 本节只登记已核证据与未完成项；代码已提交不等于功能已交付、已进包或已达标。
+> 登记对象串行顺序：PG `62798a8` 在前、P1 `17a183e` 在后。本节推送前读回时 `main` 已另有 HUD 提交 `d1263d5`，两板文件未被其改动（blob SHA 读回一致），故在本节基础上追加不覆盖他人条目。
+
+| 项 | 状态 | 证据 | 未完成（如实） |
+|---|---|---|---|
+| P0-CI 门禁 | 未完成（文件备好，未生效） | 两份 workflow 已备好：`.github/workflows/wanshi-android.yml`、`.github/workflows/wanshi-emulator-acceptance.yml`，内容为 pipeline gate 后、打包/模拟器前先 `gradle clean testDebugUnitTest` 阻塞，测试不过不打包不上传。连接器推送 workflows 返回 403（据本批施工回报；GitHub App 无 workflows 权限），两文件未入仓；本次读回远端现版仍是 `assembleDebug` 在 `testDebugUnitTest` 之前、无 clean 前置门禁，与备好文件不一致 | 需仓库 owner/协作者在 GitHub 网页端整文件替换上述两 workflow；替换后须触发 CI 并读回 run 结果，绿了才算门禁生效。在此之前不称 CI 门禁已上线，不反复重试连接器推送 workflows |
+| P1-SettlementPlanV1 | 已提交 main，待 CI/真机核验 | 提交 `17a183e3b10b625d88a2ef68ce1f9c68b2c1ccae`（feat(settlement): P1 SettlementPlanV1统一schema接Kotlin Loader/Adapter VillageMesh消费图纸 生成器入口道路校验）；含 `SettlementPlanV1.kt`、`SettlementBlueprint.kt`、`SettlementGen.kt`、`render3d/VillageMesh.kt`、`SettlementPlanV1Test.kt`、`docs/SETTLEMENT_PLAN_V1.md`、`tools/pipeline/settlement.py` 及本板/留言板施工登记。本地证据见上方 P4 行：batch 36/36、kotlinc+JUnit 31 测全绿、py 图纸经 Loader+VillageMesh 实跑 | 未切主场景控制器（仍走种子入口）；未跑 Gradle/CI/模拟器/真机；30 户跨度 184×131m 超 150×126m 归一化世界、三角 151832 超 12 万预算，待世界扩容批处理。未确认进新包/热更新，不称玩家已玩到 |
+| PG0–PG3 程序化世界 | 已提交 main，待消费层接线/核验 | 提交 `62798a87bef87b1879c8bc3f3f273adbb862017a`（feat(world): PG0-PG3 程序化世界 种子坐标区块schema+宏观地形水文+生态资源+道路聚落 确定性12测）；含 `world/WorldSchema.kt`、`world/MacroTerrain.kt`、`world/EcologyResources.kt`、`world/RoadsSettlements.kt`、`world/ProceduralWorld.kt`、`ProceduralWorldTest.kt`、`docs/PROCEDURAL_WORLD_PG0_PG3.md`。文档登记本地 12 条确定性单测全绿、40 种子扫测摘要互异 ≥38 | 未接渲染/玩法消费层，未接 VillageMesh/SettlementGen 村内布局；出生点未定（个别种子原点在水里，须选最近聚落落点）；跨海道路仅桥标记直连，无渡口/航线，道路未做地形贴合整平；河流仅宏观格标记，未雕刻河道高程；冷生成单区块约 212ms，流式加载须后台预生成。未进画面，不称画面进度 |
+
