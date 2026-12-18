@@ -1633,11 +1633,11 @@ object VillageMesh {
             "\"metallicRoughnessTexture\":{\"index\":1}," +
             "\"metallicFactor\":0,\"roughnessFactor\":1}," +
             "\"normalTexture\":{\"index\":2,\"scale\":1}," +
-            "\"doubleSided\":true${if (alpha < 1f) ",\\\"alphaMode\\\":\\\"BLEND\\\"" else ""}}"
+            "\"doubleSided\":true${if (alpha < 1f) ",\"alphaMode\":\"BLEND\"" else ""}}"
         } else {
             "{\"pbrMetallicRoughness\":{\"baseColorFactor\":[1,1,1,$alpha]," +
             "\"metallicFactor\":0,\"roughnessFactor\":0.9},\"doubleSided\":true" +
-            "${if (alpha < 1f) ",\\\"alphaMode\\\":\\\"BLEND\\\"" else ""}}"
+            "${if (alpha < 1f) ",\"alphaMode\":\"BLEND\"" else ""}}"
         }
         val texJson = if (detail) {
             ",\"samplers\":[{\"magFilter\":9729,\"minFilter\":9987,\"wrapS\":33071,\"wrapT\":33071}]," +

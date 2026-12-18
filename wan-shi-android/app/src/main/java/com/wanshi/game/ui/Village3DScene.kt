@@ -584,7 +584,7 @@ internal object NpcBubble {
                 val line = com.wanshi.game.DialogueCorpusPack.bubbleLine(
                     "商贩", "集市吆喝", a.seed + bucket * 131, goods, price)
                 if (line == null) "$goods $price" else excerpt(line)
-                    .let { if (price in it || goods in it) it else "$goods$price，$it" }
+                    .let { if ("文" in it) it else "$goods$price，$it" }
             }
             a.action == Crowd.CrowdAction.TALK -> {
                 val line = com.wanshi.game.DialogueCorpusPack.bubbleLine(
