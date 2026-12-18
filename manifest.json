@@ -6,21 +6,20 @@
   "minimum_client_version": 1,
   "maximum_client_version": 9999,
   "release_notes": [
-    "村落网格同步:人物部件衣纹袖口帽翅细节",
-    "画质分档同步",
-    "触控分区双根修复",
+    "修复反复弹更新:版本号改读BuildConfig",
+    "自动玩家横屏坐标与弹窗处理",
     "固定签名直接覆盖安装勿卸载"
   ],
   "packages": [],
   "signature": {
     "key_id": "wanshi-release-1",
-    "value": "MEYCIQCb9zdfzpHDKjXROzsxoW+cXDOVBTW73FxjeC7ZwwPwuQIhANgfMqVzZ8dpeIk83GY/rjR2Yv0qXo/7JFQ3k2vcg9Pt"
+    "value": "MEQCIFO0V3mzMu+R2UAUTmBp+722iR261SumCfDBz3PDoj98AiAr61/mJgAIyaPn3qicB+H6nlwfgsk4BCj+61pguVDcqw=="
   },
   "apk": {
-    "version_code": 46,
-    "version_name": "0.4.24",
-    "url": "https://github.com/160701541-cell/wanshi-updates/releases/download/v0.4.24/wanshi-debug-v0.4.24.apk",
+    "version_code": 47,
+    "version_name": "0.4.25",
+    "url": "https://github.com/160701541-cell/wanshi-updates/releases/download/v0.4.25/wanshi-debug-v0.4.25.apk",
     "size": 42023852,
-    "sha256": "70a0b0ed61acf22c8c982bd0f60148bc31e4d78a27b9a57711d4380fe9f42f19"
+    "sha256": "63174ccff393fc584760ed2294f24f08d826930b9d4d54b561775de490def683"
   }
 }
