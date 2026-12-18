@@ -162,7 +162,7 @@ private fun HudChip(
                 RoundedCornerShape(9.dp)
             )
             .border(1.dp, Color(0x88D8B878), RoundedCornerShape(9.dp))
-            .clickable { onClick() }
+            .clickable { HudTapGuard.safeTap(label) { onClick() } }
             .semantics { contentDescription = label }
             .padding(horizontal = 6.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center
@@ -192,11 +192,11 @@ private fun HudBar(
     frac: Float, bufferFrac: Float, colorA: Color, colorB: Color,
     widthDp: Int, fillAlpha: Float = 1f
 ) {
-    val f = frac.coerceIn(0f, 1f)
+    val f = HudTapGuard.sanitizeFraction(frac)
     Box(Modifier.width(widthDp.dp).height(6.dp)
         .clip(RoundedCornerShape(2.dp))
         .background(HudC(HudTokens.INK_SLOT))) {
-        Box(Modifier.fillMaxWidth(bufferFrac.coerceIn(0f, 1f)).height(6.dp)
+        Box(Modifier.fillMaxWidth(HudTapGuard.sanitizeFraction(bufferFrac)).height(6.dp)
             .background(HudC(HudTokens.HP_BUFFER)))
         Box(Modifier.fillMaxWidth(f).height(6.dp).alpha(fillAlpha)
             .background(Brush.horizontalGradient(listOf(colorA, colorB))))
@@ -234,7 +234,7 @@ private fun HudSlotButton(
                 CircleShape)
             .clickable(interactionSource = interaction, indication = null) {
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                onClick()
+                HudTapGuard.safeTap(description) { onClick() }
             },
         contentAlignment = Alignment.Center
     ) {
@@ -391,7 +391,7 @@ private fun WanshiApp() {
             playerX, playerY, camZoom, camAzimuth, camPitch, selectedTargetName).encode())
             editor.putString(key, value)
         for ((key, value) in SaveCodec.encode(state)) {
-            if (key == "schemaVersion") editor.putInt(key, value.toInt())
+            if (key == "schemaVersion") editor.putInt(key, value.toIntOrNull() ?: 0)
             else editor.putString(key, value)
         }
         editor.apply()
@@ -544,7 +544,16 @@ private fun WanshiApp() {
         playerPerfStartMs = System.currentTimeMillis()
         // 不瞬移: 记下走位目标, 移动循环以疾走速度走过去
         walkTargetX = perf.toX; walkTargetY = perf.toY
-        val outcome = WorldEngine.perform(state, command)
+        val outcome = try {
+            WorldEngine.perform(state, command)
+        } catch (e: Exception) {
+            // 点按交接点隔离: 引擎结算异常只废这一次行动, 不闪退; 记录供bug码定位
+            BugReport.recordBreadcrumb(context, "runAction-crash:" + command.take(20) +
+                ":" + e.javaClass.simpleName)
+            latestResult = "这一下没做成（已记录，可复制bug码反馈）。"
+            revision++
+            return
+        }
         latestResult = outcome.message + if (outcome.minutesSpent > 0) "（耗时${outcome.minutesSpent}分钟）" else ""
         if (outcome.minutesSpent > 0) {
             state.journal.add(0, state.dateText() + " · " + latestResult)
@@ -951,8 +960,10 @@ private fun WanshiApp() {
                                     HudTokens.HP_BAR_W_DP.toInt(), lowBreath)
                                 Text(state.health.toString(), color = HudC(HudTokens.TEXT_NUM),
                                     style = MaterialTheme.typography.labelSmall)
-                                val staminaFrac = (state.stamina / LifeCycle.staminaCap(state)
-                                    .toFloat()).coerceIn(0f, 1f)
+                                val staminaCap = LifeCycle.staminaCap(state)
+                                val staminaFrac = if (staminaCap > 0)
+                                    HudTapGuard.sanitizeFraction(state.stamina / staminaCap.toFloat())
+                                else 0f
                                 HudBar(staminaFrac, staminaFrac,
                                     HudC(HudTokens.STAMINA_A), HudC(HudTokens.STAMINA_B),
                                     HudTokens.STAMINA_BAR_W_DP.toInt())
