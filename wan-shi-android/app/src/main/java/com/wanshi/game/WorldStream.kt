@@ -67,21 +67,58 @@ object WorldStream {
         }
         fun changes(chunkKey: String): Map<String, String> =
             deltas[chunkKey]?.toMap() ?: emptyMap()
-        fun encode(): String = deltas.entries.joinToString("\n") { (k, v) ->
-            k + "|" + v.entries.joinToString(";") { "${it.key}=${it.value}" }
+        private val encoder = java.util.Base64.getUrlEncoder().withoutPadding()
+        private val decoder = java.util.Base64.getUrlDecoder()
+
+        private fun pack(value: String): String =
+            encoder.encodeToString(value.toByteArray(Charsets.UTF_8))
+
+        private fun unpack(value: String): String =
+            String(decoder.decode(value), Charsets.UTF_8)
+
+        /**
+         * v1 length-independent record format. URL-safe Base64 makes tabs/newlines,
+         * separators, equals signs and arbitrary Unicode unambiguous.
+         * Stable sorting keeps save diffs reproducible.
+         */
+        fun encode(): String = buildString {
+            append("wsd1")
+            for ((chunk, entities) in deltas.toSortedMap()) {
+                for ((entity, change) in entities.toSortedMap()) {
+                    append('\n').append(pack(chunk)).append('\t')
+                        .append(pack(entity)).append('\t').append(pack(change))
+                }
+            }
         }
+
         fun decode(text: String) {
             deltas.clear()
-            for (line in text.lineSequence()) {
+            if (text.isBlank()) return
+            val lines = text.lineSequence().toList()
+            if (lines.firstOrNull() == "wsd1") {
+                for (line in lines.drop(1)) {
+                    if (line.isBlank()) continue
+                    val fields = line.split('\t')
+                    if (fields.size != 3) continue
+                    runCatching {
+                        record(unpack(fields[0]), unpack(fields[1]), unpack(fields[2]))
+                    }
+                }
+                return
+            }
+
+            // v0 compatibility: migrate the former delimiter format on next save.
+            for (line in lines) {
                 if (line.isBlank()) continue
-                val (k, rest) = line.split("|", limit = 2).let {
-                    it[0] to it.getOrElse(1) { "" } }
-                val m = HashMap<String, String>()
+                val parts = line.split("|", limit = 2)
+                val chunk = parts[0]
+                val changes = HashMap<String, String>()
+                val rest = parts.getOrElse(1) { "" }
                 if (rest.isNotEmpty()) for (pair in rest.split(";")) {
                     val i = pair.indexOf('=')
-                    if (i > 0) m[pair.substring(0, i)] = pair.substring(i + 1)
+                    if (i > 0) changes[pair.substring(0, i)] = pair.substring(i + 1)
                 }
-                deltas[k] = m
+                deltas[chunk] = changes
             }
         }
         /** 缓存体积统计（字节，UTF-8 估算）。 */
