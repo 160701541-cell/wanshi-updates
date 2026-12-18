@@ -168,22 +168,19 @@ private fun HudChip(
 }
 
 /**
- * 右下技能键(固定布局): 按下即缩0.9+金边加粗+震动, 松手触发。
- * 2026-12-17真机判定右边技能乱飘没反应: 旧键与右竖排重叠互压、
- * 无按下反馈, 点了像没点。固定偏移+按下态+震动, 一眼知道点中了。
+ * HUD V2 固定槽位按钮：位置/尺寸由 HudLayoutV2.layout() 的矩形决定，
+ * 这里只负责按下缩放0.9 + 金边加粗 + 震动 + 无障碍描述，禁止页面再散写 offset。
  */
 @Composable
-private fun androidx.compose.foundation.layout.BoxScope.SkillButton(
-    label: String, sizeDp: Int, offsetX: Int, offsetY: Int,
-    color: Color, description: String, onClick: () -> Unit
+private fun HudSlotButton(
+    label: String, modifier: Modifier, color: Color, description: String,
+    large: Boolean, onClick: () -> Unit
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val haptic = LocalHapticFeedback.current
     Box(
-        Modifier.align(Alignment.BottomEnd)
-            .offset(x = offsetX.dp, y = offsetY.dp)
-            .size(sizeDp.dp)
+        modifier
             .scale(if (pressed) 0.9f else 1f)
             .clip(CircleShape)
             .semantics { contentDescription = description }
@@ -197,7 +194,7 @@ private fun androidx.compose.foundation.layout.BoxScope.SkillButton(
         contentAlignment = Alignment.Center
     ) {
         Text(label, color = if (pressed) Color(0xFF101613) else Color.White,
-            style = if (sizeDp >= 64) MaterialTheme.typography.titleMedium
+            style = if (large) MaterialTheme.typography.titleMedium
             else MaterialTheme.typography.titleSmall)
     }
 }
@@ -646,6 +643,20 @@ private fun WanshiApp() {
         revision++
     }
 
+        // 一键反馈 bug 码已从主画面收进 ☰ 菜单：生成精确错误码+状态快照复制到剪贴板。
+        val copyBugReport: () -> Unit = {
+            val screenState = "tab=${selectedTab.name} loc=${state.location} " +
+                "pos=${"%.2f".format(playerX)},${"%.2f".format(playerY)} " +
+                "zoom=${"%.2f".format(camZoom)} az=${camAzimuth.toInt()} " +
+                "pitch=${"%.2f".format(camPitch)} scale=$timeScale " +
+                "fly=$flying rev=$revision fps=[${FpsHudState.lastText}] " +
+                "touch=[${TouchFeedbackState.lastText}] " +
+                "last=${latestResult.take(60)}"
+            val bugCode = BugReport.copyToClipboard(context, screenState)
+            latestResult = "bug码 $bugCode 已复制，粘贴发仓库即可定位。"
+            revision++
+        }
+
     val currentRevision = revision
     Scaffold(
         // 紧急整改C(安全区): targetSdk36 强制 edge-to-edge(无退出开关), 状态栏/导航栏/
@@ -870,7 +881,26 @@ private fun WanshiApp() {
                         }
                     }
                     Spacer(Modifier.weight(1f))
-                    ResourcePill("时", state.location + " " + state.hour.toString().padStart(2, '0') + "时 · " + Weather.of(state).label)
+                    // HUD V2: 右上只留 时辰/天气 + ☰；暂停/倍速/视角/反馈全收进 ☰。
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        ResourcePill("时", state.location + " " + state.hour.toString().padStart(2, '0') + "时 · " + Weather.of(state).label)
+                        Box(
+                            Modifier.size(44.dp).clip(CircleShape)
+                                .background(Color(0xCC0D1210))
+                                .border(1.dp, Color(0x88D8B878), CircleShape)
+                                .semantics { contentDescription = "打开功能菜单（地图/角色/行囊/纪事/设置）" }
+                                .clickable {
+                                    showMoreMenu = !showMoreMenu
+                                    lastHudToggleMs = System.currentTimeMillis()
+                                    if (showMoreMenu) showControlPanel = false
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("☰", color = Color(0xFFF0E6D2),
+                                style = MaterialTheme.typography.titleSmall)
+                        }
+                    }
                 }
                 // 空间版首屏：无对话卡、无按钮墙。结果只作一条小字浮签，
                 // 交谈靠点场景里的人/互动键，行动靠摇杆走动触发。
@@ -951,25 +981,26 @@ private fun WanshiApp() {
                     FpsHudOverlay(
                         enabled = gameSettings.showFpsHud,
                         modifier = Modifier.align(Alignment.TopStart)
-                            .padding(start = 8.dp, top = 118.dp)
+                            .padding(start = 12.dp, top = 154.dp)
                     )
-                    // HUD V2: 小地图即大地图入口(点按直达 WORLD 全屏大地图)，不再叫生僻的「舆图」。
+                    // HUD V2: 84dp 圆形小地图 = 大地图直达按钮（无「舆图」生僻字，只留「地图 ›」）。
                     Row(
                         Modifier.align(Alignment.TopStart)
-                            .padding(start = 8.dp, top = 54.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            .padding(start = 12.dp, top = 64.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.Top
                     ) {
                         Box(
-                            Modifier.size(HUDLayout.MINIMAP_DP.dp)
-                                .background(Color(0x660D1A14), RoundedCornerShape(10.dp))
-                                .border(1.5.dp, Color(0xFFD8B878), RoundedCornerShape(10.dp))
+                            Modifier.size(HudLayoutV2.MINIMAP_DP.dp)
+                                .clip(CircleShape)
+                                .background(Color(0x660D1A14))
+                                .border(1.5.dp, Color(0xFFD8B878), CircleShape)
                                 .semantics { contentDescription = "打开大地图" }
                                 .clickable {
                                     showMoreMenu = false; showControlPanel = false
                                     selectedTab = AppTab.WORLD
                                 }
-                                .padding(3.dp)
+                                .padding(2.dp)
                         ) {
                             Canvas(Modifier.fillMaxSize()) {
                                 val mw = size.width; val mh = size.height
@@ -997,11 +1028,14 @@ private fun WanshiApp() {
                                     Offset(mw * pf0.x.coerceIn(0.05f, 0.95f),
                                         mh * (1f - pf0.y.coerceIn(0.4f, 1.05f) + 0.4f).coerceIn(0.05f, 0.95f)))
                             }
+                            Text("北", color = Color(0xFFFFE9A8),
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.align(Alignment.TopCenter).padding(top = 3.dp))
                             Text("地图 ›", color = Color(0xFFFFE9A8),
                                 style = MaterialTheme.typography.labelSmall,
-                                modifier = Modifier.align(Alignment.BottomStart)
+                                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 2.dp)
                                     .background(Color(0x990D1210), RoundedCornerShape(5.dp))
-                                    .padding(horizontal = 3.dp, vertical = 1.dp))
+                                    .padding(horizontal = 4.dp, vertical = 1.dp))
                         }
                         if (HUDLayout.visibility(
                                 ContextActions.contextOf(selectedTargetName, false),
@@ -1033,70 +1067,28 @@ private fun WanshiApp() {
                             .background(Color(0xCC3A1410), RoundedCornerShape(10.dp))
                             .border(1.dp, Color(0x88C0392B), RoundedCornerShape(10.dp))
                             .padding(horizontal = 10.dp, vertical = 5.dp))
-                    // 右上横排小条: 菜单/暂停/倍速/视角/反馈。
-                    // 旧竖排高约292dp压住右下技能弧(真机技能乱飘没反应), 改横排固定顶部。
-                    Row(
-                        Modifier.align(Alignment.TopEnd)
-                            .padding(end = 8.dp, top = 50.dp),
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    // HUD V2: 暂停/倍速/视角/反馈已收进 ☰ 菜单；只有御器飞行中
+                    // 才临时出现「落地」键与高度读数，落地即消失。
+                    if (flying || playerAltM > 0.5f) Row(
+                        Modifier.align(Alignment.TopEnd).padding(end = 8.dp, top = 58.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(
-                            Modifier.size(HUDLayout.touchDp(44f, hudButtonScale).dp).clip(CircleShape)
-                                .background(Color(0xB30D1A14))
-                                .border(1.dp, Color(0x88D8B878), CircleShape)
-                                .semantics { contentDescription = "打开功能菜单（地图/角色/行囊/纪事/设置）" }
-                                .clickable {
-                                    showMoreMenu = !showMoreMenu
-                                    lastHudToggleMs = System.currentTimeMillis()
-                                    if (showMoreMenu) showControlPanel = false
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text("☰", color = Color(0xFFF0E6D2),
-                                style = MaterialTheme.typography.titleSmall)
-                        }
-                        HudChip(if (timeScale == 0) "▶" else "⏸",
-                            Modifier.size(width = HUDLayout.touchDp(44f, hudButtonScale).dp, height = HUDLayout.touchDp(44f, hudButtonScale).dp),
-                            selected = timeScale == 0, warn = true) {
-                            timeScale = if (timeScale == 0) 1 else 0
-                        }
-                        HudChip(if (showControlPanel) "收起" else "视角",
-                            Modifier.size(width = HUDLayout.touchDp(44f, hudButtonScale).dp, height = HUDLayout.touchDp(44f, hudButtonScale).dp),
-                            selected = showControlPanel) {
-                            showControlPanel = !showControlPanel
-                            lastHudToggleMs = System.currentTimeMillis()
-                            if (showControlPanel) showMoreMenu = false
-                        }
-                        // 一键反馈 bug 码：生成精确错误码+状态快照复制到剪贴板，发仓库定位。
-                        HudChip("反馈",
-                            Modifier.size(width = HUDLayout.touchDp(44f, hudButtonScale).dp, height = HUDLayout.touchDp(44f, hudButtonScale).dp)
-                                .semantics { contentDescription = "一键反馈bug码" }) {
-                            val screenState = "tab=${selectedTab.name} loc=${state.location} " +
-                                "pos=${"%.2f".format(playerX)},${"%.2f".format(playerY)} " +
-                                "zoom=${"%.2f".format(camZoom)} az=${camAzimuth.toInt()} " +
-                                "pitch=${"%.2f".format(camPitch)} scale=$timeScale " +
-                                "fly=$flying rev=$revision fps=[${FpsHudState.lastText}] " +
-                                "touch=[${TouchFeedbackState.lastText}] " +
-                                "last=${latestResult.take(60)}"
-                            val bugCode = BugReport.copyToClipboard(context, screenState)
-                            latestResult = "bug码 $bugCode 已复制，粘贴发仓库即可定位。"
-                            revision++
-                        }
-                        if (flying) HudChip("落地",
-                            Modifier.size(width = HUDLayout.touchDp(44f, hudButtonScale).dp, height = HUDLayout.touchDp(44f, hudButtonScale).dp),
-                            selected = true, warn = true) { toggleFlight() }
                         if (playerAltM > 0.5f) Text(playerAltM.toInt().toString() + "m",
                             color = Color(0xFFFFD76A),
                             style = MaterialTheme.typography.labelSmall,
                             modifier = Modifier.background(Color(0x990D1210),
                                 RoundedCornerShape(7.dp))
                                 .padding(horizontal = 4.dp, vertical = 2.dp))
+                        if (flying) HudChip("落地",
+                            Modifier.size(width = HUDLayout.touchDp(44f, hudButtonScale).dp,
+                                height = HUDLayout.touchDp(44f, hudButtonScale).dp),
+                            selected = true, warn = true) { toggleFlight() }
                     }
-                    // 展开态面板: 贴竖排小条左侧, 倍速全档/视角/起飞/旋转俯角全保留。
+                    // 展开态面板: 从 ☰ 菜单「视角控制」打开，倍速全档/视角/起飞/旋转俯角全保留。
                     if (showControlPanel) Column(
                         Modifier.align(Alignment.TopEnd)
-                            .padding(end = 8.dp, top = 100.dp)
+                            .padding(end = 8.dp, top = 58.dp)
                             .background(Color(0xD90D1210), RoundedCornerShape(12.dp))
                             .border(1.dp, Color(0x55D8B878), RoundedCornerShape(12.dp))
                             .consumeHudTouches()
@@ -1111,6 +1103,7 @@ private fun WanshiApp() {
                                     selected = timeScale == scale, warn = scale == 0
                                 ) { timeScale = scale }
                             }
+                            HudChip("收起") { showControlPanel = false }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                             HudChip("真3D样板") {
@@ -1220,7 +1213,8 @@ private fun WanshiApp() {
                             )
                         }
                     }
-                    // 右下技能按钮弧:大圆攻击键+互动/修炼环绕(王者世界式)
+                    // 右下操作簇: 全部按 HudLayoutV2.layout() 的固定槽位摆放，
+                    // 不再用 208x168 盒子 + 自由 offset（旧「行止」与「跃」重叠的根因）。
                     val ctxActions = ContextActions.actions(
                         selectedTargetName, flying, jumpState.grounded,
                         attackReady = PlayerController.cooldownReady(
@@ -1234,140 +1228,196 @@ private fun WanshiApp() {
                     val hudPlan = HudModes.plan(selectedTargetName, selectedDistM,
                         VillageLoop.ATTACK_RANGE_M, VillageLoop.INTERACT_RANGE_M,
                         state.stamina, trayExpanded = showActionTray)
-                    // 右下技能弧固定布局(208x168): 攻击72/互动56/修炼52/跃44/休息48,
-                    // 偏移写死不漂移, 按下缩+金边+震动; 不挂触摸屏障防吞点击。
-                    Box(
-                        Modifier.align(Alignment.BottomEnd)
-                            .padding(end = 10.dp, bottom = 10.dp)
-                            .requiredSize(width = 208.dp, height = 168.dp)
-                    ) {
-                        if (hudPlan.showTrayToggle) Box(
-                            Modifier.align(Alignment.BottomEnd)
-                                .offset(x = (-6).dp, y = (-92).dp)
-                                .size(width = 56.dp, height = 44.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color(if (showActionTray) 0xE6D8B878 else 0xB30D1A14))
-                                .border(1.dp, Color(0x88D8B878), RoundedCornerShape(12.dp))
-                                .semantics { contentDescription = "行止展开修炼休息" }
-                                .clickable { showActionTray = !showActionTray },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(if (showActionTray) "收起" else "行止",
-                                color = Color(if (showActionTray) 0xFF101613 else 0xFFF0E6D2),
-                                style = MaterialTheme.typography.labelLarge)
+                    val performAttack: () -> Unit = attack@{
+                        if (!PlayerController.cooldownReady(lastAttackMs,
+                                System.currentTimeMillis(),
+                                PlayerController.ATTACK_COOLDOWN_MS)) {
+                            latestResult = "招式未复，稍候。"; revision++
+                            return@attack
                         }
-                        if (hudPlan.showAttack) SkillButton("攻击", 72, 0, 0,
-                            Color(if (atkAction.enabled) 0xD98C3B2E else 0x668C3B2E), "攻击") {
-                            if (!PlayerController.cooldownReady(lastAttackMs,
-                                    System.currentTimeMillis(),
-                                    PlayerController.ATTACK_COOLDOWN_MS)) {
-                                latestResult = "招式未复，稍候。"; revision++
-                                return@SkillButton
+                        lastAttackMs = System.currentTimeMillis()
+                        when (VillageLoop.attackVerdict(selectedDistM)) {
+                            VillageLoop.RangeVerdict.NO_TARGET -> {
+                                latestResult = "先点选一个人再攻击。"; revision++
                             }
-                            lastAttackMs = System.currentTimeMillis()
-                            when (VillageLoop.attackVerdict(selectedDistM)) {
-                                VillageLoop.RangeVerdict.NO_TARGET -> {
-                                    latestResult = "先点选一个人再攻击。"; revision++
-                                }
-                                VillageLoop.RangeVerdict.TOO_FAR -> {
-                                    latestResult = "太远打不着（" +
-                                        VillageLoop.rangeText(selectedDistM, VillageLoop.ATTACK_RANGE_M) +
-                                        "），走近再出手。"; revision++
-                                }
-                                VillageLoop.RangeVerdict.IN_RANGE -> {
-                                    if (targetHp <= 0) {
-                                        latestResult = "对方已倒地认输，别再打了。"; revision++
-                                    } else if (!atkAction.enabled) {
-                                        latestResult = atkAction.disabledReason; revision++
-                                    } else {
-                                        val hit = VillageLoop.strike(
-                                            atkAction.targetName ?: "对方", targetHp,
-                                            state.cultivation,
-                                            (System.currentTimeMillis() % 100000).toInt())
-                                        targetHp = hit.targetHpAfter
-                                        targetHpByName = targetHpByName +
-                                            ((atkAction.targetName ?: "对方") to hit.targetHpAfter)
-                                        latestResult = hit.text
-                                        state.journal.add(0, state.dateText() + " · " + hit.text)
-                                        save(); revision++
-                                    }
+                            VillageLoop.RangeVerdict.TOO_FAR -> {
+                                latestResult = "太远打不着（" +
+                                    VillageLoop.rangeText(selectedDistM, VillageLoop.ATTACK_RANGE_M) +
+                                    "），走近再出手。"; revision++
+                            }
+                            VillageLoop.RangeVerdict.IN_RANGE -> {
+                                if (targetHp <= 0) {
+                                    latestResult = "对方已倒地认输，别再打了。"; revision++
+                                } else if (!atkAction.enabled) {
+                                    latestResult = atkAction.disabledReason; revision++
+                                } else {
+                                    val hit = VillageLoop.strike(
+                                        atkAction.targetName ?: "对方", targetHp,
+                                        state.cultivation,
+                                        (System.currentTimeMillis() % 100000).toInt())
+                                    targetHp = hit.targetHpAfter
+                                    targetHpByName = targetHpByName +
+                                        ((atkAction.targetName ?: "对方") to hit.targetHpAfter)
+                                    latestResult = hit.text
+                                    state.journal.add(0, state.dateText() + " · " + hit.text)
+                                    save(); revision++
                                 }
                             }
                         }
-                        if (hudPlan.showInteract) SkillButton("互动", 64, -82, -8, Color(0xE62E7D6B), "互动") {
-                            if (!PlayerController.cooldownReady(lastInteractMs,
-                                    System.currentTimeMillis(),
-                                    PlayerController.INTERACT_COOLDOWN_MS)) {
-                                latestResult = "话还没说完，稍候。"; revision++
-                                return@SkillButton
-                            }
-                            lastInteractMs = System.currentTimeMillis()
-                            val target = selectedTargetName?.let { name ->
-                                state.people.firstOrNull {
-                                    it.name == name && it.location == state.location }
-                            }
-                            when {
-                                selectedTargetName != null &&
-                                    VillageLoop.interactVerdict(selectedDistM) ==
-                                        VillageLoop.RangeVerdict.TOO_FAR -> {
-                                    latestResult = "离" + selectedTargetName + "太远（" +
-                                        VillageLoop.rangeText(selectedDistM, VillageLoop.INTERACT_RANGE_M) +
-                                        "），走近再搭话。"; revision++
-                                }
-                                target != null -> runAction("询问" + target.name + "：近况")
-                                selectedTargetName != null -> {
-                                    latestResult = "你看着" + selectedTargetName + "，他点头致意。"
-                                    revision++
-                                }
-                                else -> runAction("打听消息")
-                            }
+                    }
+                    val performInteract: () -> Unit = interact@{
+                        if (!PlayerController.cooldownReady(lastInteractMs,
+                                System.currentTimeMillis(),
+                                PlayerController.INTERACT_COOLDOWN_MS)) {
+                            latestResult = "话还没说完，稍候。"; revision++
+                            return@interact
                         }
-                        if (hudPlan.showCultivate) SkillButton("修炼", 52, -70, -84, Color(0xCC3B4A6B), "修炼") {
-                            if (!PlayerController.cooldownReady(lastActionMs,
-                                    System.currentTimeMillis(),
-                                    PlayerController.ACTION_COOLDOWN_MS)) {
-                                latestResult = "刚运功完毕，稍候。"; revision++
-                                return@SkillButton
+                        lastInteractMs = System.currentTimeMillis()
+                        val target = selectedTargetName?.let { name ->
+                            state.people.firstOrNull {
+                                it.name == name && it.location == state.location }
+                        }
+                        when {
+                            selectedTargetName != null &&
+                                VillageLoop.interactVerdict(selectedDistM) ==
+                                    VillageLoop.RangeVerdict.TOO_FAR -> {
+                                latestResult = "离" + selectedTargetName + "太远（" +
+                                    VillageLoop.rangeText(selectedDistM, VillageLoop.INTERACT_RANGE_M) +
+                                    "），走近再搭话。"; revision++
                             }
-                            lastActionMs = System.currentTimeMillis()
-                            val cult = ctxActions.first {
-                                it.id == ContextActions.Id.CULTIVATE }
-                            if (cult.enabled) {
-                                val before = state.cultivation
-                                runAction("修炼")
-                                latestResult = VillageLoop.cultivateText(
-                                    before, state.cultivation, state.stamina)
+                            target != null -> runAction("询问" + target.name + "：近况")
+                            selectedTargetName != null -> {
+                                latestResult = "你看着" + selectedTargetName + "，他点头致意。"
                                 revision++
-                            } else { latestResult = cult.disabledReason; revision++ }
-                        }
-                        if (hudPlan.showJump) SkillButton("跃", 52, 0, -84, Color(0xB3101A14), "跳跃") {
-                            val nowMs = System.currentTimeMillis()
-                            val jump = ctxActions.first {
-                                it.id == ContextActions.Id.JUMP }
-                            if (jump.enabled && PlayerController.cooldownReady(
-                                    lastJumpMs, nowMs,
-                                    PlayerController.JUMP_COOLDOWN_MS)) {
-                                jumpState = PlayerController.startJump(jumpState, flying)
-                                lastJumpMs = nowMs
-                                latestResult = "纵身一跃。"
-                            } else latestResult = jump.disabledReason.ifEmpty { "稍候" }
-                            revision++
-                        }
-                        // 休息键: 体力掉了有处恢复(歇息60分+10体力), 不再只提示先休息却没入口
-                        if (hudPlan.showRest) SkillButton("休息", 52, -136, -84, Color(0xCC5A6E46), "休息恢复体力") {
-                            if (!PlayerController.cooldownReady(lastActionMs,
-                                    System.currentTimeMillis(),
-                                    PlayerController.ACTION_COOLDOWN_MS)) {
-                                latestResult = "刚歇过，稍候。"; revision++
-                                return@SkillButton
                             }
-                            lastActionMs = System.currentTimeMillis()
-                            val beforeStamina = state.stamina
-                            runAction("休息")
-                            latestResult = "歇息片刻，体力 " + beforeStamina + " → " +
-                                state.stamina + "（上限" + LifeCycle.staminaCap(state) +
-                                "）。体力低时站着不动也会慢慢恢复。"
+                            else -> runAction("打听消息")
+                        }
+                    }
+                    val performJump: () -> Unit = jump@{
+                        val nowMs = System.currentTimeMillis()
+                        val jump = ctxActions.first { it.id == ContextActions.Id.JUMP }
+                        if (jump.enabled && PlayerController.cooldownReady(
+                                lastJumpMs, nowMs,
+                                PlayerController.JUMP_COOLDOWN_MS)) {
+                            jumpState = PlayerController.startJump(jumpState, flying)
+                            lastJumpMs = nowMs
+                            latestResult = "纵身一跃。"
+                        } else latestResult = jump.disabledReason.ifEmpty { "稍候" }
+                        revision++
+                    }
+                    val performCultivate: () -> Unit = cultivate@{
+                        if (!PlayerController.cooldownReady(lastActionMs,
+                                System.currentTimeMillis(),
+                                PlayerController.ACTION_COOLDOWN_MS)) {
+                            latestResult = "刚运功完毕，稍候。"; revision++
+                            return@cultivate
+                        }
+                        lastActionMs = System.currentTimeMillis()
+                        val cult = ctxActions.first {
+                            it.id == ContextActions.Id.CULTIVATE }
+                        if (cult.enabled) {
+                            val before = state.cultivation
+                            runAction("修炼")
+                            latestResult = VillageLoop.cultivateText(
+                                before, state.cultivation, state.stamina)
                             revision++
+                        } else { latestResult = cult.disabledReason; revision++ }
+                    }
+                    val performRest: () -> Unit = rest@{
+                        if (!PlayerController.cooldownReady(lastActionMs,
+                                System.currentTimeMillis(),
+                                PlayerController.ACTION_COOLDOWN_MS)) {
+                            latestResult = "刚歇过，稍候。"; revision++
+                            return@rest
+                        }
+                        lastActionMs = System.currentTimeMillis()
+                        val beforeStamina = state.stamina
+                        runAction("休息")
+                        latestResult = "歇息片刻，体力 " + beforeStamina + " → " +
+                            state.stamina + "（上限" + LifeCycle.staminaCap(state) +
+                            "）。体力低时站着不动也会慢慢恢复。"
+                        revision++
+                    }
+                    BoxWithConstraints(Modifier.fillMaxSize()) {
+                        val v2Mode = when {
+                            hudPlan.showAttack -> HudLayoutV2.Mode.COMBAT
+                            hudPlan.showInteract -> HudLayoutV2.Mode.INTERACT
+                            else -> HudLayoutV2.Mode.EXPLORE
+                        }
+                        val v2 = HudLayoutV2.layout(
+                            maxWidth.value, maxHeight.value, v2Mode,
+                            trayOpen = showActionTray)
+                        v2.primary?.let { slot ->
+                            val r = slot.rect
+                            val label = when (v2Mode) {
+                                HudLayoutV2.Mode.COMBAT -> "攻击"
+                                HudLayoutV2.Mode.INTERACT -> "互动"
+                                else -> "跃"
+                            }
+                            val desc = when (v2Mode) {
+                                HudLayoutV2.Mode.COMBAT -> "攻击"
+                                HudLayoutV2.Mode.INTERACT -> "互动"
+                                else -> "跳跃"
+                            }
+                            val color = when (v2Mode) {
+                                HudLayoutV2.Mode.COMBAT ->
+                                    Color(if (atkAction.enabled) 0xD98C3B2E else 0x668C3B2E)
+                                HudLayoutV2.Mode.INTERACT -> Color(0xE62E7D6B)
+                                else -> Color(0xB3101A14)
+                            }
+                            HudSlotButton(label,
+                                Modifier.align(Alignment.TopStart)
+                                    .offset(x = r.left.dp, y = r.top.dp)
+                                    .size(width = r.width.dp, height = r.height.dp),
+                                color, desc, large = true) {
+                                when (v2Mode) {
+                                    HudLayoutV2.Mode.COMBAT -> performAttack()
+                                    HudLayoutV2.Mode.INTERACT -> performInteract()
+                                    else -> performJump()
+                                }
+                            }
+                        }
+                        if (hudPlan.showJump && v2.secondary != null) {
+                            val r = v2.secondary.rect
+                            HudSlotButton("跃",
+                                Modifier.align(Alignment.TopStart)
+                                    .offset(x = r.left.dp, y = r.top.dp)
+                                    .size(width = r.width.dp, height = r.height.dp),
+                                Color(0xB3101A14), "跳跃", large = false) { performJump() }
+                        }
+                        if (hudPlan.showTrayToggle && v2.trayToggle != null) {
+                            val r = v2.trayToggle.rect
+                            Box(
+                                Modifier.align(Alignment.TopStart)
+                                    .offset(x = r.left.dp, y = r.top.dp)
+                                    .size(width = r.width.dp, height = r.height.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color(if (showActionTray) 0xE6D8B878 else 0xB30D1A14))
+                                    .border(1.dp, Color(0x88D8B878), RoundedCornerShape(12.dp))
+                                    .semantics { contentDescription = "行止展开修炼休息" }
+                                    .clickable { showActionTray = !showActionTray },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(if (showActionTray) "收起" else "行止",
+                                    color = Color(if (showActionTray) 0xFF101613 else 0xFFF0E6D2),
+                                    style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
+                        if (hudPlan.showCultivate && v2.trayCultivate != null) {
+                            val r = v2.trayCultivate.rect
+                            HudSlotButton("修炼",
+                                Modifier.align(Alignment.TopStart)
+                                    .offset(x = r.left.dp, y = r.top.dp)
+                                    .size(width = r.width.dp, height = r.height.dp),
+                                Color(0xCC3B4A6B), "修炼", large = false) { performCultivate() }
+                        }
+                        if (hudPlan.showRest && v2.trayRest != null) {
+                            val r = v2.trayRest.rect
+                            HudSlotButton("休息",
+                                Modifier.align(Alignment.TopStart)
+                                    .offset(x = r.left.dp, y = r.top.dp)
+                                    .size(width = r.width.dp, height = r.height.dp),
+                                Color(0xCC5A6E46), "休息恢复体力", large = false) { performRest() }
                         }
                     }
                 }
@@ -1376,7 +1426,7 @@ private fun WanshiApp() {
                     if (showMoreMenu) {
                             // v0.4.2 横屏菜单: 双列网格面板,下拉菜单在横屏低高度下溢出屏幕
                             Column(
-                                Modifier.align(Alignment.TopEnd).padding(top = 100.dp, end = 8.dp)
+                                Modifier.align(Alignment.TopEnd).padding(top = 58.dp, end = 8.dp)
                                     .background(Color(0xF20D1210), RoundedCornerShape(14.dp))
                                     .border(1.dp, Color(0x88D8B878), RoundedCornerShape(14.dp))
                                     .consumeHudTouches()
@@ -1420,6 +1470,12 @@ private fun WanshiApp() {
                                                 showMoreMenu = false; showControlPanel = true
                                                 lastHudToggleMs = System.currentTimeMillis()
                                             }
+                                            .padding(horizontal = 12.dp, vertical = 8.dp))
+                                    Text("反馈", color = Color(0xFFF0E6D2),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        modifier = Modifier.width(86.dp)
+                                            .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
+                                            .clickable { showMoreMenu = false; copyBugReport() }
                                             .padding(horizontal = 12.dp, vertical = 8.dp))
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {

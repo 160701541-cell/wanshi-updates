@@ -129,16 +129,16 @@ class EmulatorSubstituteQaTest {
         composeRule.onAllNodesWithText(needle, substring = true)
             .fetchSemanticsNodes().isNotEmpty()
 
-    /** 打开视角展开面板并断言面板真展开(近景键可达), 不靠一次点击猜。 */
+    /** HUD V2: 视角收进 ☰ 菜单 → 点「视角控制」展开，再断言近景键可达。 */
     private fun openControlPanel() {
-        composeRule.onNodeWithContentDescription("视角").performClick(); settle()
-        if (composeRule.onAllNodesWithText("近景").fetchSemanticsNodes().isEmpty()) {
-            // 首点被场景 tap 误关时, 标签已恢复「视角」, 再点一次; 仍不开则断言失败暴露真问题。
-            val retry = composeRule.onAllNodesWithContentDescription("视角")
-                .fetchSemanticsNodes()
-            assertTrue("视角键消失, 面板状态异常", retry.isNotEmpty())
-            composeRule.onNodeWithContentDescription("视角").performClick(); settle()
+        composeRule.onNodeWithText("☰").performClick(); settle()
+        if (composeRule.onAllNodesWithText("视角控制").fetchSemanticsNodes().isEmpty()) {
+            // 首点被场景 tap 误关时再点一次 ☰；仍打不开则后续断言暴露真问题。
+            composeRule.onNodeWithText("☰").performClick(); settle()
         }
+        assertTrue("菜单里找不到视角控制入口",
+            composeRule.onAllNodesWithText("视角控制").fetchSemanticsNodes().isNotEmpty())
+        composeRule.onNodeWithText("视角控制").performClick(); settle()
         assertTrue("视角面板未展开: 近景键不可达",
             composeRule.onAllNodesWithText("近景").fetchSemanticsNodes().isNotEmpty())
     }
@@ -148,7 +148,7 @@ class EmulatorSubstituteQaTest {
         launch().use {
             composeRule.onNodeWithText("跃").assertIsDisplayed() // UI重构: 探索情境只跃+行止, 互动选中才出
             composeRule.onNodeWithText("行止").assertIsDisplayed()
-            composeRule.onNodeWithText("视角").assertIsDisplayed() // 紧急整改B: 摇杆无文字,右侧小条视角键
+            composeRule.onNodeWithText("☰").assertIsDisplayed() // HUD V2: 右上只留时辰天气+☰，视角收进菜单
             screenshot("01-world.png")
             File(outDir, "drawcall-measured.txt").writeText("primitives=" + IsoDrawStats.lastFramePrimitives +
                 " batches=" + IsoDrawStats.lastFrameBatches + " culled=" + IsoDrawStats.lastFrameCulled +
