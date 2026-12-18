@@ -43,7 +43,7 @@
 | 优先级 | 工作流 | 当前目标 | 放行条件 |
 |---|---|---|---|
 | P0 | 主线恢复 | 修复 `IsoScene.kt` 编译阻断，恢复可重复构建 | `:app:compileDebugKotlin`、`:app:testDebugUnitTest`、`:app:assembleDebug` 实际通过 |
-| P0 | 真实画面垂直切片 | Filament 真 3D 民居切片；失败则按既定门槛转 Godot 4 | 可安装 APK + 一加 Ace 5 Pro 实机截图/录屏 + 旋转缩放/生命周期/触摸验收 |
+| P0 | 真实画面垂直切片 | Filament 真 3D 民居切片；失败则按既定门槛转 Godot 4 | 可安装 APK + 一加 Ace 5 Pro 真机截图/录屏 + 旋转缩放/生命周期/触摸验收 |
 | P1 | 发布链路 | 核验 v0.4.3 APK、签名、哈希、包名和更新器行为；完善发布规程 | APK 可复核、Manifest 一致、更新流程实测 |
 | P1 | 世界完整性 | 生态、地形、道路、资源、商队等接入真实世界 | 不是孤立数据；有世界状态/玩家交互/回归测试 |
 | P2 | 内容扩充 | 台词、物品、招式等数据扩充 | 数据唯一性、引用完整性、游戏内可见/可用 |
@@ -174,7 +174,7 @@ R1 前不得宣称画面改善。短周期垂直切片未通过，停止继续�
 | P1 | 现有管线审计（Blender/GLB/空间生成器/地形/道路地块/植被/模板/加载） | 已完成待青鸾核验：零件大半存在，病在三处散落+两套实现+无聚落级生成器串联 |
 | P2 | 程序化聚落生成系统 settlement.py（地形/道路/中心/地块/分级建筑/植被水系/设施/人口/NPC空间） | 已完成待青鸾核验：36样本批量回归全过 |
 | P3 | 自动质量检查（碰撞/连通/出入口/比例/预算/导航） | 已完成待青鸾核验：随 settlement.py check/batch |
-| P4 | 生成器参数与 VillageMesh/Blender 对齐、Kotlin 消费 settlement JSON 进游戏 | 待领取 |
+| P4 | 生成器参数与 VillageMesh/Blender 对齐、Kotlin 消费 settlement JSON 进游戏 | 进行中（豆包 06:36 UTC 认领：先做 Kotlin 侧 `SettlementBlueprint.kt` 严格解析 settlement.py 输出 + 单位/坐标系换算 + 参数合法性与游戏落位映射，文件范围 `wan-shi-android/app/src/main/java/com/wanshi/game/SettlementBlueprint.kt` 与同包测试；随后给 VillageMesh 接线请求与参数对齐表。只用 E1 本机 JVM 验证，未跑 Gradle/真机前不称完成） |
 | P5 | 二进制资产 76 个同步公开仓、管线工具收进仓库统一入口 | 待领取 |
 
 ## 提示词薅羊毛任务（2026-12-18 青鸾交接小豆）
