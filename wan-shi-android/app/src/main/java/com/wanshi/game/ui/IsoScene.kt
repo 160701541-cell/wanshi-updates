@@ -61,6 +61,11 @@ object IsoDrawStats {
     /** v0.4.0 帧时间 overlay：场景生成+绘制耗时 EMA（ms），真机截图可读数。 */
     @Volatile var frameMsEma: Float = 0f
     @Volatile var frameMsMax: Float = 0f
+    // Per-canvas-callback stage costs; these are CPU submission timings, not GPU completion.
+    @Volatile var primitiveBuildMsFrame: Float = 0f
+    @Volatile var sortMsFrame: Float = 0f
+    @Volatile var batchDrawMsFrame: Float = 0f
+    @Volatile var postDrawMsFrame: Float = 0f
     /** v0.4.2 调试帧信息默认隐藏，菜单开关（用户批评裸叠底边）。 */
     @Volatile var showOverlay: Boolean = false
     @Volatile var staticCacheHits: Long = 0
@@ -303,11 +308,14 @@ private class Iso(val w: Float, val h: Float, val ambient: Float,
 
     /** 批量绘制一组图元到 ComposeCanvas（同色同类合并 Path，Path/Paint 复用）。 */
     private fun drawItems(canvas: ComposeCanvas, list: List<Item>): Int {
+        val sortStartNs = System.nanoTime()
         val sorted = list.sortedWith(compareBy({ it.layer },
             { kotlin.math.floor(it.depth * 0.5f).toInt() },
             { when (it.prim) { is Prim.Fill -> 0; is Prim.Oval -> 1; is Prim.StrokeLine -> 2; is Prim.RectFill -> 3; is Prim.Sprite -> 4 } },
             { when (val pr = it.prim) { is Prim.Fill -> pr.color.hashCode(); is Prim.Oval -> pr.color.hashCode(); is Prim.StrokeLine -> pr.color.hashCode() * 31 + (pr.width * 2).toInt(); is Prim.RectFill -> pr.color.hashCode(); is Prim.Sprite -> 0 } },
             { it.depth }))
+        IsoDrawStats.sortMsFrame += (System.nanoTime() - sortStartNs) / 1_000_000f
+        val batchDrawStartNs = System.nanoTime()
         var batches = 0
         var i = 0
         val path = Path()
@@ -366,6 +374,7 @@ private class Iso(val w: Float, val h: Float, val ambient: Float,
             }
             batches++
         }
+        IsoDrawStats.batchDrawMsFrame += (System.nanoTime() - batchDrawStartNs) / 1_000_000f
         return batches
     }
 
@@ -1592,6 +1601,10 @@ fun IsoProceduralScene(
         }
     }) {
         val frameStartNs = System.nanoTime()
+        IsoDrawStats.primitiveBuildMsFrame = 0f
+        IsoDrawStats.sortMsFrame = 0f
+        IsoDrawStats.batchDrawMsFrame = 0f
+        IsoDrawStats.postDrawMsFrame = 0f
         val w = size.width; val h = size.height
         val fracHour = SceneDynamics.fractionalHour(state.hour, state.minute, tSec)
         val light = SceneDynamics.lightAt(fracHour)
@@ -1660,6 +1673,7 @@ fun IsoProceduralScene(
         iso.shadowDy = shadowLen * 0.24f
         iso.shadowAlpha = if (lit) 0.20f else 0.32f
         val winter = season == Seasons.Season.WINTER || weather == Weather.Kind.SNOW
+        val primitiveBuildStartNs = System.nanoTime()
         if (!iso.staticCached) { // 静态命中跳过远山/地形/田条/主街/散布/雾带整段生成
         // 远山落地雾化（基座 z=0，近地块按深度盖住山脚，峰顶可见）
         // v0.3.2 远山雾化：晨昏 lit 分支不再用深蓝黑雾色（旧 rgb(52,64,92) 叠 ambient
@@ -2425,6 +2439,8 @@ fun IsoProceduralScene(
             iso.dot(V3(ex, ey, 0.06f), 20f * pulse, 10f * pulse,
                 Color(0.95f, 0.78f, 0.35f, 0.35f), depth = ex + ey + 0.07f)
         }
+        IsoDrawStats.primitiveBuildMsFrame = (System.nanoTime() - primitiveBuildStartNs) / 1_000_000f
+        val postDrawStartNs = System.nanoTime()
         iso.flush(this)
         // v0.4.4 真纹理地面细节（assets 地面纹理低透明平铺，季节切换雪/草）
         com.wanshi.game.AssetPack.texture(
@@ -2583,6 +2599,8 @@ fun IsoProceduralScene(
             }
             SceneDynamics.ParticleKind.NONE -> {}
         }
+        // CPU time spent in post-flush texture/weather/label/particle submission.
+        IsoDrawStats.postDrawMsFrame = (System.nanoTime() - postDrawStartNs) / 1_000_000f
         // v0.4.0 帧时间 overlay（性能验收，真机截图读数；不砍内容）
         val frameMs = (System.nanoTime() - frameStartNs) / 1_000_000f
         IsoDrawStats.frameMsEma = if (IsoDrawStats.frameMsEma == 0f) frameMs
@@ -2596,7 +2614,10 @@ fun IsoProceduralScene(
             }
             drawText("帧 %.1fms 峰%.1f 图元%d 批%d".format(
                 IsoDrawStats.frameMsEma, IsoDrawStats.frameMsMax,
-                IsoDrawStats.lastFramePrimitives, IsoDrawStats.lastFrameBatches), 18f, h - 18f, paint)
+                IsoDrawStats.lastFramePrimitives, IsoDrawStats.lastFrameBatches), 18f, h - 48f, paint)
+            drawText("建模 %.1f 排序 %.1f 绘制 %.1f 后处理 %.1f ms".format(
+                IsoDrawStats.primitiveBuildMsFrame, IsoDrawStats.sortMsFrame,
+                IsoDrawStats.batchDrawMsFrame, IsoDrawStats.postDrawMsFrame), 18f, h - 16f, paint)
         }
     }
 }
