@@ -57,13 +57,47 @@ class EconomyTest {
         val state = GameState(silver = 500)
         assertTrue(WorldEngine.perform(state, "买田").success)
         assertEquals(350, state.silver)
+        // 手动收租只查询不发银（旧版必FAIL：手动+1 与日结双收）。
+        assertTrue(WorldEngine.perform(state, "收租").success)
+        assertEquals(350, state.silver)
+        Economy.settleDay(state)
+        assertEquals(351, state.silver)
         assertTrue(WorldEngine.perform(state, "收租").success)
         assertEquals(351, state.silver)
-        assertFalse(WorldEngine.perform(state, "收租").success)
         assertTrue(WorldEngine.perform(state, "加入商会").success)
         assertTrue(state.guildMember)
         assertTrue(Economy.merchantPrice(state, "白米", 0) <=
             Economy.dynamicPrice(state, "白米") * 120 / 100)
+    }
+
+    @Test fun loanSplitCannotBypassCollateralCap() {
+        // 旧版必FAIL：无抵押 250+250 拆单达 500。
+        val state = GameState(location = "柳溪镇", silver = 0)
+        assertTrue(Economy.command(state, "钱庄借贷250").success)
+        assertFalse(Economy.command(state, "钱庄借贷250").success)
+        assertEquals(250, state.loanSilver)
+    }
+
+    @Test fun loanInterestRoundsUpToStatedRate() {
+        // 旧版必FAIL：500 按日息0.3% 下取整息1，向上取整应为2。
+        val state = GameState(location = "柳溪镇", silver = 0)
+        state.loanSilver = 500
+        Economy.settleDay(state)
+        assertEquals(502, state.loanSilver)
+        val small = GameState(location = "柳溪镇", silver = 0)
+        small.loanSilver = 100
+        Economy.settleDay(small)
+        assertEquals(101, small.loanSilver)
+    }
+
+    @Test fun rentPaidOncePerDayNotTwice() {
+        // 旧版必FAIL：房+田手动3+自动3=6/日；修后只自动3/日。
+        val state = GameState(silver = 0)
+        state.properties.add("房产"); state.properties.add("田产")
+        Economy.settleDay(state)
+        assertEquals(3, state.silver)
+        assertTrue(Economy.command(state, "收租").success)
+        assertEquals(3, state.silver)
     }
 
     @Test fun hireWorkerAndSmuggleRisk() {

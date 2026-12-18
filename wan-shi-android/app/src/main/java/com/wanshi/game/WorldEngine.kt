@@ -269,6 +269,7 @@ data class GameState(
     var merit: Int = 0,
     var fief: String = "",
     var courtDay: Long = -1,
+    var fiefDay: Long = -1,
     // P4.32 权力与文明：性别/夺权路线/义军据城/现行政令/
     // 宗门位阶/仙律/科技与修仙研究 (see Power.kt, Civilization.kt).
     var gender: String = "",
@@ -470,6 +471,7 @@ data class GameState(
         eventCooldowns.clear(); eventCooldowns.putAll(other.eventCooldowns)
         courtRank = other.courtRank; merit = other.merit
         fief = other.fief; courtDay = other.courtDay
+        fiefDay = other.fiefDay
         gender = other.gender; powerPath = other.powerPath
         rebelCities = other.rebelCities
         policies.clear(); policies.addAll(other.policies)

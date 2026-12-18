@@ -150,7 +150,7 @@ object Economy {
                 count > 0 && (ItemCatalog.all.firstOrNull { it.name == name }
                     ?.basePrice ?: 0) >= 50
             }
-        if (!hasCollateral && amount > LOAN_LIMIT / 2) {
+        if (!hasCollateral && state.loanSilver + amount > LOAN_LIMIT / 2) {
             return ActionOutcome(
                 "无抵押借贷上限" + (LOAN_LIMIT / 2) + "两，先置田产房产或备贵重抵押物。",
                 0, false
@@ -214,16 +214,13 @@ object Economy {
         (if ("房产" in state.properties) HOUSE_RENT_DAILY else 0) +
             (if ("田产" in state.properties) FIELD_RENT_DAILY else 0)
 
+    // 租金由 settleDay 每日自动入账，手动只查询不发银，防双收。
+    // rentCollectDay 字段保留不删（存档兼容），不再写入。
     private fun collectRent(state: GameState): ActionOutcome {
         val income = dailyRentIncome(state)
         if (income <= 0) return ActionOutcome("你无田产房产，无租可收。", 0, false)
-        val today = Relationships.absoluteDay(state)
-        if (state.rentCollectDay == today) {
-            return ActionOutcome("今日租金已收。", 0, false)
-        }
-        state.rentCollectDay = today
-        state.silver += income
-        return ActionOutcome("收取地租房租" + income + "两。", 60, true, -5)
+        return ActionOutcome(
+            "田产房产租金每日" + income + "两，已自动入账，无需手动收取。", 0, true)
     }
 
     private fun joinGuild(state: GameState): ActionOutcome {
@@ -298,7 +295,7 @@ object Economy {
         val entries = mutableListOf<String>()
         if (state.loanSilver > 0) {
             val interest = maxOf(1,
-                state.loanSilver * LOAN_DAILY_RATE_PERMILLE / 1000)
+                (state.loanSilver * LOAN_DAILY_RATE_PERMILLE + 999) / 1000)
             state.loanSilver += interest
             if (state.loanSilver > LOAN_LIMIT * 2) {
                 // 破产清算：田产房产抵债，余债免除，声望受损。

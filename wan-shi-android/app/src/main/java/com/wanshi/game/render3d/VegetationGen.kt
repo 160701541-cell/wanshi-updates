@@ -184,14 +184,24 @@ object VegetationGen {
         for ((li, cfg) in LAYERS.withIndex()) {
             val candidates = ArrayList<Pair<Float, Placement>>()
             for ((zi, zone) in zones.withIndex()) {
-                val nx = ((zone.halfW * 2) / cfg.spacing).toInt().coerceAtLeast(1)
-                val nz = ((zone.halfD * 2) / cfg.spacing).toInt().coerceAtLeast(1)
-                for (gx in 0..nx) for (gz in 0..nz) {
+                // 网格钳制：旧含端点网格+抖动使 16-17% 落点飘出分区
+                // （含河面树灌）。改分区内等距居中网格：格数按间距取整、
+                // 步长均分全宽/全深（薄区一格居中），抖动后钳回分区内，
+                // 区外落点恒为 0 且不在任一侧留间距宽的裸带。
+                val cellsX = ((zone.halfW * 2) / cfg.spacing).toInt()
+                    .coerceAtLeast(1)
+                val cellsZ = ((zone.halfD * 2) / cfg.spacing).toInt()
+                    .coerceAtLeast(1)
+                val stepX = zone.halfW * 2 / cellsX
+                val stepZ = zone.halfD * 2 / cellsZ
+                for (gx in 0 until cellsX) for (gz in 0 until cellsZ) {
                     val key = li * 1000003 + zi * 10007 + gx * 131 + gz
                     val jx = (hash(seed, key * 3 + 1) - 0.5f) * cfg.spacing * 0.9f
                     val jz = (hash(seed, key * 3 + 2) - 0.5f) * cfg.spacing * 0.9f
-                    val x = zone.cx - zone.halfW + gx * cfg.spacing + jx
-                    val z = zone.cz - zone.halfD + gz * cfg.spacing + jz
+                    val x = (zone.cx - zone.halfW + (gx + 0.5f) * stepX + jx)
+                        .coerceIn(zone.cx - zone.halfW, zone.cx + zone.halfW)
+                    val z = (zone.cz - zone.halfD + (gz + 0.5f) * stepZ + jz)
+                        .coerceIn(zone.cz - zone.halfD, zone.cz + zone.halfD)
                     if (exclusions.any { it.contains(x, z) }) continue
                     val p = densityAt(cfg.kind, zone.kind, moistureAt(z, riverZ),
                         slopeAt(x, z), season) * zone.density * densityScale

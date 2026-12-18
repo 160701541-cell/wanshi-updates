@@ -51,6 +51,34 @@ class CourtTest {
         assertTrue(Court.nextRequirement(commoner).contains("秀才"))
     }
 
+    @Test fun governFiefOncePerDay() {
+        // 旧版必FAIL：无日限同日刷20次全成功、入账3000（声誉50单次150）。
+        val s = GameState(courtRank = 6, fief = "临江府", reputation = 50,
+            silver = 0, merit = 0, day = 10)
+        var successes = 0
+        repeat(20) {
+            if (Court.command(s, "治理封地", seed = 1).success) successes++
+        }
+        assertEquals(1, successes)
+        assertEquals(150, s.silver)
+        assertEquals(5, s.merit)
+        // 次日可再治理一次；存档往返保留日限（防读档刷）。
+        s.day = 11
+        assertTrue(Court.command(s, "治理封地", seed = 1).success)
+        assertEquals(300, s.silver)
+        val restored = SaveCodec.decode(SaveCodec.encode(s)).state
+        assertEquals(s.fiefDay, restored.fiefDay)
+        assertTrue(!Court.command(restored, "治理封地", seed = 1).success)
+        // 旧档无 fiefDay 默认 -1：当日可治理且只一次。
+        val oldEncoded = SaveCodec.encode(s).toMutableMap()
+        oldEncoded.remove("fiefDay")
+        oldEncoded["saveChecksum"] = SaveCodec.checksum(oldEncoded)
+        val old = SaveCodec.decode(oldEncoded).state
+        assertEquals(-1L, old.fiefDay)
+        assertTrue(Court.command(old, "治理封地", seed = 1).success)
+        assertTrue(!Court.command(old, "治理封地", seed = 1).success)
+    }
+
     @Test fun courtSaveRoundTrip() {
         val s = GameState(courtRank = 6, merit = 500, fief = "临江府")
         val decoded = SaveCodec.decode(SaveCodec.encode(s)).state

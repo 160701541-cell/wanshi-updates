@@ -34,6 +34,33 @@ class VegetationGenTest {
     }
 
     @Test
+    fun scatterNeverLandsOutsideZonesOrInRiver() {
+        // 旧版必FAIL：网格含端点+抖动，区外落点16-17%、河面树灌7-8棵。
+        for (seed in listOf(1, 42, 2026, 12345)) {
+            for (season in VegetationGen.Season.values()) {
+                val veg = VegetationGen.scatter(seed, zones, exclusions,
+                    season, riverZ = 54f)
+                val outside = veg.filter { p ->
+                    zones.none { z ->
+                        p.x >= z.cx - z.halfW - 0.001f &&
+                            p.x <= z.cx + z.halfW + 0.001f &&
+                            p.z >= z.cz - z.halfD - 0.001f &&
+                            p.z <= z.cz + z.halfD + 0.001f
+                    }
+                }
+                assertTrue("seed=$seed $season 区外落点 ${outside.size} 应为0",
+                    outside.isEmpty())
+                assertTrue("seed=$seed $season 河面(z47.5..60.5)树灌应为0",
+                    veg.none {
+                        (it.kind == VegetationGen.Kind.TREE ||
+                            it.kind == VegetationGen.Kind.SHRUB) &&
+                            it.z in 47.5f..60.5f
+                    })
+            }
+        }
+    }
+
+    @Test
     fun densityRespondsToMoistureSlopeAndSeason() {
         val wet = VegetationGen.densityAt(VegetationGen.Kind.REED,
             VegetationGen.ZoneKind.RIVERBANK, moisture = 1f, slope = 0f,

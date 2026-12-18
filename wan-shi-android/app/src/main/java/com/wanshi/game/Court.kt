@@ -177,6 +177,10 @@ object Court {
     private fun governFief(state: GameState): ActionOutcome {
         if (state.fief.isBlank()) return ActionOutcome(
             "你还没有封地。封王之后，临江府便是你的封地。", 0, false)
+        val today = Relationships.absoluteDay(state)
+        if (state.fiefDay == today) return ActionOutcome(
+            "今日已治理封地，府库账目已清，明日再议。", 0, false)
+        state.fiefDay = today
         val tax = 100 + state.reputation
         state.silver += tax
         state.merit += 5

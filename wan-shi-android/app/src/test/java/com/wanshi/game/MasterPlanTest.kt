@@ -49,6 +49,27 @@ class MasterPlanTest {
         assertTrue(corrupted.warnings.any { it.contains("checksum") })
     }
 
+    @Test fun saveChecksumIgnoresNonCodecPrefsKeys() {
+        // 旧版必FAIL：同 prefs 的 loop*/hud* 键污染校验集，
+        // 每次启动必 mismatch、损坏回退永不触发。
+        val encoded = SaveCodec.encode(GameState(silver = 123)).toMutableMap()
+        encoded["loopStep"] = "7"
+        encoded["hudButtonScale"] = "1.25"
+        encoded["hudOpacity"] = "0.8"
+        val ok = SaveCodec.decode(encoded)
+        assertTrue(ok.warnings.none { it.contains("checksum") })
+        assertEquals(123, ok.state.silver)
+        // 编解码字段真损坏仍须检出（收窄不是关校验）。
+        encoded["silver"] = "99999"
+        val corrupted = SaveCodec.decode(encoded)
+        assertTrue(corrupted.warnings.any { it.contains("checksum") })
+        // v2 缺校验键（截断）视为损坏，旧版静默放行必FAIL。
+        val truncated = SaveCodec.encode(GameState(silver = 123)).toMutableMap()
+        truncated.remove("saveChecksum")
+        assertTrue(SaveCodec.decode(truncated).warnings
+            .any { it.contains("checksum") })
+    }
+
     @Test fun journalCappedOnEncode() {
         val state = GameState()
         repeat(300) { state.journal.add(0, "纪事$it") }

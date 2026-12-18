@@ -92,7 +92,7 @@ object SaveCodec {
         "notoriety", "reputation", "bountyOrders", "bountyHunterDay", "blackMarketDay",
         "businessTier", "businessType", "businessReputation", "employees",
         "businessDay", "eventCooldowns",
-        "courtRank", "merit", "fief", "courtDay",
+        "courtRank", "merit", "fief", "courtDay", "fiefDay",
         "gender", "powerPath", "rebelCities", "policies", "policyDay",
         "sectRank", "immortalLaws", "researchLevels", "researchProgress",
         "researchDay", "mineStates", "plantStates", "bossStates",
@@ -303,6 +303,7 @@ object SaveCodec {
         "merit" to state.merit.toString(),
         "fief" to state.fief,
         "courtDay" to state.courtDay.toString(),
+        "fiefDay" to state.fiefDay.toString(),
         "gender" to state.gender,
         "powerPath" to state.powerPath,
         "rebelCities" to state.rebelCities.toString(),
@@ -368,8 +369,13 @@ object SaveCodec {
             warnings.add("unknown schema version $sourceVersion; loading known fields only")
         }
         val unknownFields = present.filterKeys { it !in knownKeys }
+        // 校验集收窄到编解码字段：同 prefs 的 loop*/hud* 等非编解码键
+        // 不得污染校验和，否则每次启动必 mismatch、损坏回退永不触发。
+        val scoped = present.filterKeys { it in knownKeys }
         val savedChecksum = present["saveChecksum"]
-        if (savedChecksum != null && savedChecksum != checksum(present)) {
+        if (sourceVersion == CURRENT_SCHEMA_VERSION && savedChecksum == null) {
+            warnings.add("save checksum missing; save may be corrupted")
+        } else if (savedChecksum != null && savedChecksum != checksum(scoped)) {
             warnings.add("save checksum mismatch; save may be corrupted")
         }
 
@@ -917,6 +923,7 @@ object SaveCodec {
         state.merit = (present["merit"]?.toIntOrNull() ?: 0).coerceAtLeast(0)
         state.fief = present["fief"] ?: ""
         state.courtDay = present["courtDay"]?.toLongOrNull() ?: -1L
+        state.fiefDay = present["fiefDay"]?.toLongOrNull() ?: -1L
         state.gender = present["gender"] ?: ""
         state.powerPath = present["powerPath"] ?: ""
         state.rebelCities = (present["rebelCities"]?.toIntOrNull() ?: 0).coerceAtLeast(0)
