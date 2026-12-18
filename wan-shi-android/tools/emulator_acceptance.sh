@@ -45,11 +45,11 @@ adb shell dumpsys package com.wanshi.game 2>/dev/null | grep -E "versionCode|ver
 shot() {
   name="$1"
   wait_device
-  adb exec-out screencap -p > "ci-artifacts/screenshots/${name}.png" 2>/dev/null || true
+  timeout 20 adb exec-out screencap -p > "ci-artifacts/screenshots/${name}.png" 2>/dev/null || true
   if [ ! -s "ci-artifacts/screenshots/${name}.png" ]; then
     wait_device
-    adb shell screencap -p "/sdcard/${name}.png" || true
-    adb pull "/sdcard/${name}.png" "ci-artifacts/screenshots/${name}.png" || true
+    timeout 20 adb shell screencap -p "/sdcard/${name}.png" || true
+    timeout 20 adb pull "/sdcard/${name}.png" "ci-artifacts/screenshots/${name}.png" || true
   fi
   ls -lh "ci-artifacts/screenshots/${name}.png" || true
   save_logcat "$name" || true
@@ -59,17 +59,17 @@ shot() {
 dump_ui() {
   name="$1"
   wait_device
-  adb shell uiautomator dump "/sdcard/${name}.xml" >/dev/null 2>&1 || true
-  adb pull "/sdcard/${name}.xml" "ci-artifacts/logs/${name}.xml" >/dev/null 2>&1 || true
+  timeout 20 adb shell uiautomator dump "/sdcard/${name}.xml" >/dev/null 2>&1 || true
+  timeout 20 adb pull "/sdcard/${name}.xml" "ci-artifacts/logs/${name}.xml" >/dev/null 2>&1 || true
   return 0
 }
 
 launch() {
   wait_device
-  adb shell am force-stop com.wanshi.game || true
+  timeout 15 adb shell am force-stop com.wanshi.game || true
   sleep 1
-  adb shell monkey -p com.wanshi.game -c android.intent.category.LAUNCHER 1 || \
-    adb shell am start -n com.wanshi.game/.MainActivity || true
+  timeout 15 adb shell monkey -p com.wanshi.game -c android.intent.category.LAUNCHER 1 || \
+    timeout 15 adb shell am start -n com.wanshi.game/.MainActivity || true
   return 0
 }
 
@@ -157,21 +157,29 @@ dump_ui 19-relaunch
 # Baseline emulator pass above uses Canvas fallback. Force the real Filament
 # path once so native renderer startup/frame failures are visible in logcat.
 adb logcat -c || true
-if adb shell "run-as com.wanshi.game sh -c 'mkdir -p shared_prefs && echo \"<map><string name=\\\"mode\\\">filament</string></map>\" > shared_prefs/wanshi-render.xml'"; then
+if timeout 20 adb shell "run-as com.wanshi.game sh -c 'mkdir -p shared_prefs && echo \"<map><string name=\\\"mode\\\">filament</string></map>\" > shared_prefs/wanshi-render.xml'"; then
   echo "filament_mode=forced" > ci-artifacts/logs/20-filament-mode.txt
   launch
   sleep 20
-  shot 20-filament-forced
-  dump_ui 20-filament-forced
-  adb shell pidof com.wanshi.game > ci-artifacts/logs/20-filament-pid.txt 2>&1 || true
-  adb shell dumpsys meminfo com.wanshi.game > ci-artifacts/logs/20-filament-meminfo.txt 2>&1 || true
+  state=$(timeout 10 adb get-state 2>/dev/null || echo offline)
+  echo "adb_state_after_filament=$state" > ci-artifacts/logs/20-filament-status.txt
+  if [ "$state" = "device" ]; then
+    timeout 15 adb exec-out screencap -p > ci-artifacts/screenshots/20-filament-forced.png 2>/dev/null || true
+    timeout 15 adb shell uiautomator dump /sdcard/20-filament-forced.xml >/dev/null 2>&1 || true
+    timeout 15 adb pull /sdcard/20-filament-forced.xml ci-artifacts/logs/20-filament-forced.xml >/dev/null 2>&1 || true
+    timeout 10 adb shell pidof com.wanshi.game > ci-artifacts/logs/20-filament-pid.txt 2>&1 || true
+    timeout 20 adb shell dumpsys meminfo com.wanshi.game > ci-artifacts/logs/20-filament-meminfo.txt 2>&1 || true
+    timeout 20 adb logcat -d > ci-artifacts/logs/logcat-filament.txt 2>&1 || true
+  else
+    echo "device_offline_after_filament=1" >> ci-artifacts/logs/20-filament-status.txt
+  fi
 else
   echo "filament_mode=unable_to_force" > ci-artifacts/logs/20-filament-mode.txt
 fi
 
 wait_device
-adb shell dumpsys activity activities > ci-artifacts/logs/activities.txt 2>/dev/null || true
-adb shell dumpsys window windows > ci-artifacts/logs/windows.txt 2>/dev/null || true
+timeout 20 adb shell dumpsys activity activities > ci-artifacts/logs/activities.txt 2>/dev/null || true
+timeout 20 adb shell dumpsys window windows > ci-artifacts/logs/windows.txt 2>/dev/null || true
 save_logcat final || true
 if grep -E "FATAL EXCEPTION|Fatal signal|ANR in com.wanshi.game|am_crash|am_anr|AndroidRuntime.*com.wanshi" ci-artifacts/logs/logcat.txt 2>/dev/null | head -20; then
   echo "::warning::Possible crash markers in logcat (see artifact)"
