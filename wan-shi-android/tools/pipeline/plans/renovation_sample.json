@@ -1,0 +1,273 @@
+{
+ "version": 1,
+ "settlement": "柳溪镇(L2)改造样例",
+ "house_upgrade": {
+  "ok": true,
+  "from_tier": "poor",
+  "to_tier": "mid",
+  "from_name": "贫户茅屋",
+  "to_name": "殷实瓦房",
+  "delta_bom": {
+   "stone_foundation": 3,
+   "paper_window": 2,
+   "plaster_white": 70,
+   "brick_blue": 20,
+   "wood_beam": 0.8,
+   "wood_plank": 6,
+   "tile_roof": 105,
+   "lantern": 1
+  },
+  "salvage_bom": {
+   "rammed_earth": 29.4,
+   "thatch": 47.6
+  },
+  "salvage_wen": 33,
+  "material_wen": 4641,
+  "labor_days": 62,
+  "total_wen": 8328,
+  "subsidy_wen": 2498,
+  "owner_pay_wen": 5830,
+  "affordable": true,
+  "plan": "一次施工",
+  "displacement_days": 10,
+  "phases": [
+   {
+    "phase": "survey",
+    "name": "勘查加固",
+    "desc": "查梁柱地基, 危房先支撑, 保护建筑只修旧如旧"
+   },
+   {
+    "phase": "roof",
+    "name": "屋顶升级",
+    "desc": "茅草→青瓦先行防漏, 旧茅草回收作柴/肥"
+   },
+   {
+    "phase": "wall",
+    "name": "墙体升级",
+    "desc": "夯土→白灰泥→青砖, 旧砖瓦回收抵料"
+   },
+   {
+    "phase": "finish",
+    "name": "门窗院落",
+    "desc": "门窗/院墙/篱笆→砖墙, 灯笼光源位补齐(220000cd)"
+   }
+  ]
+ },
+ "demolition": {
+  "valuation": {
+   "tier": "mid",
+   "name": "殷实瓦房",
+   "structure_wen": 8736,
+   "structure_new_wen": 10921,
+   "land_wen": 8640,
+   "total_wen": 17376,
+   "condition": 0.8,
+   "zone": "main_street"
+  },
+  "moving_wen": 1600,
+  "temp_rent_wen": 2880,
+  "livelihood_wen": 36000,
+  "floor_wen": 22588,
+  "compensation_due_wen": 63068,
+  "offer_wen": 63068,
+  "consent": true,
+  "forced_allowed": true,
+  "notice_days": 60,
+  "resettlement_option": "同聚落安置房(同档次或升一档)或现金, 住户自选",
+  "salvage_owner": "旧料归原住户先挑, 余料入官府料场抵工程款",
+  "grievance_if_underpaid": "补偿到位, 平稳搬迁",
+  "gate": "先补偿后拆; 私人开发永不许强拆; 保护建筑禁拆"
+ },
+ "road_widening": {
+  "length_m": 420,
+  "width_from": 7,
+  "width_to": 9,
+  "take_each_side_m": 1.0,
+  "remain_depth_m": 10.0,
+  "full_demolition": false,
+  "affected_houses": 52,
+  "affected_shops": 16,
+  "compensation_wen": 445199,
+  "pave_bom": {
+   "stone_slab": 840,
+   "stone_foundation": 168.0,
+   "lantern": 32
+  },
+  "pave_wen": 53200,
+  "labor_days": 1192,
+  "total_wen": 569919,
+  "duration_months": 1,
+  "trigger": "聚落升级主路规格提升或商贸拥堵达标才拓宽, 不任意拓宽",
+  "phases": [
+   {
+    "phase": "survey_comp",
+    "name": "勘测补偿",
+    "desc": "逐户量房估价, 先补偿后动工, 店铺发临时摊位"
+   },
+   {
+    "phase": "half_road",
+    "name": "半幅便道",
+    "desc": "半幅施工半幅通行, 不断主街交通"
+   },
+   {
+    "phase": "drainage",
+    "name": "排水先行",
+    "desc": "两侧排水沟+入河口, 防拓宽后积水"
+   },
+   {
+    "phase": "pave",
+    "name": "铺石板",
+    "desc": "青石板路面, 路边草石过渡, 台阶接各户入口"
+   },
+   {
+    "phase": "restore",
+    "name": "招牌灯笼恢复",
+    "desc": "招牌竖幌灯笼原位恢复, 光源位220000cd"
+   }
+  ]
+ },
+ "slum_renewal": {
+  "score": 67.4,
+  "triggered": true,
+  "households": 80,
+  "in_situ_upgrade": 48,
+  "demolish_rebuild": 32,
+  "affordable_before": 80,
+  "affordable_after": 80,
+  "temp_housing_households": 32,
+  "return_right": true,
+  "rent_cap_ratio": 1.2,
+  "infra_bom": {
+   "stone_foundation": 48.0,
+   "earth_road": 1440,
+   "lantern": 13,
+   "vegetation": 40
+  },
+  "compensation_wen": 126720,
+  "total_wen": 411063,
+  "subsidy_wen": 246637,
+  "treasury_gap_wen": 46637,
+  "resident_labor_cap_days": 1600,
+  "duration_months": 4.4,
+  "gates": [
+   "可负担住房改造后>=改造前",
+   "临时安置在本聚落内全覆盖",
+   "原住户回迁权+租金封顶",
+   "消防巷与排水先于重建"
+  ],
+  "phases": [
+   {
+    "phase": "temp_house",
+    "name": "临时安置",
+    "desc": "同聚落内工棚/空房安置, 登记到户, 不赶出城"
+   },
+   {
+    "phase": "infra",
+    "name": "水井排水消防巷",
+    "desc": "先通水排水, 开4.0m消防巷, 火灾隐患先降"
+   },
+   {
+    "phase": "block_rebuild",
+    "name": "分片拆危重建",
+    "desc": "一片一片拆一片建, 不整片推平无家可归"
+   },
+   {
+    "phase": "in_situ",
+    "name": "原地升级",
+    "desc": "尚可房屋茅草→青瓦夯土→白灰, 旧料回收"
+   },
+   {
+    "phase": "return",
+    "name": "回迁",
+    "desc": "原住户回迁权, 租金封顶原租x1.2, 绿植灯笼补齐"
+   }
+  ]
+ },
+ "war_reconstruction": {
+  "destroyed": 30,
+  "heavy": 45,
+  "light": 80,
+  "displaced_households": 60,
+  "shelter_bom": {
+   "cloth_awning": 840,
+   "bamboo": 2400,
+   "wood_plank": 360
+  },
+  "rubble_salvage_wen": 9762,
+  "repair_light_wen": 58480,
+  "repair_heavy_wen": 100530,
+  "rebuild_wen": 121860,
+  "public_wen": 540000,
+  "wall_wen": 120000,
+  "total_wen": 963028,
+  "funding_wen": 500000,
+  "funding_gap_wen": 463028,
+  "labor_days": 7260,
+  "workforce_cap": 450,
+  "duration_months": 1.6,
+  "land_title_preserved": true,
+  "gates": [
+   "临时安置覆盖全部流离户",
+   "征发劳力<=人口25%且避农时",
+   "重建原地原户地契不变",
+   "废墟回收抵账可查"
+  ],
+  "phases": [
+   {
+    "phase": "emergency",
+    "name": "救命安置",
+    "desc": "临时棚屋/水井/粮仓/医馆先行, 伤员与无家可归登记"
+   },
+   {
+    "phase": "rubble",
+    "name": "清废墟回收",
+    "desc": "砖瓦木料回收再用抵料单, 尸体防疫, 危墙拆除"
+   },
+   {
+    "phase": "repair",
+    "name": "修轻重损",
+    "desc": "轻损先修回迁快, 重损加固后修, 原住户优先"
+   },
+   {
+    "phase": "rebuild",
+    "name": "重建全毁",
+    "desc": "按原档次重建(升级另算), 原地原户, 地契不变"
+   },
+   {
+    "phase": "market_public",
+    "name": "市场公共恢复",
+    "desc": "集市店面/祠堂/学堂恢复, 商贸与人心一起回来"
+   },
+   {
+    "phase": "wall",
+    "name": "城墙防务",
+    "desc": "敌情未退提前到第二期, 平时最后修"
+   }
+  ]
+ },
+ "evaluate": {
+  "slum_score": 67.4,
+  "queue": [
+   {
+    "kind": "slum_renewal",
+    "priority": 2,
+    "reason": "贫民窟判定分67.4>=55(密度/火灾/卫生)"
+   },
+   {
+    "kind": "dangerous_upgrade",
+    "priority": 2,
+    "reason": "危房占比>=15%, 补贴升级/拆除"
+   },
+   {
+    "kind": "road_widening",
+    "priority": 3,
+    "reason": "主路拥堵或聚落升级规格提升"
+   },
+   {
+    "kind": "house_upgrade",
+    "priority": 4,
+    "reason": "住户攒够钱自愿升级材料"
+   }
+  ]
+ }
+}
