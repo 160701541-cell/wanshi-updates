@@ -162,3 +162,10 @@
 - `WorldStream` 仍未接入主3D场景生命周期；不得将其逻辑模块描述为已经实现真实区块加载。
 - Android 与 Godot 仍未共享统一高度场资产格式；两套高度函数不能混称同一地形。
 - 仍需验证Android构建、单元测试、性能和真机表现。PR保持draft，不合并。
+
+## CI门禁修正（本轮）
+
+- .github/workflows/wanshi-android.yml 新增 pull_request 触发条件，使工作分支的Android代码变更可以进入同一构建流程，不再只依赖main分支push或手动dispatch。
+- 移除单元测试步骤的 continue-on-error: true。此前即使 gradle testDebugUnitTest 失败，workflow仍可能显示整体成功；修正后测试失败会使job失败，符合交付门禁。
+- 该工作流修改已提交到PR分支，但截至本次核验，最新PR head仍没有对应的 pull_request Actions run。门禁修正本身尚未被实际运行验证。
+- 当前仍需等待GitHub Actions在PR事件下触发；不能把增加触发条件视为CI已通过。
