@@ -16,7 +16,9 @@ class ProceduralAudioBackend : AudioBackend {
         val cueId: String,
         val category: AudioCategory,
         val track: AudioTrack,
-        var gain: Float
+        var gain: Float,
+        val frameCount: Int,
+        val looping: Boolean
     )
 
     private val lock = Any()
@@ -27,6 +29,7 @@ class ProceduralAudioBackend : AudioBackend {
 
     override fun play(cue: AudioCue, gain: Float): Boolean = synchronized(lock) {
         if (released || !gain.isFinite()) return false
+        pruneCompletedOneShotsLocked()
         // v0.4.4 资产管线：优先播放 assets/audio/<cue>.wav 真文件，缺失回退程序合成
         val pcm = com.wanshi.game.AssetPack.audioPcm(cue.id)
             ?: ProceduralAudio.render(cue.id) ?: return false
@@ -40,8 +43,21 @@ class ProceduralAudioBackend : AudioBackend {
             try { track.release() } catch (_: Exception) { }
             return false
         }
-        active[nextHandle++] = Active(cue.id, cue.category, track, safeGain)
+        active[nextHandle++] = Active(cue.id, cue.category, track, safeGain, pcm.size, cue.loop)
         return true
+    }
+
+    // MODE_STATIC one-shots do not release themselves. Reap completed SFX
+    // before allocating another track so rapid footsteps cannot retain old AudioTracks.
+    private fun pruneCompletedOneShotsLocked() {
+        val finished = active.entries
+            .filter { (_, info) ->
+                !info.looping && info.category == AudioCategory.SFX &&
+                    (info.track.playState == AudioTrack.PLAYSTATE_STOPPED ||
+                        info.track.playbackHeadPosition >= info.frameCount)
+            }
+            .map { it.key }
+        finished.forEach(::stopEntryLocked)
     }
 
     private fun stopExcessLocked(cue: AudioCue) {
