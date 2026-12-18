@@ -91,34 +91,56 @@ object WorldStream {
             }
         }
 
-        fun decode(text: String) {
-            deltas.clear()
-            if (text.isBlank()) return
-            val lines = text.lineSequence().toList()
-            if (lines.firstOrNull() == "wsd1") {
-                for (line in lines.drop(1)) {
-                    if (line.isBlank()) continue
-                    val fields = line.split('\t')
-                    if (fields.size != 3) continue
-                    runCatching {
-                        record(unpack(fields[0]), unpack(fields[1]), unpack(fields[2]))
-                    }
-                }
-                return
-            }
+        enum class DecodeResult { EMPTY, V1, LEGACY_V0, INVALID }
 
-            // v0 compatibility: migrate the former delimiter format on next save.
-            for (line in lines) {
-                if (line.isBlank()) continue
-                val parts = line.split("|", limit = 2)
-                val chunk = parts[0]
-                val changes = HashMap<String, String>()
-                val rest = parts.getOrElse(1) { "" }
-                if (rest.isNotEmpty()) for (pair in rest.split(";")) {
-                    val i = pair.indexOf('=')
-                    if (i > 0) changes[pair.substring(0, i)] = pair.substring(i + 1)
+        /**
+         * Decode transactionally: malformed/unknown version data never partially replaces
+         * the currently loaded world deltas. V1 rows are strict; legacy v0 remains readable.
+         */
+        fun decode(text: String): DecodeResult {
+            if (text.isBlank()) {
+                deltas.clear()
+                return DecodeResult.EMPTY
+            }
+            val lines = text.lineSequence().toList()
+            val decoded = HashMap<String, MutableMap<String, String>>()
+            when (lines.firstOrNull()) {
+                "wsd1" -> {
+                    for (line in lines.drop(1)) {
+                        if (line.isBlank()) continue
+                        val fields = line.split('\t')
+                        if (fields.size != 3) return DecodeResult.INVALID
+                        val row = runCatching {
+                            Triple(unpack(fields[0]), unpack(fields[1]), unpack(fields[2]))
+                        }.getOrNull() ?: return DecodeResult.INVALID
+                        if (row.first.isBlank() || row.second.isBlank()) return DecodeResult.INVALID
+                        decoded.getOrPut(row.first) { HashMap() }[row.second] = row.third
+                    }
+                    deltas.clear()
+                    deltas.putAll(decoded)
+                    return DecodeResult.V1
                 }
-                deltas[chunk] = changes
+                null -> return DecodeResult.EMPTY
+                else -> {
+                    // A version-looking header must not be mistaken for a legacy chunk key.
+                    if (lines.first().matches(Regex("wsd\\d+"))) return DecodeResult.INVALID
+                    for (line in lines) {
+                        if (line.isBlank()) continue
+                        val parts = line.split("|", limit = 2)
+                        val chunk = parts[0]
+                        if (chunk.isBlank()) return DecodeResult.INVALID
+                        val changes = HashMap<String, String>()
+                        val rest = parts.getOrElse(1) { "" }
+                        if (rest.isNotEmpty()) for (pair in rest.split(";")) {
+                            val i = pair.indexOf('=')
+                            if (i > 0) changes[pair.substring(0, i)] = pair.substring(i + 1)
+                        }
+                        decoded[chunk] = changes
+                    }
+                    deltas.clear()
+                    deltas.putAll(decoded)
+                    return DecodeResult.LEGACY_V0
+                }
             }
         }
         /** 缓存体积统计（字节，UTF-8 估算）。 */
