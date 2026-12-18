@@ -65,10 +65,12 @@ object PlayerPerformance {
 
     fun plan(command: String, fromX: Float, fromY: Float, seed: Int): Performance {
         val kind = classify(command)
-        val (tx, ty) = targetFor(kind, seed)
-        val dist = abs(tx - fromX) + abs(ty - fromY)
-        return Performance(kind, fromX, fromY, tx, ty,
-            durationSec = (0.7f + dist * 2.2f).coerceIn(0.7f, 2.6f))
+        // 只有赶路需要移动到场景目标；其他行为发生在玩家当前所在位置。
+        val (tx, ty) = if (kind == Kind.TRAVEL) targetFor(kind, seed) else fromX to fromY
+        // 演出时长按米制路程和疾走速度计算，不再把任意距离塞进固定2.6秒。
+        val distanceM = kotlin.math.hypot((tx - fromX) * 150f, (ty - fromY) * 126f)
+        val duration = (distanceM / 3.4f).coerceAtLeast(0.7f)
+        return Performance(kind, fromX, fromY, tx, ty, duration)
     }
 
     data class Frame(val x: Float, val y: Float, val facing: Float,
