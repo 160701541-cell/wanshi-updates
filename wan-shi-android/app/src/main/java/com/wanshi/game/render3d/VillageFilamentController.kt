@@ -5,6 +5,8 @@ import android.view.Choreographer
 import android.view.Surface
 import android.view.SurfaceView
 import com.google.android.filament.Camera
+import com.google.android.filament.ColorGrading
+import com.google.android.filament.PBRNeutralToneMapper
 import com.google.android.filament.Engine
 import com.google.android.filament.EntityManager
 import com.google.android.filament.Filament
@@ -84,6 +86,8 @@ class VillageFilamentController(private val context: Context, private val surfac
     private var running = false
     private var villageKey: String? = null
     private var lastHour = -1
+    private var lastWeather = -1
+    private var colorGrading: ColorGrading? = null
     private var skyAsset: FilamentAsset? = null
     private var precipAsset: FilamentAsset? = null
     private var fogAsset: FilamentAsset? = null
@@ -155,7 +159,9 @@ class VillageFilamentController(private val context: Context, private val surfac
                     }
                     syncActors(e, f)
                     updateCamera(f)
-                    if (f.hour != lastHour) { lastHour = f.hour; updateSun(f.hour) }
+                    if (f.hour != lastHour || f.weather != lastWeather) {
+                        lastHour = f.hour; lastWeather = f.weather; updateSun(f.hour, f.weather)
+                    }
                     updateSky(e, f)
                 }
                 // 发布真实 draw 资产数给 HUD: 基础层 + 建筑(不透明/半透明每栋计1)
@@ -309,11 +315,11 @@ class VillageFilamentController(private val context: Context, private val surfac
         }
     }
 
-    private fun updateSun(hour: Int) {
+    private fun updateSun(hour: Int, weather: Int = 0) {
         val e = engine ?: return
         // 昼夜参数走 NightLighting 纯逻辑 (夜幕月光+环境底限+灯笼点光,
         // 修真机 21-23 时人物建筑全黑剪影)
-        val p = NightLighting.params(hour)
+        val p = NightLighting.params(hour, weather)
         scene?.skybox = Skybox.Builder().color(p.skyR, p.skyG, p.skyB, 1f).build(e)
         val lm = e.lightManager
         lm.getInstance(sunEntity).takeIf { it != 0 }?.let {
@@ -350,7 +356,7 @@ class VillageFilamentController(private val context: Context, private val surfac
             val lm = e.lightManager
             lm.getInstance(sunEntity).takeIf { it != 0 }?.let {
                 lm.setDirection(it, -d[0], -d[1].coerceAtLeast(0.08f), -d[2])
-                val p = NightLighting.params(f.hour)
+                val p = NightLighting.params(f.hour, f.weather)
                 lm.setIntensity(it, p.sunIntensity * SkyWeather.sky(f.hourFloat, f.weather).sunDim)
             }
             val md = SkyWeather.moonDir(f.hourFloat)
@@ -401,6 +407,13 @@ class VillageFilamentController(private val context: Context, private val surfac
         view?.camera = camera
         view?.let { v ->
             v.isPostProcessingEnabled = true
+            // 色调映射显式钉死 PBR Neutral: 高光滚降柔和, 灯笼/雪地高光
+            // 不整片 clipping 成死白, 中间调保色 (旧版未设, 走默认 ACES
+            // 且曝光预算失控时高光直接爆白)。曝光量本身由
+            // NightLighting 预算表控制, 这里不叠第二层曝光。
+            colorGrading = ColorGrading.Builder()
+                .toneMapper(PBRNeutralToneMapper()).build(e)
+            v.colorGrading = colorGrading
             v.antiAliasing = View.AntiAliasing.FXAA
             v.setShadowingEnabled(true)
             // 阴影按档：满配 PCSS 软阴影 / 高画质 DPCF / 其余 PCF
@@ -522,6 +535,7 @@ class VillageFilamentController(private val context: Context, private val surfac
         swapChain?.let { e.destroySwapChain(it) }
         renderer?.let { e.destroyRenderer(it) }
         view?.let { e.destroyView(it) }
+        colorGrading?.let { e.destroyColorGrading(it) }
         scene?.let { e.destroyScene(it) }
         camera?.let { e.destroyCameraComponent(it.entity) }
         e.destroy()

@@ -66,7 +66,7 @@ object VillageMesh {
     private val STONE = c(0x9A968C); private val ROAD = c(0xB08D57)
     private val GRASS = c(0x6FA843); private val LEAF = c(0x4E9A3E)
     private val TRUNK = c(0x6E5540); private val RIVER = c(0x4E96A8)
-    private val SNOW = c(0xE9EDF0); private val FIELD_A = c(0x8FB84E)
+    private val SNOW = c(0xC9D4DE) // 雪反照压暗防过曝(旧0xE9EDF0≈0.91, 雪天整片死白); private val FIELD_A = c(0x8FB84E)
     private val FIELD_B = c(0xC2B280); private val DARK = c(0x2E2A26)
     private val SKIN = c(0xE0B898); private val GOLD = c(0xD8B878)
 
@@ -717,7 +717,7 @@ object VillageMesh {
             buildings.add(BuildingPart(buildings.size, cx, cz, halfW, halfD, heightM,
                 toGlb(bm), toGlb(bm, alpha = 0.32f), bm.triangles))
         }
-        val ground = if (winter) mix(GRASS, SNOW, 0.78f) else GRASS
+        val ground = if (winter) mix(GRASS, SNOW, 0.62f) else GRASS
         // 大地 + 远山山脊(非锥体) + 大气透视: 近脊深青灰, 远脊淡蓝灰
         m.plane(0f, -0.08f, 0f, 560f, 460f, shade(ground, 1.02f))
         // 草地色调分层: 确定性色块拼贴打破整块灰板感 (村域内, 避开街道河道)
@@ -762,7 +762,7 @@ object VillageMesh {
         m.plane(0f, 0.06f, -1.9f, 196f, 0.7f, shade(roadCol, 0.88f))
         m.plane(0f, 0.06f, 1.9f, 196f, 0.7f, shade(roadCol, 0.88f))
         // 河流 (村南) + 石拱桥
-        m.plane(0f, 0.0f, 54f, 320f, 13f, if (winter) mix(RIVER, SNOW, 0.55f) else RIVER)
+        m.plane(0f, 0.0f, 54f, 320f, 13f, if (winter) mix(RIVER, SNOW, 0.4f) else RIVER)
         m.plane(0f, 0.04f, 46.9f, 320f, 1.2f, STONE)
         m.plane(0f, 0.04f, 61.1f, 320f, 1.2f, STONE)
         for (i in 0 until 9) { // 桥面弧
@@ -776,7 +776,7 @@ object VillageMesh {
         var fi = 0
         for (row in 0 until 2) for (colI in 0 until 6) {
             val fx = -90f + colI * 36f; val fz = 80f + row * 26f
-            val fc = if (winter) mix(FIELD_B, SNOW, 0.7f) else if ((row + colI) % 2 == 0) FIELD_A else FIELD_B
+            val fc = if (winter) mix(FIELD_B, SNOW, 0.55f) else if ((row + colI) % 2 == 0) FIELD_A else FIELD_B
             m.plane(fx, 0.03f, fz, 33f, 23f, fc)
             // 田埂: 四边土埂条, 田块边缘有过渡不生硬
             val ridgeCol = shade(c(0x8A7A52), if (winter) 1.15f else 1f)
@@ -790,8 +790,8 @@ object VillageMesh {
         }
         for (row in 0 until 3) {
             val fz = -42f + row * 28f
-            m.plane(-104f, 0.03f, fz, 34f, 24f, if (winter) mix(FIELD_B, SNOW, 0.7f) else FIELD_A)
-            m.plane(104f, 0.03f, fz, 34f, 24f, if (winter) mix(FIELD_B, SNOW, 0.7f) else FIELD_B)
+            m.plane(-104f, 0.03f, fz, 34f, 24f, if (winter) mix(FIELD_B, SNOW, 0.55f) else FIELD_A)
+            m.plane(104f, 0.03f, fz, 34f, 24f, if (winter) mix(FIELD_B, SNOW, 0.55f) else FIELD_B)
         }
         // 祠堂 (北中轴高地) + 广场 + 牌坊
         m.plane(0f, 0.06f, -42f, 40f, 18f, shade(STONE, 1.05f))
@@ -804,7 +804,7 @@ object VillageMesh {
         var houses = 1
         val northX = listOf(-66f, -46f, -25f, 25f, 46f, 66f)
         val southX = listOf(-58f, -38f, -18f, 19f, 39f, 59f)
-        val yardCol = if (winter) mix(ROAD, SNOW, 0.55f) else mix(ROAD, GRASS, 0.35f)
+        val yardCol = if (winter) mix(ROAD, SNOW, 0.42f) else mix(ROAD, GRASS, 0.35f)
         val wealthN = listOf(1, 2, 3, 3, 2, 1); val wealthS = listOf(0, 1, 2, 2, 1, 0)
         northX.forEachIndexed { i, hx ->
             m.plane(hx, 0.035f, -21f, 17.5f, 16f, yardCol) // 院落空地(晒场/菜畦留白)
@@ -988,9 +988,9 @@ object VillageMesh {
             buildings.add(BuildingPart(buildings.size, cx, cz, halfW, halfD, heightM,
                 toGlb(bm), toGlb(bm, alpha = 0.32f), bm.triangles))
         }
-        val ground = if (winter) mix(GRASS, SNOW, 0.78f) else GRASS
+        val ground = if (winter) mix(GRASS, SNOW, 0.62f) else GRASS
         val roadCol = if (winter) mix(ROAD, SNOW, 0.35f) else ROAD
-        val yardCol = if (winter) mix(ROAD, SNOW, 0.55f) else mix(ROAD, GRASS, 0.35f)
+        val yardCol = if (winter) mix(ROAD, SNOW, 0.42f) else mix(ROAD, GRASS, 0.35f)
         // 大地 + 远山（与种子版同基底，图纸只定聚落布局）
         m.plane(0f, -0.08f, 0f, 560f, 460f, shade(ground, 1.02f))
         fun ridgeHeights(base: Float, amp: Float, k0: Int): FloatArray =
@@ -1114,12 +1114,12 @@ object VillageMesh {
         }
         // 河流：图纸 river_y/width（z=-river_y，村南）
         val riverZ = layout.water.riverZ.toFloat(); val riverW = layout.water.widthM.toFloat()
-        m.plane(0f, 0.0f, riverZ, 340f, riverW, if (winter) mix(RIVER, SNOW, 0.55f) else RIVER)
+        m.plane(0f, 0.0f, riverZ, 340f, riverW, if (winter) mix(RIVER, SNOW, 0.4f) else RIVER)
         m.plane(0f, 0.04f, riverZ - riverW / 2 - 0.6f, 340f, 1.2f, STONE)
         m.plane(0f, 0.04f, riverZ + riverW / 2 + 0.6f, 340f, 1.2f, STONE)
         // 生产设施：田地按图纸落面 + 田埂四边 + 作物行（不生硬切块）
         for ((i, f) in layout.productionFacilities.withIndex()) {
-            val fc = if (winter) mix(FIELD_B, SNOW, 0.7f)
+            val fc = if (winter) mix(FIELD_B, SNOW, 0.55f)
                      else if (i % 2 == 0) FIELD_A else FIELD_B
             val fx = f.worldX.toFloat(); val fz = f.worldZ.toFloat()
             val fw = f.widthM.toFloat(); val fd = f.depthM.toFloat()

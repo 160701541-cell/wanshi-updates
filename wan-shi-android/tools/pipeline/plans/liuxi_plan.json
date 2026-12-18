@@ -2748,7 +2748,7 @@
    "x": 0,
    "y": 34,
    "material": "lantern",
-   "candela": 220000,
+   "candela": 12000,
    "night_only": true
   },
   {
@@ -2756,7 +2756,7 @@
    "x": 0,
    "y": 17,
    "material": "lantern",
-   "candela": 220000,
+   "candela": 12000,
    "night_only": true
   },
   {
@@ -2764,7 +2764,7 @@
    "x": -72.44,
    "y": 5.5,
    "material": "lantern",
-   "candela": 220000,
+   "candela": 12000,
    "night_only": true
   },
   {
@@ -2772,7 +2772,7 @@
    "x": -71.58,
    "y": -5.5,
    "material": "lantern",
-   "candela": 220000,
+   "candela": 12000,
    "night_only": true
   },
   {
@@ -2780,7 +2780,7 @@
    "x": -54.68,
    "y": 5.5,
    "material": "lantern",
-   "candela": 220000,
+   "candela": 12000,
    "night_only": true
   },
   {
@@ -2788,7 +2788,7 @@
    "x": -55.29,
    "y": -5.5,
    "material": "lantern",
-   "candela": 220000,
+   "candela": 12000,
    "night_only": true
   },
   {
@@ -2796,7 +2796,7 @@
    "x": -38.01,
    "y": 5.5,
    "material": "lantern",
-   "candela": 220000,
+   "candela": 12000,
    "night_only": true
   },
   {
@@ -2804,7 +2804,7 @@
    "x": -38.06,
    "y": -5.5,
    "material": "lantern",
-   "candela": 220000,
+   "candela": 12000,
    "night_only": true
   },
   {
@@ -2812,7 +2812,7 @@
    "x": -20.82,
    "y": 5.5,
    "material": "lantern",
-   "candela": 220000,
+   "candela": 12000,
    "night_only": true
   },
   {
@@ -2820,7 +2820,7 @@
    "x": -20.65,
    "y": -5.5,
    "material": "lantern",
-   "candela": 220000,
+   "candela": 12000,
    "night_only": true
   },
   {
@@ -2828,7 +2828,7 @@
    "x": 22.0,
    "y": -6,
    "material": "lantern",
-   "candela": 220000,
+   "candela": 12000,
    "night_only": true
   },
   {
@@ -2836,7 +2836,7 @@
    "x": 31.5,
    "y": -6,
    "material": "lantern",
-   "candela": 220000,
+   "candela": 12000,
    "night_only": true
   },
   {
@@ -2844,7 +2844,7 @@
    "x": 41.0,
    "y": -6,
    "material": "lantern",
-   "candela": 220000,
+   "candela": 12000,
    "night_only": true
   },
   {
@@ -2852,7 +2852,7 @@
    "x": 50.5,
    "y": -6,
    "material": "lantern",
-   "candela": 220000,
+   "candela": 12000,
    "night_only": true
   },
   {
@@ -2860,7 +2860,7 @@
    "x": 60.0,
    "y": -6,
    "material": "lantern",
-   "candela": 220000,
+   "candela": 12000,
    "night_only": true
   },
   {
@@ -2868,7 +2868,7 @@
    "x": 22.0,
    "y": -20,
    "material": "lantern",
-   "candela": 220000,
+   "candela": 12000,
    "night_only": true
   },
   {
@@ -2876,7 +2876,7 @@
    "x": 31.5,
    "y": -20,
    "material": "lantern",
-   "candela": 220000,
+   "candela": 12000,
    "night_only": true
   },
   {
@@ -2884,7 +2884,7 @@
    "x": 41.0,
    "y": -20,
    "material": "lantern",
-   "candela": 220000,
+   "candela": 12000,
    "night_only": true
   },
   {
@@ -2892,7 +2892,7 @@
    "x": 50.5,
    "y": -20,
    "material": "lantern",
-   "candela": 220000,
+   "candela": 12000,
    "night_only": true
   },
   {
@@ -2900,7 +2900,7 @@
    "x": 60.0,
    "y": -20,
    "material": "lantern",
-   "candela": 220000,
+   "candela": 12000,
    "night_only": true
   },
   {
@@ -2908,7 +2908,7 @@
    "x": -28,
    "y": 20.5,
    "material": "lantern",
-   "candela": 220000,
+   "candela": 12000,
    "night_only": true
   },
   {
@@ -2916,7 +2916,7 @@
    "x": 28,
    "y": 20.5,
    "material": "lantern",
-   "candela": 220000,
+   "candela": 12000,
    "night_only": true
   },
   {
@@ -2924,7 +2924,7 @@
    "x": 44,
    "y": 20.5,
    "material": "lantern",
-   "candela": 220000,
+   "candela": 12000,
    "night_only": true
   },
   {
@@ -2932,7 +2932,7 @@
    "x": -76,
    "y": 20.5,
    "material": "lantern",
-   "candela": 220000,
+   "candela": 12000,
    "night_only": true
   },
   {
@@ -2940,7 +2940,7 @@
    "x": -60,
    "y": 20.5,
    "material": "lantern",
-   "candela": 220000,
+   "candela": 12000,
    "night_only": true
   },
   {
@@ -2948,7 +2948,7 @@
    "x": -44,
    "y": 20.5,
    "material": "lantern",
-   "candela": 220000,
+   "candela": 12000,
    "night_only": true
   },
   {
@@ -2956,7 +2956,7 @@
    "x": 60,
    "y": 20.5,
    "material": "lantern",
-   "candela": 220000,
+   "candela": 12000,
    "night_only": true
   },
   {
@@ -2964,7 +2964,7 @@
    "x": 76,
    "y": 20.5,
    "material": "lantern",
-   "candela": 220000,
+   "candela": 12000,
    "night_only": true
   },
   {
@@ -2972,7 +2972,7 @@
    "x": 90,
    "y": 20.5,
    "material": "lantern",
-   "candela": 220000,
+   "candela": 12000,
    "night_only": true
   },
   {
@@ -2980,7 +2980,7 @@
    "x": -59.06,
    "y": -25.5,
    "material": "lantern",
-   "candela": 220000,
+   "candela": 12000,
    "night_only": true
   },
   {
@@ -2988,7 +2988,7 @@
    "x": -41.55,
    "y": -25.5,
    "material": "lantern",
-   "candela": 220000,
+   "candela": 12000,
    "night_only": true
   },
   {
@@ -2996,7 +2996,7 @@
    "x": -23.94,
    "y": -25.5,
    "material": "lantern",
-   "candela": 220000,
+   "candela": 12000,
    "night_only": true
   },
   {
@@ -3004,7 +3004,7 @@
    "x": -5.47,
    "y": -25.5,
    "material": "lantern",
-   "candela": 220000,
+   "candela": 12000,
    "night_only": true
   },
   {
@@ -3012,7 +3012,7 @@
    "x": 12.88,
    "y": -25.5,
    "material": "lantern",
-   "candela": 220000,
+   "candela": 12000,
    "night_only": true
   },
   {
@@ -3020,7 +3020,7 @@
    "x": 30.11,
    "y": -25.5,
    "material": "lantern",
-   "candela": 220000,
+   "candela": 12000,
    "night_only": true
   },
   {
@@ -3028,7 +3028,7 @@
    "x": 47.69,
    "y": -25.5,
    "material": "lantern",
-   "candela": 220000,
+   "candela": 12000,
    "night_only": true
   },
   {
@@ -3036,7 +3036,7 @@
    "x": -59.65,
    "y": -25.5,
    "material": "lantern",
-   "candela": 220000,
+   "candela": 12000,
    "night_only": true
   },
   {
@@ -3044,7 +3044,7 @@
    "x": -41.48,
    "y": -25.5,
    "material": "lantern",
-   "candela": 220000,
+   "candela": 12000,
    "night_only": true
   },
   {
@@ -3052,7 +3052,7 @@
    "x": -23.1,
    "y": -25.5,
    "material": "lantern",
-   "candela": 220000,
+   "candela": 12000,
    "night_only": true
   },
   {
@@ -3060,7 +3060,7 @@
    "x": -5.15,
    "y": -25.5,
    "material": "lantern",
-   "candela": 220000,
+   "candela": 12000,
    "night_only": true
   },
   {
@@ -3068,7 +3068,7 @@
    "x": 11.83,
    "y": -25.5,
    "material": "lantern",
-   "candela": 220000,
+   "candela": 12000,
    "night_only": true
   },
   {
@@ -3076,7 +3076,7 @@
    "x": 30.83,
    "y": -25.5,
    "material": "lantern",
-   "candela": 220000,
+   "candela": 12000,
    "night_only": true
   },
   {
@@ -3084,7 +3084,7 @@
    "x": 48.84,
    "y": -25.5,
    "material": "lantern",
-   "candela": 220000,
+   "candela": 12000,
    "night_only": true
   },
   {
@@ -3092,7 +3092,7 @@
    "x": 0,
    "y": -73,
    "material": "lantern",
-   "candela": 220000,
+   "candela": 12000,
    "night_only": true
   },
   {
@@ -3100,7 +3100,7 @@
    "x": 0,
    "y": -66,
    "material": "lantern",
-   "candela": 220000,
+   "candela": 12000,
    "night_only": true
   }
  ],

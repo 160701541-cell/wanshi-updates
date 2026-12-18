@@ -392,30 +392,54 @@ fun Village3DScene(
                 textSize = 30f; color = HudTokens.TEXT_BUBBLE.toInt()
                 typeface = android.graphics.Typeface.DEFAULT
             }
+            // 先收集候选再统一布局: 全文换行不截断, 防重叠避让,
+            // 横向钳制屏内 (旧版单行无限宽+只钳中心40px, 长台词出屏截断,
+            // 8 人气泡直接叠在一起)。
+            class BubbleCand(val label: String, val lines: List<String>,
+                                  val cx: Float, val cy: Float, val w: Float, val h: Float)
+            val cands = ArrayList<BubbleCand>()
             for ((a, pos, _) in near) {
                 val label = NpcBubble.label(a, tSec) ?: continue
                 val proj = Occlusion.project(
                     VillageMesh.worldX(pos.x).toDouble(), 2.35,
                     VillageMesh.worldZ(pos.y).toDouble(), rig, aspect) ?: continue
                 val cx = proj.first * size.width; val cy = proj.second * size.height
-                if (cx < 40f || cx > size.width - 40f || cy < 40f) continue
-                val w = paint.measureText(label) + 28f; val h = 44f
+                if (cx < -80f || cx > size.width + 80f || cy < 0f || cy > size.height) continue
+                val lines = BubbleLayout.wrap(label)
+                val w = (lines.maxOf { paint.measureText(it) } + 28f)
+                    .coerceAtMost(size.width - 16f)
+                val h = lines.size * 36f + 18f
+                cands.add(BubbleCand(label, lines, cx, cy, w, h))
+            }
+            val placed = BubbleLayout.place(
+                cands.mapIndexed { i, c ->
+                    BubbleLayout.Candidate(c.cx, c.cy, c.w, c.h, i)
+                }, size.width, size.height)
+            for (pl in placed) {
+                val c = cands[pl.index]
                 drawRoundRect(
                     color = androidx.compose.ui.graphics.Color(HudTokens.BUBBLE_BG),
-                    topLeft = Offset(cx - w / 2, cy - h),
-                    size = androidx.compose.ui.geometry.Size(w, h),
+                    topLeft = Offset(pl.left, pl.top),
+                    size = androidx.compose.ui.geometry.Size(pl.w, pl.h),
                     cornerRadius = androidx.compose.ui.geometry.CornerRadius(10f, 10f))
                 drawRoundRect(
                     color = androidx.compose.ui.graphics.Color(HudTokens.BORDER_GOLD),
-                    topLeft = Offset(cx - w / 2, cy - h),
-                    size = androidx.compose.ui.geometry.Size(w, h),
+                    topLeft = Offset(pl.left, pl.top),
+                    size = androidx.compose.ui.geometry.Size(pl.w, pl.h),
                     cornerRadius = androidx.compose.ui.geometry.CornerRadius(10f, 10f),
                     style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2f))
+                // 小尾巴指向 NPC 头顶锚点 (避让后气泡上移, 尾巴仍指人)
+                val tailX = c.cx.coerceIn(pl.left + 12f, pl.left + pl.w - 12f)
                 val tail = androidx.compose.ui.graphics.Path().apply {
-                    moveTo(cx - 7f, cy - 2f); lineTo(cx + 7f, cy - 2f); lineTo(cx, cy + 10f); close()
+                    moveTo(tailX - 7f, pl.top + pl.h - 2f)
+                    lineTo(tailX + 7f, pl.top + pl.h - 2f)
+                    lineTo(c.cx, c.cy + 10f); close()
                 }
                 drawPath(tail, androidx.compose.ui.graphics.Color(HudTokens.BUBBLE_BG))
-                drawContext.canvas.nativeCanvas.drawText(label, cx, cy - h / 2 + 11f, paint)
+                c.lines.forEachIndexed { i, line ->
+                    drawContext.canvas.nativeCanvas.drawText(
+                        line, pl.left + pl.w / 2, pl.top + 35f + i * 36f, paint)
+                }
             }
         }
         // 目标标记透视: HUD 层菱形标记, 建筑遮挡也看得见选中目标在哪
@@ -546,11 +570,10 @@ internal object NpcBubble {
         Crowd.Role.CHILD -> "旅人"; Crowd.Role.OFFICIAL -> "差役"
         Crowd.Role.MONK -> "旅人"; Crowd.Role.ELDER -> "旅人"
     }
-    /** 取真台词首句截短, 气泡一眼读完; 每 6 秒轮换一句。 */
+    /** 取真台词首句全文 (不截断加省略号, 显示层换行完整呈现); 每 6 秒轮换一句。 */
     private fun excerpt(line: String): String {
         val first = line.split('。','！','？','；').firstOrNull { it.isNotBlank() } ?: line
-        val t = first.trim()
-        return if (t.length <= 18) t else t.take(17) + "…"
+        return first.trim()
     }
     fun label(a: Crowd.Agent, tSec: Float = 0f): String? {
         val bucket = (tSec / 6f).toInt()
@@ -575,5 +598,64 @@ internal object NpcBubble {
             a.action == Crowd.CrowdAction.HELD -> "被抱着"
             else -> null
         }
+    }
+}
+
+
+/**
+ * NPC 气泡布局 (纯逻辑可单测): 全文换行 + 防重叠。
+ * 旧版单行绘制、无限宽、中心只钳 40px: 长台词出屏被截断,
+ * 近处多人气泡互相叠压看不清。修法: 按字数换行 (优先标点断行,
+ * 拼接还原原文不丢字), 近者优先占位, 后来者向上避让,
+ * 横向钳制屏内, 实在放不下隐藏最远者而不是叠着画。
+ */
+internal object BubbleLayout {
+    data class Candidate(val cx: Float, val cy: Float, val w: Float, val h: Float,
+                         val priority: Int)
+    data class Placed(val index: Int, val left: Float, val top: Float,
+                      val w: Float, val h: Float)
+
+    /** 全文换行: 每行至多 [maxChars] 字, 优先在标点后断行, 不丢字不加省略号。 */
+    fun wrap(text: String, maxChars: Int = 14): List<String> {
+        val t = text.trim()
+        if (t.isEmpty()) return listOf(t)
+        val lines = ArrayList<String>()
+        var rest = t
+        while (rest.length > maxChars) {
+            var cut = maxChars
+            // 在后半段找标点断行, 读起来不断句
+            for (i in maxChars - 1 downTo maxChars / 2) {
+                if (rest[i] in "，、；：·") { cut = i + 1; break }
+            }
+            lines.add(rest.substring(0, cut))
+            rest = rest.substring(cut)
+        }
+        if (rest.isNotEmpty()) lines.add(rest)
+        return lines
+    }
+
+    /**
+     * 防重叠摆放: [Candidate.cy] 为头顶锚点, 气泡默认在其上方。
+     * 按 priority 升序 (近者优先) 占位; 与已放气泡重叠则上移避让;
+     * 上移超出屏顶仍放不下则放弃该气泡 (隐藏远者, 不叠画)。
+     */
+    fun place(cands: List<Candidate>, screenW: Float, screenH: Float,
+              pad: Float = 6f, topMargin: Float = 8f): List<Placed> {
+        val placed = ArrayList<Placed>()
+        for (c in cands.sortedBy { it.priority }) {
+            val left = (c.cx - c.w / 2).coerceIn(4f, (screenW - c.w - 4f).coerceAtLeast(4f))
+            var top = (c.cy - c.h).coerceAtMost(screenH - c.h - 4f)
+            var guard = 0
+            while (guard++ < 32) {
+                val hit = placed.firstOrNull { p ->
+                    left < p.left + p.w + pad && left + c.w + pad > p.left &&
+                        top < p.top + p.h + pad && top + c.h + pad > p.top
+                } ?: break
+                top = hit.top - c.h - pad
+            }
+            if (top < topMargin) continue // 放不下: 隐藏, 不与他人重叠
+            placed.add(Placed(c.priority, left, top, c.w, c.h))
+        }
+        return placed.sortedBy { it.index }
     }
 }

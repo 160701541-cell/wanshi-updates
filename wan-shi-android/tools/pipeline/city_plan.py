@@ -64,7 +64,7 @@ def generate(seed=1, town="柳溪镇"):
             if it["item"] == "lantern_pair":
                 lights.append(dict(plot=plot["id"], x=plot["entrance"][0],
                                    y=plot["entrance"][1], material="lantern",
-                                   candela=220000, night_only=True))
+                                   candela=12000, night_only=True))  # 与NightLighting一致; 旧220000cd灯下爆白
 
     # 祠堂北中轴 + 广场(大道止于广场, 不穿祠堂)
     add(dict(id="ancestral_hall", kind="ancestral_hall", name="祠堂", zone="civic",
