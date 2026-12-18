@@ -6,21 +6,23 @@
   "minimum_client_version": 1,
   "maximum_client_version": 9999,
   "release_notes": [
-    "仰望极限-65°真过天顶能看天",
-    "镜头最低高修复",
-    "单测915条全绿",
-    "固定签名直接覆盖勿卸载"
+    "UI/HUD全屏响应式整改",
+    "NPC作息气泡按时辰",
+    "闪退定位补强一键复制bug码",
+    "全局光照昼夜连续渐变",
+    "固定签名直接覆盖勿卸载",
+    "单测934条2红如实"
   ],
   "packages": [],
   "signature": {
     "key_id": "wanshi-release-1",
-    "value": "MEUCIDsALzYP5igjU/PSUVOc8dLzoRKEq+kk/BeMXOOaa3r8AiEArRhd3VlXvR4JpQmmxmNTPMKR+oF3LbpAhQaf/kmyL50="
+    "value": "MEYCIQDFE/LPlmCEtTssf7eWe3alMyYnklflRiBPpn/ihdwqAQIhAILlCWnWLaOY1lq5r3qJcwJ9uYm2erOwdbpt11fIxrAO"
   },
   "apk": {
-    "version_code": 52,
-    "version_name": "0.4.30",
-    "url": "https://github.com/160701541-cell/wanshi-updates/releases/download/v0.4.30/wanshi-debug-v0.4.30.apk",
-    "size": 42236902,
-    "sha256": "c7d2205bf060c76685190df7c498e8513bdb1e31cd00af6b41f4dcdd64aff865"
+    "version_code": 53,
+    "version_name": "0.4.31",
+    "url": "https://github.com/160701541-cell/wanshi-updates/releases/download/v0.4.31/wanshi-debug-v0.4.31.apk",
+    "size": 42253286,
+    "sha256": "6c725734274470934887e5eb8538844faace677b02df3633359635bf7d60379c"
   }
 }
