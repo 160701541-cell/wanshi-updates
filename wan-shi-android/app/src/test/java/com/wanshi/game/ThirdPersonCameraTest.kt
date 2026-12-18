@@ -18,8 +18,8 @@ class ThirdPersonCameraTest {
         assertTrue("playerFrac=$frac", frac in 0.12f..0.30f)
         // 默认俯角约22° (旧39°), FOV58 (旧45)
         assertTrue(ThirdPersonCamera.pitchDeg(0.38f) in 18f..28f)
-        // 俯仰全程: 0=-55°仰望天顶, 1=68°近正俯视, 默认22°不变
-        assertEquals(-55f, ThirdPersonCamera.pitchDeg(0f), 0.01f)
+        // 俯仰全程: 0=-65°仰望过天顶(上沿91.3°), 1=68°近正俯视, 默认22°不变
+        assertEquals(-65f, ThirdPersonCamera.pitchDeg(0f), 0.01f)
         assertEquals(22f, ThirdPersonCamera.pitchDeg(0.38f), 0.01f)
         assertTrue(ThirdPersonCamera.pitchDeg(1f) >= 60f)
         assertEquals(58.0, ThirdPersonCamera.FOV_DEG, 0.01)
