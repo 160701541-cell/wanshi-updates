@@ -12,6 +12,20 @@ object WorldGen {
     /** 世界种子：由存档世界标识派生；同世界恒定，换世界全不同。 */
     fun worldSeed(worldId: String): Int = worldId.hashCode() * 2654435761L.toInt()
 
+
+    /**
+     * Versioned seed API for newly-created worlds. Existing saves must keep using
+     * worldSeed()/legacy location.hashCode() paths until their generation version
+     * is explicitly migrated; changing those inputs would reshuffle old worlds.
+     */
+    fun worldSeedV2(worldId: String): Int =
+        ProceduralWorldData.WorldSeed.fromWorldId("wanshi-world-v2:$worldId").value
+
+    /** Domain-separated seed for new procedural subsystems; stable across runtimes. */
+    fun domainSeedV2(worldId: String, domain: String, index: Int = 0): Int =
+        ProceduralWorldData.WorldSeed.fromWorldId("wanshi-world-v2:$worldId")
+            .derive(domain, index)
+
     data class Building(
         val seed: Int,
         val x: Float, val width: Float, val height: Float,
