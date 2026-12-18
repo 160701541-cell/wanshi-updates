@@ -1,0 +1,14 @@
+# HUD V3 gate failure 2026-12-18T08:37:25Z
+## compile errors
+1211:e: file:///home/runner/work/wanshi-updates/wanshi-updates/wan-shi-android/app/src/main/java/com/wanshi/game/MainActivity.kt:196:30 Argument type mismatch: actual type is 'kotlin.Int', but 'kotlin.Long' was expected.
+1212:e: file:///home/runner/work/wanshi-updates/wanshi-updates/wan-shi-android/app/src/main/java/com/wanshi/game/MainActivity.kt:915:54 Unresolved reference 'animateFloatAsState'.
+1213:e: file:///home/runner/work/wanshi-updates/wanshi-updates/wan-shi-android/app/src/main/java/com/wanshi/game/MainActivity.kt:916:47 Unresolved reference 'tween'.
+1214:e: file:///home/runner/work/wanshi-updates/wanshi-updates/wan-shi-android/app/src/main/java/com/wanshi/game/MainActivity.kt:917:50 Unresolved reference 'rememberInfiniteTransition'.
+1215:e: file:///home/runner/work/wanshi-updates/wanshi-updates/wan-shi-android/app/src/main/java/com/wanshi/game/MainActivity.kt:920:37 Unresolved reference 'infiniteRepeatable'.
+1216:e: file:///home/runner/work/wanshi-updates/wanshi-updates/wan-shi-android/app/src/main/java/com/wanshi/game/MainActivity.kt:920:56 Unresolved reference 'tween'.
+1217:e: file:///home/runner/work/wanshi-updates/wanshi-updates/wan-shi-android/app/src/main/java/com/wanshi/game/MainActivity.kt:920:68 Unresolved reference 'RepeatMode'.
+## test failures
+1219:> Task :app:compileDebugKotlin FAILED
+1225:* What went wrong:
+1236:BUILD FAILED in 39s
+## build
