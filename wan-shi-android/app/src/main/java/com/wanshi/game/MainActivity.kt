@@ -203,6 +203,13 @@ private fun HudSlotButton(
 private fun WanshiApp() {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("wanshi-save-v2", 0) }
+    // WorldStream deltas use a separate durable slot so they do not alter SaveCodec checksums/schema.
+    val worldDeltaPrefs = remember { context.getSharedPreferences("wanshi-world-deltas-v1", 0) }
+    val worldDeltaStore = remember {
+        WorldStream.DeltaStore().apply {
+            decode(worldDeltaPrefs.getString("payload", "") ?: "")
+        }
+    }
     // Save format, migration and corruption handling live in SaveCodec
     // (pure Kotlin, JVM-tested). This UI layer only moves strings between
     // SharedPreferences and the codec, and preserves unknown fields from
@@ -331,6 +338,8 @@ private fun WanshiApp() {
             backupEditor.apply()
         }
         val editor = prefs.edit()
+        // Persist deterministic chunk deltas independently from the character save codec.
+        worldDeltaPrefs.edit().putString("payload", worldDeltaStore.encode()).apply()
         for ((key, value) in preservedSaveFields) editor.putString(key, value)
         for ((key, value) in VillageLoop.Snapshot(
             playerX, playerY, camZoom, camAzimuth, camPitch, selectedTargetName).encode())
