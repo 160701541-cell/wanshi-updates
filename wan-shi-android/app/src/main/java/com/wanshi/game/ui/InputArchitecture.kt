@@ -164,10 +164,10 @@ object PlayerController {
         val az = Math.toRadians(azimuthDeg.toDouble())
         val fwdX = -sin(az).toFloat(); val fwdZ = -cos(az).toFloat()
         val rightX = cos(az).toFloat(); val rightZ = -sin(az).toFloat()
-        var vx = rightX * joyDx + fwdX * (-joyDy)
-        var vz = rightZ * joyDx + fwdZ * (-joyDy)
-        val len = sqrt(vx * vx + vz * vz).coerceAtLeast(0.001f)
-        vx /= len; vz /= len
+        // Camera-relative rotation must preserve stick magnitude. Normalizing here
+        // turns every non-zero touch into full-speed movement and destroys analog control.
+        val vx = rightX * joyDx + fwdX * (-joyDy)
+        val vz = rightZ * joyDx + fwdZ * (-joyDy)
         return vx to vz
     }
 
