@@ -21,10 +21,11 @@ class VillageMeshTest {
         assertEquals(10, layout.stalls)
         assertTrue("trees=${layout.trees}", layout.trees >= 20)
         assertTrue("triangles=${layout.triangles}", layout.triangles in 5000..120000)
-        // layout.bytes 是总字节(基础层GLB+各建筑拆分GLB), 不是基础层 alone
+        // layout.bytes 是总字节(基础层GLB+各建筑拆分GLB+D5风吹植被层), 不是基础层 alone
         val parts = VillageMesh.buildVillageParts(12345, winter = true)
         assertTrue(parts.base.contentEquals(glb))
-        assertEquals(glb.size + parts.buildings.sumOf { it.opaque.size }, layout.bytes)
+        assertEquals(glb.size + parts.buildings.sumOf { it.opaque.size } +
+            parts.vegetationLayers.sumOf { it.size }, layout.bytes)
     }
 
     @Test

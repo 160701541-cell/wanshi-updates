@@ -39,7 +39,9 @@ object VillageMesh {
         val halfW: Float, val halfD: Float, val heightM: Float,
         val opaque: ByteArray, val faded: ByteArray, val triangles: Int
     )
-    data class VillageParts(val base: ByteArray, val buildings: List<BuildingPart>, val layout: Layout)
+    data class VillageParts(val base: ByteArray, val buildings: List<BuildingPart>, val layout: Layout,
+                            /** D5 风吹植被层（草/花/芦苇分相位桶 ≤4 份 GLB），控制器逐帧摆动。 */
+                            val vegetationLayers: List<ByteArray> = emptyList())
 
     data class Layout(
         val houses: Int, val stalls: Int, val trees: Int,
@@ -48,7 +50,10 @@ object VillageMesh {
         val mainStreetWidthM: Float = MAIN_STREET_WIDTH_M,
         val lotSpacingM: Float = LOT_SPACING_M,
         /** 一条街密度: 参数化店面数 + 街面小物件(货架/招牌/绿植/桌椅/货箱)计数。 */
-        val shopfronts: Int = 0, val densityProps: Int = 0
+        val shopfronts: Int = 0, val densityProps: Int = 0,
+        /** D5 植被分层计数（草簇/花丛/芦苇/灌木；树见 trees）。 */
+        val vegGrass: Int = 0, val vegFlowers: Int = 0,
+        val vegReeds: Int = 0, val vegShrubs: Int = 0
     )
 
     // 色板 (圣经 §2)
@@ -314,6 +319,21 @@ object VillageMesh {
             }
             quad(p(-hx, -hz), p(-hx, hz), p(hx, hz), p(hx, -hz))
         }
+
+        /**
+         * 草叶单三角（D5 植被工具）：根部双点+叶尖，lean 为叶尖水平偏移
+         * （静止倾斜+风向），材质 doubleSided 双面可见，1 面/叶守三角预算。
+         */
+        fun blade(cx: Float, cz: Float, h: Float, w: Float, yaw: Float,
+                  leanX: Float, leanZ: Float, color: FloatArray) {
+            val px = cos(yaw) * w / 2; val pz = -sin(yaw) * w / 2
+            val nl = sqrt(1f + 0.35f * 0.35f)
+            val n = floatArrayOf(sin(yaw) / nl, 0.35f / nl, cos(yaw) / nl)
+            val a = v(cx - px, 0.02f, cz - pz, n, shade(color, 0.82f))
+            val b = v(cx + px, 0.02f, cz + pz, n, shade(color, 0.82f))
+            val t = v(cx + leanX, h, cz + leanZ, n, shade(color, 1.08f))
+            idx.add(a); idx.add(b); idx.add(t)
+        }
     }
 
     private fun hash(seed: Int, k: Int): Float {
@@ -436,67 +456,11 @@ object VillageMesh {
         }
     }
 
-    /**
-     * 植物只学第一张参考图: 真实分叉生长的树干枝条 + 层叠茂密树冠 + 根部灌木。
-     * 后两张方块树不合格, 不学。阴影靠 Filament 太阳 castShadows 真投影 (控制器开启)。
-     */
-    private fun tree(m: Mesh, cx: Float, cz: Float, seed: Int, winter: Boolean, scale: Float = 1f) {
-        val h = (2.9f + hash(seed, 1) * 1.7f) * scale
-        // 主干三段渐细微弯 + 根盘
-        m.cylinder(cx, 0f, cz, 0.2f * scale, 0.34f * scale, h * 0.45f, TRUNK, 8)
-        val leanX = (hash(seed, 2) - 0.5f) * 0.35f * scale
-        val leanZ = (hash(seed, 3) - 0.5f) * 0.35f * scale
-        m.cylinder(cx + leanX * 0.5f, h * 0.42f, cz + leanZ * 0.5f, 0.13f * scale, 0.2f * scale, h * 0.4f, shade(TRUNK, 1.05f), 8)
-        m.cylinder(cx + leanX, h * 0.78f, cz + leanZ, 0.07f * scale, 0.13f * scale, h * 0.34f, TRUNK, 7)
-        m.cylinder(cx, 0f, cz, 0.55f * scale, 0.68f * scale, 0.16f, shade(GRASS, 0.72f), 10) // 根盘草
-        // 五根分叉枝向外上伸入树冠
-        val topX = cx + leanX; val topZ = cz + leanZ
-        for (i in 0 until 6) {
-            val a = i * 1.047f + hash(seed, 10 + i) * 0.7f
-            val reach = (0.95f + hash(seed, 20 + i) * 0.75f) * scale
-            val by = h * (0.66f + hash(seed, 30 + i) * 0.16f)
-            // 斜分叉: 从主干向外上伸进冠层, 再分一根细梢
-            m.cylinderBetween(topX, by, topZ,
-                topX + sin(a) * reach, by + h * 0.34f, topZ + cos(a) * reach,
-                0.09f * scale, 0.035f * scale, shade(TRUNK, 0.94f), 6)
-            m.cylinderBetween(topX + sin(a) * reach * 0.6f, by + h * 0.2f, topZ + cos(a) * reach * 0.6f,
-                topX + sin(a + 0.5f) * reach * 1.05f, by + h * 0.48f, topZ + cos(a + 0.5f) * reach * 1.05f,
-                0.04f * scale, 0.018f * scale, shade(TRUNK, 1.02f), 5)
-        }
-        // 层叠树冠: 深中浅三层叶团错落, 顶层受光亮、底层深 (第一张图树冠)
-        val leafDeep = if (winter) mix(c(0x3E6B34), SNOW, 0.38f) else c(0x3E6B34)
-        val leafMid = if (winter) mix(LEAF, SNOW, 0.42f) else LEAF
-        val leafTop = if (winter) mix(c(0x7FAE56), SNOW, 0.5f) else c(0x7FAE56)
-        val cy = h + 1.05f * scale
-        m.sphere(topX, cy - 0.42f * scale, topZ, 1.45f * scale, leafDeep, 9, 6, scaleY = 0.72f)
-        for (i in 0 until 5) {
-            val a = i * 1.256f + hash(seed, 40 + i) * 0.6f
-            val rr = (0.95f + hash(seed, 50 + i) * 0.4f) * scale
-            m.sphere(topX + sin(a) * rr, cy - 0.1f * scale + hash(seed, 60 + i) * 0.35f * scale,
-                topZ + cos(a) * rr, (0.82f + hash(seed, 70 + i) * 0.34f) * scale,
-                if (i % 2 == 0) leafMid else shade(leafMid, 0.9f), 9, 6, scaleY = 0.78f)
-        }
-        m.sphere(topX, cy + 0.42f * scale, topZ, 1.12f * scale, leafMid, 9, 6, scaleY = 0.8f)
-        m.sphere(topX + 0.42f * scale, cy + 0.88f * scale, topZ - 0.25f * scale, 0.72f * scale, leafTop, 9, 6)
-        m.sphere(topX - 0.55f * scale, cy + 0.72f * scale, topZ + 0.3f * scale, 0.62f * scale, shade(leafTop, 0.94f), 8, 6)
-        if (winter) m.sphere(topX, cy + 1.06f * scale, topZ, 0.66f * scale, mix(SNOW, leafTop, 0.25f), 9, 5) // 冠顶积雪
-        bush(m, cx + 0.85f * scale, cz + 0.55f * scale, seed + 91, 0.75f * scale, winter)
-    }
-
-    /** 灌木: 第一张图屋前茂密叶团, 多团深浅错落贴地生长。 */
+    /** 灌木: 委托 D5 植被工具分层叶团（季节色板），屋前/路边共用同一生成器。 */
     private fun bush(m: Mesh, cx: Float, cz: Float, seed: Int, scale: Float, winter: Boolean) {
-        val deep = if (winter) mix(c(0x35602E), SNOW, 0.4f) else c(0x35602E)
-        val mid = if (winter) mix(c(0x55853E), SNOW, 0.42f) else c(0x55853E)
-        val top = if (winter) mix(c(0x7FAE56), SNOW, 0.48f) else c(0x7FAE56)
-        m.sphere(cx, 0.42f * scale, cz, 0.72f * scale, deep, 8, 5)
-        for (i in 0 until 4) {
-            val a = i * 1.57f + hash(seed, i) * 0.8f
-            m.sphere(cx + sin(a) * 0.52f * scale, (0.5f + hash(seed, 10 + i) * 0.28f) * scale,
-                cz + cos(a) * 0.52f * scale, (0.46f + hash(seed, 20 + i) * 0.18f) * scale,
-                if (i % 2 == 0) mid else shade(mid, 0.9f), 8, 6)
-        }
-        m.sphere(cx + 0.12f * scale, 0.86f * scale, cz - 0.08f * scale, 0.5f * scale, top, 8, 5)
-        m.sphere(cx - 0.34f * scale, 0.74f * scale, cz + 0.22f * scale, 0.4f * scale, shade(top, 0.93f), 8, 5)
+        VegetationGen.emitShrub(m, cx, cz, seed, scale,
+            VegetationGen.paletteFor(
+                if (winter) VegetationGen.Season.WINTER else VegetationGen.Season.SUMMER, winter))
     }
 
     /** 城门楼 (参考图: 石城台拱门 + 红柱栏杆 + 槅扇 + 飞檐大屋顶), 立于南北大道村口。 */
@@ -737,7 +701,14 @@ object VillageMesh {
      * 每栋建筑独立1份(不透明+半透明双版)。遮挡建筑半透明、相机防穿墙靠此拆分;
      * 总 draw 约 1+16+人数, 仍低于 batches 50 预算。
      */
-    fun buildVillageParts(seed: Int, winter: Boolean): VillageParts {
+    fun buildVillageParts(seed: Int, winter: Boolean): VillageParts =
+        buildVillageParts(seed,
+            if (winter) VegetationGen.Season.WINTER else VegetationGen.Season.SUMMER, winter)
+
+    /** 季节版：植被按四季变色（春花/夏绿/秋金/冬雪），snowCover 为非冬季节降雪覆雪。 */
+    fun buildVillageParts(seed: Int, season: VegetationGen.Season,
+                          snowCover: Boolean): VillageParts {
+        val winter = snowCover || season == VegetationGen.Season.WINTER
         val m = Mesh()
         val buildings = ArrayList<BuildingPart>()
         fun addBuilding(cx: Float, cz: Float, halfW: Float, halfD: Float, heightM: Float,
@@ -935,37 +906,52 @@ object VillageMesh {
             m.cylinderBetween(cx2 - 1.1f, 0.78f, cz2 - 0.45f, cx2 - 2.1f, 0.35f, cz2 - 0.55f, 0.05f, 0.05f, WOOD, 6)
             m.cylinderBetween(cx2 - 1.1f, 0.78f, cz2 + 0.45f, cx2 - 2.1f, 0.35f, cz2 + 0.55f, 0.05f, 0.05f, WOOD, 6)
         }
-        // 树: 屋后/路边/河岸/井边/祠后, 不挡门不压房
-        var trees = 0
-        val treeSpots = ArrayList<Pair<Float, Float>>()
-        for (i in 0 until 26) {
-            val tx = -92f + hash(seed, 200 + i) * 184f
-            val tz = if (i % 3 == 0) 42f + hash(seed, 210 + i) * 3f
-                     else if (i % 3 == 1) -64f - hash(seed, 210 + i) * 10f
-                     else 15f + hash(seed, 210 + i) * 3f
-            treeSpots.add(tx to tz)
-        }
-        treeSpots.add(-17f to 13f); treeSpots.add(11f to -46f); treeSpots.add(-11f to -46f)
-        for ((i, sp) in treeSpots.withIndex()) {
-            tree(m, sp.first, sp.second, seed + 800 + i, winter, 0.9f + hash(seed, 900 + i) * 0.5f); trees++
-        }
-        // 路边/河岸/井边灌木丛 (第一张图植物标准, 不挡路不挡门)
-        for (i in 0 until 18) {
-            val bx0 = -90f + hash(seed, 1000 + i) * 180f
-            val bz0 = when (i % 3) {
-                0 -> -8.5f - hash(seed, 1010 + i) * 2f
-                1 -> 43f + hash(seed, 1010 + i) * 2.5f
-                else -> 14f + hash(seed, 1010 + i) * 2f
-            }
-            if (kotlin.math.abs(bx0) < 8f && bz0 > 30f) continue
-            bush(m, bx0, bz0, seed + 1100 + i, 0.85f + hash(seed, 1020 + i) * 0.55f, winter)
-        }
+        // D5 植被工具散布: 草簇/花丛/芦苇/灌木/树木分层, 密度按地貌分区
+        // (林地/河岸/路边/院落/田埂/空地) x 湿度(距河) x 季节, 排除街道/
+        // 店面/摊位/民居/祠堂/城门/井台/桥面, 不挡门不压房不堵村口。
+        // 树/灌木静态合并进基础层(+0 draw), 草/花/芦苇分4桶风吹层(+<=4)。
+        val vegZones = listOf(
+            VegetationGen.Zone(VegetationGen.ZoneKind.FOREST, 0f, -71f, 105f, 14f, density = 1.25f),
+            VegetationGen.Zone(VegetationGen.ZoneKind.RIVERBANK, 0f, 43.5f, 105f, 3.0f),
+            VegetationGen.Zone(VegetationGen.ZoneKind.ROADSIDE, 0f, -8.8f, 95f, 1.7f),
+            VegetationGen.Zone(VegetationGen.ZoneKind.ROADSIDE, 0f, 8.8f, 95f, 1.7f),
+            VegetationGen.Zone(VegetationGen.ZoneKind.YARD, 0f, -16.5f, 82f, 3.2f),
+            VegetationGen.Zone(VegetationGen.ZoneKind.YARD, 0f, 17.5f, 82f, 3.5f),
+            VegetationGen.Zone(VegetationGen.ZoneKind.FIELD_EDGE, 0f, 66f, 100f, 2.6f),
+            VegetationGen.Zone(VegetationGen.ZoneKind.OPEN, -90f, -2f, 13f, 36f),
+            VegetationGen.Zone(VegetationGen.ZoneKind.OPEN, 90f, -2f, 13f, 36f)
+        )
+        val vegExclusions = ArrayList<VegetationGen.Exclusion>()
+        vegExclusions.add(VegetationGen.Exclusion(0f, 0f, 5.5f, 66f))      // 南北大道
+        vegExclusions.add(VegetationGen.Exclusion(50f, 0f, 34f, 12.5f))    // 集市摊位区
+        vegExclusions.add(VegetationGen.Exclusion(-42f, -10.5f, 30f, 3.6f)) // 北排店面
+        vegExclusions.add(VegetationGen.Exclusion(-34f, 10.5f, 30f, 3.6f))  // 南排店面
+        vegExclusions.add(VegetationGen.Exclusion(0f, -49f, 21f, 16f))     // 祠堂+广场
+        vegExclusions.add(VegetationGen.Exclusion(0f, 38f, 8.5f, 4.5f))    // 城门楼
+        vegExclusions.add(VegetationGen.Exclusion(-13f, 11f, 5.5f, 5f))    // 井台
+        vegExclusions.add(VegetationGen.Exclusion(0f, 54f, 5f, 10f))       // 石拱桥
+        for (hx in northX) vegExclusions.add(VegetationGen.Exclusion(hx, -24f, 7.5f, 6.5f))
+        for (hx in southX) vegExclusions.add(VegetationGen.Exclusion(hx, 26f, 7.5f, 6.5f))
+        val vegPal = VegetationGen.paletteFor(season, snowCover)
+        val veg = VegetationGen.scatter(seed, vegZones, vegExclusions, season, riverZ = 54f)
+        val vegStaticBefore = m.triangles
+        VegetationGen.emitStatic(m, veg, vegPal)
+        val vegWindMeshes = VegetationGen.emitWindLayers(veg, vegPal)
+        val vegLayers = vegWindMeshes.map { toGlb(it) }
+        val vegStats = VegetationGen.stats(veg,
+            m.triangles - vegStaticBefore, vegWindMeshes.sumOf { it.triangles })
+        val trees = vegStats.trees
         val glb = toGlb(m)
-        val totalTris = m.triangles + buildings.sumOf { it.triangles }
-        val totalBytes = glb.size + buildings.sumOf { it.opaque.size }
+        val totalTris = m.triangles + buildings.sumOf { it.triangles } +
+            vegStats.windTriangles
+        val totalBytes = glb.size + buildings.sumOf { it.opaque.size } +
+            vegLayers.sumOf { it.size }
         return VillageParts(glb, buildings,
             Layout(houses, stalls, trees, totalTris, totalBytes,
-                shopfronts = shopfronts, densityProps = densityProps))
+                shopfronts = shopfronts, densityProps = densityProps,
+                vegGrass = vegStats.grass, vegFlowers = vegStats.flowers,
+                vegReeds = vegStats.reeds, vegShrubs = vegStats.shrubs),
+            vegetationLayers = vegLayers)
     }
 
     /** 兼容旧调用: 图纸版只回基础层 GLB + 布局统计。 */
@@ -981,7 +967,13 @@ object VillageMesh {
      * 带病图纸直接抛错，禁止把生成器缺陷画进世界。真实米制 1m=1m 不硬缩；
      * 超出 150x126 归一化世界时由 alignmentReport 报告，几何仍按真实尺度。
      */
-    fun buildVillageParts(plan: SettlementPlanV1, winter: Boolean): VillageParts {
+    fun buildVillageParts(plan: SettlementPlanV1, winter: Boolean): VillageParts =
+        buildVillageParts(plan,
+            if (winter) VegetationGen.Season.WINTER else VegetationGen.Season.SUMMER, winter)
+
+    fun buildVillageParts(plan: SettlementPlanV1, season: VegetationGen.Season,
+                          snowCover: Boolean): VillageParts {
+        val winter = snowCover || season == VegetationGen.Season.WINTER
         val errors = SettlementBlueprint.validate(plan)
         require(errors.isEmpty()) {
             "SettlementPlanV1 图纸校验失败(${errors.size}项): ${errors.take(8).joinToString("; ")}"
@@ -1014,21 +1006,6 @@ object VillageMesh {
         m.ridge(30f, 198f, 540f, 80f, ridgeHeights(20f, 24f, 300), farMtn)
         m.ridge(-235f, 0f, 460f, 75f, ridgeHeights(18f, 22f, 400), nearMtn, yaw = 1.5708f)
         m.ridge(235f, -20f, 460f, 75f, ridgeHeights(18f, 22f, 500), farMtn, yaw = 1.5708f)
-        // 草地色调分层 + 山脚雾带（与种子版同基底，避开图纸街道/河道）
-        val riverZ0 = layout.water.riverZ.toFloat()
-        for (gx in -5..5) for (gz in -3..3) {
-            val px = gx * 26f + (hash(seed, 3000 + gx * 31 + gz) - 0.5f) * 8f
-            val pz = gz * 24f + (hash(seed, 3100 + gx * 31 + gz) - 0.5f) * 8f
-            if (kotlin.math.abs(pz) < 9f || kotlin.math.abs(px) < 8f) continue
-            if (kotlin.math.abs(pz - riverZ0) < 12f) continue
-            val tone = 0.9f + hash(seed, 3200 + gx * 31 + gz) * 0.22f
-            val patch = if (winter) shade(ground, tone)
-                else mix(shade(GRASS, tone), FIELD_A, hash(seed, 3300 + gx + gz) * 0.35f)
-            m.plane(px, -0.045f, pz, 24f, 22f, patch)
-        }
-        val mist = mix(c(0xA8BCC8), SNOW, if (winter) 0.4f else 0.15f)
-        m.plane(0f, 0.012f, -150f, 520f, 26f, mist)
-        m.plane(0f, 0.012f, 168f, 520f, 24f, mist)
         // 道路：按图纸折线逐段落面（段长/朝向由图纸点位算，不硬编码街位）
         for (road in layout.roads) {
             for (k in 0 until road.pointsXZ.size - 1) {
@@ -1041,117 +1018,17 @@ object VillageMesh {
                     len + road.widthM.toFloat() * 0.5f, road.widthM.toFloat(), roadCol, yaw = -yaw)
             }
         }
-        // 一条街密度（图纸主街驱动）：石板拼缝/路缘石/车辙 + 西段 8 家
-        // 参数化店面 + 花坛绿植带 + 灯笼杆 + 街面物件 + 独轮货车。
-        // 切图纸不丢街面密度；东段留给图纸集市，通道留中街。
-        var shopfronts = 0; var densityProps = 0
-        val mainRoad = layout.roads.firstOrNull { it.id == "main_street" }
-        if (mainRoad != null && mainRoad.pointsXZ.size >= 2) {
-            val (ax, az) = mainRoad.pointsXZ.first()
-            val (bx, bz) = mainRoad.pointsXZ.last()
-            if (kotlin.math.abs(bz - az) < 0.01 && bx - ax >= 120.0) {
-                val streetZ = az.toFloat()
-                val x0 = ax.toFloat(); val x1 = bx.toFloat()
-                for (i in -13..13) {
-                    val sx = i * 7.2f
-                    if (sx < x0 + 4f || sx > x1 - 4f) continue
-                    m.plane(sx, 0.055f, streetZ, 6f, 9.4f,
-                        shade(roadCol, if (i % 2 == 0) 1.05f else 0.97f))
-                }
-                m.plane((x0 + x1) / 2, 0.065f, streetZ - 5.85f, x1 - x0, 0.55f, shade(STONE, 0.94f))
-                m.plane((x0 + x1) / 2, 0.065f, streetZ + 5.85f, x1 - x0, 0.55f, shade(STONE, 0.94f))
-                m.plane((x0 + x1) / 2, 0.06f, streetZ - 1.9f, x1 - x0, 0.7f, shade(roadCol, 0.88f))
-                m.plane((x0 + x1) / 2, 0.06f, streetZ + 1.9f, x1 - x0, 0.7f, shade(roadCol, 0.88f))
-                val shopKinds = listOf(0, 1, 2, 3, 4, 5, 6, 7)
-                for (i in 0 until 4) {
-                    densityProps += shopfront(m, -64f + i * 15f, streetZ - 10.5f, 0f,
-                        seed + 2000 + i, winter, shopKinds[i]); shopfronts++
-                    densityProps += shopfront(m, -56f + i * 15f, streetZ + 10.5f, 3.14159f,
-                        seed + 2100 + i, winter, shopKinds[i + 4]); shopfronts++
-                }
-                for (i in -7..7) {
-                    if (i == 0) continue
-                    val px = i * 11f + 3f
-                    if (px > 18f) continue // 东段集市已有摊位密度
-                    densityProps += planterStrip(m, px, streetZ - 6.9f, seed + 2200 + i, winter)
-                    if (kotlin.math.abs(px + 13f) > 6f) // 避井台
-                        densityProps += planterStrip(m, px + 5f, streetZ + 6.9f, seed + 2300 + i, winter)
-                }
-                for (i in -4..4) {
-                    if (i == 0) continue
-                    val lx = i * 17f
-                    m.cylinder(lx, 0f, streetZ - 6.8f, 0.07f, 0.09f, 3.6f, DARKWOOD, 6)
-                    m.box(lx, 3.35f, streetZ - 6.35f, 0.09f, 0.09f, 0.9f, DARKWOOD)
-                    m.sphere(lx, 3.02f, streetZ - 5.98f, 0.27f, c(0xFF7A4D), 7, 4)
-                    densityProps++
-                }
-                // 街面物件：木桶/竹筐/柴堆/水缸/长凳方桌（避集市与大道）
-                for (i in 0 until 12) {
-                    val cx2 = -78f + hash(seed, 9000 + i) * 92f
-                    val cz2 = streetZ + if (i % 2 == 0) -7.6f else 7.6f
-                    if (kotlin.math.abs(cx2) < 7f) continue
-                    when (i % 5) {
-                        0 -> {
-                            m.cylinder(cx2, 0f, cz2, 0.34f, 0.30f, 0.72f, WOOD, 10)
-                            m.cylinder(cx2, 0.3f, cz2, 0.355f, 0.355f, 0.07f, DARKWOOD, 10)
-                            m.cylinder(cx2 + 0.75f, 0f, cz2 + 0.2f, 0.30f, 0.27f, 0.62f, shade(WOOD, 0.92f), 10)
-                        }
-                        1 -> {
-                            m.cylinder(cx2, 0f, cz2, 0.46f, 0.36f, 0.42f, THATCH, 10)
-                            m.sphere(cx2, 0.48f, cz2, 0.36f, GRASS, 7, 5, scaleY = 0.55f)
-                        }
-                        2 -> for (r in 0 until 3) for (k in 0 until 3 - r)
-                            m.cylinderBetween(cx2 - 0.7f, 0.16f + r * 0.27f, cz2 + (k - 1) * 0.3f + r * 0.14f,
-                                cx2 + 0.7f, 0.16f + r * 0.27f, cz2 + (k - 1) * 0.3f + r * 0.14f,
-                                0.13f, 0.13f, shade(TRUNK, 0.95f + r * 0.06f), 7)
-                        3 -> {
-                            m.sphere(cx2, 0.42f, cz2, 0.46f, shade(BRICK, 0.92f), 9, 6, scaleY = 0.9f)
-                            m.cylinder(cx2, 0.8f, cz2, 0.34f, 0.34f, 0.06f, RIVER, 10)
-                        }
-                        else -> {
-                            m.box(cx2, 0.46f, cz2, 1.7f, 0.09f, 0.42f, WOOD)
-                            m.box(cx2 - 0.7f, 0.22f, cz2, 0.12f, 0.44f, 0.36f, DARKWOOD)
-                            m.box(cx2 + 0.7f, 0.22f, cz2, 0.12f, 0.44f, 0.36f, DARKWOOD)
-                            m.box(cx2 + 1.6f, 0.74f, cz2, 1.05f, 0.08f, 1.05f, shade(WOOD, 1.05f))
-                        }
-                    }
-                    densityProps++
-                }
-                // 独轮货车（集市口西侧）
-                run {
-                    val cx2 = 16f; val cz2 = streetZ - 7.8f
-                    m.box(cx2, 0.78f, cz2, 2.3f, 0.12f, 1.25f, WOOD)
-                    m.cylinderBetween(cx2, 0.12f, cz2 - 0.09f, cx2, 0.12f, cz2 + 0.09f, 0.55f, 0.55f, DARKWOOD, 12)
-                    m.box(cx2 - 0.5f, 1.18f, cz2, 1.1f, 0.68f, 1.0f, THATCH)
-                    m.sphere(cx2 + 0.62f, 1.12f, cz2, 0.42f, c(0xC8B088), 8, 6, scaleY = 0.8f)
-                    densityProps++
-                }
-            }
-        }
         // 河流：图纸 river_y/width（z=-river_y，村南）
         val riverZ = layout.water.riverZ.toFloat(); val riverW = layout.water.widthM.toFloat()
         m.plane(0f, 0.0f, riverZ, 340f, riverW, if (winter) mix(RIVER, SNOW, 0.55f) else RIVER)
         m.plane(0f, 0.04f, riverZ - riverW / 2 - 0.6f, 340f, 1.2f, STONE)
         m.plane(0f, 0.04f, riverZ + riverW / 2 + 0.6f, 340f, 1.2f, STONE)
-        // 生产设施：田地按图纸落面 + 田埂四边 + 作物行（不生硬切块）
+        // 生产设施：田地/作坊地块按图纸落面
         for ((i, f) in layout.productionFacilities.withIndex()) {
             val fc = if (winter) mix(FIELD_B, SNOW, 0.7f)
                      else if (i % 2 == 0) FIELD_A else FIELD_B
-            val fx = f.worldX.toFloat(); val fz = f.worldZ.toFloat()
-            val fw = f.widthM.toFloat(); val fd = f.depthM.toFloat()
-            m.plane(fx, 0.03f, fz, fw, fd, fc)
-            val ridgeCol = shade(c(0x8A7A52), if (winter) 1.15f else 1f)
-            m.box(fx, 0.09f, fz - fd / 2 + 0.35f, fw, 0.18f, 0.7f, ridgeCol)
-            m.box(fx, 0.09f, fz + fd / 2 - 0.35f, fw, 0.18f, 0.7f, ridgeCol)
-            m.box(fx - fw / 2 + 0.35f, 0.09f, fz, 0.7f, 0.18f, fd, ridgeCol)
-            m.box(fx + fw / 2 - 0.35f, 0.09f, fz, 0.7f, 0.18f, fd, ridgeCol)
-            if (!winter) {
-                var ry = fz - fd / 2 + 2.4f
-                while (ry < fz + fd / 2 - 1.5f) {
-                    m.plane(fx, 0.09f, ry, fw - 3f, 0.9f, shade(FIELD_A, 0.82f))
-                    ry += 3.6f
-                }
-            }
+            m.plane(f.worldX.toFloat(), 0.03f, f.worldZ.toFloat(),
+                f.widthM.toFloat(), f.depthM.toFloat(), fc)
         }
         // 公共设施：祠堂独立建筑部件（遮挡半透明），广场/集市落面+摊位，井/牌坊/桥实体
         var houses = 0; var stalls = 0
@@ -1195,17 +1072,9 @@ object VillageMesh {
                     m.box(cx - 3.0f, by + 0.5f, bz, 0.24f, 0.75f, 2.1f, shade(STONE, 0.92f))
                     m.box(cx + 3.0f, by + 0.5f, bz, 0.24f, 0.75f, 2.1f, shade(STONE, 0.92f))
                 }
-                "gate_tower" -> {
-                    addBuilding(cx, cz, pub.halfWidthM.toFloat(), pub.halfDepthM.toFloat(),
-                        9.4f) { gateTower(it, cx, cz, winter) }
-                    houses++
-                }
-                // 私塾/医馆/铁匠铺等并入基础层：实体照落，省独立 draw；
-                // 祠堂/城门楼保留独立部件供遮挡半透明与相机防穿墙。
-                else -> {
-                    house(m, cx, cz, 0f, 2, seed + 700 + houses, winter)
-                    houses++
-                }
+                else -> addBuilding(cx, cz, pub.halfWidthM.toFloat(), pub.halfDepthM.toFloat(),
+                    pub.heightM.toFloat()) { house(it, cx, cz, 0f, 2, seed + 700 + houses, winter) }
+                    .also { houses++ }
             }
         }
         // 住宅：逐户按图纸坐标/家境/朝向落位，院落面+入户石板路连入口
@@ -1214,12 +1083,9 @@ object VillageMesh {
             val cx = place.worldX.toFloat(); val cz = place.worldZ.toFloat()
             m.plane(cx, 0.035f, cz, p.building.frontWidthM.toFloat() + 6f,
                 p.building.depthM.toFloat() + 6f, yardCol)
-            // 门朝入口/街道：入口在户北侧（南排临街）时门朝北，
-            // 否则按图纸 facing 门朝南；不出现背街开门。
-            val doorYaw = if (p.entranceYM > p.yM) 3.14159f else place.yawRad.toFloat()
             addBuilding(cx, cz, place.halfWidthM.toFloat(), place.halfDepthM.toFloat(),
                 place.heightM.toFloat()) {
-                house(it, cx, cz, doorYaw, place.wealthCode, seed + i * 17, winter)
+                house(it, cx, cz, place.yawRad.toFloat(), place.wealthCode, seed + i * 17, winter)
             }
             houses++
             val ex = p.entranceXM.toFloat(); val ez = (-p.entranceYM).toFloat()
@@ -1227,23 +1093,47 @@ object VillageMesh {
             if (len > 0.5f) m.plane((cx + ex) / 2, 0.04f, (cz + ez) / 2, len, 2.4f,
                 roadCol, yaw = -kotlin.math.atan2(dz, dx))
         }
-        // 植被：按图纸种类/高度落树/竹/灌木
-        var trees = 0
+        // 植被：图纸绿植位经 D5 工具展开为丛（树/竹/灌木+草簇花丛环），
+        // 种类/高度照图纸，季节变色与风吹层同种子场景口径。
+        val vegPal = VegetationGen.paletteFor(season, snowCover)
+        val veg = ArrayList<VegetationGen.Placement>()
         for ((i, v) in layout.vegetation.withIndex()) {
             val vx = v.worldX.toFloat(); val vz = v.worldZ.toFloat()
-            when (v.kind) {
-                "shrub" -> bush(m, vx, vz, seed + 1100 + i, 1.0f, winter)
-                "bamboo" -> { tree(m, vx, vz, seed + 800 + i, winter, 0.8f); trees++ }
-                else -> { tree(m, vx, vz, seed + 800 + i, winter,
-                    (v.heightM / 6.0).toFloat().coerceIn(0.7f, 1.6f)); trees++ }
+            val (kind, species, scale) = when (v.kind) {
+                "shrub", "planter" -> Triple(VegetationGen.Kind.SHRUB,
+                    VegetationGen.Species.BROADLEAF, 1.1f)
+                "bamboo" -> Triple(VegetationGen.Kind.TREE,
+                    VegetationGen.Species.BAMBOO, 0.85f)
+                "willow" -> Triple(VegetationGen.Kind.TREE,
+                    VegetationGen.Species.WILLOW,
+                    (v.heightM / 6.0).toFloat().coerceIn(0.7f, 1.6f))
+                "pine" -> Triple(VegetationGen.Kind.TREE,
+                    VegetationGen.Species.PINE,
+                    (v.heightM / 6.0).toFloat().coerceIn(0.7f, 1.6f))
+                else -> Triple(VegetationGen.Kind.TREE,
+                    VegetationGen.Species.BROADLEAF,
+                    (v.heightM / 6.0).toFloat().coerceIn(0.7f, 1.6f))
             }
+            veg.addAll(VegetationGen.clusterAround(seed + 800 + i * 13, vx, vz,
+                kind, species, season, scale))
         }
+        val vegStaticBefore = m.triangles
+        VegetationGen.emitStatic(m, veg, vegPal)
+        val vegWindMeshes = VegetationGen.emitWindLayers(veg, vegPal)
+        val vegLayers = vegWindMeshes.map { toGlb(it) }
+        val vegStats = VegetationGen.stats(veg,
+            m.triangles - vegStaticBefore, vegWindMeshes.sumOf { it.triangles })
+        val trees = vegStats.trees
         val glb = toGlb(m)
-        val totalTris = m.triangles + buildings.sumOf { it.triangles }
-        val totalBytes = glb.size + buildings.sumOf { it.opaque.size }
+        val totalTris = m.triangles + buildings.sumOf { it.triangles } +
+            vegStats.windTriangles
+        val totalBytes = glb.size + buildings.sumOf { it.opaque.size } +
+            vegLayers.sumOf { it.size }
         return VillageParts(glb, buildings,
             Layout(houses, stalls, trees, totalTris, totalBytes,
-                shopfronts = shopfronts, densityProps = densityProps))
+                vegGrass = vegStats.grass, vegFlowers = vegStats.flowers,
+                vegReeds = vegStats.reeds, vegShrubs = vegStats.shrubs),
+            vegetationLayers = vegLayers)
     }
 
     /** 人物 GLB: 袍身/头/发/臂/腿/腰带/帽, 身高约1.7m*heightScale。 */

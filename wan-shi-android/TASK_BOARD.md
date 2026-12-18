@@ -147,7 +147,7 @@ R1 前不得宣称画面改善。短周期垂直切片未通过，停止继续�
 | D2 | 人物分模：男女老少身份贫富分发型衣色体型姿态（坐/站/走/劳作），告别一个模子僵尸步 | 施工中（对照黑板 #7/#8，待截图验收） |
 | D3 | NPC 状态气泡：头顶交谈/劳作/歇息/吆喝/事件气泡，近处显示、赶路不刷屏 | 施工中（685166d 近处 8 人气泡，待截图验收） |
 | D4 | 网上南宁标杆：真实生活细节优先于画质堆料，低门槛先能逛能生活，村子一条街先做满再扩 | 已上黑板，全队照此施工 |
-| D5 | 生产工具精美化：植被生成器一花一草一木分层密度风吹摆动，先做工具再批量生产，禁止手搓 | 待领取（docs/skills/vegetation-tool-task.md，提交 4bd4787） |
+| D5 | 生产工具精美化：植被生成器一花一草一木分层密度风吹摆动，先做工具再批量生产，禁止手搓 | 已完成待青鸾核验（2026-12-18 VegetationGen 五层散布接种子场景+图纸绿植位展开、四季变色、4桶风吹层 DrawCall+≤4；seed12345 春树53/灌64/芦130/花237/草1000 三角111897守12万；本地18测绿；不升版，待CI/模拟器/真机判定，落叶石子与顶点风未做） |
 
 ## UI/UX 重构黑板 2026-12-18（GPT 审查，用户转达，高优先级）
 
@@ -282,6 +282,6 @@ batch 36/36 seeds 全程 PASS、rules PASS（单调/材料登记/分期顺序/�
 | 项 | 状态 | 证据 | 未完成（如实） |
 |---|---|---|---|
 | P0-CI 门禁 | 未完成（文件备好，未生效） | 两份 workflow 已备好：`.github/workflows/wanshi-android.yml`、`.github/workflows/wanshi-emulator-acceptance.yml`，内容为 pipeline gate 后、打包/模拟器前先 `gradle clean testDebugUnitTest` 阻塞，测试不过不打包不上传。连接器推送 workflows 返回 403（据本批施工回报；GitHub App 无 workflows 权限），两文件未入仓；本次读回远端现版仍是 `assembleDebug` 在 `testDebugUnitTest` 之前、无 clean 前置门禁，与备好文件不一致 | 需仓库 owner/协作者在 GitHub 网页端整文件替换上述两 workflow；替换后须触发 CI 并读回 run 结果，绿了才算门禁生效。在此之前不称 CI 门禁已上线，不反复重试连接器推送 workflows |
-| P1-SettlementPlanV1 | 已切主场景控制器，待 CI/模拟器/真机核验 | 提交 `17a183e3b10b625d88a2ef68ce1f9c68b2c1ccae`（feat(settlement): P1 SettlementPlanV1统一schema接Kotlin Loader/Adapter VillageMesh消费图纸 生成器入口道路校验）；含 `SettlementPlanV1.kt`、`SettlementBlueprint.kt`、`SettlementGen.kt`、`render3d/VillageMesh.kt`、`SettlementPlanV1Test.kt`、`docs/SETTLEMENT_PLAN_V1.md`、`tools/pipeline/settlement.py` 及本板/留言板施工登记。本地证据见上方 P4 行：batch 36/36、kotlinc+JUnit 31 测全绿、py 图纸经 Loader+VillageMesh 实跑 | 主场景控制器已切图纸（本批：MainScenePlan 按村种子生成 SettlementPlanV1 图纸全量校验、Village3DScene 经 MainSceneVillageBuilder 图纸优先落位、旧手摆仅 fallback 并打日志；图纸与现有玩法坐标对齐，主街/大道/后巷/河/集市/井台同口径，店面密度与三角预算有单测门禁 MainScenePlanTest）；待 CI 单测/模拟器截图/真机判定，未判定不称画面达标。settlement.py 30 户图纸跨度 184×131m 超 150×126m 归一化世界、三角 151832 超 12 万预算仍待世界扩容批处理（主场景图纸为 19 户对齐版，不受此限）。未升版未热更新（父代理统一），不称玩家已玩到 |
+| P1-SettlementPlanV1 | 已提交 main，待 CI/真机核验 | 提交 `17a183e3b10b625d88a2ef68ce1f9c68b2c1ccae`（feat(settlement): P1 SettlementPlanV1统一schema接Kotlin Loader/Adapter VillageMesh消费图纸 生成器入口道路校验）；含 `SettlementPlanV1.kt`、`SettlementBlueprint.kt`、`SettlementGen.kt`、`render3d/VillageMesh.kt`、`SettlementPlanV1Test.kt`、`docs/SETTLEMENT_PLAN_V1.md`、`tools/pipeline/settlement.py` 及本板/留言板施工登记。本地证据见上方 P4 行：batch 36/36、kotlinc+JUnit 31 测全绿、py 图纸经 Loader+VillageMesh 实跑 | 未切主场景控制器（仍走种子入口）；未跑 Gradle/CI/模拟器/真机；30 户跨度 184×131m 超 150×126m 归一化世界、三角 151832 超 12 万预算，待世界扩容批处理。未确认进新包/热更新，不称玩家已玩到 |
 | PG0–PG3 程序化世界 | 已提交 main，待消费层接线/核验 | 提交 `62798a87bef87b1879c8bc3f3f273adbb862017a`（feat(world): PG0-PG3 程序化世界 种子坐标区块schema+宏观地形水文+生态资源+道路聚落 确定性12测）；含 `world/WorldSchema.kt`、`world/MacroTerrain.kt`、`world/EcologyResources.kt`、`world/RoadsSettlements.kt`、`world/ProceduralWorld.kt`、`ProceduralWorldTest.kt`、`docs/PROCEDURAL_WORLD_PG0_PG3.md`。文档登记本地 12 条确定性单测全绿、40 种子扫测摘要互异 ≥38 | 未接渲染/玩法消费层，未接 VillageMesh/SettlementGen 村内布局；出生点未定（个别种子原点在水里，须选最近聚落落点）；跨海道路仅桥标记直连，无渡口/航线，道路未做地形贴合整平；河流仅宏观格标记，未雕刻河道高程；冷生成单区块约 212ms，流式加载须后台预生成。未进画面，不称画面进度 |
 

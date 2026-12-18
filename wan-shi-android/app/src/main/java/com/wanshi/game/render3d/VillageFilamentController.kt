@@ -61,6 +61,8 @@ class VillageFilamentController(private val context: Context, private val surfac
     private var assetLoader: AssetLoader? = null
     private var resourceLoader: ResourceLoader? = null
     private var villageAsset: FilamentAsset? = null
+    // D5 风吹植被层（草/花/芦苇 ≤4 桶），逐帧相位摆动
+    private val vegetationAssets = ArrayList<FilamentAsset?>()
     // 建筑部件: id -> (不透明资产, 半透明资产, AABB, 当前是否半透明)
     private class BuildingState(val opaque: FilamentAsset?, val faded: FilamentAsset?,
                                 val aabb: Occlusion.Aabb, var isFaded: Boolean = false)
@@ -112,6 +114,10 @@ class VillageFilamentController(private val context: Context, private val surfac
                         villageAsset?.let { old ->
                             scene?.removeEntities(old.entities); assetLoader?.destroyAsset(old)
                         }
+                        for (old in vegetationAssets) old?.let {
+                            scene?.removeEntities(it.entities); assetLoader?.destroyAsset(it)
+                        }
+                        vegetationAssets.clear()
                         for (bs in buildingStates) {
                             bs.opaque?.let { scene?.removeEntities(it.entities); assetLoader?.destroyAsset(it) }
                             bs.faded?.let { scene?.removeEntities(it.entities); assetLoader?.destroyAsset(it) }
@@ -120,6 +126,9 @@ class VillageFilamentController(private val context: Context, private val surfac
                         // 基础层(大地/街道/远山)不投阴影: 480m大地+远山锥体投影会把
                         // 整个地面压进阴影图黑区(真机地面全黑根因); 只接影。
                         villageAsset = loadAsset(parts.base, castShadow = false)
+                        // 风吹层不投阴影（草叶细碎，阴影图浪费且闪烁），只接影
+                        for (layer in parts.vegetationLayers)
+                            vegetationAssets.add(loadAsset(layer, castShadow = false))
                         for (part in parts.buildings) {
                             val opaque = loadAsset(part.opaque)
                             val faded = loadAsset(part.faded, addToScene = false, castShadow = false)
@@ -133,6 +142,17 @@ class VillageFilamentController(private val context: Context, private val surfac
                 }
                 val f = frame
                 if (f != null) {
+                    // D5 风吹摆动：4 桶相位错开平移（幅度≤4cm），草花芦苇随风动
+                    val tm = e.transformManager
+                    for ((bucket, asset) in vegetationAssets.withIndex()) {
+                        val root = asset?.root ?: continue
+                        val inst = tm.getInstance(root)
+                        if (inst == 0) continue
+                        val (dx, dz) = VegetationGen.windOffset(bucket, f.tSec)
+                        tm.setTransform(inst, floatArrayOf(
+                            1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f,
+                            0f, 0f, 1f, 0f, dx, 0f, dz, 1f))
+                    }
                     syncActors(e, f)
                     updateCamera(f)
                     if (f.hour != lastHour) { lastHour = f.hour; updateSun(f.hour) }
@@ -142,7 +162,7 @@ class VillageFilamentController(private val context: Context, private val surfac
                 // + 演员部件, 与 estimatedBatches 同口径; 预算随画质档位。
                 // 村落未加载时不发布: 免得 HUD 拿到新鲜的 0 冒充实测
                 if (villageAsset != null) RenderDrawStats.publish(
-                    batches = 1 +
+                    batches = 1 + vegetationAssets.count { it != null } +
                         // 只数当前在场景里的那份建筑资产, 加载失败(null)不计数
                         buildingStates.count { (if (it.isFaded) it.faded else it.opaque) != null } +
                         actorAssets.values.sumOf { it.size },
