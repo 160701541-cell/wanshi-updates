@@ -6,20 +6,24 @@
   "minimum_client_version": 1,
   "maximum_client_version": 9999,
   "release_notes": [
-    "模拟器降级修复验收跑通",
-    "测试全绿",
-    "首次装固定签名版需先卸载旧版一次"
+    "天光天气:太阳月亮星星云雨雪雾",
+    "夜晚月光灯笼光",
+    "人物分模动作库",
+    "修炼地点逻辑",
+    "按键防漂移移动不瞬移",
+    "UI情境化操作",
+    "管线自动补色门禁"
   ],
   "packages": [],
   "signature": {
     "key_id": "wanshi-release-1",
-    "value": "MEUCIQDv9IJBh6N/NLt1um1rgScfmsdofnDOMmVcgAO/ErcwOgIgQl4yJaKV3u8wuNWeMqbx3OWiNXCI8m056TRIOSvA/XM="
+    "value": "MEUCIQDiMx2osFJLGOwyV1Z2qJV7nhKzBTzsKp1XDTQx1c8wlAIgArcgKc3kwcerO/m/6ozEYk8V/jW8BnTyBbQBzCEAY5Q="
   },
   "apk": {
-    "version_code": 44,
-    "version_name": "0.4.22",
-    "url": "https://raw.githubusercontent.com/160701541-cell/wanshi-updates/main/wanshi-debug-v0.4.22.apk",
-    "size": 41991084,
-    "sha256": "f4c12851f72037662d71842e4d080b5410e2e7d2302cee679d4b32ba3d709dcf"
+    "version_code": 45,
+    "version_name": "0.4.23",
+    "url": "https://raw.githubusercontent.com/160701541-cell/wanshi-updates/main/wanshi-debug-v0.4.23.apk",
+    "size": 42023852,
+    "sha256": "985f2fcc75e7022619b8aa8bd239ef5b0527be4456a576456fdee2a42d922f97"
   }
 }
