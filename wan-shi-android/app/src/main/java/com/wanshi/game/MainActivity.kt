@@ -84,11 +84,20 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         super.onPause()
+        BugReport.recordBreadcrumb(this, "app-pause")
         audioDirector?.onPause()
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        // 低内存边界: 被杀前最后压力级别进面包屑, 与 ApplicationExitInfo 低内存记录对照。
+        BugReport.recordBreadcrumb(this,
+            "trim-memory level=$level ${BugReport.trimLevelLabel(level)}")
     }
 
     override fun onResume() {
         super.onResume()
+        BugReport.recordBreadcrumb(this, "app-resume")
         hideSystemBars()
         audioDirector?.onResume()
     }
@@ -108,6 +117,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        BugReport.recordBreadcrumb(this, "app-destroy")
         audioDirector?.close()
         audioDirector = null
         super.onDestroy()
@@ -271,6 +281,15 @@ private fun WanshiApp() {
 
     var revision by remember { mutableIntStateOf(0) }
     var selectedTab by remember { mutableStateOf(AppTab.LIFE) }
+    // 切场景/切页边界进面包屑: 闪退后靠它复现路径, 不靠猜点哪崩的。
+    LaunchedEffect(selectedTab) {
+        BugReport.recordBreadcrumb(context, "tab=${selectedTab.name}")
+    }
+    LaunchedEffect(Unit) {
+        if (loadedSave.warnings.isNotEmpty()) {
+            BugReport.recordSaveWarning(context, loadedSave.warnings)
+        }
+    }
     var action by remember { mutableStateOf("") }
     var latestResult by remember { mutableStateOf("左摇杆走动，右拖转镜头，双指缩放，点目标自动寻路，点人交谈。") } // v0.4.2 开局引导
     // HUD V3: 半空/冷却/起落这类短提示 1.8 秒自动淡出；战斗结算、对话、

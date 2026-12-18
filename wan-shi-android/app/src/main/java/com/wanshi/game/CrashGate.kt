@@ -39,6 +39,8 @@ fun CrashGate() {
         pending = withContext(Dispatchers.IO) {
             runCatching { BugReport.pendingCrash(context) }.getOrNull()
         }
+        // 先读 pending (保留启动循环 streak 证据) 再记 app-ready 闭合本次启动。
+        BugReport.recordAppReady(context)
     }
     val p = pending ?: return
     AlertDialog(

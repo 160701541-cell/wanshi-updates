@@ -140,4 +140,37 @@ class BugReportTest {
         assertTrue(text.contains("崩溃时版本: v0.4.30 (code 52)"))
         assertTrue(text.contains("scene-vanish"))
     }
+
+    @Test fun crashBoundaryPureFunctions() {
+        // 热更新首启: 有未看崩溃保留崩溃时版本, 不把旧版闪退记到新版
+        assertTrue(BugReport.shouldPreserveCrashVersion(2000L, 1000L))
+        assertTrue(!BugReport.shouldPreserveCrashVersion(1000L, 2000L))
+        assertTrue(BugReport.isFirstLaunchAfterUpdate("v0.4.31 (code 53)", "v0.4.32 (code 54)"))
+        assertTrue(!BugReport.isFirstLaunchAfterUpdate("v0.4.32 (code 54)", "v0.4.32 (code 54)"))
+        assertTrue(!BugReport.isFirstLaunchAfterUpdate(null, "v0.4.32 (code 54)"))
+        // 启动闪退循环: 连续 app-start 无 app-ready
+        val loop = "10:00:01 app-start v1\n10:00:05 app-start v1\n10:00:09 app-start v1"
+        assertEquals(3, BugReport.consecutiveStartsWithoutReady(loop))
+        assertEquals(1, BugReport.consecutiveStartsWithoutReady(loop + "\n10:00:20 app-ready\n10:01:00 app-start v1"))
+        assertEquals(0, BugReport.consecutiveStartsWithoutReady(null))
+        // 低内存 trim 级别与启动初始化分类
+        assertEquals("RUNNING_CRITICAL", BugReport.trimLevelLabel(15))
+        assertEquals("COMPLETE", BugReport.trimLevelLabel(80))
+        assertTrue(BugReport.classifyCrash("系统退出记录: 初始化失败").contains("INIT"))
+        assertTrue(BugReport.classifyCrash("系统退出记录: 低内存被杀").contains("OOM"))
+    }
+
+    @Test fun saveWarningRenderCode() {
+        val snap = BugReport.Snapshot(
+            versionName = "0.4.32", versionCode = 54,
+            device = "OnePlus Ace 5 Pro", android = "16 (SDK 36)",
+            timeIso = "2026-12-18 22:40:00", screenState = "tab=LIFE",
+            lastCrash = null,
+            breadcrumbs = "22:39:01 app-start v0.4.32\n22:39:02 save-warning checksum mismatch slot=primary")
+        val text = BugReport.render(BugReport.Category.SAVE, snap)
+        assertTrue(text.contains("WS-SAVE-"))
+        assertEquals(
+            BugReport.code(BugReport.Category.SAVE, "checksum mismatch slot=primary"),
+            text.lineSequence().first().substringBefore("（"))
+    }
 }

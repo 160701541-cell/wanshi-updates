@@ -75,6 +75,7 @@ fun classifyCrash(detail: String?): String {
         d.contains("资源超限") -> "RESOURCE(资源超限被杀)"
         d.contains("Native崩溃") || d.contains("signal ") || d.contains("SIGSEGV") ||
             d.contains("SIGABRT") || d.contains("backtrace:") -> "NATIVE(native层崩溃)"
+        d.contains("初始化失败") -> "INIT(启动初始化失败)"
         d.contains("被信号杀死") -> "SIGNAL(被信号杀死)"
         d.contains("Exception") || d.contains("Error") -> "JAVA(Java/Kotlin异常)"
         else -> "UNKNOWN(未分类)"
@@ -109,6 +110,33 @@ fun appendBreadcrumb(existing: String?, event: String, max: Int = 20): String {
     val clean = event.replace("\n", " ").take(160)
     val items = (existing?.lines()?.filter { it.isNotBlank() } ?: emptyList()) + clean
     return items.takeLast(max).joinToString("\n")
+}
+
+/** 纯函数: 有未看崩溃时保留崩溃时版本, 热更新首启不许把旧版闪退记到新版头上。 */
+fun shouldPreserveCrashVersion(crashTs: Long, seenTs: Long): Boolean = crashTs > seenTs
+
+/** 纯函数: 热更新/覆盖安装后首启判定 (旧版本记录存在且与当前不同)。 */
+fun isFirstLaunchAfterUpdate(previousVersion: String?, currentVersion: String): Boolean =
+    !previousVersion.isNullOrBlank() && previousVersion != currentVersion
+
+/** 纯函数: 连续启动未到 app-ready 的次数, >=3 疑启动闪退循环。 */
+fun consecutiveStartsWithoutReady(breadcrumbs: String?): Int {
+    if (breadcrumbs.isNullOrBlank()) return 0
+    var count = 0
+    for (line in breadcrumbs.lines().asReversed()) {
+        when {
+            line.contains(" app-ready") -> return count
+            line.contains(" app-start") -> count++
+        }
+    }
+    return count
+}
+
+/** 纯函数: onTrimMemory 级别标签 (ComponentCallbacks2 常量值)。 */
+fun trimLevelLabel(level: Int): String = when (level) {
+    5 -> "RUNNING_MODERATE"; 10 -> "RUNNING_LOW"; 15 -> "RUNNING_CRITICAL"
+    20 -> "UI_HIDDEN"; 40 -> "BACKGROUND"; 60 -> "MODERATE"; 80 -> "COMPLETE"
+    else -> "UNKNOWN($level)"
 }
 
 /** 纯函数: 有界读 trace, ANR/native trace 可达 MB 级, 旧版 readText 全量进内存有 OOM 风险。 */
@@ -147,7 +175,9 @@ fun isSceneVanishDiag(diag: String?): Boolean {
 fun render(category: Category, snap: Snapshot): String {
 val fingerprint = snap.lastCrash?.takeIf { it.isNotBlank() }
 ?: snap.renderDiag?.takeIf { category == Category.RENDER && it.isNotBlank() }
-?: snap.screenState
+?: snap.breadcrumbs?.lines()?.lastOrNull { it.contains("save-warning") }
+            ?.substringAfter("save-warning ")?.take(120)?.takeIf { category == Category.SAVE }
+        ?: snap.screenState
 val bugCode = code(category, fingerprint)
 return buildString {
 appendLine("$bugCode（${category.label}）")
@@ -179,6 +209,9 @@ const val KEY_RENDER_DIAG = "last_render_diag"
 const val KEY_RENDER_DIAG_TS = "last_render_diag_ts"
 private const val KEY_CRASH_VERSION = "crash_version"
 private const val KEY_BREADCRUMBS = "breadcrumbs"
+private const val KEY_LAST_VERSION = "last_version"
+private const val KEY_SAVE_WARNING = "last_save_warning"
+private const val KEY_SAVE_WARNING_TS = "last_save_warning_ts"
 @Volatile private var crashCaptureInstalled = false
 
 /**
@@ -198,24 +231,57 @@ appendBreadcrumb(prefs.getString(KEY_BREADCRUMBS, null), "$ts $event")).apply()
 fun lastBreadcrumbs(context: Context): String? =
 context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_BREADCRUMBS, null)
 
+/** 到达首屏 UI 才算启动成功; 与 app-start 配对识别启动闪退循环。 */
+fun recordAppReady(context: Context) {
+    val streak = consecutiveStartsWithoutReady(lastBreadcrumbs(context))
+    recordBreadcrumb(context, "app-ready")
+    if (streak >= 3) recordBreadcrumb(context, "startup-loop-recovered streak=$streak")
+}
+
+/** 存档损坏/校验警告落盘+面包屑, 反馈按钮据此生成 WS-SAVE 码, 不再静默回退。 */
+fun recordSaveWarning(context: Context, warnings: List<String>) {
+    if (warnings.isEmpty()) return
+    val text = warnings.joinToString(";").take(500)
+    runCatching {
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_SAVE_WARNING, text)
+            .putLong(KEY_SAVE_WARNING_TS, System.currentTimeMillis()).apply()
+    }
+    recordBreadcrumb(context, "save-warning $text")
+}
+
 fun installCrashCapture(context: Context) {
 if (crashCaptureInstalled) return // Activity 重建不叠 handler 链
 crashCaptureInstalled = true
 val appContext = context.applicationContext
-// 崩溃时版本必须当场记: 热更新后重进弹窗若报新版本号, 会把旧版闪退误记到新版头上。
+// 崩溃时版本: 旧版每次启动无条件覆盖, 热更新首启会把旧版闪退误记到新版头上。
+// 有未看崩溃时保留旧值; 无未看崩溃时预置当前版, 供 native 闪退 (handler 抓不到) 归属。
+var currentVersion = "unknown"
 runCatching {
-val pkg = appContext.packageManager.getPackageInfo(appContext.packageName, 0)
-appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-.putString(KEY_CRASH_VERSION, "v${pkg.versionName} (code ${pkg.longVersionCode.toInt()})").apply()
+    val pkg = appContext.packageManager.getPackageInfo(appContext.packageName, 0)
+    currentVersion = "v${pkg.versionName} (code ${pkg.longVersionCode.toInt()})"
+    val prefs = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    val previousVersion = prefs.getString(KEY_LAST_VERSION, null)
+    val editor = prefs.edit().putString(KEY_LAST_VERSION, currentVersion)
+    if (!shouldPreserveCrashVersion(
+            prefs.getLong(KEY_CRASH_TS, 0L), prefs.getLong(KEY_SEEN_EXIT_TS, 0L))) {
+        editor.putString(KEY_CRASH_VERSION, currentVersion)
+    }
+    editor.apply()
+    if (isFirstLaunchAfterUpdate(previousVersion, currentVersion)) {
+        recordBreadcrumb(appContext,
+            "first-launch-after-update $previousVersion->$currentVersion")
+    }
 }
-recordBreadcrumb(appContext, "app-start")
+recordBreadcrumb(appContext, "app-start $currentVersion")
 val previous = Thread.getDefaultUncaughtExceptionHandler()
 Thread.setDefaultUncaughtExceptionHandler { thread, error ->
 runCatching {
 val stack = error.stackTraceToString()
 appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 .edit().putString(KEY_CRASH, "thread=${thread.name}\n$stack")
-.putLong(KEY_CRASH_TS, System.currentTimeMillis()).commit()
+.putString(KEY_CRASH_VERSION, currentVersion)
+                    .putLong(KEY_CRASH_TS, System.currentTimeMillis()).commit()
 }
 previous?.uncaughtException(thread, error)
 }
@@ -251,9 +317,13 @@ val crashTs = prefs.getLong(KEY_CRASH_TS, 0L)
 // 之后每次点反馈都生成 WS-CRASH 旧堆栈码, 界面/场景问题全被误分类。
 val crash = lastCrash(context)?.takeIf { crashTs > seenTs }
 val diag = lastRenderDiag(context)
-val category = when {
+val saveWarning = prefs.getString(KEY_SAVE_WARNING, null)?.takeIf {
+        prefs.getLong(KEY_SAVE_WARNING_TS, 0L) > seenTs && it.isNotBlank()
+    }
+    val category = when {
 !crash.isNullOrBlank() -> Category.CRASH
 isSceneVanishDiag(diag) -> Category.RENDER
+        !saveWarning.isNullOrBlank() -> Category.SAVE
 else -> Category.MISC
 }
 val snap = Snapshot(
@@ -271,7 +341,9 @@ breadcrumbs = lastBreadcrumbs(context)
 val text = render(category, snap)
 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
 clipboard.setPrimaryClip(ClipData.newPlainText("万世bug反馈", text))
-return code(category, crash?.takeIf { it.isNotBlank() } ?: diag?.takeIf { category == Category.RENDER } ?: screenState)
+return code(category, crash?.takeIf { it.isNotBlank() }
+        ?: diag?.takeIf { category == Category.RENDER }
+        ?: saveWarning?.take(120)?.takeIf { category == Category.SAVE } ?: screenState)
 }
 
 /** 纯函数：ApplicationExitInfo reason 是否属闪退类（值与 Android 常量一致，单测可验）。 */
@@ -295,7 +367,7 @@ var exitTs = 0L
 if (Build.VERSION.SDK_INT >= 30) {
 runCatching {
 val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-val history = am.getHistoricalProcessExitReasons(context.packageName, 0, 8)
+val history = am.getHistoricalProcessExitReasons(context.packageName, 0, 16)
 val info = history.firstOrNull { isAbnormalExit(it.reason) }
 val latest = history.firstOrNull()
 if (info != null && latest != null &&
@@ -323,7 +395,9 @@ versionCode = pkg?.longVersionCode?.toInt() ?: 0,
 device = "${Build.MANUFACTURER} ${Build.MODEL}".trim(),
 android = "${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})",
 timeIso = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA).format(Date(ts)),
-screenState = "上次异常退出(闪退核实)",
+screenState = "上次异常退出(闪退核实)" +
+            consecutiveStartsWithoutReady(lastBreadcrumbs(context))
+                .takeIf { it >= 3 }?.let { " 疑启动闪退循环 streak=$it" }.orEmpty(),
 lastCrash = detail,
 renderDiag = lastRenderDiag(context),
 crashVersion = prefs.getString(KEY_CRASH_VERSION, null),
