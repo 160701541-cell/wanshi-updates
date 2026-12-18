@@ -178,3 +178,12 @@
 - Decoder retains a v0 compatibility path and upgrades legacy data to v1 on the next encode.
 - Added round-trip coverage for Unicode and embedded delimiters/newlines, deterministic re-encoding, and legacy migration.
 - Important boundary: this is still a pure in-memory codec. It is **not yet connected to SharedPreferences/files/database**, and does not prove durable world-delta persistence. The existing MainActivity save pipeline currently persists GameState and VillageLoop snapshots only.
+
+
+## 2026-12-18 DeltaStore durable-slot integration follow-up
+
+- `MainActivity.WanshiApp` now restores `WorldStream.DeltaStore` from a dedicated Android SharedPreferences file named `wanshi-world-deltas-v1` (key: `payload`).
+- The existing save routine writes the deterministic `wsd1` payload to that separate slot. Keeping it separate avoids changing `SaveCodec` schema/checksum inputs and keeps the existing character-save backup rotation unchanged.
+- The slot is durable across process restarts under Android SharedPreferences semantics; this is a persistence adapter connection, not proof of end-to-end world-state persistence.
+- Important remaining gap: repository search/audit has not established a production gameplay mutation path calling `DeltaStore.record`, nor a chunk restore/render path consuming `DeltaStore.changes`. Until both are connected, the saved payload may remain empty and player construction/destruction changes are not yet guaranteed to survive reload.
+- Latest code must pass a new CI run after this commit; emulator screenshots and on-device lifecycle/restart testing remain required.
