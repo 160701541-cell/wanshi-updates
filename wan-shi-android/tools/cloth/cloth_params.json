@@ -1,0 +1,511 @@
+{
+ "version": "cloth-sync-2026-12-18",
+ "status": "样本与参数已同步进仓；游戏未接线未进包（MainActivity/Filament未调用ClothParams，GLB未入assets）",
+ "fabrics_guozhuang": {
+  "粗麻布": {
+   "gsm": 230,
+   "thick_mm": 0.85,
+   "warp_cm": 14,
+   "weft_cm": 13,
+   "bend": 0.72,
+   "shear": 0.9,
+   "stretch": 0.98,
+   "friction": 0.75,
+   "rough": 0.92,
+   "sheen": 0.02,
+   "class": "贫户/丧服",
+   "weave": "平纹",
+   "fold_wavelength_cm": 10.27,
+   "fold_amplitude_cm": 2.18
+  },
+  "夏布苎麻": {
+   "gsm": 65,
+   "thick_mm": 0.28,
+   "warp_cm": 28,
+   "weft_cm": 24,
+   "bend": 0.55,
+   "shear": 0.9,
+   "stretch": 0.98,
+   "friction": 0.55,
+   "rough": 0.78,
+   "sheen": 0.08,
+   "class": "平民夏衣",
+   "weave": "平纹",
+   "note": "马王堆21-23升:经37.1纬43.6/cm,43g/m2为极细档",
+   "fold_wavelength_cm": 7.28,
+   "fold_amplitude_cm": 1.81
+  },
+  "葛布": {
+   "gsm": 110,
+   "thick_mm": 0.45,
+   "warp_cm": 16,
+   "weft_cm": 15,
+   "bend": 0.62,
+   "shear": 0.88,
+   "stretch": 0.97,
+   "friction": 0.65,
+   "rough": 0.85,
+   "sheen": 0.04,
+   "class": "平民",
+   "weave": "平纹",
+   "fold_wavelength_cm": 8.37,
+   "fold_amplitude_cm": 1.96
+  },
+  "棉布": {
+   "gsm": 150,
+   "thick_mm": 0.55,
+   "warp_cm": 28,
+   "weft_cm": 24,
+   "bend": 0.6,
+   "shear": 0.92,
+   "stretch": 0.97,
+   "friction": 0.65,
+   "rough": 0.88,
+   "sheen": 0.03,
+   "class": "平民冬衣",
+   "weave": "平纹",
+   "fold_wavelength_cm": 8.29,
+   "fold_amplitude_cm": 1.92
+  },
+  "细棉布": {
+   "gsm": 110,
+   "thick_mm": 0.4,
+   "warp_cm": 36,
+   "weft_cm": 30,
+   "bend": 0.5,
+   "shear": 0.92,
+   "stretch": 0.97,
+   "friction": 0.58,
+   "rough": 0.82,
+   "sheen": 0.05,
+   "class": "富户日常",
+   "weave": "平纹",
+   "fold_wavelength_cm": 6.89,
+   "fold_amplitude_cm": 1.7
+  },
+  "绢": {
+   "gsm": 70,
+   "thick_mm": 0.22,
+   "warp_cm": 48,
+   "weft_cm": 40,
+   "bend": 0.32,
+   "shear": 0.95,
+   "stretch": 0.99,
+   "friction": 0.35,
+   "rough": 0.55,
+   "sheen": 0.35,
+   "class": "富户/书生",
+   "weave": "平纹",
+   "fold_wavelength_cm": 4.81,
+   "fold_amplitude_cm": 1.3
+  },
+  "绫": {
+   "gsm": 95,
+   "thick_mm": 0.3,
+   "warp_cm": 52,
+   "weft_cm": 44,
+   "bend": 0.38,
+   "shear": 0.95,
+   "stretch": 0.99,
+   "friction": 0.32,
+   "rough": 0.48,
+   "sheen": 0.5,
+   "class": "富户",
+   "weave": "斜纹",
+   "fold_wavelength_cm": 5.51,
+   "fold_amplitude_cm": 1.44
+  },
+  "罗": {
+   "gsm": 50,
+   "thick_mm": 0.2,
+   "warp_cm": 44,
+   "weft_cm": 36,
+   "bend": 0.26,
+   "shear": 0.85,
+   "stretch": 0.98,
+   "friction": 0.3,
+   "rough": 0.5,
+   "sheen": 0.45,
+   "class": "贵族夏衣",
+   "weave": "绞经",
+   "fold_wavelength_cm": 4.19,
+   "fold_amplitude_cm": 1.17
+  },
+  "纱": {
+   "gsm": 28,
+   "thick_mm": 0.12,
+   "warp_cm": 52,
+   "weft_cm": 48,
+   "bend": 0.18,
+   "shear": 0.9,
+   "stretch": 0.99,
+   "friction": 0.28,
+   "rough": 0.45,
+   "sheen": 0.4,
+   "class": "贵族罩衣",
+   "weave": "平纹",
+   "note": "马王堆素纱单衣衣长160通袖195重49g锚点",
+   "fold_wavelength_cm": 3.47,
+   "fold_amplitude_cm": 1.0
+  },
+  "锦": {
+   "gsm": 240,
+   "thick_mm": 0.7,
+   "warp_cm": 64,
+   "weft_cm": 40,
+   "bend": 0.68,
+   "shear": 0.96,
+   "stretch": 0.99,
+   "friction": 0.45,
+   "rough": 0.6,
+   "sheen": 0.6,
+   "class": "贵族礼服",
+   "weave": "提花",
+   "fold_wavelength_cm": 9.76,
+   "fold_amplitude_cm": 2.1
+  },
+  "缎": {
+   "gsm": 140,
+   "thick_mm": 0.42,
+   "warp_cm": 60,
+   "weft_cm": 42,
+   "bend": 0.42,
+   "shear": 0.95,
+   "stretch": 0.99,
+   "friction": 0.25,
+   "rough": 0.35,
+   "sheen": 0.8,
+   "class": "贵族",
+   "weave": "缎纹",
+   "fold_wavelength_cm": 6.13,
+   "fold_amplitude_cm": 1.52
+  },
+  "毛褐": {
+   "gsm": 320,
+   "thick_mm": 1.4,
+   "warp_cm": 12,
+   "weft_cm": 11,
+   "bend": 0.78,
+   "shear": 0.85,
+   "stretch": 0.94,
+   "friction": 0.8,
+   "rough": 0.95,
+   "sheen": 0.0,
+   "class": "边地冬衣",
+   "weave": "平纹",
+   "fold_wavelength_cm": 11.53,
+   "fold_amplitude_cm": 2.32
+  }
+ },
+ "garments_guozhuang": {
+  "明制道袍": {
+   "chest_ease": 20,
+   "waist_ease": 15,
+   "hip_ease": 25,
+   "length": "h*0.895",
+   "span": "a*1.26",
+   "sleeve_root": 38,
+   "cuff": 24,
+   "collar_w": 7.5,
+   "panels": 4,
+   "layers": [
+    "中衣",
+    "道袍"
+   ],
+   "seam_cm": 1.2
+  },
+  "明制直裰": {
+   "chest_ease": 16,
+   "waist_ease": 12,
+   "hip_ease": 20,
+   "length": "h*0.872",
+   "span": "a*1.20",
+   "sleeve_root": 34,
+   "cuff": 22,
+   "collar_w": 7,
+   "panels": 4,
+   "layers": [
+    "中衣",
+    "直裰"
+   ],
+   "seam_cm": 1.2
+  },
+  "唐制圆领袍": {
+   "chest_ease": 12,
+   "waist_ease": 8,
+   "hip_ease": 17,
+   "length": "h*0.837",
+   "span": "a*1.14",
+   "sleeve_root": 28,
+   "cuff": 18,
+   "collar_w": 5,
+   "panels": 4,
+   "layers": [
+    "中衣",
+    "圆领袍"
+   ],
+   "seam_cm": 1.0
+  },
+  "宋制褙子": {
+   "chest_ease": 14,
+   "waist_ease": 10,
+   "hip_ease": 18,
+   "length": "h*0.756",
+   "span": "a*0.83",
+   "sleeve_root": 30,
+   "cuff": 20,
+   "collar_w": 6,
+   "panels": 3,
+   "layers": [
+    "抹胸/中衣",
+    "褙子"
+   ],
+   "seam_cm": 1.0,
+   "slit_cm": 50
+  },
+  "短褐(劳动)": {
+   "chest_ease": 10,
+   "waist_ease": 8,
+   "hip_ease": 12,
+   "length": "h*0.547",
+   "span": "a*0.91",
+   "sleeve_root": 24,
+   "cuff": 16,
+   "collar_w": 6,
+   "panels": 2,
+   "layers": [
+    "短褐"
+   ],
+   "seam_cm": 1.5
+  },
+  "中衣": {
+   "chest_ease": 8,
+   "waist_ease": 6,
+   "hip_ease": 10,
+   "length": "h*0.448",
+   "span": "a*0.97",
+   "sleeve_root": 24,
+   "cuff": 15,
+   "collar_w": 5.5,
+   "panels": 2,
+   "layers": [
+    "中衣"
+   ],
+   "seam_cm": 0.8
+  },
+  "马面裙": {
+   "waist_ease": 4,
+   "length": "h*0.640",
+   "panels": 7,
+   "pleats": 8,
+   "skirt_door_cm": 22,
+   "layers": [
+    "马面裙"
+   ],
+   "seam_cm": 1.0,
+   "note": "定陵大褶裙腰宽100下摆160;马面内裙门20-24外5"
+  },
+  "曳撒": {
+   "chest_ease": 12,
+   "waist_ease": 7,
+   "hip_ease": 25,
+   "length": "h*0.884",
+   "span": "a*1.23",
+   "sleeve_root": 34,
+   "cuff": 20,
+   "collar_w": 6.5,
+   "panels": 6,
+   "layers": [
+    "中衣",
+    "曳撒"
+   ],
+   "seam_cm": 1.2
+  }
+ },
+ "sewing_guozhuang": {
+  "hand_stitch_mm": [
+   2.5,
+   4.0
+  ],
+  "topstitch_from_edge_mm": [
+   3,
+   5
+  ],
+  "seam_allowance_cm": [
+   0.8,
+   1.5
+  ],
+  "thread_dia_mm": {
+   "麻线": 0.45,
+   "棉线": 0.35,
+   "丝线": 0.22
+  },
+  "hem_fold_cm": 1.5,
+  "collar_band_layers": 2,
+  "note": "缝线=一排等距针脚:针距2.5-4mm,明线距边3-5mm,缝份内折;贴图法线做凹槽+高光线,近景几何线管半径=线径/2"
+ },
+ "stats_guozhuang": {
+  "count": 1000,
+  "errors": 0,
+  "mass_g_median": 190.5,
+  "length_cm_range": [
+   53.7,
+   167.1
+  ]
+ },
+ "cloth_v2_persons": [
+  {
+   "name": "粗麻短褐·农户",
+   "gsm": 380,
+   "height": 1.68,
+   "cuff_r": 0.078,
+   "hem_y": 0.74,
+   "stitch_count": 857,
+   "cloth_area_m2": 1.85,
+   "garment_weight_kg": 0.7,
+   "verts": 12019,
+   "tris": 16692
+  },
+  {
+   "name": "棉布青衫·书生",
+   "gsm": 180,
+   "height": 1.76,
+   "cuff_r": 0.118,
+   "hem_y": 0.3,
+   "stitch_count": 1012,
+   "cloth_area_m2": 2.74,
+   "garment_weight_kg": 0.49,
+   "verts": 13087,
+   "tris": 17782
+  },
+  {
+   "name": "丝绸华服·夫人",
+   "gsm": 70,
+   "height": 1.63,
+   "cuff_r": 0.16,
+   "hem_y": 0.24,
+   "stitch_count": 1112,
+   "cloth_area_m2": 2.99,
+   "garment_weight_kg": 0.21,
+   "verts": 13471,
+   "tris": 17966
+  },
+  {
+   "name": "棉布赭衣·老者",
+   "gsm": 220,
+   "height": 1.6,
+   "cuff_r": 0.102,
+   "hem_y": 0.34,
+   "stitch_count": 987,
+   "cloth_area_m2": 2.63,
+   "garment_weight_kg": 0.58,
+   "verts": 13253,
+   "tris": 18200
+  }
+ ],
+ "cloth_v2_gates": {
+  "weight_sum_max_err": 2.220446049250313e-16,
+  "joints": 29,
+  "cuff_clearance_min_m": 0.04,
+  "lapel_overlap_depth_mm": 11.999999999999998,
+  "skin_disp_max_m": 0.5378736421080198,
+  "skin_disp_mean_m": 0.10037456567672125,
+  "wristL_swing_m": 0.1891443146371197,
+  "skirtF3_sway_m": 0.10200836617358996,
+  "finite": true,
+  "glb_skin_ok": true
+ },
+ "cloth_v2_glbs": [
+  {
+   "file": "cloth-v2-380gsm.glb",
+   "person": "粗麻短褐·农户",
+   "verts": 12019,
+   "tris": 16692,
+   "bytes": 884612,
+   "magic_ok": true,
+   "total_ok": true,
+   "joints": 29,
+   "anim_channels": 14,
+   "has_joints_attr": true,
+   "nodes": 30
+  },
+  {
+   "file": "cloth-v2-180gsm.glb",
+   "person": "棉布青衫·书生",
+   "verts": 13087,
+   "tris": 17782,
+   "bytes": 957512,
+   "magic_ok": true,
+   "total_ok": true,
+   "joints": 29,
+   "anim_channels": 14,
+   "has_joints_attr": true,
+   "nodes": 30
+  },
+  {
+   "file": "cloth-v2-70gsm.glb",
+   "person": "丝绸华服·夫人",
+   "verts": 13471,
+   "tris": 17966,
+   "bytes": 981208,
+   "magic_ok": true,
+   "total_ok": true,
+   "joints": 29,
+   "anim_channels": 14,
+   "has_joints_attr": true,
+   "nodes": 30
+  },
+  {
+   "file": "cloth-v2-220gsm.glb",
+   "person": "棉布赭衣·老者",
+   "verts": 13253,
+   "tris": 18200,
+   "bytes": 971804,
+   "magic_ok": true,
+   "total_ok": true,
+   "joints": 29,
+   "anim_channels": 14,
+   "has_joints_attr": true,
+   "nodes": 30
+  }
+ ],
+ "cloth_v2_bones": [
+  "hips",
+  "spine",
+  "chest",
+  "neck",
+  "head",
+  "shoulderL",
+  "elbowL",
+  "wristL",
+  "shoulderR",
+  "elbowR",
+  "wristR",
+  "thighL",
+  "shinL",
+  "footL",
+  "thighR",
+  "shinR",
+  "footR",
+  "skirtF1",
+  "skirtF2",
+  "skirtF3",
+  "skirtB1",
+  "skirtB2",
+  "skirtB3",
+  "skirtL1",
+  "skirtL2",
+  "skirtL3",
+  "skirtR1",
+  "skirtR2",
+  "skirtR3"
+ ],
+ "char_v2_v3_clothing": "人物V2服装贴体壳层9-17件/人（透袍/围裙熔化/桶肩缺陷）；V3只改脸发皮肤未改服装，服装仍V2状态",
+ "wiring_next": [
+  "GLB共享图集+KTX+LOD后入assets",
+  "Filament加载29骨skin+步态动画",
+  "NPC按职业/贫富选garment+fabric",
+  "裙摆骨链物理/布料动态",
+  "同街截图+真机判定"
+ ]
+}
