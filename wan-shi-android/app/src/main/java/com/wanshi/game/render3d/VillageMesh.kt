@@ -249,8 +249,22 @@ object VillageMesh {
             }
         }
 
-        fun plane(cx: Float, cy: Float, cz: Float, sx: Float, sz: Float, color: FloatArray, yaw: Float = 0f) =
-            box(cx, cy, cz, sx, 0.06f, sz, color, yaw)
+        /**
+         * 水平面片(大地/道路/河流/田地/院落): 只画顶面一个 quad。
+         * 旧版用厚 0.06 的盒子实现, 底面+四侧面永久看不见却整屏 overdraw
+         * (大地 560x460 底面 257600 m² 白画一层, 豆包审查实测)。
+         * 顶面高度保持 cy+0.03 与旧盒子顶面一致, 分层防 z-fighting 不变;
+         * 材质 doubleSided, 低角度/俯视都可见。河床/地基边缘不依赖侧面。
+         */
+        fun plane(cx: Float, cy: Float, cz: Float, sx: Float, sz: Float, color: FloatArray, yaw: Float = 0f) {
+            val hx = sx / 2; val hz = sz / 2; val ty = cy + 0.03f
+            val n = floatArrayOf(0f, 1f, 0f)
+            fun p(lx: Float, lz: Float): Int {
+                val (rx, rz) = rotY(lx, lz, yaw)
+                return v(cx + rx, ty, cz + rz, n, color)
+            }
+            quad(p(-hx, -hz), p(-hx, hz), p(hx, hz), p(hx, -hz))
+        }
     }
 
     private fun hash(seed: Int, k: Int): Float {
