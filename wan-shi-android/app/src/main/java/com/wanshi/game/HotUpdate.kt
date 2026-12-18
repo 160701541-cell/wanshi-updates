@@ -17,7 +17,10 @@ import java.util.zip.ZipInputStream
 object HotUpdate {
 
     const val MANIFEST_SCHEMA = 1
-    const val CLIENT_VERSION = 43 // 与 versionCode 对齐
+    // 2026-12-18 根因修复：此前写死 43，versionCode 升到 46 后仍显示
+    // 「当前 v43」且装了新版还反复弹更新。直接读 BuildConfig.VERSION_CODE，
+    // 升版只改 build.gradle.kts 一处，永不再脱节。
+    val CLIENT_VERSION: Int get() = BuildConfig.VERSION_CODE
 
     enum class State {
         IDLE, CHECKING, UPDATE_AVAILABLE, DOWNLOADING, VERIFYING,

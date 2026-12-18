@@ -40,6 +40,7 @@ adb shell wm density 420 || true
 
 adb install -r -t "$APK" || { wait_device; adb install -r -t "$APK" || true; }
 adb shell pm list packages | grep -i wanshi || true
+adb shell dumpsys package com.wanshi.game 2>/dev/null | grep -E "versionCode|versionName" | head -4 || true
 
 shot() {
   name="$1"
@@ -75,45 +76,73 @@ launch() {
 tap() { wait_device; adb shell input tap "$1" "$2" || true; sleep "${3:-2}"; return 0; }
 swipe() { wait_device; adb shell input swipe "$1" "$2" "$3" "$4" "${5:-350}" || true; sleep "${6:-1}"; return 0; }
 
+# 2026-12-18 修复：#42 截图全程被全屏提示 Got it + Pixel Launcher ANR Wait
+# + 游戏更新弹窗稍后再说三层挡住，旧脚本竖屏坐标(540,2100)在横屏2400x1080
+# 全部点空。改为 dump UI 按文本找按钮中心逐个点掉，最多6轮。
+dismiss_dialogs() {
+  for round in 1 2 3 4 5 6; do
+    wait_device
+    adb shell uiautomator dump /sdcard/dismiss.xml >/dev/null 2>&1 || true
+    adb pull /sdcard/dismiss.xml ci-artifacts/logs/dismiss-$round.xml >/dev/null 2>&1 || true
+    coords=$(python3 - "ci-artifacts/logs/dismiss-$round.xml" <<'PYEOF'
+import re,sys
+try: data=open(sys.argv[1],encoding="utf-8",errors="ignore").read()
+except Exception: sys.exit(0)
+for label in ("Got it","Wait","稍后再说","跳过此版本"):
+    m=re.search(r'text="'+re.escape(label)+r'"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',data)
+    if m:
+        x1,y1,x2,y2=map(int,m.groups()); print(label,(x1+x2)//2,(y1+y2)//2); break
+PYEOF
+)
+    if [ -z "$coords" ]; then echo "dismiss: no dialog round $round"; return 0; fi
+    echo "dismiss: tapping $coords"
+    set -- $coords; shift; adb shell input tap "$1" "$2" || true; sleep 3
+  done
+  return 0
+}
+
 launch
 sleep 12
+dismiss_dialogs
 shot 00-launch
 dump_ui 00-launch
 
-tap 540 2100 2
+tap 1200 900 2
 shot 01-after-dismiss
-tap 540 1500 3
+dismiss_dialogs
+tap 1200 620 3
 shot 02-enter-attempt-1
-tap 540 1750 3
+tap 1200 760 3
 shot 03-enter-attempt-2
-tap 540 1200 3
+dismiss_dialogs
+tap 1200 540 3
 shot 04-center
-tap 820 2100 3
+tap 2050 900 3
 shot 05-confirm-attempt
-tap 540 2100 3
+tap 1200 900 3
 shot 06-confirm-center
-
-swipe 220 1900 220 1600 600 2
+dismiss_dialogs
+swipe 330 880 330 620 600 2
 shot 07-move-forward
-swipe 700 1200 350 1200 400 2
+swipe 1600 540 900 540 400 2
 shot 08-look-around
-swipe 220 1900 420 1900 600 2
+swipe 330 880 560 880 600 2
 shot 09-move-side
-tap 900 1750 2
+tap 2200 780 2
 shot 10-action-1
-tap 900 1500 2
+tap 2200 620 2
 shot 11-action-2
-tap 900 2000 2
+tap 2050 900 2
 shot 12-action-3
-tap 980 180 2
+tap 2250 150 2
 shot 13-top-right
-tap 100 180 2
+tap 150 150 2
 shot 14-top-left
-tap 270 2250 2
+tap 600 1010 2
 shot 15-bottom-tab-1
-tap 540 2250 2
+tap 1200 1010 2
 shot 16-bottom-tab-2
-tap 810 2250 2
+tap 1800 1010 2
 shot 17-bottom-tab-3
 
 wait_device
@@ -121,6 +150,7 @@ adb shell input keyevent 4 || true; sleep 2
 shot 18-back
 launch
 sleep 10
+dismiss_dialogs
 shot 19-relaunch
 dump_ui 19-relaunch
 

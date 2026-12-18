@@ -16,7 +16,7 @@ chk("AGP>=8.9.1 (API36)", agp >= (8, 9, 1), str(agp))
 chk("compileSdk=36", re.search(r"compileSdk\s*=\s*36\b", app_gradle))
 chk("targetSdk=36", re.search(r"targetSdk\s*=\s*36\b", app_gradle))
 vc = re.search(r"versionCode\s*=\s*(\d+)", app_gradle)
-chk("HotUpdate CLIENT_VERSION aligned", vc and f"CLIENT_VERSION = {vc.group(1)}" in hot)
+chk("HotUpdate CLIENT_VERSION aligned", vc and "BuildConfig.VERSION_CODE" in hot)
 chk("16KB jni packaging non-legacy", "useLegacyPackaging = false" in app_gradle)
 chk("extractNativeLibs=false", 'android:extractNativeLibs="false"' in manifest)
 # Filament 64-bit ELF LOAD segments must be 16KB aligned
