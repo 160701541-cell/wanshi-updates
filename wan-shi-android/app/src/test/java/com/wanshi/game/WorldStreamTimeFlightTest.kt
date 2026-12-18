@@ -38,6 +38,26 @@ class WorldStreamTimeFlightTest {
         assertEquals(2, store.visitedChunks.size)
     }
 
+    @Test fun deltaCodecPreservesArbitraryTextAndMigratesLegacy() {
+        val store = WorldStream.DeltaStore()
+        val chunk = "世界|1,2"
+        val entity = "房屋;甲=乙\\t\\n"
+        val change = "状态=烧毁|屋顶;备注\\t换行\\n第二行"
+        store.record(chunk, entity, change)
+        val encoded = store.encode()
+        assertTrue(encoded.startsWith("wsd1\\n"))
+        val restored = WorldStream.DeltaStore().apply { decode(encoded) }
+        assertEquals(change, restored.changes(chunk)[entity])
+        assertEquals(encoded, restored.encode())
+
+        val legacy = WorldStream.DeltaStore().apply {
+            decode("7:0,0|house_12=roof=burned;bridge_1=hp:40")
+        }
+        assertEquals("roof=burned", legacy.changes("7:0,0")["house_12"])
+        assertEquals("hp:40", legacy.changes("7:0,0")["bridge_1"])
+        assertTrue(legacy.encode().startsWith("wsd1\\n"))
+    }
+
     @Test fun timeAndFastTravel() {
         assertEquals(listOf(0, 1, 2, 4, 8, 16), TimeFlight.TIME_SCALES)
         // 村到县 12km 步行 1.17m/s：游戏约2.85h，现实封顶25s
