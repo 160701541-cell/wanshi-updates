@@ -1132,14 +1132,15 @@ private fun WanshiApp() {
                             maxLines = 1,
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                             // 任务追踪：左实右渐隐、无硬边框；放宽到 420dp 少截字。
-                            modifier = Modifier.widthIn(max = 360.dp)
+                            // 热区≥44dp (F5 同口径): 旧版字高+7dp 内边距约34dp, 横屏易误触小地图
+                            modifier = Modifier.widthIn(max = 360.dp).heightIn(min = 44.dp)
                                 .semantics { contentDescription = "任务目标自动寻路" }
                                 .background(
                                     Brush.horizontalGradient(listOf(
                                         HudC(HudTokens.PANEL), HudC(HudTokens.PANEL), Color.Transparent)),
                                     RoundedCornerShape(4.dp))
                                 .clickable { startRoute(0.70f, 0.70f, "目标地点") }
-                                .padding(horizontal = 10.dp, vertical = 7.dp))
+                                .padding(horizontal = 10.dp, vertical = 12.dp))
                     }
                     // 选中条: 名字+距离+可及判定, 互动攻击门控一眼可见。
                     if (selectedTargetName != null) Text(
@@ -1899,7 +1900,7 @@ private fun WanshiApp() {
             title = { Text("开局身份池 · 新人生") },
             text = {
                 Column(
-                    Modifier.heightIn(max = 480.dp)
+                    Modifier.heightIn(max = 320.dp) // 横屏低高度: 480dp 正文+标题按钮溢出截断
                         .verticalScroll(rememberScrollState())
                 ) { poolContent(false) }
             },

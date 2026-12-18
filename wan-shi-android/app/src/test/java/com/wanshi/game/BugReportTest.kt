@@ -42,4 +42,51 @@ class BugReportTest {
         assertTrue(BugReport.exitReasonLabel(5).contains("Native"))
         assertTrue(BugReport.exitReasonLabel(6).contains("ANR"))
     }
+
+    @Test fun sameCrashDifferentMemorySameCode() {
+        // 同一 native 闪退 pss/rss/status 不同必须同码, 否则归并查重失效
+        val a = "系统退出记录: Native崩溃 status=11 pss=512000KB rss=600000KB"
+        val b = "系统退出记录: Native崩溃 status=6 pss=498000KB rss=590000KB"
+        assertEquals(
+            BugReport.code(BugReport.Category.CRASH, a),
+            BugReport.code(BugReport.Category.CRASH, b))
+        val c = "thread=main\njava.lang.NullPointerException\n at Foo.bar(Foo.kt:123)"
+        val d = "thread=pool-1\njava.lang.NullPointerException\n at Foo.bar(Foo.kt:456)"
+        assertEquals(
+            BugReport.code(BugReport.Category.CRASH, c),
+            BugReport.code(BugReport.Category.CRASH, d))
+    }
+
+    @Test fun boundedTraceRead() {
+        val big = "x".repeat(100_000)
+        assertEquals(3000, BugReport.readBounded(java.io.StringReader(big)).length)
+        assertEquals("abc", BugReport.readBounded(java.io.StringReader("abc")))
+    }
+
+    @Test fun exitReportSuppression() {
+        // 异常后已正常退出过 -> 不再弹旧闪退; 已看过 -> 不重复弹
+        assertTrue(BugReport.shouldReportExit(5, 2000L, 2000L, 0L))
+        assertTrue(!BugReport.shouldReportExit(1, 3000L, 2000L, 0L))
+        assertTrue(!BugReport.shouldReportExit(5, 2000L, 2000L, 2000L))
+        assertTrue(BugReport.shouldReportExit(6, 3000L, 2000L, 0L))
+    }
+
+    @Test fun sceneVanishDiagAndRenderCode() {
+        assertTrue(BugReport.isSceneVanishDiag(
+            "backend=VULKAN villageLoaded=false batches=0 budget=160 swapChain=true"))
+        assertTrue(BugReport.isSceneVanishDiag("swapChain=false surface=0x0"))
+        assertTrue(!BugReport.isSceneVanishDiag(
+            "backend=OPENGL villageLoaded=true batches=151 budget=160 swapChain=true"))
+        assertTrue(!BugReport.isSceneVanishDiag(null))
+        val snap = BugReport.Snapshot(
+            versionName = "0.4.30", versionCode = 52,
+            device = "OnePlus Ace 5 Pro", android = "16 (SDK 36)",
+            timeIso = "2026-12-18 21:00:00",
+            screenState = "tab=LIFE hour=21 weather=3",
+            lastCrash = null,
+            renderDiag = "backend=VULKAN villageLoaded=false batches=0 budget=160")
+        val text = BugReport.render(BugReport.Category.RENDER, snap)
+        assertTrue(text.contains("WS-RENDER-"))
+        assertTrue(text.contains("villageLoaded=false"))
+    }
 }

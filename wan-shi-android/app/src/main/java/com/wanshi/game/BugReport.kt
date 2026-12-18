@@ -21,7 +21,7 @@ import java.util.Locale
 */
 object BugReport {
 enum class Category(val label: String) {
-CRASH("崩溃"), UI("界面"), CTRL("操作"), PERF("卡顿"),
+CRASH("崩溃"), RENDER("场景消失"), UI("界面"), CTRL("操作"), PERF("卡顿"),
 SAVE("存档"), NET("网络"), MISC("其他")
 }
 
@@ -32,20 +32,70 @@ val device: String,
 val android: String,
 val timeIso: String,
 val screenState: String,
-val lastCrash: String?
+val lastCrash: String?,
+val renderDiag: String? = null
 )
 
 /** 纯函数：由类别与指纹文本生成精确错误码（同指纹同码）。 */
 fun code(category: Category, fingerprint: String): String {
 val digest = MessageDigest.getInstance("SHA-256")
-.digest(fingerprint.toByteArray(Charsets.UTF_8))
+.digest(normalizeFingerprint(fingerprint).toByteArray(Charsets.UTF_8))
 val hash = digest.take(4).joinToString("") { "%02X".format(it)}
 return "WS-${category.name}-$hash"
 }
 
+/**
+ * 纯函数: 指纹归一化, 同根因同码。
+ * 旧版把 pss/rss/status/线程名/行号全算进哈希, 同一闪退每次内存数不同
+ * 就换一个码, 归并查重失效。归一化只抹易变数字与线程名, 保留异常类/
+ * 退出原因/堆栈方法名等定位信息。
+ */
+fun normalizeFingerprint(raw: String): String = raw
+    .replace(Regex("pss=\\d+KB"), "pss=#KB")
+    .replace(Regex("rss=\\d+KB"), "rss=#KB")
+    .replace(Regex("status=-?\\d+"), "status=#")
+    .replace(Regex("thread=[^\\n]+"), "thread=#")
+    .replace(Regex("\\(\\w+\\.kt:\\d+\\)"), "(#)")
+    .replace(Regex("\\(\\w+\\.java:\\d+\\)"), "(#)")
+    .trim()
+
+/** 纯函数: 有界读 trace, ANR/native trace 可达 MB 级, 旧版 readText 全量进内存有 OOM 风险。 */
+fun readBounded(reader: java.io.Reader, maxChars: Int = 3000): String {
+    val buf = CharArray(maxChars)
+    var total = 0
+    while (total < maxChars) {
+        val n = reader.read(buf, total, maxChars - total)
+        if (n <= 0) break
+        total += n
+    }
+    return String(buf, 0, total)
+}
+
+/**
+ * 纯函数: 是否该弹窗报告一次异常退出。
+ * 最新一条退出记录若是正常退出且晚于异常记录, 说明异常后已正常进出过,
+ * 不再拿旧闪退弹窗吓人; 已看过的 (<=seenTs) 不重复弹。
+ */
+fun shouldReportExit(latestReason: Int, latestTs: Long,
+                     abnormalTs: Long, seenTs: Long): Boolean {
+    if (abnormalTs <= seenTs) return false
+    if (latestTs > abnormalTs && !isAbnormalExit(latestReason)) return false
+    return true
+}
+
+/** 纯函数: 渲染诊断是否呈"场景消失"形态 (村落未加载/批数为0/无交换链)。 */
+fun isSceneVanishDiag(diag: String?): Boolean {
+    if (diag.isNullOrBlank()) return false
+    return diag.contains("villageLoaded=false") ||
+        diag.contains("batches=0") ||
+        diag.contains("swapChain=false")
+}
+
 /** 纯函数：组装可粘贴到仓库 Issue 的完整反馈文本。 */
 fun render(category: Category, snap: Snapshot): String {
-val fingerprint = snap.lastCrash?.takeIf { it.isNotBlank()}?: snap.screenState
+val fingerprint = snap.lastCrash?.takeIf { it.isNotBlank() }
+?: snap.renderDiag?.takeIf { category == Category.RENDER && it.isNotBlank() }
+?: snap.screenState
 val bugCode = code(category, fingerprint)
 return buildString {
 appendLine("$bugCode（${category.label}）")
@@ -54,6 +104,7 @@ appendLine("机型: ${snap.device}")
 appendLine("系统: Android ${snap.android}")
 appendLine("时间: ${snap.timeIso}")
 appendLine("画面状态: ${snap.screenState}")
+if (!snap.renderDiag.isNullOrBlank()) appendLine("渲染诊断: ${snap.renderDiag}")
 if (!snap.lastCrash.isNullOrBlank()) {
 appendLine("最近崩溃堆栈:")
 appendLine(snap.lastCrash.take(3000))
@@ -66,12 +117,17 @@ private const val PREFS = "wanshi-bugreport"
 private const val KEY_CRASH = "last_crash"
 private const val KEY_CRASH_TS = "last_crash_ts"
 private const val KEY_SEEN_EXIT_TS = "seen_exit_ts"
+const val KEY_RENDER_DIAG = "last_render_diag"
+const val KEY_RENDER_DIAG_TS = "last_render_diag_ts"
+@Volatile private var crashCaptureInstalled = false
 
 /**
 * 安装崩溃捕获：崩溃时先把堆栈落盘，再交给系统默认处理（不吞崩溃）。
 * 下次进游戏点「反馈」即可带上堆栈生成 WS-CRASH 码。
 */
 fun installCrashCapture(context: Context) {
+if (crashCaptureInstalled) return // Activity 重建不叠 handler 链
+crashCaptureInstalled = true
 val appContext = context.applicationContext
 val previous = Thread.getDefaultUncaughtExceptionHandler()
 Thread.setDefaultUncaughtExceptionHandler { thread, error ->
@@ -88,13 +144,34 @@ previous?.uncaughtException(thread, error)
 fun lastCrash(context: Context): String? =
 context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_CRASH, null)
 
+/** 渲染心跳诊断 (控制器节流落盘): 闪退/场景消失后靠它定位后端/时辰/批数/村落是否加载。 */
+fun lastRenderDiag(context: Context): String? =
+context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_RENDER_DIAG, null)
+
+fun saveRenderDiag(context: Context, diag: String, commit: Boolean = false) {
+val e = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+.putString(KEY_RENDER_DIAG, diag)
+.putLong(KEY_RENDER_DIAG_TS, System.currentTimeMillis())
+if (commit) e.commit() else e.apply()
+}
+
 /** 生成报告、复制到剪贴板，返回错误码供界面提示。 */
 fun copyToClipboard(context: Context, screenState: String): String {
 val pkg = runCatching {
 context.packageManager.getPackageInfo(context.packageName, 0)
 }.getOrNull()
-val crash = lastCrash(context)
-val category = if (!crash.isNullOrBlank()) Category.CRASH else Category.MISC
+val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+val seenTs = prefs.getLong(KEY_SEEN_EXIT_TS, 0L)
+val crashTs = prefs.getLong(KEY_CRASH_TS, 0L)
+// 已看过的旧崩溃不再冒充本次问题: 旧版只要历史上崩过一次,
+// 之后每次点反馈都生成 WS-CRASH 旧堆栈码, 界面/场景问题全被误分类。
+val crash = lastCrash(context)?.takeIf { crashTs > seenTs }
+val diag = lastRenderDiag(context)
+val category = when {
+!crash.isNullOrBlank() -> Category.CRASH
+isSceneVanishDiag(diag) -> Category.RENDER
+else -> Category.MISC
+}
 val snap = Snapshot(
 versionName = pkg?.versionName?: "unknown",
 versionCode = pkg?.longVersionCode?.toInt()?: 0,
@@ -102,12 +179,13 @@ device = "${Build.MANUFACTURER} ${Build.MODEL}".trim(),
 android = "${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})",
 timeIso = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA).format(Date()),
 screenState = screenState,
-lastCrash = crash
+lastCrash = crash,
+renderDiag = diag
 )
 val text = render(category, snap)
 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
 clipboard.setPrimaryClip(ClipData.newPlainText("万世bug反馈", text))
-return code(category, crash?.takeIf { it.isNotBlank()}?: screenState)
+return code(category, crash?.takeIf { it.isNotBlank() } ?: diag?.takeIf { category == Category.RENDER } ?: screenState)
 }
 
 /** 纯函数：ApplicationExitInfo reason 是否属闪退类（值与 Android 常量一致，单测可验）。 */
@@ -131,12 +209,14 @@ var exitTs = 0L
 if (Build.VERSION.SDK_INT >= 30) {
 runCatching {
 val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-val info = am.getHistoricalProcessExitReasons(context.packageName, 0, 8)
-.firstOrNull { isAbnormalExit(it.reason) }
-if (info != null) {
+val history = am.getHistoricalProcessExitReasons(context.packageName, 0, 8)
+val info = history.firstOrNull { isAbnormalExit(it.reason) }
+val latest = history.firstOrNull()
+if (info != null && latest != null &&
+shouldReportExit(latest.reason, latest.timestamp, info.timestamp, seenTs)) {
 exitTs = info.timestamp
 val trace = runCatching {
-info.traceInputStream?.bufferedReader()?.use { it.readText().take(3000) }
+info.traceInputStream?.bufferedReader()?.use { readBounded(it) }
 }.getOrNull()
 exitDetail = "系统退出记录: ${exitReasonLabel(info.reason)} status=${info.status} " +
 "pss=${info.pss}KB rss=${info.rss}KB 描述=${info.description ?: ""}" +
@@ -158,7 +238,8 @@ device = "${Build.MANUFACTURER} ${Build.MODEL}".trim(),
 android = "${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})",
 timeIso = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA).format(Date(ts)),
 screenState = "上次异常退出(闪退核实)",
-lastCrash = detail)
+lastCrash = detail,
+renderDiag = lastRenderDiag(context))
 return PendingCrash(code(Category.CRASH, detail), render(Category.CRASH, snap), ts)
 }
 

@@ -23,6 +23,7 @@ import com.google.android.filament.gltfio.MaterialProvider
 import com.google.android.filament.gltfio.ResourceLoader
 import com.google.android.filament.gltfio.UbershaderProvider
 import com.google.android.filament.utils.Utils
+import com.wanshi.game.BugReport
 import com.wanshi.game.ui.Occlusion
 import com.wanshi.game.ui.ThirdPersonCamera
 import java.nio.ByteBuffer
@@ -89,6 +90,33 @@ class VillageFilamentController(private val context: Context, private val surfac
     private var precipAsset: FilamentAsset? = null
     private var fogAsset: FilamentAsset? = null
     private var skyKey: String? = null
+    // 闪退/场景消失定位 (2026-12-18 F6/F7): Skybox 句柄必须持有并销毁旧的,
+    // 旧版每换时辰新建 Skybox 不销毁, native 资源只涨不落; 渲染心跳节流落盘,
+    // 闪退后 BugReport 带出后端/时辰/批数/村落是否加载, 不再靠猜白紫黑。
+    private var skyBox: Skybox? = null
+    private var surfaceW = 0
+    private var surfaceH = 0
+    private var lastBatches = 0
+    private var lastDiagPersistMs = 0L
+    @Volatile var lastPresentedMs: Long = 0L
+
+    private fun diagString(): String {
+        val f = frame
+        return "backend=$backendName villageLoaded=${villageAsset != null} " +
+            "villageKey=${villageKey ?: "none"} buildings=${buildingStates.size} " +
+            "actors=${actorAssets.size} skyKey=${skyKey ?: "none"} " +
+            "hour=${f?.hour ?: -1} weather=${f?.weather ?: -1} " +
+            "batches=$lastBatches budget=${profile.batchBudget} " +
+            "swapChain=${swapChain != null} surface=${surfaceW}x$surfaceH " +
+            "failed=${failed ?: "none"}"
+    }
+
+    private fun persistDiag(commit: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (!commit && now - lastDiagPersistMs < 5_000L) return
+        lastDiagPersistMs = now
+        runCatching { BugReport.saveRenderDiag(context, diagString(), commit) }
+    }
 
     /** 由 Compose 层在地点/季节变化时调用, 重建静态村落。 */
     @Volatile var pendingVillage: Pair<String, VillageMesh.VillageParts>? = null
@@ -107,7 +135,15 @@ class VillageFilamentController(private val context: Context, private val surfac
             Choreographer.getInstance().postFrameCallback(this)
             val e = engine ?: return
             val r = renderer ?: return
-            val sc = swapChain ?: return
+            val sc = swapChain
+            if (sc == null) {
+                // Surface 已 detach/未就绪: 如实发布 0 批 + 本档预算并落诊断,
+                // 旧版静默 return, HUD 读到过期数据显 0/50, 白/紫/黑无从定位。
+                lastBatches = 0
+                RenderDrawStats.publish(0, profile.batchBudget, System.currentTimeMillis())
+                persistDiag()
+                return
+            }
             val v = view ?: return
             try {
                 pendingVillage?.let { (key, parts) ->
@@ -127,6 +163,13 @@ class VillageFilamentController(private val context: Context, private val surfac
                         // 基础层(大地/街道/远山)不投阴影: 480m大地+远山锥体投影会把
                         // 整个地面压进阴影图黑区(真机地面全黑根因); 只接影。
                         villageAsset = loadAsset(parts.base, castShadow = false)
+                        if (villageAsset == null) {
+                            // 基础层加载失败旧版静默继续: 画面只剩 Skybox 纯色
+                            // (白/紫/黑地面)+批0, 且 villageKey 照常置位永不重试。
+                            // 现明确失败走 Canvas 回退并落诊断, 不冒充真3D。
+                            failed = "village base load failed key=$key"
+                            persistDiag(commit = true)
+                        }
                         // 风吹层不投阴影（草叶细碎，阴影图浪费且闪烁），只接影
                         for (layer in parts.vegetationLayers)
                             vegetationAssets.add(loadAsset(layer, castShadow = false))
@@ -163,21 +206,26 @@ class VillageFilamentController(private val context: Context, private val surfac
                 }
                 // 发布真实 draw 资产数给 HUD: 基础层 + 建筑(不透明/半透明每栋计1)
                 // + 演员部件, 与 estimatedBatches 同口径; 预算随画质档位。
-                // 村落未加载时不发布: 免得 HUD 拿到新鲜的 0 冒充实测
-                if (villageAsset != null) RenderDrawStats.publish(
-                    batches = 1 + vegetationAssets.count { it != null } +
-                        // 只数当前在场景里的那份建筑资产, 加载失败(null)不计数
+                // 村落未加载也如实发布 0+本档预算: 旧版不发布, HUD 过期回退
+                // Canvas 0/50, 满配机也显 50 预算, 误导定位 (F7 批0/50)。
+                lastBatches = if (villageAsset == null) 0 else
+                    1 + vegetationAssets.count { it != null } +
                         buildingStates.count { (if (it.isFaded) it.faded else it.opaque) != null } +
-                        actorAssets.values.sumOf { it.size },
+                        actorAssets.values.sumOf { it.size }
+                RenderDrawStats.publish(
+                    batches = lastBatches,
                     budget = profile.batchBudget,
                     nowMs = System.currentTimeMillis()
                 )
+                persistDiag()
                 if (r.beginFrame(sc, frameTimeNanos)) {
                     r.render(v)
                     r.endFrame()
+                    lastPresentedMs = System.currentTimeMillis()
                 }
             } catch (t: Throwable) {
-                failed = t.message ?: t.javaClass.simpleName
+                failed = "${t.javaClass.simpleName}: ${t.message ?: ""}"
+                persistDiag(commit = true)
                 android.util.Log.e("Wanshi3D", "village frame failed", t)
             }
         }
@@ -317,7 +365,10 @@ class VillageFilamentController(private val context: Context, private val surfac
         // 昼夜参数走 NightLighting 纯逻辑 (夜幕月光+环境底限+灯笼点光,
         // 修真机 21-23 时人物建筑全黑剪影)
         val p = NightLighting.params(hour, weather)
-        scene?.skybox = Skybox.Builder().color(p.skyR, p.skyG, p.skyB, 1f).build(e)
+        val newSkyBox = Skybox.Builder().color(p.skyR, p.skyG, p.skyB, 1f).build(e)
+        scene?.skybox = newSkyBox
+        skyBox?.let { e.destroySkybox(it) } // 旧 Skybox 不销毁是 native 泄漏
+        skyBox = newSkyBox
         val lm = e.lightManager
         lm.getInstance(sunEntity).takeIf { it != 0 }?.let {
             lm.setIntensity(it, p.sunIntensity); lm.setColor(it, p.sunR, p.sunG, p.sunB)
@@ -384,6 +435,7 @@ class VillageFilamentController(private val context: Context, private val surfac
     }
 
     fun start() {
+        if (running) return
         Filament.init(); Gltfio.init(); Utils.init()
         // Vulkan 优先（满配/高画质档）：旗舰机低开销多线程提交；创建失败回退
         // OpenGL 再回退默认后端，绝不因 Vulkan 黑屏。
@@ -447,7 +499,8 @@ class VillageFilamentController(private val context: Context, private val surfac
                 quality = View.QualityLevel.HIGH
             })
         }
-        scene?.skybox = Skybox.Builder().color(0.62f, 0.74f, 0.86f, 1f).build(e)
+        skyBox = Skybox.Builder().color(0.62f, 0.74f, 0.86f, 1f).build(e)
+        scene?.skybox = skyBox
         sunEntity = EntityManager.get().create()
         LightManager.Builder(LightManager.Type.SUN)
             .color(1f, 0.95f, 0.88f).intensity(56000f)
@@ -496,8 +549,10 @@ class VillageFilamentController(private val context: Context, private val surfac
             override fun onDetachedFromSurface() {
                 swapChain?.let { engine?.destroySwapChain(it) }
                 swapChain = null
+                persistDiag(commit = true)
             }
             override fun onResized(width: Int, height: Int) {
+                surfaceW = width; surfaceH = height
                 view?.viewport = Viewport(0, 0, width, height)
                 val aspect = width.toDouble() / height.coerceAtLeast(1)
                 camera?.setProjection(ThirdPersonCamera.FOV_DEG, aspect, 0.1, profile.farPlaneM, Camera.Fov.VERTICAL)
@@ -509,28 +564,54 @@ class VillageFilamentController(private val context: Context, private val surfac
     }
 
     fun stop() {
+        if (!running && engine == null) return
         running = false
         Choreographer.getInstance().removeFrameCallback(frameCallback)
         uiHelper.detach()
         val e = engine ?: return
-        villageAsset?.let { assetLoader?.destroyAsset(it) }
-        for (bs in buildingStates) {
-            bs.opaque?.let { assetLoader?.destroyAsset(it) }
-            bs.faded?.let { assetLoader?.destroyAsset(it) }
+        // 完整 teardown (F6/F7 根因候选): 旧版只销毁村落/建筑/演员, 植被/
+        // 天空/降水/雾资产与太阳/月亮/环境/灯笼实体、Skybox 全漏, 且先销毁
+        // materialProvider 再销毁 assetLoader, 残留资产引用已销毁材质;
+        // 切全屏页/旋转每次 stop 都带病 e.destroy(), native 闪退与场景
+        // 消失同源。现顺序: 全部资产 -> 灯光实体 -> Skybox -> loader/
+        // material -> swapChain/renderer/view/scene/camera -> engine。
+        fun destroyAsset(a: FilamentAsset?) {
+            a?.let { scene?.removeEntities(it.entities); assetLoader?.destroyAsset(it) }
         }
+        destroyAsset(villageAsset); villageAsset = null
+        vegetationAssets.forEach { destroyAsset(it) }; vegetationAssets.clear()
+        for (bs in buildingStates) { destroyAsset(bs.opaque); destroyAsset(bs.faded) }
         buildingStates.clear()
-        actorAssets.values.forEach { parts -> parts.forEach { assetLoader?.destroyAsset(it) } }
-        actorAssets.clear(); actorKeys.clear()
+        actorAssets.values.forEach { parts -> parts.forEach { destroyAsset(it) } }
+        actorAssets.clear(); actorKeys.clear(); actorHeading.clear(); actorPose.clear()
+        destroyAsset(skyAsset); skyAsset = null
+        destroyAsset(precipAsset); precipAsset = null
+        destroyAsset(fogAsset); fogAsset = null
+        skyKey = null; villageKey = null; pendingVillage = null; frame = null
+        for (ent in listOf(sunEntity, ambientEntity, moonEntity) + lanternEntities) {
+            if (ent != 0) {
+                scene?.removeEntity(ent)
+                e.destroyEntity(ent)
+                EntityManager.get().destroy(ent)
+            }
+        }
+        sunEntity = 0; ambientEntity = 0; moonEntity = 0; lanternEntities.clear()
+        skyBox?.let { e.destroySkybox(it) }; skyBox = null
+        assetLoader?.destroy(); assetLoader = null
+        resourceLoader?.destroy(); resourceLoader = null
         materialProvider?.destroyMaterials()
-        materialProvider?.destroy()
-        assetLoader?.destroy()
-        resourceLoader?.destroy()
-        swapChain?.let { e.destroySwapChain(it) }
-        renderer?.let { e.destroyRenderer(it) }
-        view?.let { e.destroyView(it) }
-        scene?.let { e.destroyScene(it) }
-        camera?.let { e.destroyCameraComponent(it.entity) }
+        materialProvider?.destroy(); materialProvider = null
+        swapChain?.let { e.destroySwapChain(it) }; swapChain = null
+        renderer?.let { e.destroyRenderer(it) }; renderer = null
+        view?.let { e.destroyView(it) }; view = null
+        scene?.let { e.destroyScene(it) }; scene = null
+        camera?.let {
+            e.destroyCameraComponent(it.entity)
+            EntityManager.get().destroy(it.entity)
+        }; camera = null
         e.destroy()
         engine = null
+        lastBatches = 0
+        RenderDrawStats.reset()
     }
 }

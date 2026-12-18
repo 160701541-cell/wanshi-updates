@@ -97,6 +97,16 @@ fun Village3DScene(
             .let { ((it % 100000) + 100000) % 100000 + 1 }
     }
     val controller = remember { arrayOfNulls<VillageFilamentController>(1) }
+    // 竞态防护 (F7 场景消失): 村落/外观在后台生成, 若完成时控制器尚未创建
+    // 或刚被切页销毁重建, 旧版 controller[0]?.pendingVillage 直接丢弃,
+    // 画面只剩 Skybox 纯色 (白/紫/黑) 且批数 0 永不恢复。现先存状态,
+    // 控制器创建时补喂, 生成完成时双写。
+    val pendingVillageState = remember {
+        mutableStateOf<Pair<String, VillageMesh.VillageParts>?>(null)
+    }
+    val appearancesState = remember {
+        mutableStateOf<Map<Int, VillageFilamentController.Appearance>>(emptyMap())
+    }
     // 画质档位自动检测: 旗舰机(120Hz/大内存/Vulkan1.1+)满配120帧+24NPC+远距,
     // 低端机守流畅档。只影响渲染上限, 世界模拟人数不变。
     val profile = remember { QualityDetector.detect(context) }
@@ -123,8 +133,9 @@ fun Village3DScene(
                     "seed=$villageSeed season=$vegSeason winter=$winter " +
                     "error=${result.planError}")
         }
-        controller[0]?.pendingVillage =
-            "${result.source}/$villageSeed/$vegSeason/$winter" to result.parts
+        val pending = "${result.source}/$villageSeed/$vegSeason/$winter" to result.parts
+        pendingVillageState.value = pending
+        controller[0]?.pendingVillage = pending
     }
     // 外观表
     LaunchedEffect(agents, playerAgent, highlightSeed) {
@@ -144,6 +155,7 @@ fun Village3DScene(
                 hairArgb = p.stage.hairArgb,
                 female = p.role == Crowd.Role.WOMAN, variantSeed = p.seed)
         }
+        appearancesState.value = map
         controller[0]?.appearances = map
     }
     // 每帧喂位置/镜头 (Compose 帧时钟, 与 HUD 同步)
@@ -360,6 +372,11 @@ fun Village3DScene(
                     val c = VillageFilamentController(ctx, surface, profile)
                     controller[0] = c
                     c.start()
+                    // 补喂竞态期已生成的村落/外观, 防空场景纯色地面
+                    pendingVillageState.value?.let { c.pendingVillage = it }
+                    if (appearancesState.value.isNotEmpty()) {
+                        c.appearances = appearancesState.value
+                    }
                     // 村落由 LaunchedEffect 后台生成后补喂, 工厂不在主线程建网格
                     if (controller[0]?.pendingVillage == null) {
                         // 占位: 等待后台生成, 不阻塞首帧
