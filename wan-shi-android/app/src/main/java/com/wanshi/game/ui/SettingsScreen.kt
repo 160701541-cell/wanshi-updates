@@ -75,7 +75,7 @@ fun SettingsScreen(
                         Column(Modifier.weight(1f)) {
                             Text("帧率显示", style = MaterialTheme.typography.bodyMedium)
                             Text(
-                                "主画面小地图下方显示 FPS、帧时间、绘制耗时与 batches（预算50），默认开常显，可在此关闭",
+                                "主画面小地图下方显示 FPS、帧时间、绘制耗时与 batches（预算50），默认关不挡画面，排查卡顿时再开",
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }
@@ -88,7 +88,7 @@ fun SettingsScreen(
                         Column(Modifier.weight(1f)) {
                             Text("触摸数字", style = MaterialTheme.typography.bodyMedium)
                             Text(
-                                "主画面帧率下方小字显示触→帧延迟ms，默认开常显，可在此关闭",
+                                "主画面帧率下方小字显示触→帧延迟ms，默认关不挡画面，排查卡顿时再开",
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }

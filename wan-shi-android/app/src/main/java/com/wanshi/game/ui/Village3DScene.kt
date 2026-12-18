@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.graphics.nativeCanvas
 import com.wanshi.game.Crowd
+import com.wanshi.game.ui.HudTokens
 import com.wanshi.game.GameState
 import com.wanshi.game.Seasons
 import com.wanshi.game.Weather
@@ -342,8 +343,9 @@ fun Village3DScene(
                 .sortedBy { it.third }.take(8)
             val paint = android.graphics.Paint().apply {
                 isAntiAlias = true; textAlign = android.graphics.Paint.Align.CENTER
-                textSize = 30f; color = android.graphics.Color.rgb(46, 42, 38)
-                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                // HUD V3 墨签气泡：暖白字压暗底，昼夜都可读。
+                textSize = 30f; color = HudTokens.TEXT_BUBBLE.toInt()
+                typeface = android.graphics.Typeface.DEFAULT
             }
             for ((a, pos, _) in near) {
                 val label = NpcBubble.label(a, tSec) ?: continue
@@ -354,20 +356,20 @@ fun Village3DScene(
                 if (cx < 40f || cx > size.width - 40f || cy < 40f) continue
                 val w = paint.measureText(label) + 28f; val h = 44f
                 drawRoundRect(
-                    color = androidx.compose.ui.graphics.Color(0xF2FFF8E8),
+                    color = androidx.compose.ui.graphics.Color(HudTokens.BUBBLE_BG),
                     topLeft = Offset(cx - w / 2, cy - h),
                     size = androidx.compose.ui.geometry.Size(w, h),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(16f, 16f))
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(10f, 10f))
                 drawRoundRect(
-                    color = androidx.compose.ui.graphics.Color(0xFFB03A2E),
+                    color = androidx.compose.ui.graphics.Color(HudTokens.BORDER_GOLD),
                     topLeft = Offset(cx - w / 2, cy - h),
                     size = androidx.compose.ui.geometry.Size(w, h),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(16f, 16f),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(10f, 10f),
                     style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2f))
                 val tail = androidx.compose.ui.graphics.Path().apply {
                     moveTo(cx - 7f, cy - 2f); lineTo(cx + 7f, cy - 2f); lineTo(cx, cy + 10f); close()
                 }
-                drawPath(tail, androidx.compose.ui.graphics.Color(0xF2FFF8E8))
+                drawPath(tail, androidx.compose.ui.graphics.Color(HudTokens.BUBBLE_BG))
                 drawContext.canvas.nativeCanvas.drawText(label, cx, cy - h / 2 + 11f, paint)
             }
         }

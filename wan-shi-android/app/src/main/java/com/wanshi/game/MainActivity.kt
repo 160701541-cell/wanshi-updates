@@ -4,6 +4,12 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -12,6 +18,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.clickable
@@ -167,33 +175,68 @@ private fun HudChip(
     }
 }
 
+/** Token 的 ARGB Long 转 Compose Color；页面里不再散写 0xFFxxxxxx。 */
+private fun HudC(argb: Long): Color = Color(argb)
+
+/** 文字阴影：雪地/正午等亮场景下暖白字不糊进背景。 */
+private val HudTextShadow = Shadow(Color.Black, blurRadius = 4f)
+
+/**
+ * 分层状态条（HUD V3）：暗槽 → 缓冲层（浅色尾段）→ 渐变填充 → 顶部高光 → 分段刻度。
+ * 受击时填充立即扣减，缓冲层延迟 350ms 再收拢，一眼看出"刚掉了多少"。
+ */
+@Composable
+private fun HudBar(
+    frac: Float, bufferFrac: Float, colorA: Color, colorB: Color,
+    widthDp: Int, fillAlpha: Float = 1f
+) {
+    val f = frac.coerceIn(0f, 1f)
+    Box(Modifier.width(widthDp.dp).height(6.dp)
+        .clip(RoundedCornerShape(2.dp))
+        .background(HudC(HudTokens.INK_SLOT))) {
+        Box(Modifier.fillMaxWidth(bufferFrac.coerceIn(0f, 1f)).height(6.dp)
+            .background(HudC(HudTokens.HP_BUFFER)))
+        Box(Modifier.fillMaxWidth(f).height(6.dp).alpha(fillAlpha)
+            .background(Brush.horizontalGradient(listOf(colorA, colorB))))
+        Box(Modifier.fillMaxWidth(f).height(1.5.dp).alpha(fillAlpha)
+            .background(HudC(HudTokens.HIGHLIGHT_GOLD)))
+        for (i in 1 until HudTokens.HP_SEGMENTS) Box(Modifier
+            .offset(x = (widthDp * i / HudTokens.HP_SEGMENTS.toFloat()).dp - 0.5f.dp)
+            .width(1.dp).height(6.dp)
+            .background(HudC(HudTokens.INK_SLOT)))
+    }
+}
+
 /**
  * HUD V2 固定槽位按钮：位置/尺寸由 HudLayoutV2.layout() 的矩形决定，
- * 这里只负责按下缩放0.9 + 金边加粗 + 震动 + 无障碍描述，禁止页面再散写 offset。
+ * 这里只负责按下缩放 + 金边 + 震动 + 无障碍描述，禁止页面再散写 offset。
+ * dim=true（如半空中的跃）时整体降透明，表示"现在点了也没用"。
  */
 @Composable
 private fun HudSlotButton(
     label: String, modifier: Modifier, color: Color, description: String,
-    large: Boolean, onClick: () -> Unit
+    large: Boolean, dim: Boolean = false, onClick: () -> Unit
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val haptic = LocalHapticFeedback.current
     Box(
         modifier
-            .scale(if (pressed) 0.9f else 1f)
+            .scale(if (pressed) HudTokens.PRESS_SCALE else 1f)
+            .alpha(if (dim) 0.6f else 1f)
             .clip(CircleShape)
             .semantics { contentDescription = description }
-            .background(if (pressed) Color(0xE6D8B878) else color)
-            .border(if (pressed) 3.dp else 1.5.dp,
-                if (pressed) Color.White else Color(0xFFD8B878), CircleShape)
+            .background(if (pressed) HudC(HudTokens.PRESSED_FILL) else color)
+            .border(if (pressed) 2.dp else 1.dp,
+                if (pressed) HudC(HudTokens.TEXT_MAIN) else HudC(HudTokens.BORDER_GOLD),
+                CircleShape)
             .clickable(interactionSource = interaction, indication = null) {
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 onClick()
             },
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = if (pressed) Color(0xFF101613) else Color.White,
+        Text(label, color = if (pressed) HudC(HudTokens.PRESSED_TEXT) else HudC(HudTokens.TEXT_MAIN),
             style = if (large) MaterialTheme.typography.titleMedium
             else MaterialTheme.typography.titleSmall)
     }
@@ -227,6 +270,14 @@ private fun WanshiApp() {
     var selectedTab by remember { mutableStateOf(AppTab.LIFE) }
     var action by remember { mutableStateOf("") }
     var latestResult by remember { mutableStateOf("左摇杆走动，右拖转镜头，双指缩放，点目标自动寻路，点人交谈。") } // v0.4.2 开局引导
+    // HUD V3: 半空/冷却/起落这类短提示 1.8 秒自动淡出；战斗结算、对话、
+    // 任务等需要读完的结果文字常驻，直到被下一条替换。
+    LaunchedEffect(latestResult) {
+        if (HudTokens.isTransientHint(latestResult)) {
+            delay(HudTokens.TRANSIENT_HINT_MS)
+            latestResult = ""
+        }
+    }
     var showNewLifeDialog by remember { mutableStateOf(false) }
     var showLifeDetail by remember { mutableStateOf(false) }
     var showFreeInput by remember { mutableStateOf(false) }
@@ -827,53 +878,65 @@ private fun WanshiApp() {
                     Row(verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(7.dp),
                         modifier = Modifier.widthIn(max = 344.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0xCC0D1210))
-                            .border(1.dp, Color(0x88D8B878), RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(4.dp))
+                            // 无硬边框：左实右渐隐的深色底衬 + 文字阴影，亮暗场景都可读。
+                            .background(Brush.horizontalGradient(listOf(
+                                HudC(HudTokens.PANEL), HudC(HudTokens.PANEL_FADE), Color.Transparent)))
                             .clickable {
                                 showMoreMenu = false; showControlPanel = false
                                 selectedTab = AppTab.CHARACTER
                             }
                             .semantics { contentDescription = "角色面板，点按查看完整角色信息" }
-                            .padding(horizontal = 8.dp, vertical = 4.dp)) {
+                            .padding(start = 6.dp, end = 24.dp, top = 6.dp, bottom = 6.dp)) {
+                        // 左侧 2dp 暗金竖线标出状态仪起点，代替整圈描边。
+                        Box(Modifier.width(2.dp).height(36.dp)
+                            .background(HudC(HudTokens.BORDER_GOLD)))
                         ProceduralAvatar(state.name,
-                            Modifier.size(28.dp).clip(CircleShape)
+                            Modifier.size(30.dp).clip(CircleShape)
                                 .border(horizonTier.borderDp.dp, accent, CircleShape))
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(state.name + " · " + Cultivation.realm(state).label +
                                         "·" + Cultivation.layer(state) + "层",
-                                    color = Color(0xFFF0E6D2),
-                                    style = MaterialTheme.typography.titleSmall,
+                                    color = HudC(HudTokens.TEXT_MAIN),
+                                    style = MaterialTheme.typography.titleSmall.copy(shadow = HudTextShadow),
                                     maxLines = 1,
                                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f))
-                                Text("角色 ›", color = Color(0xFFD8B878),
+                                Text("角色 ›", color = HudC(HudTokens.QUEST_GOLD),
                                     style = MaterialTheme.typography.labelSmall, maxLines = 1)
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.width(46.dp).height(6.dp)
-                                    .clip(RoundedCornerShape(3.dp))
-                                    .background(Color(0x553A1410))) {
-                                    Box(Modifier.fillMaxWidth(
-                                        (state.health / 100f).coerceIn(0f, 1f))
-                                        .height(6.dp).background(Color(0xFFC0392B)))
+                                val hpFrac = (state.health / 100f).coerceIn(0f, 1f)
+                                // 缓冲层：受击后旧血量停留 350ms 再收拢。
+                                var hpBuffer by remember { mutableFloatStateOf(hpFrac) }
+                                LaunchedEffect(state.health) {
+                                    if (hpFrac >= hpBuffer) hpBuffer = hpFrac
+                                    else {
+                                        delay(HudTokens.HP_BUFFER_DELAY_MS)
+                                        hpBuffer = hpFrac
+                                    }
                                 }
-                                Text(state.health.toString(), color = Color(0xFFFFB4A8),
+                                val hpBufferShown by animateFloatAsState(
+                                    hpBuffer, tween(HudTokens.HP_BUFFER_ANIM_MS))
+                                val lowBreath by rememberInfiniteTransition().animateFloat(
+                                    1f,
+                                    if (HudTokens.hpState(hpFrac) == HudTokens.HpState.LOW) 0.55f else 1f,
+                                    infiniteRepeatable(tween(700), RepeatMode.Reverse))
+                                HudBar(hpFrac, hpBufferShown, HudC(HudTokens.HP_A), HudC(HudTokens.HP_B),
+                                    HudTokens.HP_BAR_W_DP.toInt(), lowBreath)
+                                Text(state.health.toString(), color = HudC(HudTokens.TEXT_NUM),
                                     style = MaterialTheme.typography.labelSmall)
-                                Box(Modifier.width(46.dp).height(6.dp)
-                                    .clip(RoundedCornerShape(3.dp))
-                                    .background(Color(0x553A2E14))) {
-                                    Box(Modifier.fillMaxWidth(
-                                        (state.stamina / LifeCycle.staminaCap(state)
-                                            .toFloat()).coerceIn(0f, 1f))
-                                        .height(6.dp).background(Color(0xFFD8A03C)))
-                                }
-                                Text(state.stamina.toString(), color = Color(0xFFFFD76A),
+                                val staminaFrac = (state.stamina / LifeCycle.staminaCap(state)
+                                    .toFloat()).coerceIn(0f, 1f)
+                                HudBar(staminaFrac, staminaFrac,
+                                    HudC(HudTokens.STAMINA_A), HudC(HudTokens.STAMINA_B),
+                                    HudTokens.STAMINA_BAR_W_DP.toInt())
+                                Text(state.stamina.toString(), color = HudC(HudTokens.TEXT_NUM),
                                     style = MaterialTheme.typography.labelSmall)
                                 Text("修为" + state.cultivation + " · 银" + state.silver,
-                                    color = Color(0xFFC0C5B9),
+                                    color = HudC(HudTokens.TEXT_WEAK),
                                     style = MaterialTheme.typography.labelSmall,
                                     maxLines = 1,
                                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
@@ -886,9 +949,8 @@ private fun WanshiApp() {
                         verticalAlignment = Alignment.CenterVertically) {
                         ResourcePill("时", state.location + " " + state.hour.toString().padStart(2, '0') + "时 · " + Weather.of(state).label)
                         Box(
+                            // 可点区域 44dp；视觉 30dp（规格的 30dp 只作视觉尺寸）。
                             Modifier.size(44.dp).clip(CircleShape)
-                                .background(Color(0xCC0D1210))
-                                .border(1.dp, Color(0x88D8B878), CircleShape)
                                 .semantics { contentDescription = "打开功能菜单（地图/角色/行囊/纪事/设置）" }
                                 .clickable {
                                     showMoreMenu = !showMoreMenu
@@ -897,8 +959,13 @@ private fun WanshiApp() {
                                 },
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("☰", color = Color(0xFFF0E6D2),
-                                style = MaterialTheme.typography.titleSmall)
+                            Box(Modifier.size(HudTokens.MENU_VISUAL_DP.dp).clip(CircleShape)
+                                .background(Color(0x8C0A1016))
+                                .border(1.dp, HudC(HudTokens.BORDER_GOLD), CircleShape),
+                                contentAlignment = Alignment.Center) {
+                                Text("☰", color = HudC(HudTokens.TEXT_MAIN),
+                                    style = MaterialTheme.typography.titleSmall)
+                            }
                         }
                     }
                 }
@@ -907,7 +974,8 @@ private fun WanshiApp() {
                 if (selectedTab == AppTab.LIFE && !showLifeDetail &&
                     HUDLayout.visibility(
                         ContextActions.contextOf(selectedTargetName, false), immersiveHud
-                    ).resultLine) {
+                    ).resultLine &&
+                    (showFreeInput || moveLabel.isNotEmpty() || latestResult.isNotEmpty())) {
                     Column(
                         Modifier.align(Alignment.BottomCenter)
                             .padding(bottom = 84.dp, start = 150.dp, end = 190.dp) // 紧急整改B: 让开68dp摇杆与紧凑按钮组
@@ -932,7 +1000,7 @@ private fun WanshiApp() {
                             style = MaterialTheme.typography.labelSmall,
                             modifier = Modifier.background(Color(0x990D1210), RoundedCornerShape(10.dp))
                                 .padding(horizontal = 8.dp, vertical = 3.dp))
-                        Text(latestResult, color = Color(0xFFF0E6D2),
+                        if (latestResult.isNotEmpty()) Text(latestResult, color = HudC(HudTokens.TEXT_MAIN),
                             style = MaterialTheme.typography.bodySmall,
                             maxLines = 1,
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
@@ -993,8 +1061,8 @@ private fun WanshiApp() {
                         Box(
                             Modifier.size(HudLayoutV2.MINIMAP_DP.dp)
                                 .clip(CircleShape)
-                                .background(Color(0x660D1A14))
-                                .border(1.5.dp, Color(0xFFD8B878), CircleShape)
+                                .background(HudC(HudTokens.MINIMAP_BG))
+                                .border(1.dp, HudC(HudTokens.BORDER_GOLD_HI), CircleShape)
                                 .semantics { contentDescription = "打开大地图" }
                                 .clickable {
                                     showMoreMenu = false; showControlPanel = false
@@ -1004,51 +1072,66 @@ private fun WanshiApp() {
                         ) {
                             Canvas(Modifier.fillMaxSize()) {
                                 val mw = size.width; val mh = size.height
-                                drawRect(Color(0xFF1C2E22))
+                                drawRect(HudC(HudTokens.MINIMAP_BG))
                                 for (k in 0 until 24) {
                                     val fx = k / 23f
-                                    drawCircle(Color(0xFF3E7CA6), 2.4f,
+                                    drawCircle(HudC(HudTokens.MAP_WATER), 2.2f,
                                         Offset(fx * mw, mh * (0.62f + 0.10f * kotlin.math.sin(fx * 5f))))
                                 }
-                                drawLine(Color(0xFFC9B58A), Offset(mw * 0.08f, mh * 0.78f),
-                                    Offset(mw * 0.92f, mh * 0.30f), strokeWidth = 4f)
-                                drawLine(Color(0xFFC9B58A), Offset(mw * 0.5f, mh * 0.05f),
+                                drawLine(HudC(HudTokens.MAP_ROAD), Offset(mw * 0.08f, mh * 0.78f),
+                                    Offset(mw * 0.92f, mh * 0.30f), strokeWidth = 3f)
+                                drawLine(HudC(HudTokens.MAP_ROAD), Offset(mw * 0.5f, mh * 0.05f),
                                     Offset(mw * 0.5f, mh * 0.95f), strokeWidth = 3f)
                                 for (i in 0 until 30) {
                                     val hx = SceneDynamics.hash01(i * 37 + state.location.hashCode())
                                     val hy = SceneDynamics.hash01(i * 53 + 7)
-                                    drawRect(Color(0xFFE8D9A8),
+                                    drawRect(HudC(HudTokens.MAP_BUILDING),
                                         Offset(mw * (0.14f + hx * 0.72f), mh * (0.12f + hy * 0.62f)),
                                         androidx.compose.ui.geometry.Size(3.5f, 3.5f))
                                 }
-                                drawCircle(Color(0xFFFFD76A), 6f,
-                                    Offset(mw * pf0.x.coerceIn(0.05f, 0.95f),
-                                        mh * (1f - pf0.y.coerceIn(0.4f, 1.05f) + 0.4f).coerceIn(0.05f, 0.95f)))
-                                drawCircle(Color.White, 2.4f,
-                                    Offset(mw * pf0.x.coerceIn(0.05f, 0.95f),
-                                        mh * (1f - pf0.y.coerceIn(0.4f, 1.05f) + 0.4f).coerceIn(0.05f, 0.95f)))
+                                // 玩家：暖白箭头 + 暗描边；任务点：暗金菱形。
+                                val px = mw * pf0.x.coerceIn(0.12f, 0.88f)
+                                val py = mh * (1f - pf0.y.coerceIn(0.4f, 1.05f) + 0.4f).coerceIn(0.12f, 0.88f)
+                                val arrow = androidx.compose.ui.graphics.Path().apply {
+                                    moveTo(px, py - 6f); lineTo(px + 4.5f, py + 4f)
+                                    lineTo(px, py + 2f); lineTo(px - 4.5f, py + 4f); close()
+                                }
+                                drawPath(arrow, HudC(HudTokens.TEXT_MAIN))
+                                drawPath(arrow, HudC(HudTokens.INK_SLOT),
+                                    style = androidx.compose.ui.graphics.drawscope.Stroke(1.5f))
+                                val qx = mw * 0.76f; val qy = mh * 0.30f
+                                val diamond = androidx.compose.ui.graphics.Path().apply {
+                                    moveTo(qx, qy - 5f); lineTo(qx + 5f, qy)
+                                    lineTo(qx, qy + 5f); lineTo(qx - 5f, qy); close()
+                                }
+                                drawPath(diamond, HudC(HudTokens.QUEST_GOLD))
+                                drawPath(diamond, HudC(HudTokens.INK_SLOT),
+                                    style = androidx.compose.ui.graphics.drawscope.Stroke(1.5f))
                             }
-                            Text("北", color = Color(0xFFFFE9A8),
+                            Text("北", color = HudC(HudTokens.TEXT_SUB),
                                 style = MaterialTheme.typography.labelSmall,
                                 modifier = Modifier.align(Alignment.TopCenter).padding(top = 3.dp))
-                            Text("地图 ›", color = Color(0xFFFFE9A8),
+                            Text("地图 ›", color = HudC(HudTokens.TEXT_MAIN),
                                 style = MaterialTheme.typography.labelSmall,
                                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 2.dp)
-                                    .background(Color(0x990D1210), RoundedCornerShape(5.dp))
+                                    .background(HudC(HudTokens.BUBBLE_BG), RoundedCornerShape(3.dp))
                                     .padding(horizontal = 4.dp, vertical = 1.dp))
                         }
                         if (HUDLayout.visibility(
                                 ContextActions.contextOf(selectedTargetName, false),
                                 immersiveHud).questTracker)
-                        Text("⚑ " + MainQuestEngine.objective(state.mainQuestStage) + " · 点此导航",
-                            color = Color(0xFFFFD76A),
-                            style = MaterialTheme.typography.labelMedium,
+                        Text("◆ " + MainQuestEngine.objective(state.mainQuestStage) + " · 点此导航",
+                            color = HudC(HudTokens.TEXT_MAIN),
+                            style = MaterialTheme.typography.labelMedium.copy(shadow = HudTextShadow),
                             maxLines = 1,
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                            modifier = Modifier.widthIn(max = 260.dp)
+                            // 任务追踪：左实右渐隐、无硬边框；放宽到 420dp 少截字。
+                            modifier = Modifier.widthIn(max = 420.dp)
                                 .semantics { contentDescription = "任务目标自动寻路" }
-                                .background(Color(0xCC0D1210), RoundedCornerShape(10.dp))
-                                .border(1.dp, Color(0x88D8B878), RoundedCornerShape(10.dp))
+                                .background(
+                                    Brush.horizontalGradient(listOf(
+                                        HudC(HudTokens.PANEL), HudC(HudTokens.PANEL), Color.Transparent)),
+                                    RoundedCornerShape(4.dp))
                                 .clickable { startRoute(0.70f, 0.70f, "目标地点") }
                                 .padding(horizontal = 10.dp, vertical = 7.dp))
                     }
@@ -1060,12 +1143,12 @@ private fun WanshiApp() {
                             HudModes.plan(selectedTargetName, selectedDistM,
                                 VillageLoop.ATTACK_RANGE_M, VillageLoop.INTERACT_RANGE_M,
                                 state.stamina).hint,
-                        color = Color(0xFFFFE9A8),
+                        color = HudC(HudTokens.TEXT_MAIN),
                         style = MaterialTheme.typography.labelMedium, maxLines = 1,
                         modifier = Modifier.align(Alignment.TopCenter)
                             .padding(top = 54.dp).consumeHudTouches()
-                            .background(Color(0xCC3A1410), RoundedCornerShape(10.dp))
-                            .border(1.dp, Color(0x88C0392B), RoundedCornerShape(10.dp))
+                            .background(HudC(HudTokens.TARGET_BG), RoundedCornerShape(4.dp))
+                            .border(1.dp, HudC(HudTokens.DANGER), RoundedCornerShape(4.dp))
                             .padding(horizontal = 10.dp, vertical = 5.dp))
                     // HUD V2: 暂停/倍速/视角/反馈已收进 ☰ 菜单；只有御器飞行中
                     // 才临时出现「落地」键与高度读数，落地即消失。
@@ -1199,8 +1282,9 @@ private fun WanshiApp() {
                             Modifier.align(Alignment.BottomStart)
                                 .offset(x = (joyOriginX - 46f).dp, y = -(joyOriginY - 46f).dp)
                                 .size(92.dp).clip(CircleShape)
-                                .background(Color(if (joyActive) 0x4D101A14 else 0x33101A14))
-                                .border(1.5.dp, Color(0x66D8B878), CircleShape),
+                                .background(HudC(if (joyActive) HudTokens.JOYSTICK_BASE_ACTIVE
+                                    else HudTokens.JOYSTICK_BASE_IDLE))
+                                .border(1.dp, HudC(HudTokens.BORDER_GOLD), CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
                             Box(
@@ -1208,8 +1292,10 @@ private fun WanshiApp() {
                                     x = (joyDx * Controls.JOY_RADIUS_DP).dp,
                                     y = (joyDy * Controls.JOY_RADIUS_DP).dp)
                                     .size(44.dp).clip(CircleShape)
-                                    .background(Color(0xB32E7D6B))
-                                    .border(1.5.dp, Color(0xFFD8B878), CircleShape)
+                                    // 摇杆帽：暗青玉径向渐变（中心亮、边缘深）。
+                                    .background(Brush.radialGradient(listOf(
+                                        HudC(HudTokens.JADE_HI), HudC(HudTokens.JADE))), CircleShape)
+                                    .border(1.dp, HudC(HudTokens.BORDER_GOLD_HI), CircleShape)
                             )
                         }
                     }
@@ -1363,13 +1449,14 @@ private fun WanshiApp() {
                                 HudLayoutV2.Mode.COMBAT ->
                                     Color(if (atkAction.enabled) 0xD98C3B2E else 0x668C3B2E)
                                 HudLayoutV2.Mode.INTERACT -> Color(0xE62E7D6B)
-                                else -> Color(0xB3101A14)
+                                else -> Color(HudTokens.JUMP_FILL)
                             }
                             HudSlotButton(label,
                                 Modifier.align(Alignment.TopStart)
                                     .offset(x = r.left.dp, y = r.top.dp)
                                     .size(width = r.width.dp, height = r.height.dp),
-                                color, desc, large = true) {
+                                color, desc, large = true,
+                                dim = !jumpState.grounded) {
                                 when (v2Mode) {
                                     HudLayoutV2.Mode.COMBAT -> performAttack()
                                     HudLayoutV2.Mode.INTERACT -> performInteract()
@@ -1383,7 +1470,8 @@ private fun WanshiApp() {
                                 Modifier.align(Alignment.TopStart)
                                     .offset(x = r.left.dp, y = r.top.dp)
                                     .size(width = r.width.dp, height = r.height.dp),
-                                Color(0xB3101A14), "跳跃", large = false) { performJump() }
+                                Color(HudTokens.JUMP_FILL), "跳跃", large = false,
+                                    dim = !jumpState.grounded) { performJump() }
                         }
                         if (hudPlan.showTrayToggle && v2.trayToggle != null) {
                             val r = v2.trayToggle.rect

@@ -17,10 +17,10 @@ data class GameSettings(
     val animationsEnabled: Boolean = true,
     // 帧率 HUD（FPS/帧时间/batches）：默认开，用户铁律游戏内须显示帧率
     // 便于真机验收卡顿；设置/菜单可关，关后持久化。
-    val showFpsHud: Boolean = true,
-    // 触摸数字（触→帧延迟小字）：默认开，用户铁律屏幕反馈检测常显；
+    val showFpsHud: Boolean = false, // HUD V3：默认关不挡画面（用户 2026-12-18 拍板），设置里可开
+    // 触摸数字（触→帧延迟小字）：默认关不挡画面（用户 2026-12-18 拍板），设置里可开；
     // 设置/菜单可关，关后持久化。
-    val showTouchFeedback: Boolean = true,
+    val showTouchFeedback: Boolean = false,
     // 测试分区框（摇杆/镜头/按钮彩色框+触摸点轨迹）：默认关隐藏，
     // 2026-12-17用户判定测试框挡画面；需要排查触摸时设置/菜单手动开。
     val showTouchZones: Boolean = false,
