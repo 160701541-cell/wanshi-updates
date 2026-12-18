@@ -2440,8 +2440,8 @@ fun IsoProceduralScene(
                 Color(0.95f, 0.78f, 0.35f, 0.35f), depth = ex + ey + 0.07f)
         }
         IsoDrawStats.primitiveBuildMsFrame = (System.nanoTime() - primitiveBuildStartNs) / 1_000_000f
-        val postDrawStartNs = System.nanoTime()
         iso.flush(this)
+        val postDrawStartNs = System.nanoTime()
         // v0.4.4 真纹理地面细节（assets 地面纹理低透明平铺，季节切换雪/草）
         com.wanshi.game.AssetPack.texture(
             if (season == Seasons.Season.WINTER || weather == Weather.Kind.SNOW)
