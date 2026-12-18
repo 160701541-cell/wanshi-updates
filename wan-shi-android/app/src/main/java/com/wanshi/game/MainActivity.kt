@@ -463,9 +463,8 @@ private fun WanshiApp() {
                         playerX = ((px2 - 1.4) / 33.0).toFloat().coerceIn(-3f, 4f)
                         playerY = (0.58 + (py2 - 3.8) / 57.0).toFloat().coerceIn(-1f, 2.5f)
                         moveSpeedMs = speed
-                        moveLabel = terrain.label + " · 疾走" +
-                            (if (compression > 1.5f) "快进×" + compression.toInt() else "") +
-                            " · 余" + (route.lengthM - pathDistM).toInt() + "m"
+                        moveLabel = terrain.label + " · 疾走 · 余" +
+                            (route.lengthM - pathDistM).toInt() + "m"
                     }
                 } else {
                     moveSpeedMs = 0f; if (moveLabel.isNotEmpty()) moveLabel = ""
