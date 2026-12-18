@@ -126,7 +126,11 @@ object QualityDetector {
         val ramGb = if (mem.totalMem > 0) mem.totalMem / 1_073_741_824.0 else 4.0
         val wm = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
         @Suppress("DEPRECATION")
-        val display = if (Build.VERSION.SDK_INT >= 30) context.display else wm?.defaultDisplay
+        val display = try {
+            if (Build.VERSION.SDK_INT >= 30) context.display else wm?.defaultDisplay
+        } catch (_: Throwable) {
+            try { wm?.defaultDisplay } catch (_: Throwable) { null }
+        }
         val maxHz = display?.supportedModes?.maxOfOrNull { it.refreshRate }
             ?: display?.refreshRate ?: 60f
         val vulkan = try {

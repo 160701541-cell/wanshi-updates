@@ -241,8 +241,9 @@ object VillageMesh {
                 val (nx, nz) = rotY(normal[0], normal[2], yaw)
                 return v(cx + rx, ly, cz + rz, floatArrayOf(nx, normal[1], nz), colr)
             }
-            val nFront = floatArrayOf(0f, 0.45f, 0.89f)
-            val nBack = floatArrayOf(0f, 0.45f, -0.89f)
+            val ln = sqrt(0.45f * 0.45f + 0.89f * 0.89f)   // 归一化: 原 (0,0.45,0.89) 长仅 0.99729
+            val nFront = floatArrayOf(0f, 0.45f / ln, 0.89f / ln)
+            val nBack = floatArrayOf(0f, 0.45f / ln, -0.89f / ln)
             for (i in 0 until n) {
                 val x0 = -width / 2 + width * i / n
                 val x1 = -width / 2 + width * (i + 1) / n
@@ -268,15 +269,27 @@ object VillageMesh {
         }
 
         fun sphere(cx: Float, cy: Float, cz: Float, r: Float, color: FloatArray, seg: Int = 8, rings: Int = 5, scaleY: Float = 1f) {
+            fun sp(phi: Float, a: Float): Int {
+                val nx = sin(phi) * sin(a); val ny = cos(phi); val nz = sin(phi) * cos(a)
+                return v(cx + nx * r, cy + ny * r * scaleY, cz + nz * r, floatArrayOf(nx, ny, nz), color)
+            }
             for (j in 0 until rings) {
                 val phi0 = (j.toFloat() / rings) * 3.14159f; val phi1 = ((j + 1).toFloat() / rings) * 3.14159f
                 for (i in 0 until seg) {
                     val a0 = (i.toFloat() / seg) * 6.28318f; val a1 = ((i + 1).toFloat() / seg) * 6.28318f
-                    fun sp(phi: Float, a: Float): Int {
-                        val nx = sin(phi) * sin(a); val ny = cos(phi); val nz = sin(phi) * cos(a)
-                        return v(cx + nx * r, cy + ny * r * scaleY, cz + nz * r, floatArrayOf(nx, ny, nz), color)
+                    when (j) {
+                        // 顶极点: 该圈 seg 个顶点坐标全同, 原四边形成对退化(每段1个零面积三角)。
+                        // 改成极点单顶点扇, 三角数与原来相同但无零面积面。
+                        0 -> {
+                            val apex = v(cx, cy + r * scaleY, cz, floatArrayOf(0f, 1f, 0f), color)
+                            idx.add(apex); idx.add(sp(phi1, a0)); idx.add(sp(phi1, a1))
+                        }
+                        rings - 1 -> {
+                            val apex = v(cx, cy - r * scaleY, cz, floatArrayOf(0f, -1f, 0f), color)
+                            idx.add(sp(phi0, a0)); idx.add(apex); idx.add(sp(phi0, a1))
+                        }
+                        else -> quad(sp(phi0, a0), sp(phi1, a0), sp(phi1, a1), sp(phi0, a1))
                     }
-                    quad(sp(phi0, a0), sp(phi1, a0), sp(phi1, a1), sp(phi0, a1))
                 }
             }
         }

@@ -23,7 +23,9 @@ class SkyWeatherTest {
     fun skyGradientAndStarsOnlyClearNight() {
         val noon = SkyWeather.sky(12f, 0)
         assertTrue(noon.sunVisible); assertFalse(noon.starsVisible)
-        assertTrue(noon.zenith[2] > noon.horizon[2]) // 天顶更蓝, 有渐变
+        // 天顶深蓝、地平线泛白: 蓝-红差天顶更大且天顶更暗 (绝对蓝分量地平线反而更高)
+        assertTrue(noon.zenith[2] - noon.zenith[0] > noon.horizon[2] - noon.horizon[0])
+        assertTrue(noon.zenith.sum() < noon.horizon.sum())
         val night = SkyWeather.sky(22f, 0)
         assertTrue(night.moonVisible); assertTrue(night.starsVisible)
         assertFalse(SkyWeather.sky(22f, 2).starsVisible) // 雨夜无星
