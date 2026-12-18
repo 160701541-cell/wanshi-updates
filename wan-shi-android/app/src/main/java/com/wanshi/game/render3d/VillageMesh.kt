@@ -1014,6 +1014,21 @@ object VillageMesh {
         m.ridge(30f, 198f, 540f, 80f, ridgeHeights(20f, 24f, 300), farMtn)
         m.ridge(-235f, 0f, 460f, 75f, ridgeHeights(18f, 22f, 400), nearMtn, yaw = 1.5708f)
         m.ridge(235f, -20f, 460f, 75f, ridgeHeights(18f, 22f, 500), farMtn, yaw = 1.5708f)
+        // 草地色调分层 + 山脚雾带（与种子版同基底，避开图纸街道/河道）
+        val riverZ0 = layout.water.riverZ.toFloat()
+        for (gx in -5..5) for (gz in -3..3) {
+            val px = gx * 26f + (hash(seed, 3000 + gx * 31 + gz) - 0.5f) * 8f
+            val pz = gz * 24f + (hash(seed, 3100 + gx * 31 + gz) - 0.5f) * 8f
+            if (kotlin.math.abs(pz) < 9f || kotlin.math.abs(px) < 8f) continue
+            if (kotlin.math.abs(pz - riverZ0) < 12f) continue
+            val tone = 0.9f + hash(seed, 3200 + gx * 31 + gz) * 0.22f
+            val patch = if (winter) shade(ground, tone)
+                else mix(shade(GRASS, tone), FIELD_A, hash(seed, 3300 + gx + gz) * 0.35f)
+            m.plane(px, -0.045f, pz, 24f, 22f, patch)
+        }
+        val mist = mix(c(0xA8BCC8), SNOW, if (winter) 0.4f else 0.15f)
+        m.plane(0f, 0.012f, -150f, 520f, 26f, mist)
+        m.plane(0f, 0.012f, 168f, 520f, 24f, mist)
         // 道路：按图纸折线逐段落面（段长/朝向由图纸点位算，不硬编码街位）
         for (road in layout.roads) {
             for (k in 0 until road.pointsXZ.size - 1) {
@@ -1026,17 +1041,117 @@ object VillageMesh {
                     len + road.widthM.toFloat() * 0.5f, road.widthM.toFloat(), roadCol, yaw = -yaw)
             }
         }
+        // 一条街密度（图纸主街驱动）：石板拼缝/路缘石/车辙 + 西段 8 家
+        // 参数化店面 + 花坛绿植带 + 灯笼杆 + 街面物件 + 独轮货车。
+        // 切图纸不丢街面密度；东段留给图纸集市，通道留中街。
+        var shopfronts = 0; var densityProps = 0
+        val mainRoad = layout.roads.firstOrNull { it.id == "main_street" }
+        if (mainRoad != null && mainRoad.pointsXZ.size >= 2) {
+            val (ax, az) = mainRoad.pointsXZ.first()
+            val (bx, bz) = mainRoad.pointsXZ.last()
+            if (kotlin.math.abs(bz - az) < 0.01 && bx - ax >= 120.0) {
+                val streetZ = az.toFloat()
+                val x0 = ax.toFloat(); val x1 = bx.toFloat()
+                for (i in -13..13) {
+                    val sx = i * 7.2f
+                    if (sx < x0 + 4f || sx > x1 - 4f) continue
+                    m.plane(sx, 0.055f, streetZ, 6f, 9.4f,
+                        shade(roadCol, if (i % 2 == 0) 1.05f else 0.97f))
+                }
+                m.plane((x0 + x1) / 2, 0.065f, streetZ - 5.85f, x1 - x0, 0.55f, shade(STONE, 0.94f))
+                m.plane((x0 + x1) / 2, 0.065f, streetZ + 5.85f, x1 - x0, 0.55f, shade(STONE, 0.94f))
+                m.plane((x0 + x1) / 2, 0.06f, streetZ - 1.9f, x1 - x0, 0.7f, shade(roadCol, 0.88f))
+                m.plane((x0 + x1) / 2, 0.06f, streetZ + 1.9f, x1 - x0, 0.7f, shade(roadCol, 0.88f))
+                val shopKinds = listOf(0, 1, 2, 3, 4, 5, 6, 7)
+                for (i in 0 until 4) {
+                    densityProps += shopfront(m, -64f + i * 15f, streetZ - 10.5f, 0f,
+                        seed + 2000 + i, winter, shopKinds[i]); shopfronts++
+                    densityProps += shopfront(m, -56f + i * 15f, streetZ + 10.5f, 3.14159f,
+                        seed + 2100 + i, winter, shopKinds[i + 4]); shopfronts++
+                }
+                for (i in -7..7) {
+                    if (i == 0) continue
+                    val px = i * 11f + 3f
+                    if (px > 18f) continue // 东段集市已有摊位密度
+                    densityProps += planterStrip(m, px, streetZ - 6.9f, seed + 2200 + i, winter)
+                    if (kotlin.math.abs(px + 13f) > 6f) // 避井台
+                        densityProps += planterStrip(m, px + 5f, streetZ + 6.9f, seed + 2300 + i, winter)
+                }
+                for (i in -4..4) {
+                    if (i == 0) continue
+                    val lx = i * 17f
+                    m.cylinder(lx, 0f, streetZ - 6.8f, 0.07f, 0.09f, 3.6f, DARKWOOD, 6)
+                    m.box(lx, 3.35f, streetZ - 6.35f, 0.09f, 0.09f, 0.9f, DARKWOOD)
+                    m.sphere(lx, 3.02f, streetZ - 5.98f, 0.27f, c(0xFF7A4D), 7, 4)
+                    densityProps++
+                }
+                // 街面物件：木桶/竹筐/柴堆/水缸/长凳方桌（避集市与大道）
+                for (i in 0 until 12) {
+                    val cx2 = -78f + hash(seed, 9000 + i) * 92f
+                    val cz2 = streetZ + if (i % 2 == 0) -7.6f else 7.6f
+                    if (kotlin.math.abs(cx2) < 7f) continue
+                    when (i % 5) {
+                        0 -> {
+                            m.cylinder(cx2, 0f, cz2, 0.34f, 0.30f, 0.72f, WOOD, 10)
+                            m.cylinder(cx2, 0.3f, cz2, 0.355f, 0.355f, 0.07f, DARKWOOD, 10)
+                            m.cylinder(cx2 + 0.75f, 0f, cz2 + 0.2f, 0.30f, 0.27f, 0.62f, shade(WOOD, 0.92f), 10)
+                        }
+                        1 -> {
+                            m.cylinder(cx2, 0f, cz2, 0.46f, 0.36f, 0.42f, THATCH, 10)
+                            m.sphere(cx2, 0.48f, cz2, 0.36f, GRASS, 7, 5, scaleY = 0.55f)
+                        }
+                        2 -> for (r in 0 until 3) for (k in 0 until 3 - r)
+                            m.cylinderBetween(cx2 - 0.7f, 0.16f + r * 0.27f, cz2 + (k - 1) * 0.3f + r * 0.14f,
+                                cx2 + 0.7f, 0.16f + r * 0.27f, cz2 + (k - 1) * 0.3f + r * 0.14f,
+                                0.13f, 0.13f, shade(TRUNK, 0.95f + r * 0.06f), 7)
+                        3 -> {
+                            m.sphere(cx2, 0.42f, cz2, 0.46f, shade(BRICK, 0.92f), 9, 6, scaleY = 0.9f)
+                            m.cylinder(cx2, 0.8f, cz2, 0.34f, 0.34f, 0.06f, RIVER, 10)
+                        }
+                        else -> {
+                            m.box(cx2, 0.46f, cz2, 1.7f, 0.09f, 0.42f, WOOD)
+                            m.box(cx2 - 0.7f, 0.22f, cz2, 0.12f, 0.44f, 0.36f, DARKWOOD)
+                            m.box(cx2 + 0.7f, 0.22f, cz2, 0.12f, 0.44f, 0.36f, DARKWOOD)
+                            m.box(cx2 + 1.6f, 0.74f, cz2, 1.05f, 0.08f, 1.05f, shade(WOOD, 1.05f))
+                        }
+                    }
+                    densityProps++
+                }
+                // 独轮货车（集市口西侧）
+                run {
+                    val cx2 = 16f; val cz2 = streetZ - 7.8f
+                    m.box(cx2, 0.78f, cz2, 2.3f, 0.12f, 1.25f, WOOD)
+                    m.cylinderBetween(cx2, 0.12f, cz2 - 0.09f, cx2, 0.12f, cz2 + 0.09f, 0.55f, 0.55f, DARKWOOD, 12)
+                    m.box(cx2 - 0.5f, 1.18f, cz2, 1.1f, 0.68f, 1.0f, THATCH)
+                    m.sphere(cx2 + 0.62f, 1.12f, cz2, 0.42f, c(0xC8B088), 8, 6, scaleY = 0.8f)
+                    densityProps++
+                }
+            }
+        }
         // 河流：图纸 river_y/width（z=-river_y，村南）
         val riverZ = layout.water.riverZ.toFloat(); val riverW = layout.water.widthM.toFloat()
         m.plane(0f, 0.0f, riverZ, 340f, riverW, if (winter) mix(RIVER, SNOW, 0.55f) else RIVER)
         m.plane(0f, 0.04f, riverZ - riverW / 2 - 0.6f, 340f, 1.2f, STONE)
         m.plane(0f, 0.04f, riverZ + riverW / 2 + 0.6f, 340f, 1.2f, STONE)
-        // 生产设施：田地/作坊地块按图纸落面
+        // 生产设施：田地按图纸落面 + 田埂四边 + 作物行（不生硬切块）
         for ((i, f) in layout.productionFacilities.withIndex()) {
             val fc = if (winter) mix(FIELD_B, SNOW, 0.7f)
                      else if (i % 2 == 0) FIELD_A else FIELD_B
-            m.plane(f.worldX.toFloat(), 0.03f, f.worldZ.toFloat(),
-                f.widthM.toFloat(), f.depthM.toFloat(), fc)
+            val fx = f.worldX.toFloat(); val fz = f.worldZ.toFloat()
+            val fw = f.widthM.toFloat(); val fd = f.depthM.toFloat()
+            m.plane(fx, 0.03f, fz, fw, fd, fc)
+            val ridgeCol = shade(c(0x8A7A52), if (winter) 1.15f else 1f)
+            m.box(fx, 0.09f, fz - fd / 2 + 0.35f, fw, 0.18f, 0.7f, ridgeCol)
+            m.box(fx, 0.09f, fz + fd / 2 - 0.35f, fw, 0.18f, 0.7f, ridgeCol)
+            m.box(fx - fw / 2 + 0.35f, 0.09f, fz, 0.7f, 0.18f, fd, ridgeCol)
+            m.box(fx + fw / 2 - 0.35f, 0.09f, fz, 0.7f, 0.18f, fd, ridgeCol)
+            if (!winter) {
+                var ry = fz - fd / 2 + 2.4f
+                while (ry < fz + fd / 2 - 1.5f) {
+                    m.plane(fx, 0.09f, ry, fw - 3f, 0.9f, shade(FIELD_A, 0.82f))
+                    ry += 3.6f
+                }
+            }
         }
         // 公共设施：祠堂独立建筑部件（遮挡半透明），广场/集市落面+摊位，井/牌坊/桥实体
         var houses = 0; var stalls = 0
@@ -1080,9 +1195,17 @@ object VillageMesh {
                     m.box(cx - 3.0f, by + 0.5f, bz, 0.24f, 0.75f, 2.1f, shade(STONE, 0.92f))
                     m.box(cx + 3.0f, by + 0.5f, bz, 0.24f, 0.75f, 2.1f, shade(STONE, 0.92f))
                 }
-                else -> addBuilding(cx, cz, pub.halfWidthM.toFloat(), pub.halfDepthM.toFloat(),
-                    pub.heightM.toFloat()) { house(it, cx, cz, 0f, 2, seed + 700 + houses, winter) }
-                    .also { houses++ }
+                "gate_tower" -> {
+                    addBuilding(cx, cz, pub.halfWidthM.toFloat(), pub.halfDepthM.toFloat(),
+                        9.4f) { gateTower(it, cx, cz, winter) }
+                    houses++
+                }
+                // 私塾/医馆/铁匠铺等并入基础层：实体照落，省独立 draw；
+                // 祠堂/城门楼保留独立部件供遮挡半透明与相机防穿墙。
+                else -> {
+                    house(m, cx, cz, 0f, 2, seed + 700 + houses, winter)
+                    houses++
+                }
             }
         }
         // 住宅：逐户按图纸坐标/家境/朝向落位，院落面+入户石板路连入口
@@ -1091,9 +1214,12 @@ object VillageMesh {
             val cx = place.worldX.toFloat(); val cz = place.worldZ.toFloat()
             m.plane(cx, 0.035f, cz, p.building.frontWidthM.toFloat() + 6f,
                 p.building.depthM.toFloat() + 6f, yardCol)
+            // 门朝入口/街道：入口在户北侧（南排临街）时门朝北，
+            // 否则按图纸 facing 门朝南；不出现背街开门。
+            val doorYaw = if (p.entranceYM > p.yM) 3.14159f else place.yawRad.toFloat()
             addBuilding(cx, cz, place.halfWidthM.toFloat(), place.halfDepthM.toFloat(),
                 place.heightM.toFloat()) {
-                house(it, cx, cz, place.yawRad.toFloat(), place.wealthCode, seed + i * 17, winter)
+                house(it, cx, cz, doorYaw, place.wealthCode, seed + i * 17, winter)
             }
             houses++
             val ex = p.entranceXM.toFloat(); val ez = (-p.entranceYM).toFloat()
@@ -1115,7 +1241,9 @@ object VillageMesh {
         val glb = toGlb(m)
         val totalTris = m.triangles + buildings.sumOf { it.triangles }
         val totalBytes = glb.size + buildings.sumOf { it.opaque.size }
-        return VillageParts(glb, buildings, Layout(houses, stalls, trees, totalTris, totalBytes))
+        return VillageParts(glb, buildings,
+            Layout(houses, stalls, trees, totalTris, totalBytes,
+                shopfronts = shopfronts, densityProps = densityProps))
     }
 
     /** 人物 GLB: 袍身/头/发/臂/腿/腰带/帽, 身高约1.7m*heightScale。 */
