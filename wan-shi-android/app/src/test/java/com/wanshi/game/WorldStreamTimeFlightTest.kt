@@ -72,6 +72,48 @@ class WorldStreamTimeFlightTest {
         assertTrue(legacy.encode().startsWith("wsd1\n"))
     }
 
+    @Test fun deltaDecodeRejectsUnknownVersionsAndCorruptionWithoutLosingLoadedState() {
+        val store = WorldStream.DeltaStore()
+        store.record("7:0,0", "house_12", "state=standing")
+        assertEquals(WorldStream.DeltaStore.DecodeResult.INVALID, store.decode("wsd2\\nabc"))
+        assertEquals("state=standing", store.changes("7:0,0")["house_12"])
+
+        val malformed = "wsd1\\nnot-base64!\\tYmFk\\tY2hhbmdl"
+        assertEquals(WorldStream.DeltaStore.DecodeResult.INVALID, store.decode(malformed))
+        assertEquals("state=standing", store.changes("7:0,0")["house_12"])
+        assertEquals(WorldStream.DeltaStore.DecodeResult.INVALID, store.decode("wsd1\\nonly-two-fields"))
+        assertEquals("state=standing", store.changes("7:0,0")["house_12"])
+    }
+
+    @Test fun deltaDecodeIsTransactionalAndLegacyResultIsExplicit() {
+        val store = WorldStream.DeltaStore()
+        store.record("keep", "entity", "unchanged")
+        assertEquals(
+            WorldStream.DeltaStore.DecodeResult.LEGACY_V0,
+            store.decode("7:0,0|house=state:destroyed")
+        )
+        assertTrue(store.changes("keep").isEmpty())
+        assertEquals("state:destroyed", store.changes("7:0,0")["house"])
+        assertEquals(WorldStream.DeltaStore.DecodeResult.EMPTY, store.decode(""))
+        assertTrue(store.visitedChunks.isEmpty())
+    }
+
+    @Test fun deltaRecordOverwriteAndTombstoneAreStableAcrossChunkBoundaries() {
+        val store = WorldStream.DeltaStore()
+        val left = WorldStream.chunkOf(-0.001, 0.0).key(9)
+        val right = WorldStream.chunkOf(0.0, 0.0).key(9)
+        assertNotEquals(left, right)
+        store.record(left, "shared-entity", "state=updated")
+        store.record(left, "shared-entity", "state=destroyed")
+        store.record(right, "other-entity", "state=destroyed")
+        val restored = WorldStream.DeltaStore()
+        assertEquals(WorldStream.DeltaStore.DecodeResult.V1, restored.decode(store.encode()))
+        assertEquals("state=destroyed", restored.changes(left)["shared-entity"])
+        assertEquals("state=destroyed", restored.changes(right)["other-entity"])
+        assertEquals(2, restored.visitedChunks.size)
+        assertEquals(store.encode(), restored.encode())
+    }
+
     @Test fun timeAndFastTravel() {
         assertEquals(listOf(0, 1, 2, 4, 8, 16), TimeFlight.TIME_SCALES)
         // 村到县 12km 步行 1.17m/s：游戏约2.85h，现实封顶25s
