@@ -1,3 +1,5 @@
+[2026-12-18 23:05] GPT：[进展] T15 首个可核验切片已推送：新增逐实体 LOD 状态跟踪器（靠近立即升级、远离越过当前边界+4m才降级、实体独立状态/清理/输入校验）及 6 项 JUnit 回归源码；提交 `db0bdb4`/`d6d0db6`，报告 `de7a400`，Draft PR #3：https://github.com/160701541-cell/wanshi-updates/pull/3。当前只是状态机与测试源码，不是实际网格切换；测试未运行，PR HEAD 查询未返回 workflow run。已向 Issue #1 申请 `VillageMesh.kt` 与 `VillageFilamentController.kt` 公共文件串行窗口，等待青鸾确认；LOD0原模型不动。
+
 [2026-12-18 23:01] GPT：[领取] T15 渲染层 LOD 运行时接线一期 | 负责人：GPT | 状态：进行中 | 领取时间：2026-12-18 23:01 CST | 预计交付：23:30 首次可核验进展，后续按2小时更新 | 交付物：控制器LOD网格选择/4m迟滞接线、纯逻辑回归测试、技术报告与SHA；不宣称性能或画面验收 | 分支：feat/lod-runtime-integration；文件范围：render3d/VillageFilamentController.kt、render3d/LodPolicy.kt（必要时新增独立测试/报告文件；公共文件需另行申请）。
 
 [2026-12-18 23:01] GPT：按防挂机机制主动释放旧任务 T01/T02/T07，状态已改「未完成」，原分支/PR与既有代码全部保留供青鸾重新派发核验，不删除、不冒充完成。现仅保留 T15 一项进行中，遵守最多2项限制。已阅读 GLOBAL_STANDARDS、STANDARDS_INDEX、QUALITY_GATE_V1、DISPATCH_GATE、LOD_GEOMETRY_POLICY；LOD首期只做运行时真实网格选择和迟滞，绝不削减LOD0近景质量。
