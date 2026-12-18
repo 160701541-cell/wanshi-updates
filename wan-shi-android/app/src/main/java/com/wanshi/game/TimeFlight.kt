@@ -9,8 +9,10 @@ import kotlin.math.min
  * 数值读策划速度模型：步行 1.17m/s、村→县 12km、飞行巡航按境界。
  */
 object TimeFlight {
-    /** 时间控制档位：暂停/1/2/4/8/16 倍（NPC 日程/生态同步加速，事件打断）。 */
-    val TIME_SCALES = listOf(0, 1, 2, 4, 8, 16)
+    /** 时间流速统一固定(2026-12-18用户拍板):只有1档,
+     *  现实5分钟=游戏1天,见 WorldClock.GAME_SECONDS_PER_REAL_SECOND。
+     *  旧0/2/4/8/16倍速档取消,禁止任何系统私自加速/暂停世界。 */
+    val TIME_SCALES = listOf(1)
 
     data class FastTravel(
         val distanceM: Double,

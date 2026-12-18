@@ -60,6 +60,28 @@ object PathSpeed {
         else -> Gait.RUN
     }
 
+    /**
+     * 摇杆推力->连续速度(m/s):步态锚点间线性插值,禁止离散跳档
+     * (旧版推力跨0.25/0.55/0.78速度瞬间跳0.75->1.17->1.75->2.6,
+     * 按键窜动=瞬移感)。推力0=0,推满=奔跑档,地表系数照乘。
+     */
+    fun speedForStick(magnitude: Double, terrain: Terrain): Double {
+        val m = magnitude.coerceIn(0.0, 1.0)
+        val anchors = listOf(
+            0.0 to 0.0, 0.25 to Gait.SLOW.ms, 0.55 to Gait.WALK.ms,
+            0.78 to Gait.HURRY.ms, 0.92 to Gait.JOG.ms, 1.0 to Gait.RUN.ms
+        )
+        for (i in 1 until anchors.size) {
+            val (x1, y1) = anchors[i]
+            if (m <= x1) {
+                val (x0, y0) = anchors[i - 1]
+                val t = if (x1 > x0) (m - x0) / (x1 - x0) else 0.0
+                return (y0 + (y1 - y0) * t) * terrain.coef
+            }
+        }
+        return Gait.RUN.ms * terrain.coef
+    }
+
     /** 步频（步/秒）= 速度 / 步长，步长随步态 0.6..1.1m，防滑步。 */
     fun stepFreqHz(speedMs: Double): Double {
         if (speedMs <= 0.01) return 0.0

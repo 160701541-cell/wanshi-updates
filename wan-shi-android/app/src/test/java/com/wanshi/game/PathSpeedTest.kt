@@ -73,4 +73,17 @@ class PathSpeedTest {
         assertNotNull(winter)
         assertTrue("冬日应更慢 ${winter!!.seconds} vs ${a.seconds}", winter.seconds >= a.seconds)
     }
+
+    @Test fun stickSpeedContinuousNoGaitJump() {
+        val t = PathSpeed.Terrain.RAMMED
+        assertEquals(0.0, PathSpeed.speedForStick(0.0, t), 0.001)
+        assertEquals(PathSpeed.Gait.RUN.ms, PathSpeed.speedForStick(1.0, t), 0.001)
+        var prev = 0.0
+        for (i in 0..100) {
+            val v = PathSpeed.speedForStick(i / 100.0, t)
+            assertTrue("speed jump $prev->$v at $i", v - prev < 0.11)
+            assertTrue(v >= prev)
+            prev = v
+        }
+    }
 }

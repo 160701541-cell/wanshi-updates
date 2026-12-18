@@ -33,4 +33,30 @@ class ControlsTest {
         assertEquals(60f, Controls.npcTapRadiusPx(10f, 2f), 0.001f)
         assertTrue(Controls.npcTapRadiusPx(100f, 2f) >= 100f)
     }
+
+    @Test fun joystickContinuousFromDeadzoneNoJump() {
+        val justOut = Controls.joystickVector(92f * 0.15f, 0f, 92f)
+        assertTrue("justOut=${justOut.first}", justOut.first in 0f..0.03f)
+        var prev = 0f
+        for (i in 0..20) {
+            val v = Controls.joystickVector(92f * i / 20f, 0f, 92f).first
+            assertTrue("step jump $prev->$v", v - prev < 0.12f)
+            prev = v
+        }
+        assertEquals(1f, prev, 0.001f)
+    }
+
+    @Test fun smoothVelocityNoInstantFullSpeed() {
+        val v = Controls.smoothVelocity(0f, 0f, 3.4f, 0f, 0.016f)
+        assertTrue("v=${v.first}", v.first <= Controls.MOVE_ACCEL_MS2 * 0.016f + 0.001f)
+        var cur = 0f to 0f
+        repeat(40) { cur = Controls.smoothVelocity(cur.first, cur.second, 3.4f, 0f, 0.016f) }
+        assertEquals(3.4f, cur.first, 0.01f)
+        repeat(40) { cur = Controls.smoothVelocity(cur.first, cur.second, 0f, 0f, 0.016f) }
+        assertEquals(0f, cur.first, 0.01f)
+        val one = Controls.smoothVelocity(0f, 0f, 3.4f, 0f, 0.032f)
+        var two = Controls.smoothVelocity(0f, 0f, 3.4f, 0f, 0.016f)
+        two = Controls.smoothVelocity(two.first, two.second, 3.4f, 0f, 0.016f)
+        assertEquals(one.first, two.first, 0.001f)
+    }
 }

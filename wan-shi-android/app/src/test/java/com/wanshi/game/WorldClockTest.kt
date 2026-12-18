@@ -160,4 +160,12 @@ class WorldClockTest {
         assertEquals(info.daysToMarket * 5, WorldClock.realMinutesToMarket(state))
         assertTrue(WorldClock.summary(state).contains("现实5分钟=游戏1日"))
     }
+
+    @Test fun fixedTimeFlowSingleRate() {
+        // 流速统一固定:现实5分钟=游戏1天,1秒=288游戏秒,无倍速档
+        assertEquals(300_000L, WorldClock.REAL_MS_PER_GAME_DAY)
+        assertEquals(288L, WorldClock.GAME_SECONDS_PER_REAL_SECOND)
+        assertEquals(listOf(1), TimeFlight.TIME_SCALES)
+        assertTrue(WorldClock.SYNC_INTERVAL_MS <= 1000L)
+    }
 }

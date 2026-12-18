@@ -1,5 +1,6 @@
 package com.wanshi.game.ui
 
+import kotlin.math.pow
 import kotlin.math.sqrt
 
 /**
@@ -24,15 +25,48 @@ object Controls {
     const val CAM_PITCH_MAX = 1f
     const val CAM_YAW_LIMIT = 180f
 
-    /** 摇杆偏移(px,相对落指原点)->归一化方向(-1..1,长度<=1,死区内归零)。 */
+    /** 摇杆响应曲线指数:>1 近中心更细腻,推满仍=1。 */
+    const val JOY_CURVE = 1.25f
+    /** 起步加速度(m/s^2):速度只能渐变,禁止按键瞬间满速=瞬移感。 */
+    const val MOVE_ACCEL_MS2 = 7f
+    /** 松手/转向减速度(m/s^2):滑停但不拖泥带水。 */
+    const val MOVE_DECEL_MS2 = 11f
+
+    /**
+     * 摇杆偏移(px,相对落指原点)->归一化方向(长度<=1)。
+     * 径向死区重缩放:刚出死区幅度从0连续起步(旧版直接跳到0.14,
+     * 再叠离散步态档,按键即窜出=瞬移感根因之一);响应曲线压低
+     * 小推力灵敏度。方向不变,只改幅度。
+     */
     fun joystickVector(dxPx: Float, dyPx: Float, radiusPx: Float): Pair<Float, Float> {
         if (radiusPx <= 0f) return 0f to 0f
-        var nx = dxPx / radiusPx
-        var ny = dyPx / radiusPx
+        val nx = dxPx / radiusPx
+        val ny = dyPx / radiusPx
         val len = sqrt(nx * nx + ny * ny)
         if (len < JOY_DEADZONE) return 0f to 0f
-        if (len > 1f) { nx /= len; ny /= len }
-        return nx to ny
+        val scaled = ((len - JOY_DEADZONE) / (1f - JOY_DEADZONE))
+            .coerceIn(0f, 1f).pow(JOY_CURVE)
+        return (nx / len * scaled) to (ny / len * scaled)
+    }
+
+    /**
+     * 速度平滑:当前速度朝目标速度移动,单帧变化量封顶 accel*dt
+     * (减速/反向用 decel)。真实时间 dt 驱动,帧率无关;
+     * 任何按键/寻路/走位都经此,位置只能连续积分,禁止直赋坐标。
+     */
+    fun smoothVelocity(
+        curX: Float, curZ: Float, targetX: Float, targetZ: Float, dtSec: Float
+    ): Pair<Float, Float> {
+        if (dtSec <= 0f) return curX to curZ
+        val dx = targetX - curX; val dz = targetZ - curZ
+        val dist = sqrt(dx * dx + dz * dz)
+        if (dist < 1e-4f) return targetX to targetZ
+        val targetMag = sqrt(targetX * targetX + targetZ * targetZ)
+        val curMag = sqrt(curX * curX + curZ * curZ)
+        val rate = if (targetMag < curMag) MOVE_DECEL_MS2 else MOVE_ACCEL_MS2
+        val maxDelta = rate * dtSec
+        if (dist <= maxDelta) return targetX to targetZ
+        return (curX + dx / dist * maxDelta) to (curZ + dz / dist * maxDelta)
     }
 
     /** 拖屏增量->新方位角(360°自由环绕,不再±75°死角)。

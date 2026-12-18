@@ -22,6 +22,14 @@ object WorldClock {
     /** 现实毫秒 / 游戏日：5 分钟 = 1 天。 */
     const val REAL_MS_PER_GAME_DAY: Long = 5L * 60L * 1000L
     const val GAME_MINUTES_PER_DAY: Long = 1440L
+    /** 全系统唯一固定流速:现实1秒=游戏288秒(4.8游戏分钟)。
+     *  2026-12-18用户拍板时间流速统一固定:取消0/2/4/8/16倍速档,
+     *  世界时钟/NPC日程/生态/气泡/移动动画全部只认这一条;
+     *  个人轨行动耗时与闭关快进是行动结算,不是流速档,不受影响。 */
+    const val GAME_SECONDS_PER_REAL_SECOND: Long =
+        GAME_MINUTES_PER_DAY * 60L / (REAL_MS_PER_GAME_DAY / 1000L)
+    /** 前台同步间隔(ms):1秒一小步(约4.8游戏分钟),禁止30秒一大跳。 */
+    const val SYNC_INTERVAL_MS: Long = 1000L
     /** 单次同步至多结算的游戏日数（离线约 7.5 现实小时）。 */
     const val MAX_SYNC_DAYS: Long = 90L
 

@@ -39,7 +39,7 @@ class WorldStreamTimeFlightTest {
     }
 
     @Test fun timeAndFastTravel() {
-        assertEquals(listOf(0, 1, 2, 4, 8, 16), TimeFlight.TIME_SCALES)
+        assertEquals(listOf(1), TimeFlight.TIME_SCALES) // 流速统一固定,取消倍速档
         // 村到县 12km 步行 1.17m/s：游戏约2.85h，现实封顶25s
         val ft = TimeFlight.fastTravel(12000.0, 1.17)
         assertEquals(10256.0, ft.gameSeconds, 5.0)

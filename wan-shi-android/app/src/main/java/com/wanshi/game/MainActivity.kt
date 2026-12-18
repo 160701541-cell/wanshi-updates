@@ -337,8 +337,8 @@ private fun WanshiApp() {
     var moveLabel by remember { mutableStateOf("") }
     var idleRegenAccum by remember { mutableFloatStateOf(0f) } // 站立恢复计时
     var playerFacingState by remember { mutableFloatStateOf(1f) }
-    // 时间控制/相机/飞行（用户追加）
-    var timeScale by remember { mutableIntStateOf(1) }
+    // 相机/飞行。时间流速统一固定(2026-12-18用户拍板):无倍速档,
+    // 世界时钟现实5分钟=游戏1天(WorldClock唯一常量),场景动画真实时间。
     var sceneTimeSec by remember { mutableFloatStateOf(0f) }
     var camZoom by remember { mutableFloatStateOf(loopSnapshot?.camZoom ?: 1f) }
     var camPanX by remember { mutableFloatStateOf(0f) }
@@ -413,12 +413,16 @@ private fun WanshiApp() {
         save()
         revision++
         while (true) {
-            delay(30_000L)
+            // 固定流速小步同步:1秒约4.8游戏分钟,时辰连续走,
+            // 禁止旧版30秒一跳(一次跳2.4游戏小时,昼夜/气泡全错位)。
+            delay(WorldClock.SYNC_INTERVAL_MS)
+            val minuteBefore = WorldClock.currentGameMinutes(state)
             val tick = WorldClock.sync(state, System.currentTimeMillis())
             val entry = WorldEngine.entrySettlement(state)
             if (entry != null) latestResult = entry
-            if (entry != null || tick.advancedDays > 0 || tick.message.isNotEmpty()) {
-                save()
+            if (entry != null || tick.message.isNotEmpty() ||
+                WorldClock.currentGameMinutes(state) != minuteBefore) {
+                if (entry != null || tick.advancedDays > 0) save()
                 revision++
             }
         }
@@ -435,11 +439,12 @@ private fun WanshiApp() {
     // 移动循环：摇杆（步态×地表系数）优先打断寻路；点地沿 A* 路径走。
     LaunchedEffect(Unit) {
         var lastMs = System.currentTimeMillis()
+        var velX = 0f; var velZ = 0f // 当前速度(m/s,渲染世界坐标),平滑积分
         while (true) {
             delay(16L)
             val now = System.currentTimeMillis()
             val rawDt = ((now - lastMs) / 1000f).coerceIn(0f, 0.05f); lastMs = now
-            sceneTimeSec += rawDt * timeScale // NPC日程/生态随时间档同步加速
+            sceneTimeSec += rawDt // 固定流速:场景/NPC动画只认真实时间,无倍速档
             val dt = rawDt // 摇杆移动用真实时间, 世界倍速不放大步速(防瞬移感)
             // 飞行高度渐变（起飞-巡航-降落）
             val targetAlt = if (flying) 18f else 0f
@@ -457,70 +462,66 @@ private fun WanshiApp() {
             val wx = 1.4 + playerX * 33.0; val wy = 3.8 + (playerY - 0.58) * 57.0
             val terrain = PathSpeed.terrainAt(seed, wx, wy, winter)
             val joyMag = kotlin.math.sqrt(joyDx * joyDx + joyDy * joyDy)
-            if (joyMag > Controls.JOY_DEADZONE) {
-                pathRoute = null
-                val gait = PathSpeed.gaitForStick(joyMag.toDouble())
-                val speed = PathSpeed.speedMs(gait, terrain).toFloat()
-                // 屏幕摇杆方向→世界方向（相机相对: 上=画面深处, 右=画面右）
+            // 统一速度模型:摇杆/走位/寻路只给目标速度,实际速度经
+            // Controls.smoothVelocity 按真实时间加减速后连续积分。
+            // 禁止直赋坐标、离散步态跳速、寻路时间压缩——按键瞬移三根源。
+            var targetVelX = 0f; var targetVelZ = 0f
+            var label = ""
+            if (joyMag > 0.01f) {
+                pathRoute = null; walkTargetX = null; walkTargetY = null
+                val speed = PathSpeed.speedForStick(joyMag.toDouble(), terrain).toFloat()
                 val (vx, vz) = PlayerController.worldMoveDir(joyDx, joyDy, camAzimuth)
-                val stepM = speed * dt
-                playerX = (playerX + vx * stepM / 150f).coerceIn(-3f, 4f)
-                playerY = (playerY + vz * stepM / 126f).coerceIn(-1f, 2.5f)
-                if (kotlin.math.abs(vx) > 0.2f) playerFacingState = if (vx >= 0) 1f else -1f
-                moveSpeedMs = speed
-                moveLabel = terrain.label + " · " + gait.label + " " +
-                    String.format("%.1f", speed) + "m/s"
+                val vl = kotlin.math.sqrt(vx * vx + vz * vz)
+                if (vl > 0.001f) { targetVelX = vx / vl * speed; targetVelZ = vz / vl * speed }
+                label = terrain.label + " · " + PathSpeed.gaitForStick(joyMag.toDouble()).label +
+                    " " + String.format("%.1f", speed) + "m/s"
             } else if (walkTargetX != null && walkTargetY != null) {
-                // 动作走位: 朝目标疾走, 到达停下 (替代旧版坐标直赋瞬移)
                 val dxM = (walkTargetX!! - playerX) * 150f
                 val dzM = (walkTargetY!! - playerY) * 126f
                 val dist = kotlin.math.sqrt(dxM * dxM + dzM * dzM)
                 if (dist < 0.35f) {
-                    walkTargetX = null; walkTargetY = null; moveSpeedMs = 0f
+                    walkTargetX = null; walkTargetY = null
                 } else {
-                    val speed = 3.4f
-                    val step = minOf(dist, speed * rawDt)
-                    playerX += dxM / dist * step / 150f
-                    playerY += dzM / dist * step / 126f
-                    if (kotlin.math.abs(dxM) > 0.2f) playerFacingState = if (dxM >= 0) 1f else -1f
-                    moveSpeedMs = speed
+                    val speed = minOf(3.4f, dist * 1.8f).coerceAtLeast(0.4f)
+                    targetVelX = dxM / dist * speed; targetVelZ = dzM / dist * speed
                 }
-            } else {
-                val route = pathRoute
-                if (route != null) {
-                    val gait = PathSpeed.Gait.HURRY
-                    val baseSpeed = PathSpeed.speedMs(gait, terrain).toFloat()
-                    // 赶路快进：长途时间压缩，现实耗时封顶约25秒（途中事件打断）
-                    val compression = TimeFlight.fastTravel(route.lengthM, baseSpeed.toDouble())
-                        .compression.toFloat().coerceAtMost(60f)
-                    val speed = baseSpeed * compression
-                    pathDistM += speed * rawDt
-                    if (pathDistM >= route.lengthM.toFloat()) {
-                        val (ex, ey) = route.points.last()
-                        playerX = ((ex - 1.4) / 33.0).toFloat().coerceIn(-3f, 4f)
-                        playerY = (0.58 + (ey - 3.8) / 57.0).toFloat().coerceIn(-1f, 2.5f)
-                        pathRoute = null; moveSpeedMs = 0f; moveLabel = ""
-                    } else {
-                        val (px2, py2) = PathSpeed.pointAt(route, pathDistM.toDouble())
-                        playerX = ((px2 - 1.4) / 33.0).toFloat().coerceIn(-3f, 4f)
-                        playerY = (0.58 + (py2 - 3.8) / 57.0).toFloat().coerceIn(-1f, 2.5f)
-                        moveSpeedMs = speed
-                        moveLabel = terrain.label + " · 疾走" +
-                            (if (compression > 1.5f) "快进×" + compression.toInt() else "") +
-                            " · 余" + (route.lengthM - pathDistM).toInt() + "m"
-                    }
-                } else {
-                    moveSpeedMs = 0f; if (moveLabel.isNotEmpty()) moveLabel = ""
-                    // 站立喘息缓慢恢复: 每8秒+1体力(上限封顶), 体力掉了不至于软锁;
-                    // 急恢复点右下「休息」键(60分+10)。
-                    idleRegenAccum += rawDt
-                    if (idleRegenAccum >= 8f) {
-                        idleRegenAccum = 0f
-                        val cap = LifeCycle.staminaCap(state)
-                        if (state.stamina < cap && !state.dead) {
-                            state.stamina = minOf(cap, state.stamina + 1)
-                            revision++
-                        }
+            } else if (pathRoute != null) {
+                val route = pathRoute!!
+                val speed = PathSpeed.speedMs(PathSpeed.Gait.HURRY, terrain).toFloat()
+                val (px2, py2) = PathSpeed.pointAt(route, pathDistM.toDouble())
+                val tx = ((px2 - 1.4) / 33.0).toFloat()
+                val ty = (0.58 + (py2 - 3.8) / 57.0).toFloat()
+                val dxM = (tx - playerX) * 150f
+                val dzM = (ty - playerY) * 126f
+                val dist = kotlin.math.sqrt(dxM * dxM + dzM * dzM)
+                if (pathDistM >= route.lengthM.toFloat() && dist < 1.2f) {
+                    pathRoute = null
+                } else if (dist > 0.05f) {
+                    targetVelX = dxM / dist * speed; targetVelZ = dzM / dist * speed
+                    label = terrain.label + " · 疾走 · 余" +
+                        (route.lengthM - pathDistM).toInt().coerceAtLeast(0) + "m"
+                }
+            }
+            val (nvx, nvz) = Controls.smoothVelocity(velX, velZ, targetVelX, targetVelZ, dt)
+            velX = nvx; velZ = nvz
+            val actualSpeed = kotlin.math.sqrt(velX * velX + velZ * velZ)
+            if (actualSpeed > 0.001f) {
+                playerX = (playerX + velX * dt / 150f).coerceIn(-3f, 4f)
+                playerY = (playerY + velZ * dt / 126f).coerceIn(-1f, 2.5f)
+                if (pathRoute != null && joyMag <= 0.01f) pathDistM += actualSpeed * dt
+                if (kotlin.math.abs(velX) > 0.2f) playerFacingState = if (velX >= 0) 1f else -1f
+            }
+            moveSpeedMs = actualSpeed
+            moveLabel = label
+            if (actualSpeed < 0.05f && joyMag <= 0.01f &&
+                walkTargetX == null && pathRoute == null) {
+                idleRegenAccum += rawDt
+                if (idleRegenAccum >= 8f) {
+                    idleRegenAccum = 0f
+                    val cap = LifeCycle.staminaCap(state)
+                    if (state.stamina < cap && !state.dead) {
+                        state.stamina = minOf(cap, state.stamina + 1)
+                        revision++
                     }
                 }
             }
@@ -699,7 +700,7 @@ private fun WanshiApp() {
             val screenState = "tab=${selectedTab.name} loc=${state.location} " +
                 "pos=${"%.2f".format(playerX)},${"%.2f".format(playerY)} " +
                 "zoom=${"%.2f".format(camZoom)} az=${camAzimuth.toInt()} " +
-                "pitch=${"%.2f".format(camPitch)} scale=$timeScale " +
+                "pitch=${"%.2f".format(camPitch)} scale=fixed " +
                 "fly=$flying rev=$revision fps=[${FpsHudState.lastText}] " +
                 "touch=[${TouchFeedbackState.lastText}] " +
                 "last=${latestResult.take(60)}"
@@ -777,11 +778,15 @@ private fun WanshiApp() {
                 val perf0 = playerPerf
                 val elapsed0 = if (perf0 == null) 99f else
                     (System.currentTimeMillis() - playerPerfStartMs) / 1000f
-                val pf0 = if (perf0 == null)
-                    PlayerPerformance.Frame(playerX, playerY, playerFacingState,
-                        moveSpeedMs > 0f,
-                        if (moveSpeedMs > 0f) Crowd.CrowdAction.WALK else Crowd.CrowdAction.TALK)
-                else PlayerPerformance.frameAt(perf0, elapsed0)
+                // 单轨坐标:渲染位置永远=真实playerX/playerY,演出只决定动作。
+                // 旧版frameAt插值另一套坐标,走位结束/摇杆打断即snap瞬移。
+                val pf0 = PlayerPerformance.Frame(playerX, playerY, playerFacingState,
+                    moveSpeedMs > 0.05f,
+                    when {
+                        moveSpeedMs > 0.05f -> Crowd.CrowdAction.WALK
+                        perf0 != null -> PlayerPerformance.frameAt(perf0, elapsed0).action
+                        else -> Crowd.CrowdAction.TALK
+                    })
                 // 自动寻路(点任务目标/点地共用):A*沿路前往,摇杆随时打断
                 fun startRoute(gx: Float, gy: Float, label: String) {
                     val seed = (WorldGen.worldSeed(state.name + state.lifeNumber) xor
@@ -1183,12 +1188,8 @@ private fun WanshiApp() {
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                            for (scale in TimeFlight.TIME_SCALES) {
-                                HudChip(
-                                    if (scale == 0) "暂停" else scale.toString() + "×",
-                                    selected = timeScale == scale, warn = scale == 0
-                                ) { timeScale = scale }
-                            }
+                            // 时间流速统一固定:现实5分钟=游戏1天,无倍速/暂停档
+                            HudChip("时速固定·5分=1天", selected = true) { }
                             HudChip("收起") { showControlPanel = false }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -1544,16 +1545,12 @@ private fun WanshiApp() {
                                     }
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text("时速 " + if (timeScale == 0) "暂停" else timeScale.toString() + "×",
+                                    Text("时速固定",
                                         color = Color(0xFFF0E6D2),
                                         style = MaterialTheme.typography.labelLarge,
                                         modifier = Modifier.width(86.dp)
                                             .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
-                                            .clickable {
-                                                timeScale = when (timeScale) {
-                                                    0, 1 -> 2; 2 -> 4; 4 -> 8; 8 -> 16; else -> 1
-                                                }
-                                            }
+                                            .clickable { /* 流速统一固定,不可调 */ }
                                             .padding(horizontal = 12.dp, vertical = 8.dp))
                                     Text("视角控制", color = Color(0xFFF0E6D2),
                                         style = MaterialTheme.typography.labelLarge,
