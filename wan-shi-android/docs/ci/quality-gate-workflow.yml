@@ -1,0 +1,25 @@
+# Target workflow: copy to .github/workflows/quality-gate.yml via web UI
+# (GitHub App lacks workflows permission; not effective until replaced and CI run read back)
+name: Wanshi Quality Gate
+on:
+  workflow_dispatch:
+  push: {branches: [main], paths: ['wan-shi-android/**']}
+  pull_request: {branches: [main], paths: ['wan-shi-android/**']}
+permissions: {contents: read}
+jobs:
+  quality-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Quality gate V1.0 (dev checks, itemized)
+        run: python3 wan-shi-android/tools/quality_gate.py --mode dev
+      - name: Quality gate self-test
+        run: python3 wan-shi-android/tools/test_quality_gate.py
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '17'}
+      - uses: gradle/actions/setup-gradle@v4
+        with: {gradle-version: '8.13'}
+      - name: Unit tests (blocking, before packaging)
+        working-directory: wan-shi-android
+        env: {WANSHI_DEBUG_KS_B64: "${{ secrets.WANSHI_DEBUG_KS_B64 }}"}
+        run: gradle clean testDebugUnitTest

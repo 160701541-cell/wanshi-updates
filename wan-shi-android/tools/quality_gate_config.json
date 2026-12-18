@@ -1,0 +1,117 @@
+{
+  "version": "1.0",
+  "effective": "2026-12-18",
+  "visual": {
+    "min_score": 92
+  },
+  "performance": {
+    "avg_fps_min": 55,
+    "p90_fps_min": 50,
+    "p99_fps_min": 30,
+    "frame_work_ms_60fps_max": 11,
+    "frame_work_ms_30fps_max": 22
+  },
+  "stability": {
+    "blocking_crashes_max": 0,
+    "crash_rate_pct_max": 1.0,
+    "anr_rate_pct_max": 2.0
+  },
+  "operation": {
+    "required_checks": [
+      "joystick_direction",
+      "continuous_speed",
+      "no_teleport",
+      "camera_pitch_sky",
+      "npc_pathfinding",
+      "bubble_logic",
+      "fixed_time_scale",
+      "buttons_functional",
+      "items_usable"
+    ]
+  },
+  "engineering": {
+    "required_checks": [
+      "compile",
+      "unit_tests_blocking",
+      "integration_tests",
+      "asset_validation",
+      "apk_install_launch_exit_resume",
+      "device_evidence_with_version",
+      "traceable_release"
+    ]
+  },
+  "asset_budgets": {
+    "building": {
+      "checks": [
+        "geometry_detail",
+        "structure",
+        "texture",
+        "material",
+        "lod"
+      ],
+      "lod0_tri_target_max": 30000
+    },
+    "character": {
+      "checks": [
+        "body",
+        "skeleton",
+        "animation",
+        "clothing",
+        "face",
+        "wear"
+      ],
+      "lod0_tri_target_max": 20000
+    },
+    "vegetation": {
+      "checks": [
+        "leaves",
+        "branches",
+        "wind",
+        "shadow",
+        "instancing",
+        "seasons"
+      ],
+      "tree_lod0_tri_target_max": 6000
+    },
+    "terrain": {
+      "checks": [
+        "heightfield",
+        "surface_texture",
+        "slope",
+        "transition"
+      ]
+    },
+    "road": {
+      "checks": [
+        "structure",
+        "ruts",
+        "slabs",
+        "edges",
+        "collision"
+      ]
+    },
+    "lighting": {
+      "checks": [
+        "shadow",
+        "ambient_ibl",
+        "day_night_continuous",
+        "reflection"
+      ]
+    },
+    "scene": {
+      "checks": [
+        "draw_calls",
+        "gpu_time",
+        "memory",
+        "load_time",
+        "texture_memory",
+        "material_count"
+      ],
+      "draw_call_budget": 160
+    }
+  },
+  "legacy": {
+    "abolished_hard_gate": "village_static_triangles<=120000",
+    "policy": "statistics_only_multidimensional_budget"
+  }
+}
