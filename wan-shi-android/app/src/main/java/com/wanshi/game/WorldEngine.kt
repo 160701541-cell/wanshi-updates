@@ -795,12 +795,31 @@ object WorldEngine {
                 val rejection = ActionRules.gateRejection(state, setOf(state.location), 15, "", "修炼")
                 if (rejection != null) ActionOutcome(rejection, 0, false)
                 else {
-                    val baseGained = rng.nextInt(0, 3)
-                    val gained = if (baseGained > 0) Cultivation.gain(
-                        state, baseGained + Skills.cultivateBonus(state)
-                    ) else 0
-                    ActionOutcome((if (gained > 0) "你调息吐纳，修行积累+" + gained + "。" else "你尝试静心，却未能捕捉到灵机。") +
-                        Skills.gainText(state, Skills.CULTIVATE, 2), 90, gained > 0, -8)
+                    // 修炼地点逻辑: 闹市人声鼎沸打折易被打断, 静室/山林灵脉加成
+                    val site = when (state.location) {
+                        "集市", "柳溪镇" -> -1   // 闹市
+                        "静室" -> 2              // 静室灵脉
+                        "山林", "溪边", "南疆药谷" -> 1 // 清静之地
+                        else -> 0
+                    }
+                    val interrupted = site < 0 && rng.nextInt(0, 3) == 0
+                    if (interrupted) {
+                        ActionOutcome("闹市人声鼎沸，刚入定便被叫卖声惊扰，修炼被打断。去静室或山林清静处效果更好。",
+                            30, false, -4)
+                    } else {
+                        val baseGained = (rng.nextInt(0, 3) + site).coerceAtLeast(0)
+                        val gained = if (baseGained > 0) Cultivation.gain(
+                            state, baseGained + Skills.cultivateBonus(state)
+                        ) else 0
+                        val siteText = when {
+                            site >= 2 -> "静室灵气汇聚，事半功倍。"
+                            site == 1 -> "此地清静，灵机易捕。"
+                            site < 0 -> "闹市嘈杂，修炼事倍功半。"
+                            else -> ""
+                        }
+                        ActionOutcome((if (gained > 0) "你调息吐纳，修行积累+" + gained + "。" else "你尝试静心，却未能捕捉到灵机。") +
+                            siteText + Skills.gainText(state, Skills.CULTIVATE, 2), 90, gained > 0, -8)
+                    }
                 }
             }
             listOf("前往", "去", "到", "雇车", "搭车", "乘车", "骑马", "骑乘").any { input.startsWith(it) } -> {

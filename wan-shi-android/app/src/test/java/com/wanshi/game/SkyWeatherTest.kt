@@ -51,4 +51,17 @@ class SkyWeatherTest {
         assertTrue("sway $maxSway", maxSway > 0.03f)
         assertTrue("twist $maxTwist", maxTwist > 0.05f)
     }
+
+    @Test
+    fun actionLibraryPosesDistinct() {
+        val attack = GaitPose.actionPose(1, 0.1f, 1)!!
+        val meditate = GaitPose.actionPose(2, 0.1f, 1)!!
+        val rest = GaitPose.actionPose(3, 0.1f, 1)!!
+        val hurt = GaitPose.actionPose(6, 0.1f, 1)!!
+        assertTrue(meditate.rootY < -0.4f)       // 打坐坐下
+        assertTrue(rest.rootPitch < -0.3f)       // 躺坐后仰
+        assertTrue(hurt.rootPitch < -1.2f)       // 倒地躺平
+        assertTrue(GaitPose.actionPose(0, 0.1f, 1) == null) // 行走走步态
+        assertTrue(attack.armR != meditate.armR)
+    }
 }

@@ -50,14 +50,14 @@ object VillageMesh {
     // 色板 (圣经 §2)
     private fun c(hex: Int): FloatArray = floatArrayOf(
         ((hex shr 16) and 0xFF) / 255f, ((hex shr 8) and 0xFF) / 255f, (hex and 0xFF) / 255f)
-    private val PLASTER = c(0xE8E0D0); private val RAMMED = c(0xC8A878)
-    private val BRICK = c(0x6B7280); private val TILE = c(0x4A5560)
+    private val PLASTER = c(0xF0E6D2); private val RAMMED = c(0xC8A878)
+    private val BRICK = c(0x6B7280); private val TILE = c(0x3E4A56)
     private val THATCH = c(0xB09A68); private val WOOD = c(0x8A6844)
-    private val DARKWOOD = c(0x5C4430); private val VERMILION = c(0x9E3B32)
-    private val STONE = c(0x9A968C); private val ROAD = c(0xA68B64)
-    private val GRASS = c(0x7A9A52); private val LEAF = c(0x5E8C46)
-    private val TRUNK = c(0x6E5540); private val RIVER = c(0x5E8A94)
-    private val SNOW = c(0xE9EDF0); private val FIELD_A = c(0x9AB05E)
+    private val DARKWOOD = c(0x5C4430); private val VERMILION = c(0xB03A2E)
+    private val STONE = c(0x9A968C); private val ROAD = c(0xB08D57)
+    private val GRASS = c(0x6FA843); private val LEAF = c(0x4E9A3E)
+    private val TRUNK = c(0x6E5540); private val RIVER = c(0x4E96A8)
+    private val SNOW = c(0xE9EDF0); private val FIELD_A = c(0x8FB84E)
     private val FIELD_B = c(0xC2B280); private val DARK = c(0x2E2A26)
     private val SKIN = c(0xE0B898); private val GOLD = c(0xD8B878)
 
@@ -544,7 +544,7 @@ object VillageMesh {
         bx(0f, 1.16f, 0f, 2.7f, 0.1f, 1.3f, DARKWOOD)
         for (sx in listOf(-1.25f, 1.25f)) for (sz in listOf(-0.75f, 0.75f))
             bx(sx, 1.25f, sz, 0.12f, 2.5f, 0.12f, WOOD)          // 棚柱
-        val awning = listOf(c(0x8A5A3A), c(0x5A6E7E), c(0x9E3B32), c(0x7A9A52))[(hash(seed, 3) * 4).toInt().coerceIn(0, 3)]
+        val awning = listOf(c(0x8A5A3A), c(0x5A6E7E), c(0xB03A2E), c(0x6FA843))[(hash(seed, 3) * 4).toInt().coerceIn(0, 3)]
         val (ax, az) = L(0f, 0f)
         m.roof(ax, 2.5f, az, 3.3f, 2.2f, 0.55f, if (winter) mix(awning, SNOW, 0.4f) else awning, yaw, awning)
         bx(0f, 2.38f, 1.08f, 3.3f, 0.26f, 0.04f, shade(awning, 0.82f)) // 布棚前檐垂边
@@ -568,7 +568,7 @@ object VillageMesh {
                     m.cylinder(px, 1.78f, pz, 0.15f, 0.15f, 0.05f, VERMILION, 9)
                 }
                 2 -> { // 布匹横卷: 两卷叠放
-                    val cloth = listOf(c(0x5A6E8A), c(0x9E3B32), c(0xE8E0D0), c(0x7A9A52))[(hash(seed, 40 + i) * 4).toInt().coerceIn(0, 3)]
+                    val cloth = listOf(c(0x5A6E8A), c(0xB03A2E), c(0xF0E6D2), c(0x6FA843))[(hash(seed, 40 + i) * 4).toInt().coerceIn(0, 3)]
                     val (x0, z0) = L(gx - 0.26f, -0.12f); val (x1, z1) = L(gx + 0.26f, -0.12f)
                     m.cylinderBetween(x0, 1.36f, z0, x1, 1.36f, z1, 0.13f, 0.13f, cloth, 8)
                     val (x2, z2) = L(gx - 0.26f, 0.16f); val (x3, z3) = L(gx + 0.26f, 0.16f)
@@ -577,7 +577,7 @@ object VillageMesh {
                 }
                 else -> { // 粮袋: 圆鼓袋身 + 扎口
                     m.sphere(px, 1.42f, pz, 0.28f, c(0xC8B088), 9, 6, scaleY = 0.85f)
-                    m.cylinder(px, 1.64f, pz, 0.09f, 0.13f, 0.14f, c(0xA68B64), 8)
+                    m.cylinder(px, 1.64f, pz, 0.09f, 0.13f, 0.14f, c(0xB08D57), 8)
                 }
             }
         }
@@ -622,7 +622,7 @@ object VillageMesh {
             if (kotlin.math.abs(pz) < 9f || kotlin.math.abs(px) < 8f) continue
             if (pz in 44f..64f) continue
             val tone = 0.9f + hash(seed, 3200 + gx * 31 + gz) * 0.22f
-            val patch = if (winter) shade(ground, tone) else mix(shade(GRASS, tone), c(0x9AB05E), hash(seed, 3300 + gx + gz) * 0.35f)
+            val patch = if (winter) shade(ground, tone) else mix(shade(GRASS, tone), c(0x8FB84E), hash(seed, 3300 + gx + gz) * 0.35f)
             m.plane(px, -0.045f, pz, 24f, 22f, patch)
         }
         fun ridgeHeights(base: Float, amp: Float, k0: Int): FloatArray =
@@ -737,6 +737,51 @@ object VillageMesh {
             m.box(lx, 3.35f, -6.35f, 0.09f, 0.09f, 0.9f, DARKWOOD)
             m.sphere(lx, 3.02f, -5.98f, 0.27f, c(0xFF7A4D), 8, 5)
         }
+        // 街道杂物/家具物件: 货车/木桶/竹筐/柴堆/水缸/长凳/石磨 (细节落地)
+        for (i in 0 until 14) {
+            val cx2 = -78f + hash(seed, 9000 + i) * 156f
+            val cz2 = if (i % 2 == 0) -7.6f else 7.6f
+            if (kotlin.math.abs(cx2) < 7f) continue
+            when (i % 5) {
+                0 -> { // 木桶双联
+                    m.cylinder(cx2, 0f, cz2, 0.34f, 0.30f, 0.72f, WOOD, 10)
+                    m.cylinder(cx2, 0.3f, cz2, 0.355f, 0.355f, 0.07f, DARKWOOD, 10)
+                    m.cylinder(cx2 + 0.75f, 0f, cz2 + 0.2f, 0.30f, 0.27f, 0.62f, shade(WOOD, 0.92f), 10)
+                }
+                1 -> { // 竹筐 + 菜蔬
+                    m.cylinder(cx2, 0f, cz2, 0.46f, 0.36f, 0.42f, c(0xB09A68), 10)
+                    m.sphere(cx2, 0.48f, cz2, 0.36f, c(0x6FA843), 8, 6, scaleY = 0.55f)
+                }
+                2 -> { // 柴堆: 横木叠放
+                    for (r in 0 until 3) for (k in 0 until 3 - r)
+                        m.cylinderBetween(cx2 - 0.7f, 0.16f + r * 0.27f, cz2 + (k - 1) * 0.3f + r * 0.14f,
+                            cx2 + 0.7f, 0.16f + r * 0.27f, cz2 + (k - 1) * 0.3f + r * 0.14f,
+                            0.13f, 0.13f, shade(TRUNK, 0.95f + r * 0.06f), 7)
+                }
+                3 -> { // 水缸
+                    m.sphere(cx2, 0.42f, cz2, 0.46f, shade(BRICK, 0.92f), 10, 7, scaleY = 0.9f)
+                    m.cylinder(cx2, 0.8f, cz2, 0.34f, 0.34f, 0.06f, c(0x4E96A8), 10)
+                }
+                else -> { // 长凳 + 方桌
+                    m.box(cx2, 0.46f, cz2, 1.7f, 0.09f, 0.42f, WOOD)
+                    m.box(cx2 - 0.7f, 0.22f, cz2, 0.12f, 0.44f, 0.36f, DARKWOOD)
+                    m.box(cx2 + 0.7f, 0.22f, cz2, 0.12f, 0.44f, 0.36f, DARKWOOD)
+                    m.box(cx2 + 1.6f, 0.74f, cz2, 1.05f, 0.08f, 1.05f, shade(WOOD, 1.05f))
+                    for (dx in listOf(-0.42f, 0.42f)) for (dz in listOf(-0.42f, 0.42f))
+                        m.box(cx2 + 1.6f + dx, 0.36f, cz2 + dz, 0.1f, 0.72f, 0.1f, DARKWOOD)
+                }
+            }
+        }
+        // 独轮货车 (集市口): 车板+大轮+货箱+推把
+        run {
+            val cx2 = 16f; val cz2 = -7.8f
+            m.box(cx2, 0.78f, cz2, 2.3f, 0.12f, 1.25f, WOOD)
+            m.cylinderBetween(cx2, 0.12f, cz2 - 0.09f, cx2, 0.12f, cz2 + 0.09f, 0.55f, 0.55f, DARKWOOD, 12)
+            m.box(cx2 - 0.5f, 1.18f, cz2, 1.1f, 0.68f, 1.0f, c(0xB09A68))
+            m.sphere(cx2 + 0.62f, 1.12f, cz2, 0.42f, c(0xC8B088), 9, 7, scaleY = 0.8f)
+            m.cylinderBetween(cx2 - 1.1f, 0.78f, cz2 - 0.45f, cx2 - 2.1f, 0.35f, cz2 - 0.55f, 0.05f, 0.05f, WOOD, 6)
+            m.cylinderBetween(cx2 - 1.1f, 0.78f, cz2 + 0.45f, cx2 - 2.1f, 0.35f, cz2 + 0.55f, 0.05f, 0.05f, WOOD, 6)
+        }
         // 树: 屋后/路边/河岸/井边/祠后, 不挡门不压房
         var trees = 0
         val treeSpots = ArrayList<Pair<Float, Float>>()
@@ -819,7 +864,7 @@ object VillageMesh {
                          isPlayer: Boolean, highlighted: Boolean = false,
                          bodyWidth: Float = 1f, stoop: Float = 0f,
                          hairArgb: Long = 0xFF1E1E24, female: Boolean = false,
-                         variantSeed: Int = 0): List<ByteArray> {
+                         variantSeed: Int = 0, weapon: Boolean = false): List<ByteArray> {
         // 人物多样性 (真机判定一个模子): 体宽/佝偻/发色/男女/发型/衣纹按身份
         val robe = c((robeArgb and 0xFFFFFF).toInt()); val trim = c((trimArgb and 0xFFFFFF).toInt())
         val hair = c((hairArgb and 0xFFFFFF).toInt())
@@ -838,7 +883,7 @@ object VillageMesh {
         torso.cylinder(0f, 0.45f * s - robeLen * s, leanZ * 0.4f,
             (if (female) 0.45f else 0.39f) * s * w, (if (female) 0.45f else 0.39f) * s * w,
             0.07f * s, shade(trim, 0.9f), 10) // 下摆边
-        if (hat == "幞头") torso.box(0f, 0.18f * s, 0.24f * s * w, 0.4f * s * w, 0.5f * s, 0.05f, c(0xE8E0D0)) // 商贩围裙
+        if (hat == "幞头") torso.box(0f, 0.18f * s, 0.24f * s * w, 0.4f * s * w, 0.5f * s, 0.05f, c(0xF0E6D2)) // 商贩围裙
         if (hat == "束发") torso.box(0f, 0.35f * s, -0.26f * s * w, 0.09f * s, 0.85f * s, 0.05f, shade(trim, 0.8f)) // 江湖客背剑
         if (hat == "道髻") torso.box(0.16f * s * w, 0.05f * s, 0.2f * s, 0.08f * s, 0.42f * s, 0.04f, trim) // 修士飘带
         // 头 + 发型 (男女老少分明)
@@ -892,16 +937,22 @@ object VillageMesh {
             torso.box(0f, 1.30f * s, 0f, 0.16f, 0.58f, 0.16f, shade(mark, 1.2f), 0.785f)
             if (highlighted) torso.cylinder(0f, 1.55f * s, 0f, 0.045f, 0.045f, 5.5f, mark, 6)
         }
-        fun arm(): Mesh { val m = Mesh() // 枢轴肩, 袖宽随身份 (修士宽袖/农夫窄袖)
+        fun arm(withWeapon: Boolean = false): Mesh { val m = Mesh() // 枢轴肩, 袖宽随身份 (修士宽袖/农夫窄袖)
             val sleeve = when (hat) { "道髻", "儒巾" -> 0.21f; "斗笠" -> 0.12f; else -> 0.15f } * s * w
             m.box(0f, -0.30f * s, 0f, sleeve, 0.62f * s, sleeve + 0.02f * s, shade(robe, 0.94f))
             m.cylinder(0f, -0.58f * s, 0f, sleeve * 0.62f, sleeve * 0.62f, 0.09f * s, trim, 8) // 袖口边
-            m.sphere(0f, -0.68f * s, 0f, 0.085f * s, SKIN, 6, 4); return m }
+            m.sphere(0f, -0.68f * s, 0f, 0.085f * s, SKIN, 6, 4)
+            if (withWeapon) { // 武器在手: 剑柄+护手+剑身随右臂挥砍
+                m.box(0f, -0.78f * s, 0.05f, 0.05f * s, 0.22f * s, 0.05f * s, DARKWOOD)
+                m.box(0f, -0.90f * s, 0.05f, 0.20f * s, 0.04f * s, 0.07f * s, GOLD)
+                m.box(0f, -1.32f * s, 0.05f, 0.035f * s, 0.82f * s, 0.10f * s, c(0xC8D2DA))
+            }
+            return m }
         fun leg(): Mesh { val m = Mesh() // 枢轴髋
             m.box(0f, -0.32f * s, 0f, 0.17f * s * w, 0.64f * s, 0.2f * s, shade(robe, 0.82f))
-            if (hat == "斗笠") m.cylinder(0f, -0.52f * s, 0f, 0.11f * s, 0.11f * s, 0.2f * s, c(0xE8E0D0), 8) // 农夫绑腿
+            if (hat == "斗笠") m.cylinder(0f, -0.52f * s, 0f, 0.11f * s, 0.11f * s, 0.2f * s, c(0xF0E6D2), 8) // 农夫绑腿
             m.box(0f, -0.59f * s, 0.06f, 0.18f * s, 0.1f * s, 0.3f * s, DARK); return m }
-        return listOf(torso, arm(), arm(), leg(), leg()).map { toGlb(it) }
+        return listOf(torso, arm(), arm(weapon), leg(), leg()).map { toGlb(it) }
     }
 
     /**

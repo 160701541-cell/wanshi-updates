@@ -41,7 +41,7 @@ class VillageFilamentController(private val context: Context, private val surfac
     @Volatile var backendName: String = "?"
 
     data class Actor(val id: Int, val x: Float, val z: Float, val altM: Float,
-                     val headingRad: Float, val speedMs: Float, val seed: Int)
+                     val headingRad: Float, val speedMs: Float, val seed: Int, val action: Int = 0)
     data class Frame(
         val player: Actor, val npcs: List<Actor>,
         val azimuthDeg: Float, val pitch: Float, val zoom: Float,
@@ -91,7 +91,7 @@ class VillageFilamentController(private val context: Context, private val surfac
                           val highlighted: Boolean = false,
                           val bodyWidth: Float = 1f, val stoop: Float = 0f,
                           val hairArgb: Long = 0xFF1E1E24, val female: Boolean = false,
-                          val variantSeed: Int = 0)
+                          val variantSeed: Int = 0, val weapon: Boolean = false)
 
     private val frameCallback = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
@@ -191,14 +191,14 @@ class VillageFilamentController(private val context: Context, private val surfac
         val tm = e.transformManager
         for ((id, actor) in wanted) {
             val app = appearances[id] ?: continue
-            val key = "${app.robe}/${app.trim}/${app.hat}/${app.heightScale}/${app.isPlayer}/${app.highlighted}/${app.bodyWidth}/${app.stoop}/${app.hairArgb}/${app.female}"
+            val key = "${app.robe}/${app.trim}/${app.hat}/${app.heightScale}/${app.isPlayer}/${app.highlighted}/${app.bodyWidth}/${app.stoop}/${app.hairArgb}/${app.female}/${app.weapon}"
             if (actorKeys[id] != key) {
                 actorAssets.remove(id)?.forEach { old ->
                     scene?.removeEntities(old.entities); assetLoader?.destroyAsset(old)
                 }
                 val parts = VillageMesh.buildPersonParts(app.robe, app.trim, app.hat,
                     app.heightScale, app.isPlayer, app.highlighted,
-                    app.bodyWidth, app.stoop, app.hairArgb, app.female, app.variantSeed)
+                    app.bodyWidth, app.stoop, app.hairArgb, app.female, app.variantSeed, app.weapon)
                 actorAssets[id] = parts.mapNotNull { loadAsset(it) }
                 actorKeys[id] = key
             }
@@ -206,18 +206,21 @@ class VillageFilamentController(private val context: Context, private val surfac
             if (assets.size < 5) continue
             // 真步态: 摆臂摆腿+上下起伏+前倾, 朝向最短弧平滑(不再木头人漂移)
             val sw = GaitPose.swing(f.tSec, actor.speedMs, actor.seed)
+            val pose = if (actor.speedMs < 0.4f) GaitPose.actionPose(actor.action, f.tSec, actor.seed) else null
             val legSwing = sw.legL; val armSwing = sw.armL
             val heading = GaitPose.lerpHeading(
                 actorHeading[id] ?: actor.headingRad, actor.headingRad, 0.25f)
             actorHeading[id] = heading
-            val root = GaitPose.rootMat(actor.x, actor.altM + sw.bob, actor.z, heading + sw.twist)
+            val root = GaitPose.rootMatPitch(actor.x,
+                actor.altM + (pose?.rootY?.times(app.heightScale) ?: sw.bob), actor.z,
+                heading + sw.twist, pose?.rootPitch ?: 0f)
             val hs = app.heightScale
             val pivots = arrayOf(
-                Triple(0f, 0.95f * hs, 0f) to sw.lean,
-                Triple(-0.36f * hs, 1.38f * hs, 0f) to armSwing,
-                Triple(0.36f * hs, 1.38f * hs, 0f) to sw.armR,
-                Triple(-0.13f * hs, 0.64f * hs, 0f) to legSwing,
-                Triple(0.13f * hs, 0.64f * hs, 0f) to sw.legR
+                Triple(0f, 0.95f * hs, 0f) to (pose?.lean ?: sw.lean),
+                Triple(-0.36f * hs, 1.38f * hs, 0f) to (pose?.armL ?: armSwing),
+                Triple(0.36f * hs, 1.38f * hs, 0f) to (pose?.armR ?: sw.armR),
+                Triple(-0.13f * hs, 0.64f * hs, 0f) to (pose?.legL ?: legSwing),
+                Triple(0.13f * hs, 0.64f * hs, 0f) to (pose?.legR ?: sw.legR)
             )
             for (i in 0..4) {
                 val (pv, swingX) = pivots[i]

@@ -111,7 +111,8 @@ fun Village3DScene(
                 p.role.robeArgb, 0xFFD8B878, p.role.hat, p.stage.heightScale, true,
                 bodyWidth = p.bodyWidth, stoop = p.stage.stoop,
                 hairArgb = p.stage.hairArgb,
-                female = p.role == Crowd.Role.WOMAN, variantSeed = p.seed)
+                female = p.role == Crowd.Role.WOMAN, variantSeed = p.seed,
+                weapon = listOf("铁剑", "长剑", "钢刀", "木剑").any { (state.inventory[it] ?: 0) > 0 })
         }
         controller[0]?.appearances = map
     }
@@ -178,7 +179,14 @@ fun Village3DScene(
                             else if (pos.facing >= 0) 1.5708f else -1.5708f
                         Triple(if (a.seed == highlightState.value) -1f else dx * dx + dz * dz,
                             a, VillageFilamentController.Actor(
-                                a.seed, ax, az, 0f, heading, spd, a.seed))
+                                a.seed, ax, az, 0f, heading, spd, a.seed,
+                                action = when (a.action) {
+                                    Crowd.CrowdAction.LABOR -> 5
+                                    Crowd.CrowdAction.TALK -> 4
+                                    Crowd.CrowdAction.REST -> 3
+                                    Crowd.CrowdAction.LIE -> 6
+                                    else -> 0
+                                }))
                     }.sortedBy { it.first }.take(profileState.value.npcCap).map { it.third },
                     azimuthDeg = cam.first, pitch = cam.second, zoom = cam.third,
                     hour = hourState.value, tSec = t,
