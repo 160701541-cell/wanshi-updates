@@ -8,7 +8,6 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipe
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
@@ -112,9 +111,13 @@ class TouchPartitionQaTest {
             assertFalse("点右侧小条区穿透点地", routeTriggered())
 
             // 4. 拖动地面平移相机后松手: 不误触发点地
+            // 手动 down/move/up 代替 swipe(duration): mainClock 暂停时
+            // swipe 的时序注入在 Robolectric 下抛 AssertionError(115行, flaky)。
             composeRule.onRoot().performTouchInput {
-                swipe(Offset(0.40f * width, 0.50f * height),
-                    Offset(0.62f * width, 0.50f * height), 300)
+                down(Offset(0.40f * width, 0.50f * height))
+                moveTo(Offset(0.51f * width, 0.50f * height))
+                moveTo(Offset(0.62f * width, 0.50f * height))
+                up()
             }
             settle()
             assertFalse("拖动松手误触发点地", routeTriggered())
@@ -131,8 +134,10 @@ class TouchPartitionQaTest {
 
             // 6. 拖摇杆走动: 不点地, 且手势不卡死(后续点地仍可用, 见第 8 步)
             composeRule.onRoot().performTouchInput {
-                swipe(Offset(46f * 2f, (412f - 50f) * 2f),
-                    Offset(86f * 2f, (412f - 50f) * 2f), 300)
+                down(Offset(46f * 2f, (412f - 50f) * 2f))
+                moveTo(Offset(66f * 2f, (412f - 50f) * 2f))
+                moveTo(Offset(86f * 2f, (412f - 50f) * 2f))
+                up()
             }
             settle()
             screenshot("02-after-joystick-drag.png")
