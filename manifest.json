@@ -6,21 +6,20 @@
   "minimum_client_version": 1,
   "maximum_client_version": 9999,
   "release_notes": [
-    "首次装固定签名版需先卸载旧版一次，此后可覆盖升级",
-    "旗舰机满配120帧Vulkan高画质阴影远距24NPC",
-    "人物步态修复不再木头人漂移",
-    "安卓16对齐"
+    "模拟器降级修复验收跑通",
+    "测试全绿",
+    "首次装固定签名版需先卸载旧版一次"
   ],
   "packages": [],
   "signature": {
     "key_id": "wanshi-release-1",
-    "value": "MEUCIDNrgFUliExy6JoZc+coQXskZ/qENJD0KBhpZZ2xTNsEAiEA2nqIxT3f8tCOnYOqhsOHFbyPhGAuUGsnEGBzeFgsBTI="
+    "value": "MEUCIQDv9IJBh6N/NLt1um1rgScfmsdofnDOMmVcgAO/ErcwOgIgQl4yJaKV3u8wuNWeMqbx3OWiNXCI8m056TRIOSvA/XM="
   },
   "apk": {
-    "version_code": 43,
-    "version_name": "0.4.21",
-    "url": "https://raw.githubusercontent.com/160701541-cell/wanshi-updates/main/wanshi-debug-v0.4.21.apk",
-    "size": 41974700,
-    "sha256": "f952c838115566dbeb32ab547d5d430ed2877c387108c509f2ea516bbc58c8b1"
+    "version_code": 44,
+    "version_name": "0.4.22",
+    "url": "https://raw.githubusercontent.com/160701541-cell/wanshi-updates/main/wanshi-debug-v0.4.22.apk",
+    "size": 41991084,
+    "sha256": "f4c12851f72037662d71842e4d080b5410e2e7d2302cee679d4b32ba3d709dcf"
   }
 }
