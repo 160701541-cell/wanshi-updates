@@ -862,6 +862,16 @@ private fun WanshiApp() {
                     camZoom = camZoom, camPanX = camPanX, camPanY = camPanY,
                     camAzimuthDeg = camAzimuth, camPitch = camPitch,
                     playerAltM = playerAltM + jumpState.altM,
+                    // 玩家动作进 3D 层: 修炼打坐引气+阵法 / 战斗飞剑, 姿态与特效同场景
+                    playerAction = when {
+                        moveSpeedMs > 0.05f -> 0 // GaitPose.ACTION_WALK
+                        perf0?.kind == PlayerPerformance.Kind.CULTIVATE -> 2
+                        perf0?.kind == PlayerPerformance.Kind.COMBAT -> 1
+                        perf0?.kind == PlayerPerformance.Kind.REST -> 7
+                        perf0?.kind == PlayerPerformance.Kind.LABOR -> 5
+                        perf0?.kind == PlayerPerformance.Kind.TALK -> 4
+                        else -> 8
+                    },
                     onTransform = { zoomChange, panX, panY, rotation ->
                         // CameraController 统一变换: 右半屏拖屏转镜头, 双指捏合, 跟随不漂移
                         val cam = CameraController.applyDragPinch(

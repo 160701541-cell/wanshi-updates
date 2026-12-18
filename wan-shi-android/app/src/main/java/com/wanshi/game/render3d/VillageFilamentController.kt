@@ -44,10 +44,14 @@ class VillageFilamentController(private val context: Context, private val surfac
 
     data class Actor(val id: Int, val x: Float, val z: Float, val altM: Float,
                      val headingRad: Float, val speedMs: Float, val seed: Int, val action: Int = 0)
+    /** 显式特效触发 (雷法劈落/阵法展开等技能系统喂入): 世界米制坐标 + 起始场景时钟. */
+    data class VfxCue(val kind: VfxSequence.Kind, val x: Float, val z: Float,
+                      val altM: Float, val startT: Float)
     data class Frame(
         val player: Actor, val npcs: List<Actor>,
         val azimuthDeg: Float, val pitch: Float, val zoom: Float,
-        val hour: Int, val tSec: Float, val weather: Int = 0, val hourFloat: Float = hour.toFloat()
+        val hour: Int, val tSec: Float, val weather: Int = 0, val hourFloat: Float = hour.toFloat(),
+        val vfxCues: List<VfxCue> = emptyList()
     )
 
     @Volatile var frame: Frame? = null
@@ -78,6 +82,15 @@ class VillageFilamentController(private val context: Context, private val surfac
     private val actorPose = HashMap<Int, PoseBlend>()
     private var lastFrameT = -1f
     private val actorKeys = HashMap<Int, String>()
+    // 序列帧特效槽 (2026-12-18 进游戏): key -> 槽, 每槽一资产 16 帧节点,
+    // 逐帧只切帧可见层+根变换, 不逐帧 create/destroy native 资产.
+    private class VfxSlot(val kind: VfxSequence.Kind, val startT: Float,
+                          val phaseSec: Float) {
+        var asset: FilamentAsset? = null
+        var frameEntities: IntArray = IntArray(0)
+        var shownFrame: Int = -1
+    }
+    private val vfxSlots = HashMap<String, VfxSlot>()
     private val uiHelper = UiHelper(UiHelper.ContextErrorPolicy.DONT_CHECK)
     private var sunEntity = 0
     private var ambientEntity = 0
@@ -111,7 +124,7 @@ class VillageFilamentController(private val context: Context, private val surfac
         val f = frame
         return "backend=$backendName villageLoaded=${villageAsset != null} " +
             "villageKey=${villageKey ?: "none"} buildings=${buildingStates.size} " +
-            "actors=${actorAssets.size} skyKey=${skyKey ?: "none"} " +
+            "actors=${actorAssets.size} vfx=${vfxSlots.size} skyKey=${skyKey ?: "none"} " +
             "hour=${f?.hour ?: -1} weather=${f?.weather ?: -1} " +
             "batches=$lastBatches budget=${profile.batchBudget} " +
             "swapChain=${swapChain != null} surface=${surfaceW}x$surfaceH " +
@@ -206,6 +219,9 @@ class VillageFilamentController(private val context: Context, private val surfac
                     }
                     syncActors(e, f)
                     updateCamera(f)
+                    // 序列帧特效同场景合演: 打坐引气+阵法/攻击飞剑/显式雷法阵法,
+                    // 须在 updateCamera 后 (公告板朝向读 smoothCam).
+                    syncVfx(e, f)
                     // 光照线: 昼夜连续渐变, 每帧按 hourFloat 推进 (节流见 updateLighting),
                     // 不再整点跳档 (旧 updateSun 整点一帧切换 = 天突然黑)。
                     updateLighting(f)
@@ -218,7 +234,8 @@ class VillageFilamentController(private val context: Context, private val surfac
                 lastBatches = if (villageAsset == null) 0 else
                     1 + vegetationAssets.count { it != null } +
                         buildingStates.count { (if (it.isFaded) it.faded else it.opaque) != null } +
-                        actorAssets.values.sumOf { it.size }
+                        actorAssets.values.sumOf { it.size } +
+                        vfxSlots.values.count { it.asset != null && it.shownFrame >= 0 }
                 RenderDrawStats.publish(
                     batches = lastBatches,
                     budget = profile.batchBudget,
@@ -235,6 +252,103 @@ class VillageFilamentController(private val context: Context, private val surfac
                 persistDiag(commit = true)
                 android.util.Log.e("Wanshi3D", "village frame failed", t)
             }
+        }
+    }
+
+
+    /**
+     * 序列帧特效同步: 期望集 = 玩家/NPC 动作映射 (VfxSequence.kindsForAction,
+     * 玩家优先, 并发上限守 batches) + Frame.vfxCues 显式触发 (雷法/阵法).
+     * 图集未预热完的套先不画 (后台线程生成, 不堵渲染帧), 就绪后自动出现.
+     */
+    private fun syncVfx(e: Engine, f: Frame) {
+        data class Want(val key: String, val kind: VfxSequence.Kind,
+                        val x: Float, val y: Float, val z: Float,
+                        val seed: Int, val cueStartT: Float?)
+        val wants = ArrayList<Want>()
+        fun addActor(a: Actor, isPlayer: Boolean) {
+            if (a.speedMs >= 0.4f) return // 移动中不打坐/不挥砍, 与姿态口径一致
+            for (kind in VfxSequence.kindsForAction(a.action, isPlayer)) {
+                if (wants.size >= VfxSequence.MAX_CONCURRENT) return
+                wants.add(Want("actor-${a.id}-$kind", kind, a.x,
+                    a.altM + kind.anchorYM, a.z, a.seed, null))
+            }
+        }
+        addActor(f.player, true)
+        for (npc in f.npcs) addActor(npc, false)
+        for (cue in f.vfxCues) {
+            if (wants.size >= VfxSequence.MAX_CONCURRENT) break
+            if (VfxSequence.frameAt(cue.kind, f.tSec - cue.startT) < 0) continue
+            wants.add(Want("cue-${cue.kind}-${cue.startT}", cue.kind, cue.x,
+                cue.altM + cue.kind.anchorYM, cue.z, 0, cue.startT))
+        }
+        val wantedKeys = wants.map { it.key }.toSet()
+        for (key in vfxSlots.keys.filter { it !in wantedKeys }) {
+            vfxSlots.remove(key)?.asset?.let { old ->
+                scene?.removeEntities(old.entities); assetLoader?.destroyAsset(old)
+            }
+        }
+        val tm = e.transformManager
+        val rm = e.renderableManager
+        val cam = smoothCam
+        for (want in wants) {
+            val slot = vfxSlots.getOrPut(want.key) {
+                VfxSlot(want.kind, want.cueStartT ?: f.tSec,
+                    (want.seed and 15) / VfxSequence.FPS)
+            }
+            if (slot.asset == null) {
+                if (!VfxSequence.atlasReady(want.kind)) continue
+                val loaded = loadAsset(VfxSequence.buildGlb(want.kind),
+                    castShadow = false) ?: continue
+                // 特效不接影不投影: 自发光辉光面吃阴影会脏
+                for (ent in loaded.entities) {
+                    val inst = rm.getInstance(ent)
+                    if (inst != 0) {
+                        rm.setCastShadows(inst, false)
+                        rm.setReceiveShadows(inst, false)
+                        rm.setLayerMask(inst, 0xFF, 0)
+                    }
+                }
+                slot.asset = loaded
+                slot.frameEntities = IntArray(VfxSequence.FRAMES) { i ->
+                    loaded.getFirstEntityByName("frame-$i")
+                }
+                if (slot.frameEntities.any { it == 0 }) {
+                    // 名字未保留的兜底: renderable 实体按节点序即帧序
+                    val rend = loaded.renderableEntities
+                    if (rend.size >= VfxSequence.FRAMES)
+                        slot.frameEntities = rend.copyOf(VfxSequence.FRAMES)
+                }
+                slot.shownFrame = -1
+            }
+            val asset = slot.asset ?: continue
+            val frame = VfxSequence.frameAt(want.kind,
+                f.tSec - slot.startT + slot.phaseSec)
+            if (frame != slot.shownFrame) {
+                slot.shownFrame = frame
+                for ((i, ent) in slot.frameEntities.withIndex()) {
+                    if (ent == 0) continue
+                    val inst = rm.getInstance(ent)
+                    if (inst != 0) rm.setLayerMask(inst, 0xFF, if (i == frame) 0xFF else 0)
+                }
+            }
+            // 根变换: 阵法地面慢转 / 飞剑环绕护体 / 其余公告板朝相机
+            var px = want.x; var py = want.y; var pz = want.z
+            val yaw = when (want.kind) {
+                VfxSequence.Kind.FORMATION -> f.tSec * 0.25f + want.seed
+                VfxSequence.Kind.FLYING_SWORD -> {
+                    val ang = f.tSec * 2.6f + want.seed
+                    px += sin(ang) * 1.25f; pz += cos(ang) * 1.25f
+                    py += sin(f.tSec * 3.1f + want.seed) * 0.16f
+                    if (cam != null) VfxSequence.billboardYaw(px, pz,
+                        cam[0].toFloat(), cam[2].toFloat()) else 0f
+                }
+                else -> if (cam != null) VfxSequence.billboardYaw(px, pz,
+                    cam[0].toFloat(), cam[2].toFloat()) else 0f
+            }
+            val rootInst = tm.getInstance(asset.root)
+            if (rootInst != 0) tm.setTransform(rootInst,
+                GaitPose.rootMat(px, py, pz, yaw))
         }
     }
 
@@ -603,6 +717,11 @@ class VillageFilamentController(private val context: Context, private val surfac
             }
         }
         uiHelper.attachTo(surfaceView)
+        // 特效图集后台预热 (每套约百万像素生成): 不堵首帧, 就绪后 syncVfx 自动上画
+        Thread {
+            for (kind in VfxSequence.Kind.values())
+                runCatching { VfxSequence.atlasPng(kind) }
+        }.apply { isDaemon = true; name = "vfx-atlas-prewarm" }.start()
         running = true
         Choreographer.getInstance().postFrameCallback(frameCallback)
     }
@@ -628,6 +747,7 @@ class VillageFilamentController(private val context: Context, private val surfac
         buildingStates.clear()
         actorAssets.values.forEach { parts -> parts.forEach { destroyAsset(it) } }
         actorAssets.clear(); actorKeys.clear(); actorHeading.clear(); actorPose.clear()
+        vfxSlots.values.forEach { destroyAsset(it.asset) }; vfxSlots.clear()
         destroyAsset(skyAsset); skyAsset = null
         destroyAsset(precipAsset); precipAsset = null
         destroyAsset(fogAsset); fogAsset = null

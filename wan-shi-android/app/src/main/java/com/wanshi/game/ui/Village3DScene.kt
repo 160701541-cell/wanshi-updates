@@ -62,6 +62,8 @@ fun Village3DScene(
     camZoom: Float = 1f, camPanX: Float = 0f, camPanY: Float = 0f,
     camAzimuthDeg: Float = 0f, camPitch: Float = 0.5f,
     playerAltM: Float = 0f,
+    // 玩家动作库 id (GaitPose.ACTION_*): 打坐/攻击驱动姿态+序列帧特效同场景合演
+    playerAction: Int = 8,
     onTransform: ((Float, Float, Float, Float) -> Unit)? = null,
     hudPanelOpen: Boolean = false,
     onTargetDistance: ((Float?) -> Unit)? = null
@@ -163,6 +165,7 @@ fun Village3DScene(
         Triple(playerX, playerY, playerFacing) to Triple(camAzimuthDeg, camPitch, camZoom))
     val altState = rememberUpdatedState(playerAltM)
     val speedState = rememberUpdatedState(playerSpeedMs)
+    val playerActionState = rememberUpdatedState(playerAction)
     val hourState = rememberUpdatedState(state.hour)
     val weatherState = rememberUpdatedState(Weather.of(state).ordinal)
     val agentsFrameState = rememberUpdatedState(agents)
@@ -204,7 +207,8 @@ fun Village3DScene(
                 c.frame = VillageFilamentController.Frame(
                     player = VillageFilamentController.Actor(
                         PLAYER_ID, pwx, pwz,
-                        altState.value, playerHeading, speedState.value, 0),
+                        altState.value, playerHeading, speedState.value, 0,
+                        action = playerActionState.value),
                     // NPC可见上限按档(满配24/高16/均衡10/流畅5), batches预算随档
                     // (满配160, 低端50)。只渲染最近者(选中优先), 远处NPC仍在
                     // 世界模拟/点选, 走近即出现, 不砍内容。
