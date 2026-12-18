@@ -25,8 +25,12 @@ object ThirdPersonCamera {
     const val LOOK_HEIGHT_M = 1.45f
     /** 注视点沿镜头前方前移 m: 玩家落到画面中下部, 前方路/NPC 进画面。 */
     const val LOOK_AHEAD_M = 2.1f
-    /** 镜头最低高度 m: 防钻地/贴墙根。 */
-    const val MIN_CAM_HEIGHT_M = 2.3f
+    /** 镜头最低高度 m: 防钻地。仰望时镜头须降到头顶以下,旧2.3m把仰角锁死。 */
+    const val MIN_CAM_HEIGHT_M = 0.45f
+    /** 仰望极限(度,负=抬头): 画面中心朝上55°,FOV58上沿越过天顶,能看头顶天空。 */
+    const val MAX_LOOK_UP_DEG = -55f
+    /** 俯视极限(度): 近乎正上方俯瞰。 */
+    const val MAX_LOOK_DOWN_DEG = 68f
 
     data class Rig(
         val camX: Double, val camY: Double, val camZ: Double,
@@ -39,9 +43,24 @@ object ThirdPersonCamera {
         (DEFAULT_DISTANCE_M / zoom.coerceIn(0.13f, 2.8f))
             .coerceIn(MIN_DISTANCE_M, MAX_DISTANCE_M)
 
-    /** 俯角系数(0..1) -> 俯角(度): 6..48, 默认 0.38 约 22°。
-     *  2026-12-17真机判定上下死角: 旧12..38拖到头也抬不起/压不下, 放宽两端。 */
-    fun pitchDeg(pitch: Float): Float = 6f + pitch.coerceIn(0f, 1f) * 42f
+    /**
+     * 俯角系数(0..1) -> 俯角(度),分段线性: 0=-55°仰望天顶, 0.15=-20°抬头,
+     * 0.25=6°平视略俯, 0.38=22°默认(不变), 0.85=55°俯瞰, 1=68°近正俯视。
+     * 2026-12-18真机判定"视角不能往头顶看": 旧6..48°镜头永远在头顶上方往下看,
+     * 上滑到头也看不见天空。负俯角=镜头降到注视点下方、视线朝上。
+     */
+    fun pitchDeg(pitch: Float): Float {
+        val p = pitch.coerceIn(0f, 1f)
+        val pts = arrayOf(
+            0f to MAX_LOOK_UP_DEG, 0.15f to -20f, 0.25f to 6f,
+            0.38f to 22f, 0.85f to 55f, 1f to MAX_LOOK_DOWN_DEG
+        )
+        for (i in 0 until pts.size - 1) {
+            val (x0, y0) = pts[i]; val (x1, y1) = pts[i + 1]
+            if (p <= x1) return y0 + (y1 - y0) * (p - x0) / (x1 - x0)
+        }
+        return MAX_LOOK_DOWN_DEG
+    }
 
     /**
      * 玩家世界坐标 + 方位角/俯角/缩放 -> 相机位与注视点。
@@ -50,18 +69,25 @@ object ThirdPersonCamera {
      */
     fun rig(playerX: Float, playerZ: Float, playerAltM: Float,
             azimuthDeg: Float, pitch: Float, zoom: Float): Rig {
-        val dist = distanceM(zoom)
+        val baseDist = distanceM(zoom)
         val pDeg = pitchDeg(pitch)
         val az = Math.toRadians(azimuthDeg.toDouble())
         val pi = Math.toRadians(pDeg.toDouble())
+        // 仰望量 0..1: 俯角为负时注视点抬到头顶上方、镜头拉近降到身后低处,
+        // 视线真朝上看天顶;不拉近的话9.5m距离下镜头会钻到地下被钳平、仰角失效。
+        val up = if (pDeg < 0f) (-pDeg / -MAX_LOOK_UP_DEG).coerceIn(0f, 1f) else 0f
+        val dist = baseDist * (1f - 0.45f * up)
+        val lookAhead = LOOK_AHEAD_M * (1f - 0.8f * up)
         // 镜头前方(水平): 从相机指向玩家再向前
         val fwdX = -sin(az); val fwdZ = -cos(az)
-        val lookX = playerX + fwdX * LOOK_AHEAD_M
-        val lookZ = playerZ + fwdZ * LOOK_AHEAD_M
-        val lookY = playerAltM + LOOK_HEIGHT_M
+        val lookX = playerX + fwdX * lookAhead
+        val lookZ = playerZ + fwdZ * lookAhead
+        val lookY = playerAltM + LOOK_HEIGHT_M + 3.2f * up
         val camX = lookX - fwdX * dist * cos(pi)
         val camZ = lookZ - fwdZ * dist * cos(pi)
-        val camY = maxOf(lookY + dist * sin(pi), MIN_CAM_HEIGHT_M.toDouble())
+        // 地面碰撞: 镜头不低于地面0.45m;仰望时靠注视点抬高保住真实仰角,不钳平视线
+        val camY = maxOf(lookY + dist * sin(pi),
+            playerAltM + MIN_CAM_HEIGHT_M.toDouble())
         return Rig(camX, camY, camZ, lookX, lookY.toDouble(), lookZ, dist, pDeg)
     }
 

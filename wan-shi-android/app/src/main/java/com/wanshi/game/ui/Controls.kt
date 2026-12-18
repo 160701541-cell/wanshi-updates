@@ -17,10 +17,10 @@ object Controls {
     /** NPC点选热区半径下限(dp):人物再小也点得中,约一指宽。 */
     const val NPC_TAP_RADIUS_DP = 30f
     /** 拖屏转镜头灵敏度:每px横移转方位角(度)。 */
-    const val CAM_YAW_PER_PX = 0.11f
+    const val CAM_YAW_PER_PX = 0.16f
     /** 拖屏俯仰灵敏度:每px竖移改俯角系数。 */
-    const val CAM_PITCH_PER_PX = 0.0022f
-    const val CAM_PITCH_MIN = 0.02f
+    const val CAM_PITCH_PER_PX = 0.0035f
+    const val CAM_PITCH_MIN = 0f
     const val CAM_PITCH_MAX = 1f
     const val CAM_YAW_LIMIT = 180f
 
@@ -45,7 +45,8 @@ object Controls {
         return deg
     }
 
-    /** 拖屏增量->新俯角系数(下滑抬高视角看远,上滑压低)。 */
+    /** 拖屏增量->新俯角系数: 上滑(dragY<0)压低镜头抬头看头顶天空,下滑抬高镜头俯视地面。
+     *  2026-12-18真机判定视角不能往头顶看划不了: 下限0=仰角-55°,灵敏度0.0035全程约286px一划到位。 */
     fun cameraPitch(current: Float, dragYPx: Float): Float =
         (current + dragYPx * CAM_PITCH_PER_PX).coerceIn(CAM_PITCH_MIN, CAM_PITCH_MAX)
 

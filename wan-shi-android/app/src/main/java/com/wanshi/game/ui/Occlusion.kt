@@ -53,14 +53,18 @@ object Occlusion {
         val b = bestB ?: return rig
         val dx = rig.camX - rig.lookX; val dy = rig.camY - rig.lookY; val dz = rig.camZ - rig.lookZ
         val fullLen = sqrt(dx * dx + dz * dz).coerceAtLeast(0.001)
-        val minT = (3.4 / fullLen).coerceAtMost(0.9)
+        // 仰望看天(pitchDeg<0)时只沿视线拉近、不抬高: 旧逻辑把镜头抬到檐口上方,
+        // 一抬头就被碰撞顶回俯视,头顶天空永远看不见。最小距离也放宽防贴脸跳变。
+        val lookingUp = rig.pitchDeg < 0f
+        val minDist = if (lookingUp) 1.6 else 3.4
+        val minT = (minDist / fullLen).coerceAtMost(0.9)
         val t = max(tHit - 0.07, minT)
         val camX = rig.lookX + dx * t
         val camZ = rig.lookZ + dz * t
-        // 抬高: 至少高过遮挡建筑檐口下沿, 上限注视点+6m 防俯冲
-        val raisedY = max(rig.lookY + dy * t,
-            min(b.heightM + 1.1, rig.lookY + 6.0))
-        return rig.copy(camX = camX, camY = raisedY, camZ = camZ)
+        val camY = if (lookingUp) max(rig.lookY + dy * t, 0.45)
+        else max(rig.lookY + dy * t,
+            min(b.heightM + 1.1, rig.lookY + 6.0)) // 俯视: 抬高过檐口下沿防钻墙
+        return rig.copy(camX = camX, camY = camY, camZ = camZ)
     }
 
     /** 挡在玩家与相机之间的建筑 id 集: 这些整栋半透明。 */

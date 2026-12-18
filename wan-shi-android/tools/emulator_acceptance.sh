@@ -126,6 +126,14 @@ swipe 330 880 330 620 600 2
 shot 07-move-forward
 swipe 1600 540 900 540 400 2
 shot 08-look-around
+# 视角俯仰验收(2026-12-18真机判定不能往头顶看): 右半屏上滑两划到仰望极限看头顶天空,
+# 再下滑两划到俯视,截图对照天空/地面占比判读
+swipe 1600 850 1600 200 500 2
+swipe 1600 850 1600 200 500 2
+shot 08b-look-up-sky
+swipe 1600 200 1600 850 500 2
+swipe 1600 200 1600 850 500 2
+shot 08c-look-down
 swipe 330 880 560 880 600 2
 shot 09-move-side
 tap 2200 780 2

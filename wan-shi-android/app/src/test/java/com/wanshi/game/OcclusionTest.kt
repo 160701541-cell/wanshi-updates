@@ -25,6 +25,16 @@ class OcclusionTest {
         assertTrue(resolved.camZ < 6f - 5.5f + 1.5f || resolved.camY > 6.5f)
     }
 
+    @Test fun lookingUpCollisionDoesNotRaiseCameraToEave() {
+        // 仰望看天时身后有房: 只拉近不抬高, 不被碰撞顶回俯视
+        val desired = ThirdPersonCamera.rig(0f, 0f, 0f, 0f, 0f, 1f)
+        val resolved = Occlusion.resolveCamera(desired, listOf(house))
+        assertTrue("camY=${resolved.camY} desired=${desired.camY}",
+            resolved.camY <= desired.camY + 0.01)
+        assertTrue("lookY=${resolved.lookY} camY=${resolved.camY}",
+            resolved.lookY > resolved.camY)
+    }
+
     @Test fun clearViewCameraUnchanged() {
         val desired = ThirdPersonCamera.rig(0f, 0f, 0f, 0f, 0.38f, 1f)
         val far = Occlusion.Aabb(2, 60f, 60f, 6f, 6f, 7f)

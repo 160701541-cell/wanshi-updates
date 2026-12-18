@@ -17,12 +17,15 @@ class ControlsTest {
     @Test fun cameraDragRotatesAndClamps() {
         assertTrue(Controls.cameraYaw(0f, 100f) < -10f) // 右拖视角右转(真机判定左右反修复)
         // 360°自由环绕回绕, 不再±75°死角(真机判定上下左右死角)
-        assertEquals(-40f, Controls.cameraYaw(70f, 1000f), 0.001f)
-        assertEquals(40f, Controls.cameraYaw(-70f, -1000f), 0.001f)
-        val wrapped = Controls.cameraYaw(170f, -200f) // 170+22=192 回绕到 -168
-        assertEquals(-168f, wrapped, 0.01f)
-        val wrapped2 = Controls.cameraYaw(-170f, 200f) // -170-22=-192 回绕到 168
-        assertEquals(168f, wrapped2, 0.01f)
+        assertEquals(-90f, Controls.cameraYaw(70f, 1000f), 0.001f) // 0.16°/px
+        assertEquals(90f, Controls.cameraYaw(-70f, -1000f), 0.001f)
+        val wrapped = Controls.cameraYaw(170f, -200f) // 170+32=202 回绕到 -158
+        assertEquals(-158f, wrapped, 0.01f)
+        val wrapped2 = Controls.cameraYaw(-170f, 200f) // -170-32=-202 回绕到 158
+        assertEquals(158f, wrapped2, 0.01f)
+        // 上滑一划(约300px)从默认0.38到仰望下限,下滑一划到俯视上限: 划得动
+        assertEquals(Controls.CAM_PITCH_MIN, Controls.cameraPitch(0.38f, -300f), 0.001f)
+        assertEquals(Controls.CAM_PITCH_MAX, Controls.cameraPitch(0.38f, 300f), 0.001f)
         assertEquals(Controls.CAM_PITCH_MAX, Controls.cameraPitch(0.5f, 10000f), 0.001f)
         assertEquals(Controls.CAM_PITCH_MIN, Controls.cameraPitch(0.5f, -10000f), 0.001f)
     }

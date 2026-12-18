@@ -18,9 +18,10 @@ class ThirdPersonCameraTest {
         assertTrue("playerFrac=$frac", frac in 0.12f..0.30f)
         // 默认俯角约22° (旧39°), FOV58 (旧45)
         assertTrue(ThirdPersonCamera.pitchDeg(0.38f) in 18f..28f)
-        // 上下死角放宽: 最低约6°看远, 最高48°俯视
-        assertTrue(ThirdPersonCamera.pitchDeg(0f) <= 8f)
-        assertTrue(ThirdPersonCamera.pitchDeg(1f) >= 45f)
+        // 俯仰全程: 0=-55°仰望天顶, 1=68°近正俯视, 默认22°不变
+        assertEquals(-55f, ThirdPersonCamera.pitchDeg(0f), 0.01f)
+        assertEquals(22f, ThirdPersonCamera.pitchDeg(0.38f), 0.01f)
+        assertTrue(ThirdPersonCamera.pitchDeg(1f) >= 60f)
         assertEquals(58.0, ThirdPersonCamera.FOV_DEG, 0.01)
     }
 
@@ -31,6 +32,22 @@ class ThirdPersonCameraTest {
         assertTrue("lookZ=${rig.lookZ}", rig.lookZ < -1.5)
         assertTrue("camY=${rig.camY}", rig.camY in 3.0..7.0)
         assertTrue(rig.camZ > 5.0) // 相机在玩家身后(南)
+    }
+
+    @Test fun swipeUpLooksAtOverheadSky() {
+        // 仰望极限: 视线真朝上(注视点高于镜头), 上沿越过天顶, 镜头不钻地
+        val rig = ThirdPersonCamera.rig(0f, 0f, 0f, azimuthDeg = 0f, pitch = 0f, zoom = 1f)
+        assertTrue("pitchDeg=${rig.pitchDeg}", rig.pitchDeg <= -50f)
+        assertTrue("lookY=${rig.lookY} camY=${rig.camY}", rig.lookY > rig.camY + 2.0)
+        assertTrue("camY=${rig.camY}", rig.camY >= 0.45)
+        val viewUpDeg = Math.toDegrees(kotlin.math.atan2(
+            rig.lookY - rig.camY,
+            kotlin.math.hypot(rig.lookX - rig.camX, rig.lookZ - rig.camZ)))
+        assertTrue("viewUp=$viewUpDeg", viewUpDeg >= 40.0)
+        assertTrue(viewUpDeg + ThirdPersonCamera.FOV_DEG / 2 >= 90.0) // 画面上沿过天顶
+        // 仰望预设与平视档
+        assertEquals(0f, CameraController.preset("仰望").pitch, 0.001f)
+        assertTrue(ThirdPersonCamera.pitchDeg(0.25f) in 0f..10f)
     }
 
     @Test fun pinchOutSeesWholeBigMap() {

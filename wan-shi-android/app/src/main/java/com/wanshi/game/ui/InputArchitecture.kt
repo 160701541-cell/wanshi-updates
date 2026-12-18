@@ -121,6 +121,7 @@ object CameraController {
     fun preset(name: String): CameraState = when (name) {
         "俯瞰" -> CameraState(zoom = 0.16f, azimuthDeg = 0f, pitch = 0.85f) // 约59m看大地图全貌
         "近景" -> CameraState(zoom = 1.9f, azimuthDeg = 0f, pitch = 0.30f) // 约5m第三人称近景
+        "仰望" -> CameraState(zoom = 1f, azimuthDeg = 0f, pitch = 0f) // 仰角-55°看头顶天空
         else -> CameraState() // 街景/正南: 跟随玩家默认机位
     }
 
