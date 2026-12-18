@@ -98,4 +98,36 @@ class ProceduralWorldDataTest {
         val plan = ProceduralWorldData.generateL1Village(ProceduralWorldData.WorldSeed(99))
         assertEquals(plan.buildings.size, plan.buildings.map { it.id }.toSet().size)
     }
+
+    @Test
+    fun legacyWorldSeedRemainsUnchangedWhileV2IsStableAndDomainSeparated() {
+        val id = "liuxi-save-01"
+        assertEquals(id.hashCode() * 2654435761L.toInt(), WorldGen.worldSeed(id))
+        assertEquals(WorldGen.worldSeedV2(id), WorldGen.worldSeedV2(id))
+        assertNotEquals(WorldGen.worldSeed(id), WorldGen.worldSeedV2(id))
+        assertNotEquals(
+            WorldGen.domainSeedV2(id, "terrain"),
+            WorldGen.domainSeedV2(id, "vegetation")
+        )
+        assertNotEquals(
+            WorldGen.domainSeedV2(id, "terrain", 0),
+            WorldGen.domainSeedV2(id, "terrain", 1)
+        )
+    }
+
+    @Test
+    fun mainStreetRenderProjectionConsumesPlanRoadEndpoints() {
+        val plan = ProceduralWorldData.generateL1Village(ProceduralWorldData.WorldSeed(81))
+        val road = plan.roads.single { it.roadClass == "MAIN" }
+        val center = SettlementGen.L1.ISO_CENTER
+        val scale = SettlementGen.L1.ISO_PER_METER
+        val projectedStart = Pair(center + road.start.xMeters * scale, center - road.start.zMeters * scale)
+        val projectedEnd = Pair(center + road.end.xMeters * scale, center - road.end.zMeters * scale)
+        val legacy = SettlementGen.L1.streetIso(81)
+        assertEquals(legacy.first.first, projectedStart.first, 0.000001)
+        assertEquals(legacy.first.second, projectedStart.second, 0.000001)
+        assertEquals(legacy.second.first, projectedEnd.first, 0.000001)
+        assertEquals(legacy.second.second, projectedEnd.second, 0.000001)
+    }
+
 }
