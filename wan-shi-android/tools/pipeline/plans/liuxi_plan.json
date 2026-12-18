@@ -1,0 +1,3426 @@
+{
+ "version": 1,
+ "town": "柳溪镇",
+ "seed": 1,
+ "unit": "m",
+ "north": "+y",
+ "zones": [
+  {
+   "id": "commercial",
+   "name": "商业街",
+   "x": -45,
+   "y": 0,
+   "w": 70,
+   "d": 26
+  },
+  {
+   "id": "market",
+   "name": "集市",
+   "x": 38,
+   "y": -12,
+   "w": 44,
+   "d": 20
+  },
+  {
+   "id": "civic",
+   "name": "祠堂广场",
+   "x": 0,
+   "y": 34,
+   "w": 34,
+   "d": 30
+  },
+  {
+   "id": "residential",
+   "name": "居住",
+   "x": 0,
+   "y": -34,
+   "w": 150,
+   "d": 30
+  },
+  {
+   "id": "fields",
+   "name": "农田",
+   "x": 0,
+   "y": -62,
+   "w": 170,
+   "d": 24
+  },
+  {
+   "id": "riverbank",
+   "name": "河岸",
+   "x": 0,
+   "y": -82,
+   "w": 200,
+   "d": 14
+  },
+  {
+   "id": "workshop",
+   "name": "工坊",
+   "x": -72,
+   "y": 26,
+   "w": 30,
+   "d": 22
+  }
+ ],
+ "roads": [
+  {
+   "id": "main_street",
+   "name": "主街",
+   "pts": [
+    [
+     -95,
+     0
+    ],
+    [
+     95,
+     0
+    ]
+   ],
+   "width": 7,
+   "material": "stone_slab"
+  },
+  {
+   "id": "avenue",
+   "name": "南大道",
+   "pts": [
+    [
+     0,
+     0
+    ],
+    [
+     0,
+     -76
+    ]
+   ],
+   "width": 6,
+   "material": "stone_slab"
+  },
+  {
+   "id": "north_lane",
+   "name": "北巷",
+   "pts": [
+    [
+     0,
+     0
+    ],
+    [
+     0,
+     22
+    ]
+   ],
+   "width": 4,
+   "material": "earth_road"
+  },
+  {
+   "id": "south_lane",
+   "name": "南巷",
+   "pts": [
+    [
+     -70,
+     -24
+    ],
+    [
+     70,
+     -24
+    ]
+   ],
+   "width": 4,
+   "material": "earth_road"
+  },
+  {
+   "id": "market_lane",
+   "name": "集市巷",
+   "pts": [
+    [
+     38,
+     0
+    ],
+    [
+     38,
+     -22
+    ]
+   ],
+   "width": 4,
+   "material": "earth_road"
+  },
+  {
+   "id": "workshop_lane",
+   "name": "工坊巷",
+   "pts": [
+    [
+     -84,
+     0
+    ],
+    [
+     -84,
+     37
+    ]
+   ],
+   "width": 4,
+   "material": "earth_road"
+  },
+  {
+   "id": "back_lane",
+   "name": "后巷",
+   "pts": [
+    [
+     -95,
+     19
+    ],
+    [
+     95,
+     19
+    ]
+   ],
+   "width": 4,
+   "material": "earth_road"
+  }
+ ],
+ "plots": [
+  {
+   "id": "ancestral_hall",
+   "kind": "ancestral_hall",
+   "name": "祠堂",
+   "zone": "civic",
+   "x": 0,
+   "y": 42,
+   "w": 22,
+   "d": 14,
+   "facing": 180,
+   "entrance": [
+    0,
+    34
+   ],
+   "materials": {
+    "brick_blue": 120,
+    "tile_roof": 180,
+    "wood_beam": 6,
+    "stone_foundation": 18,
+    "paper_sign": 4
+   },
+   "items": [
+    {
+     "item": "altar",
+     "qty": 1
+    },
+    {
+     "item": "lantern_pair",
+     "qty": 2
+    },
+    {
+     "item": "signboard",
+     "qty": 1
+    }
+   ],
+   "npc_slots": 2
+  },
+  {
+   "id": "plaza",
+   "kind": "plaza",
+   "name": "广场",
+   "zone": "civic",
+   "x": 0,
+   "y": 24,
+   "w": 30,
+   "d": 14,
+   "facing": 180,
+   "entrance": [
+    0,
+    17
+   ],
+   "materials": {
+    "stone_slab": 420,
+    "vegetation": 8
+   },
+   "items": [
+    {
+     "item": "planter",
+     "qty": 4
+    },
+    {
+     "item": "lantern_pair",
+     "qty": 2
+    }
+   ],
+   "npc_slots": 12
+  },
+  {
+   "id": "well",
+   "kind": "well",
+   "name": "水井",
+   "zone": "commercial",
+   "x": 14,
+   "y": 7,
+   "w": 3,
+   "d": 3,
+   "facing": 180,
+   "entrance": [
+    14,
+    5
+   ],
+   "materials": {
+    "stone_foundation": 2,
+    "wood_beam": 0.2
+   },
+   "items": [
+    {
+     "item": "well",
+     "qty": 1
+    }
+   ],
+   "npc_slots": 3
+  },
+  {
+   "id": "shop_herb",
+   "kind": "shopfront",
+   "name": "药铺",
+   "trade": "herb",
+   "zone": "commercial",
+   "x": -72.44,
+   "y": 10.5,
+   "w": 13,
+   "d": 9,
+   "facing": 180,
+   "entrance": [
+    -72.44,
+    5.5
+   ],
+   "materials": {
+    "plaster_white": 85,
+    "tile_roof": 105,
+    "wood_beam": 2.4,
+    "wood_plank": 26,
+    "cloth_awning": 12,
+    "paper_sign": 3,
+    "paper_window": 6,
+    "lantern": 2,
+    "stone_foundation": 6
+   },
+   "items": [
+    {
+     "item": "counter",
+     "qty": 1
+    },
+    {
+     "item": "shelf",
+     "qty": 2
+    },
+    {
+     "item": "goods_pile",
+     "qty": 2
+    },
+    {
+     "item": "signboard",
+     "qty": 1
+    },
+    {
+     "item": "banner",
+     "qty": 1
+    },
+    {
+     "item": "awning",
+     "qty": 1
+    },
+    {
+     "item": "lantern_pair",
+     "qty": 1
+    },
+    {
+     "item": "table_chair",
+     "qty": 1
+    },
+    {
+     "item": "crate",
+     "qty": 2
+    },
+    {
+     "item": "wine_jar",
+     "qty": 1
+    },
+    {
+     "item": "planter",
+     "qty": 1
+    }
+   ],
+   "npc_slots": 3
+  },
+  {
+   "id": "shop_noodle",
+   "kind": "shopfront",
+   "name": "面摊",
+   "trade": "noodle",
+   "zone": "commercial",
+   "x": -71.58,
+   "y": -10.5,
+   "w": 13,
+   "d": 9,
+   "facing": 0,
+   "entrance": [
+    -71.58,
+    -5.5
+   ],
+   "materials": {
+    "plaster_white": 85,
+    "tile_roof": 105,
+    "wood_beam": 2.4,
+    "wood_plank": 26,
+    "cloth_awning": 12,
+    "paper_sign": 3,
+    "paper_window": 6,
+    "lantern": 2,
+    "stone_foundation": 6
+   },
+   "items": [
+    {
+     "item": "counter",
+     "qty": 1
+    },
+    {
+     "item": "shelf",
+     "qty": 2
+    },
+    {
+     "item": "goods_pile",
+     "qty": 2
+    },
+    {
+     "item": "signboard",
+     "qty": 1
+    },
+    {
+     "item": "banner",
+     "qty": 1
+    },
+    {
+     "item": "awning",
+     "qty": 1
+    },
+    {
+     "item": "lantern_pair",
+     "qty": 1
+    },
+    {
+     "item": "table_chair",
+     "qty": 1
+    },
+    {
+     "item": "crate",
+     "qty": 2
+    },
+    {
+     "item": "wine_jar",
+     "qty": 1
+    },
+    {
+     "item": "planter",
+     "qty": 1
+    }
+   ],
+   "npc_slots": 3
+  },
+  {
+   "id": "shop_tea",
+   "kind": "shopfront",
+   "name": "茶棚",
+   "trade": "tea",
+   "zone": "commercial",
+   "x": -54.68,
+   "y": 10.5,
+   "w": 13,
+   "d": 9,
+   "facing": 180,
+   "entrance": [
+    -54.68,
+    5.5
+   ],
+   "materials": {
+    "plaster_white": 85,
+    "tile_roof": 105,
+    "wood_beam": 2.4,
+    "wood_plank": 26,
+    "cloth_awning": 12,
+    "paper_sign": 3,
+    "paper_window": 6,
+    "lantern": 2,
+    "stone_foundation": 6
+   },
+   "items": [
+    {
+     "item": "counter",
+     "qty": 1
+    },
+    {
+     "item": "shelf",
+     "qty": 2
+    },
+    {
+     "item": "goods_pile",
+     "qty": 2
+    },
+    {
+     "item": "signboard",
+     "qty": 1
+    },
+    {
+     "item": "banner",
+     "qty": 1
+    },
+    {
+     "item": "awning",
+     "qty": 1
+    },
+    {
+     "item": "lantern_pair",
+     "qty": 1
+    },
+    {
+     "item": "table_chair",
+     "qty": 1
+    },
+    {
+     "item": "crate",
+     "qty": 2
+    },
+    {
+     "item": "wine_jar",
+     "qty": 1
+    },
+    {
+     "item": "planter",
+     "qty": 1
+    }
+   ],
+   "npc_slots": 3
+  },
+  {
+   "id": "shop_grocery",
+   "kind": "shopfront",
+   "name": "杂货",
+   "trade": "grocery",
+   "zone": "commercial",
+   "x": -55.29,
+   "y": -10.5,
+   "w": 13,
+   "d": 9,
+   "facing": 0,
+   "entrance": [
+    -55.29,
+    -5.5
+   ],
+   "materials": {
+    "plaster_white": 85,
+    "tile_roof": 105,
+    "wood_beam": 2.4,
+    "wood_plank": 26,
+    "cloth_awning": 12,
+    "paper_sign": 3,
+    "paper_window": 6,
+    "lantern": 2,
+    "stone_foundation": 6
+   },
+   "items": [
+    {
+     "item": "counter",
+     "qty": 1
+    },
+    {
+     "item": "shelf",
+     "qty": 2
+    },
+    {
+     "item": "goods_pile",
+     "qty": 2
+    },
+    {
+     "item": "signboard",
+     "qty": 1
+    },
+    {
+     "item": "banner",
+     "qty": 1
+    },
+    {
+     "item": "awning",
+     "qty": 1
+    },
+    {
+     "item": "lantern_pair",
+     "qty": 1
+    },
+    {
+     "item": "table_chair",
+     "qty": 1
+    },
+    {
+     "item": "crate",
+     "qty": 2
+    },
+    {
+     "item": "wine_jar",
+     "qty": 1
+    },
+    {
+     "item": "planter",
+     "qty": 1
+    }
+   ],
+   "npc_slots": 3
+  },
+  {
+   "id": "shop_smith",
+   "kind": "shopfront",
+   "name": "铁匠",
+   "trade": "smith",
+   "zone": "commercial",
+   "x": -38.01,
+   "y": 10.5,
+   "w": 13,
+   "d": 9,
+   "facing": 180,
+   "entrance": [
+    -38.01,
+    5.5
+   ],
+   "materials": {
+    "plaster_white": 85,
+    "tile_roof": 105,
+    "wood_beam": 2.4,
+    "wood_plank": 26,
+    "cloth_awning": 12,
+    "paper_sign": 3,
+    "paper_window": 6,
+    "lantern": 2,
+    "stone_foundation": 6
+   },
+   "items": [
+    {
+     "item": "counter",
+     "qty": 1
+    },
+    {
+     "item": "shelf",
+     "qty": 2
+    },
+    {
+     "item": "goods_pile",
+     "qty": 2
+    },
+    {
+     "item": "signboard",
+     "qty": 1
+    },
+    {
+     "item": "banner",
+     "qty": 1
+    },
+    {
+     "item": "awning",
+     "qty": 1
+    },
+    {
+     "item": "lantern_pair",
+     "qty": 1
+    },
+    {
+     "item": "table_chair",
+     "qty": 1
+    },
+    {
+     "item": "crate",
+     "qty": 2
+    },
+    {
+     "item": "wine_jar",
+     "qty": 1
+    },
+    {
+     "item": "planter",
+     "qty": 1
+    }
+   ],
+   "npc_slots": 3
+  },
+  {
+   "id": "shop_inn",
+   "kind": "shopfront",
+   "name": "客栈",
+   "trade": "inn",
+   "zone": "commercial",
+   "x": -38.06,
+   "y": -10.5,
+   "w": 13,
+   "d": 9,
+   "facing": 0,
+   "entrance": [
+    -38.06,
+    -5.5
+   ],
+   "materials": {
+    "plaster_white": 85,
+    "tile_roof": 105,
+    "wood_beam": 2.4,
+    "wood_plank": 26,
+    "cloth_awning": 12,
+    "paper_sign": 3,
+    "paper_window": 6,
+    "lantern": 2,
+    "stone_foundation": 6
+   },
+   "items": [
+    {
+     "item": "counter",
+     "qty": 1
+    },
+    {
+     "item": "shelf",
+     "qty": 2
+    },
+    {
+     "item": "goods_pile",
+     "qty": 2
+    },
+    {
+     "item": "signboard",
+     "qty": 1
+    },
+    {
+     "item": "banner",
+     "qty": 1
+    },
+    {
+     "item": "awning",
+     "qty": 1
+    },
+    {
+     "item": "lantern_pair",
+     "qty": 1
+    },
+    {
+     "item": "table_chair",
+     "qty": 1
+    },
+    {
+     "item": "crate",
+     "qty": 2
+    },
+    {
+     "item": "wine_jar",
+     "qty": 1
+    },
+    {
+     "item": "planter",
+     "qty": 1
+    }
+   ],
+   "npc_slots": 3
+  },
+  {
+   "id": "shop_cloth",
+   "kind": "shopfront",
+   "name": "布庄",
+   "trade": "cloth",
+   "zone": "commercial",
+   "x": -20.82,
+   "y": 10.5,
+   "w": 13,
+   "d": 9,
+   "facing": 180,
+   "entrance": [
+    -20.82,
+    5.5
+   ],
+   "materials": {
+    "plaster_white": 85,
+    "tile_roof": 105,
+    "wood_beam": 2.4,
+    "wood_plank": 26,
+    "cloth_awning": 12,
+    "paper_sign": 3,
+    "paper_window": 6,
+    "lantern": 2,
+    "stone_foundation": 6
+   },
+   "items": [
+    {
+     "item": "counter",
+     "qty": 1
+    },
+    {
+     "item": "shelf",
+     "qty": 2
+    },
+    {
+     "item": "goods_pile",
+     "qty": 2
+    },
+    {
+     "item": "signboard",
+     "qty": 1
+    },
+    {
+     "item": "banner",
+     "qty": 1
+    },
+    {
+     "item": "awning",
+     "qty": 1
+    },
+    {
+     "item": "lantern_pair",
+     "qty": 1
+    },
+    {
+     "item": "table_chair",
+     "qty": 1
+    },
+    {
+     "item": "crate",
+     "qty": 2
+    },
+    {
+     "item": "wine_jar",
+     "qty": 1
+    },
+    {
+     "item": "planter",
+     "qty": 1
+    }
+   ],
+   "npc_slots": 3
+  },
+  {
+   "id": "shop_flower",
+   "kind": "shopfront",
+   "name": "花摊",
+   "trade": "flower",
+   "zone": "commercial",
+   "x": -20.65,
+   "y": -10.5,
+   "w": 13,
+   "d": 9,
+   "facing": 0,
+   "entrance": [
+    -20.65,
+    -5.5
+   ],
+   "materials": {
+    "plaster_white": 85,
+    "tile_roof": 105,
+    "wood_beam": 2.4,
+    "wood_plank": 26,
+    "cloth_awning": 12,
+    "paper_sign": 3,
+    "paper_window": 6,
+    "lantern": 2,
+    "stone_foundation": 6
+   },
+   "items": [
+    {
+     "item": "counter",
+     "qty": 1
+    },
+    {
+     "item": "shelf",
+     "qty": 2
+    },
+    {
+     "item": "goods_pile",
+     "qty": 2
+    },
+    {
+     "item": "signboard",
+     "qty": 1
+    },
+    {
+     "item": "banner",
+     "qty": 1
+    },
+    {
+     "item": "awning",
+     "qty": 1
+    },
+    {
+     "item": "lantern_pair",
+     "qty": 1
+    },
+    {
+     "item": "table_chair",
+     "qty": 1
+    },
+    {
+     "item": "crate",
+     "qty": 2
+    },
+    {
+     "item": "wine_jar",
+     "qty": 1
+    },
+    {
+     "item": "planter",
+     "qty": 1
+    }
+   ],
+   "npc_slots": 3
+  },
+  {
+   "id": "stall_01",
+   "kind": "stall",
+   "name": "摊位1",
+   "zone": "market",
+   "x": 22.0,
+   "y": -9,
+   "w": 5,
+   "d": 4,
+   "facing": 0,
+   "entrance": [
+    22.0,
+    -6
+   ],
+   "materials": {
+    "wood_plank": 6,
+    "cloth_awning": 8,
+    "bamboo": 4,
+    "lantern": 1
+   },
+   "items": [
+    {
+     "item": "stall_table",
+     "qty": 1
+    },
+    {
+     "item": "goods_pile",
+     "qty": 3
+    },
+    {
+     "item": "crate",
+     "qty": 2
+    },
+    {
+     "item": "lantern_pair",
+     "qty": 1
+    }
+   ],
+   "npc_slots": 2
+  },
+  {
+   "id": "stall_02",
+   "kind": "stall",
+   "name": "摊位2",
+   "zone": "market",
+   "x": 31.5,
+   "y": -9,
+   "w": 5,
+   "d": 4,
+   "facing": 0,
+   "entrance": [
+    31.5,
+    -6
+   ],
+   "materials": {
+    "wood_plank": 6,
+    "cloth_awning": 8,
+    "bamboo": 4,
+    "lantern": 1
+   },
+   "items": [
+    {
+     "item": "stall_table",
+     "qty": 1
+    },
+    {
+     "item": "goods_pile",
+     "qty": 3
+    },
+    {
+     "item": "crate",
+     "qty": 2
+    },
+    {
+     "item": "lantern_pair",
+     "qty": 1
+    }
+   ],
+   "npc_slots": 2
+  },
+  {
+   "id": "stall_03",
+   "kind": "stall",
+   "name": "摊位3",
+   "zone": "market",
+   "x": 41.0,
+   "y": -9,
+   "w": 5,
+   "d": 4,
+   "facing": 0,
+   "entrance": [
+    41.0,
+    -6
+   ],
+   "materials": {
+    "wood_plank": 6,
+    "cloth_awning": 8,
+    "bamboo": 4,
+    "lantern": 1
+   },
+   "items": [
+    {
+     "item": "stall_table",
+     "qty": 1
+    },
+    {
+     "item": "goods_pile",
+     "qty": 3
+    },
+    {
+     "item": "crate",
+     "qty": 2
+    },
+    {
+     "item": "lantern_pair",
+     "qty": 1
+    }
+   ],
+   "npc_slots": 2
+  },
+  {
+   "id": "stall_04",
+   "kind": "stall",
+   "name": "摊位4",
+   "zone": "market",
+   "x": 50.5,
+   "y": -9,
+   "w": 5,
+   "d": 4,
+   "facing": 0,
+   "entrance": [
+    50.5,
+    -6
+   ],
+   "materials": {
+    "wood_plank": 6,
+    "cloth_awning": 8,
+    "bamboo": 4,
+    "lantern": 1
+   },
+   "items": [
+    {
+     "item": "stall_table",
+     "qty": 1
+    },
+    {
+     "item": "goods_pile",
+     "qty": 3
+    },
+    {
+     "item": "crate",
+     "qty": 2
+    },
+    {
+     "item": "lantern_pair",
+     "qty": 1
+    }
+   ],
+   "npc_slots": 2
+  },
+  {
+   "id": "stall_05",
+   "kind": "stall",
+   "name": "摊位5",
+   "zone": "market",
+   "x": 60.0,
+   "y": -9,
+   "w": 5,
+   "d": 4,
+   "facing": 0,
+   "entrance": [
+    60.0,
+    -6
+   ],
+   "materials": {
+    "wood_plank": 6,
+    "cloth_awning": 8,
+    "bamboo": 4,
+    "lantern": 1
+   },
+   "items": [
+    {
+     "item": "stall_table",
+     "qty": 1
+    },
+    {
+     "item": "goods_pile",
+     "qty": 3
+    },
+    {
+     "item": "crate",
+     "qty": 2
+    },
+    {
+     "item": "lantern_pair",
+     "qty": 1
+    }
+   ],
+   "npc_slots": 2
+  },
+  {
+   "id": "stall_06",
+   "kind": "stall",
+   "name": "摊位6",
+   "zone": "market",
+   "x": 22.0,
+   "y": -17,
+   "w": 5,
+   "d": 4,
+   "facing": 180,
+   "entrance": [
+    22.0,
+    -20
+   ],
+   "materials": {
+    "wood_plank": 6,
+    "cloth_awning": 8,
+    "bamboo": 4,
+    "lantern": 1
+   },
+   "items": [
+    {
+     "item": "stall_table",
+     "qty": 1
+    },
+    {
+     "item": "goods_pile",
+     "qty": 3
+    },
+    {
+     "item": "crate",
+     "qty": 2
+    },
+    {
+     "item": "lantern_pair",
+     "qty": 1
+    }
+   ],
+   "npc_slots": 2
+  },
+  {
+   "id": "stall_07",
+   "kind": "stall",
+   "name": "摊位7",
+   "zone": "market",
+   "x": 31.5,
+   "y": -17,
+   "w": 5,
+   "d": 4,
+   "facing": 180,
+   "entrance": [
+    31.5,
+    -20
+   ],
+   "materials": {
+    "wood_plank": 6,
+    "cloth_awning": 8,
+    "bamboo": 4,
+    "lantern": 1
+   },
+   "items": [
+    {
+     "item": "stall_table",
+     "qty": 1
+    },
+    {
+     "item": "goods_pile",
+     "qty": 3
+    },
+    {
+     "item": "crate",
+     "qty": 2
+    },
+    {
+     "item": "lantern_pair",
+     "qty": 1
+    }
+   ],
+   "npc_slots": 2
+  },
+  {
+   "id": "stall_08",
+   "kind": "stall",
+   "name": "摊位8",
+   "zone": "market",
+   "x": 41.0,
+   "y": -17,
+   "w": 5,
+   "d": 4,
+   "facing": 180,
+   "entrance": [
+    41.0,
+    -20
+   ],
+   "materials": {
+    "wood_plank": 6,
+    "cloth_awning": 8,
+    "bamboo": 4,
+    "lantern": 1
+   },
+   "items": [
+    {
+     "item": "stall_table",
+     "qty": 1
+    },
+    {
+     "item": "goods_pile",
+     "qty": 3
+    },
+    {
+     "item": "crate",
+     "qty": 2
+    },
+    {
+     "item": "lantern_pair",
+     "qty": 1
+    }
+   ],
+   "npc_slots": 2
+  },
+  {
+   "id": "stall_09",
+   "kind": "stall",
+   "name": "摊位9",
+   "zone": "market",
+   "x": 50.5,
+   "y": -17,
+   "w": 5,
+   "d": 4,
+   "facing": 180,
+   "entrance": [
+    50.5,
+    -20
+   ],
+   "materials": {
+    "wood_plank": 6,
+    "cloth_awning": 8,
+    "bamboo": 4,
+    "lantern": 1
+   },
+   "items": [
+    {
+     "item": "stall_table",
+     "qty": 1
+    },
+    {
+     "item": "goods_pile",
+     "qty": 3
+    },
+    {
+     "item": "crate",
+     "qty": 2
+    },
+    {
+     "item": "lantern_pair",
+     "qty": 1
+    }
+   ],
+   "npc_slots": 2
+  },
+  {
+   "id": "stall_10",
+   "kind": "stall",
+   "name": "摊位10",
+   "zone": "market",
+   "x": 60.0,
+   "y": -17,
+   "w": 5,
+   "d": 4,
+   "facing": 180,
+   "entrance": [
+    60.0,
+    -20
+   ],
+   "materials": {
+    "wood_plank": 6,
+    "cloth_awning": 8,
+    "bamboo": 4,
+    "lantern": 1
+   },
+   "items": [
+    {
+     "item": "stall_table",
+     "qty": 1
+    },
+    {
+     "item": "goods_pile",
+     "qty": 3
+    },
+    {
+     "item": "crate",
+     "qty": 2
+    },
+    {
+     "item": "lantern_pair",
+     "qty": 1
+    }
+   ],
+   "npc_slots": 2
+  },
+  {
+   "id": "house_01",
+   "kind": "house",
+   "name": "rich户",
+   "tier": "rich",
+   "zone": "residential",
+   "x": -28,
+   "y": 28.0,
+   "w": 16,
+   "d": 12,
+   "facing": 180,
+   "entrance": [
+    -28,
+    20.5
+   ],
+   "materials": {
+    "brick_blue": 96.0,
+    "tile_roof": 240.0,
+    "wood_beam": 2.88,
+    "wood_plank": 10,
+    "paper_window": 4,
+    "lantern": 1,
+    "stone_foundation": 8.0
+   },
+   "items": [
+    {
+     "item": "bed",
+     "qty": 2
+    },
+    {
+     "item": "stove",
+     "qty": 1
+    },
+    {
+     "item": "water_vat",
+     "qty": 1
+    },
+    {
+     "item": "lantern_pair",
+     "qty": 1
+    },
+    {
+     "item": "cart",
+     "qty": 1
+    },
+    {
+     "item": "crate",
+     "qty": 4
+    }
+   ],
+   "npc_slots": 4,
+   "yards": 3
+  },
+  {
+   "id": "house_02",
+   "kind": "house",
+   "name": "rich户",
+   "tier": "rich",
+   "zone": "residential",
+   "x": 28,
+   "y": 28.0,
+   "w": 16,
+   "d": 12,
+   "facing": 180,
+   "entrance": [
+    28,
+    20.5
+   ],
+   "materials": {
+    "brick_blue": 96.0,
+    "tile_roof": 240.0,
+    "wood_beam": 2.88,
+    "wood_plank": 10,
+    "paper_window": 4,
+    "lantern": 1,
+    "stone_foundation": 8.0
+   },
+   "items": [
+    {
+     "item": "bed",
+     "qty": 2
+    },
+    {
+     "item": "stove",
+     "qty": 1
+    },
+    {
+     "item": "water_vat",
+     "qty": 1
+    },
+    {
+     "item": "lantern_pair",
+     "qty": 1
+    },
+    {
+     "item": "cart",
+     "qty": 1
+    },
+    {
+     "item": "crate",
+     "qty": 4
+    }
+   ],
+   "npc_slots": 4,
+   "yards": 3
+  },
+  {
+   "id": "house_03",
+   "kind": "house",
+   "name": "rich户",
+   "tier": "rich",
+   "zone": "residential",
+   "x": 44,
+   "y": 28.0,
+   "w": 16,
+   "d": 12,
+   "facing": 180,
+   "entrance": [
+    44,
+    20.5
+   ],
+   "materials": {
+    "brick_blue": 96.0,
+    "tile_roof": 240.0,
+    "wood_beam": 2.88,
+    "wood_plank": 10,
+    "paper_window": 4,
+    "lantern": 1,
+    "stone_foundation": 8.0
+   },
+   "items": [
+    {
+     "item": "bed",
+     "qty": 2
+    },
+    {
+     "item": "stove",
+     "qty": 1
+    },
+    {
+     "item": "water_vat",
+     "qty": 1
+    },
+    {
+     "item": "lantern_pair",
+     "qty": 1
+    },
+    {
+     "item": "cart",
+     "qty": 1
+    },
+    {
+     "item": "crate",
+     "qty": 4
+    }
+   ],
+   "npc_slots": 4,
+   "yards": 3
+  },
+  {
+   "id": "house_04",
+   "kind": "house",
+   "name": "mid户",
+   "tier": "mid",
+   "zone": "residential",
+   "x": -76,
+   "y": 26.25,
+   "w": 11,
+   "d": 8.5,
+   "facing": 180,
+   "entrance": [
+    -76,
+    20.5
+   ],
+   "materials": {
+    "plaster_white": 66.0,
+    "tile_roof": 116.9,
+    "wood_beam": 1.98,
+    "wood_plank": 10,
+    "paper_window": 4,
+    "lantern": 1,
+    "stone_foundation": 5.5
+   },
+   "items": [
+    {
+     "item": "bed",
+     "qty": 2
+    },
+    {
+     "item": "stove",
+     "qty": 1
+    },
+    {
+     "item": "water_vat",
+     "qty": 1
+    },
+    {
+     "item": "lantern_pair",
+     "qty": 1
+    }
+   ],
+   "npc_slots": 4,
+   "yards": 1
+  },
+  {
+   "id": "house_05",
+   "kind": "house",
+   "name": "mid户",
+   "tier": "mid",
+   "zone": "residential",
+   "x": -60,
+   "y": 26.25,
+   "w": 11,
+   "d": 8.5,
+   "facing": 180,
+   "entrance": [
+    -60,
+    20.5
+   ],
+   "materials": {
+    "plaster_white": 66.0,
+    "tile_roof": 116.9,
+    "wood_beam": 1.98,
+    "wood_plank": 10,
+    "paper_window": 4,
+    "lantern": 1,
+    "stone_foundation": 5.5
+   },
+   "items": [
+    {
+     "item": "bed",
+     "qty": 2
+    },
+    {
+     "item": "stove",
+     "qty": 1
+    },
+    {
+     "item": "water_vat",
+     "qty": 1
+    },
+    {
+     "item": "lantern_pair",
+     "qty": 1
+    }
+   ],
+   "npc_slots": 4,
+   "yards": 1
+  },
+  {
+   "id": "house_06",
+   "kind": "house",
+   "name": "mid户",
+   "tier": "mid",
+   "zone": "residential",
+   "x": -44,
+   "y": 26.25,
+   "w": 11,
+   "d": 8.5,
+   "facing": 180,
+   "entrance": [
+    -44,
+    20.5
+   ],
+   "materials": {
+    "plaster_white": 66.0,
+    "tile_roof": 116.9,
+    "wood_beam": 1.98,
+    "wood_plank": 10,
+    "paper_window": 4,
+    "lantern": 1,
+    "stone_foundation": 5.5
+   },
+   "items": [
+    {
+     "item": "bed",
+     "qty": 2
+    },
+    {
+     "item": "stove",
+     "qty": 1
+    },
+    {
+     "item": "water_vat",
+     "qty": 1
+    },
+    {
+     "item": "lantern_pair",
+     "qty": 1
+    }
+   ],
+   "npc_slots": 4,
+   "yards": 1
+  },
+  {
+   "id": "house_07",
+   "kind": "house",
+   "name": "mid户",
+   "tier": "mid",
+   "zone": "residential",
+   "x": 60,
+   "y": 26.25,
+   "w": 11,
+   "d": 8.5,
+   "facing": 180,
+   "entrance": [
+    60,
+    20.5
+   ],
+   "materials": {
+    "plaster_white": 66.0,
+    "tile_roof": 116.9,
+    "wood_beam": 1.98,
+    "wood_plank": 10,
+    "paper_window": 4,
+    "lantern": 1,
+    "stone_foundation": 5.5
+   },
+   "items": [
+    {
+     "item": "bed",
+     "qty": 2
+    },
+    {
+     "item": "stove",
+     "qty": 1
+    },
+    {
+     "item": "water_vat",
+     "qty": 1
+    },
+    {
+     "item": "lantern_pair",
+     "qty": 1
+    }
+   ],
+   "npc_slots": 4,
+   "yards": 1
+  },
+  {
+   "id": "house_08",
+   "kind": "house",
+   "name": "mid户",
+   "tier": "mid",
+   "zone": "residential",
+   "x": 76,
+   "y": 26.25,
+   "w": 11,
+   "d": 8.5,
+   "facing": 180,
+   "entrance": [
+    76,
+    20.5
+   ],
+   "materials": {
+    "plaster_white": 66.0,
+    "tile_roof": 116.9,
+    "wood_beam": 1.98,
+    "wood_plank": 10,
+    "paper_window": 4,
+    "lantern": 1,
+    "stone_foundation": 5.5
+   },
+   "items": [
+    {
+     "item": "bed",
+     "qty": 2
+    },
+    {
+     "item": "stove",
+     "qty": 1
+    },
+    {
+     "item": "water_vat",
+     "qty": 1
+    },
+    {
+     "item": "lantern_pair",
+     "qty": 1
+    }
+   ],
+   "npc_slots": 4,
+   "yards": 1
+  },
+  {
+   "id": "house_09",
+   "kind": "house",
+   "name": "mid户",
+   "tier": "mid",
+   "zone": "residential",
+   "x": 90,
+   "y": 26.25,
+   "w": 11,
+   "d": 8.5,
+   "facing": 180,
+   "entrance": [
+    90,
+    20.5
+   ],
+   "materials": {
+    "plaster_white": 66.0,
+    "tile_roof": 116.9,
+    "wood_beam": 1.98,
+    "wood_plank": 10,
+    "paper_window": 4,
+    "lantern": 1,
+    "stone_foundation": 5.5
+   },
+   "items": [
+    {
+     "item": "bed",
+     "qty": 2
+    },
+    {
+     "item": "stove",
+     "qty": 1
+    },
+    {
+     "item": "water_vat",
+     "qty": 1
+    },
+    {
+     "item": "lantern_pair",
+     "qty": 1
+    }
+   ],
+   "npc_slots": 4,
+   "yards": 1
+  },
+  {
+   "id": "house_10",
+   "kind": "house",
+   "name": "poor户",
+   "tier": "poor",
+   "zone": "residential",
+   "x": -59.06,
+   "y": -31,
+   "w": 7.5,
+   "d": 6,
+   "facing": 180,
+   "entrance": [
+    -59.06,
+    -25.5
+   ],
+   "materials": {
+    "rammed_earth": 45.0,
+    "thatch": 56.2,
+    "wood_beam": 1.35,
+    "wood_plank": 10,
+    "paper_window": 4,
+    "lantern": 1,
+    "stone_foundation": 3.8
+   },
+   "items": [
+    {
+     "item": "bed",
+     "qty": 2
+    },
+    {
+     "item": "stove",
+     "qty": 1
+    },
+    {
+     "item": "water_vat",
+     "qty": 1
+    },
+    {
+     "item": "lantern_pair",
+     "qty": 1
+    },
+    {
+     "item": "haystack",
+     "qty": 1
+    },
+    {
+     "item": "chicken_coop",
+     "qty": 1
+    },
+    {
+     "item": "fence",
+     "qty": 6
+    }
+   ],
+   "npc_slots": 4,
+   "yards": 1
+  },
+  {
+   "id": "house_11",
+   "kind": "house",
+   "name": "poor户",
+   "tier": "poor",
+   "zone": "residential",
+   "x": -41.55,
+   "y": -31,
+   "w": 7.5,
+   "d": 6,
+   "facing": 180,
+   "entrance": [
+    -41.55,
+    -25.5
+   ],
+   "materials": {
+    "rammed_earth": 45.0,
+    "thatch": 56.2,
+    "wood_beam": 1.35,
+    "wood_plank": 10,
+    "paper_window": 4,
+    "lantern": 1,
+    "stone_foundation": 3.8
+   },
+   "items": [
+    {
+     "item": "bed",
+     "qty": 2
+    },
+    {
+     "item": "stove",
+     "qty": 1
+    },
+    {
+     "item": "water_vat",
+     "qty": 1
+    },
+    {
+     "item": "lantern_pair",
+     "qty": 1
+    },
+    {
+     "item": "haystack",
+     "qty": 1
+    },
+    {
+     "item": "chicken_coop",
+     "qty": 1
+    },
+    {
+     "item": "fence",
+     "qty": 6
+    }
+   ],
+   "npc_slots": 4,
+   "yards": 1
+  },
+  {
+   "id": "house_12",
+   "kind": "house",
+   "name": "poor户",
+   "tier": "poor",
+   "zone": "residential",
+   "x": -23.94,
+   "y": -31,
+   "w": 7.5,
+   "d": 6,
+   "facing": 180,
+   "entrance": [
+    -23.94,
+    -25.5
+   ],
+   "materials": {
+    "rammed_earth": 45.0,
+    "thatch": 56.2,
+    "wood_beam": 1.35,
+    "wood_plank": 10,
+    "paper_window": 4,
+    "lantern": 1,
+    "stone_foundation": 3.8
+   },
+   "items": [
+    {
+     "item": "bed",
+     "qty": 2
+    },
+    {
+     "item": "stove",
+     "qty": 1
+    },
+    {
+     "item": "water_vat",
+     "qty": 1
+    },
+    {
+     "item": "lantern_pair",
+     "qty": 1
+    },
+    {
+     "item": "haystack",
+     "qty": 1
+    },
+    {
+     "item": "chicken_coop",
+     "qty": 1
+    },
+    {
+     "item": "fence",
+     "qty": 6
+    }
+   ],
+   "npc_slots": 4,
+   "yards": 1
+  },
+  {
+   "id": "house_13",
+   "kind": "house",
+   "name": "poor户",
+   "tier": "poor",
+   "zone": "residential",
+   "x": -5.47,
+   "y": -31,
+   "w": 7.5,
+   "d": 6,
+   "facing": 180,
+   "entrance": [
+    -5.47,
+    -25.5
+   ],
+   "materials": {
+    "rammed_earth": 45.0,
+    "thatch": 56.2,
+    "wood_beam": 1.35,
+    "wood_plank": 10,
+    "paper_window": 4,
+    "lantern": 1,
+    "stone_foundation": 3.8
+   },
+   "items": [
+    {
+     "item": "bed",
+     "qty": 2
+    },
+    {
+     "item": "stove",
+     "qty": 1
+    },
+    {
+     "item": "water_vat",
+     "qty": 1
+    },
+    {
+     "item": "lantern_pair",
+     "qty": 1
+    },
+    {
+     "item": "haystack",
+     "qty": 1
+    },
+    {
+     "item": "chicken_coop",
+     "qty": 1
+    },
+    {
+     "item": "fence",
+     "qty": 6
+    }
+   ],
+   "npc_slots": 4,
+   "yards": 1
+  },
+  {
+   "id": "house_14",
+   "kind": "house",
+   "name": "poor户",
+   "tier": "poor",
+   "zone": "residential",
+   "x": 12.88,
+   "y": -31,
+   "w": 7.5,
+   "d": 6,
+   "facing": 180,
+   "entrance": [
+    12.88,
+    -25.5
+   ],
+   "materials": {
+    "rammed_earth": 45.0,
+    "thatch": 56.2,
+    "wood_beam": 1.35,
+    "wood_plank": 10,
+    "paper_window": 4,
+    "lantern": 1,
+    "stone_foundation": 3.8
+   },
+   "items": [
+    {
+     "item": "bed",
+     "qty": 2
+    },
+    {
+     "item": "stove",
+     "qty": 1
+    },
+    {
+     "item": "water_vat",
+     "qty": 1
+    },
+    {
+     "item": "lantern_pair",
+     "qty": 1
+    },
+    {
+     "item": "haystack",
+     "qty": 1
+    },
+    {
+     "item": "chicken_coop",
+     "qty": 1
+    },
+    {
+     "item": "fence",
+     "qty": 6
+    }
+   ],
+   "npc_slots": 4,
+   "yards": 1
+  },
+  {
+   "id": "house_15",
+   "kind": "house",
+   "name": "poor户",
+   "tier": "poor",
+   "zone": "residential",
+   "x": 30.11,
+   "y": -31,
+   "w": 7.5,
+   "d": 6,
+   "facing": 180,
+   "entrance": [
+    30.11,
+    -25.5
+   ],
+   "materials": {
+    "rammed_earth": 45.0,
+    "thatch": 56.2,
+    "wood_beam": 1.35,
+    "wood_plank": 10,
+    "paper_window": 4,
+    "lantern": 1,
+    "stone_foundation": 3.8
+   },
+   "items": [
+    {
+     "item": "bed",
+     "qty": 2
+    },
+    {
+     "item": "stove",
+     "qty": 1
+    },
+    {
+     "item": "water_vat",
+     "qty": 1
+    },
+    {
+     "item": "lantern_pair",
+     "qty": 1
+    },
+    {
+     "item": "haystack",
+     "qty": 1
+    },
+    {
+     "item": "chicken_coop",
+     "qty": 1
+    },
+    {
+     "item": "fence",
+     "qty": 6
+    }
+   ],
+   "npc_slots": 4,
+   "yards": 1
+  },
+  {
+   "id": "house_16",
+   "kind": "house",
+   "name": "poor户",
+   "tier": "poor",
+   "zone": "residential",
+   "x": 47.69,
+   "y": -31,
+   "w": 7.5,
+   "d": 6,
+   "facing": 180,
+   "entrance": [
+    47.69,
+    -25.5
+   ],
+   "materials": {
+    "rammed_earth": 45.0,
+    "thatch": 56.2,
+    "wood_beam": 1.35,
+    "wood_plank": 10,
+    "paper_window": 4,
+    "lantern": 1,
+    "stone_foundation": 3.8
+   },
+   "items": [
+    {
+     "item": "bed",
+     "qty": 2
+    },
+    {
+     "item": "stove",
+     "qty": 1
+    },
+    {
+     "item": "water_vat",
+     "qty": 1
+    },
+    {
+     "item": "lantern_pair",
+     "qty": 1
+    },
+    {
+     "item": "haystack",
+     "qty": 1
+    },
+    {
+     "item": "chicken_coop",
+     "qty": 1
+    },
+    {
+     "item": "fence",
+     "qty": 6
+    }
+   ],
+   "npc_slots": 4,
+   "yards": 1
+  },
+  {
+   "id": "house_17",
+   "kind": "house",
+   "name": "poor户",
+   "tier": "poor",
+   "zone": "residential",
+   "x": -59.65,
+   "y": -40,
+   "w": 7.5,
+   "d": 6,
+   "facing": 180,
+   "entrance": [
+    -59.65,
+    -25.5
+   ],
+   "materials": {
+    "rammed_earth": 45.0,
+    "thatch": 56.2,
+    "wood_beam": 1.35,
+    "wood_plank": 10,
+    "paper_window": 4,
+    "lantern": 1,
+    "stone_foundation": 3.8
+   },
+   "items": [
+    {
+     "item": "bed",
+     "qty": 2
+    },
+    {
+     "item": "stove",
+     "qty": 1
+    },
+    {
+     "item": "water_vat",
+     "qty": 1
+    },
+    {
+     "item": "lantern_pair",
+     "qty": 1
+    },
+    {
+     "item": "haystack",
+     "qty": 1
+    },
+    {
+     "item": "chicken_coop",
+     "qty": 1
+    },
+    {
+     "item": "fence",
+     "qty": 6
+    }
+   ],
+   "npc_slots": 4,
+   "yards": 1
+  },
+  {
+   "id": "house_18",
+   "kind": "house",
+   "name": "poor户",
+   "tier": "poor",
+   "zone": "residential",
+   "x": -41.48,
+   "y": -40,
+   "w": 7.5,
+   "d": 6,
+   "facing": 180,
+   "entrance": [
+    -41.48,
+    -25.5
+   ],
+   "materials": {
+    "rammed_earth": 45.0,
+    "thatch": 56.2,
+    "wood_beam": 1.35,
+    "wood_plank": 10,
+    "paper_window": 4,
+    "lantern": 1,
+    "stone_foundation": 3.8
+   },
+   "items": [
+    {
+     "item": "bed",
+     "qty": 2
+    },
+    {
+     "item": "stove",
+     "qty": 1
+    },
+    {
+     "item": "water_vat",
+     "qty": 1
+    },
+    {
+     "item": "lantern_pair",
+     "qty": 1
+    },
+    {
+     "item": "haystack",
+     "qty": 1
+    },
+    {
+     "item": "chicken_coop",
+     "qty": 1
+    },
+    {
+     "item": "fence",
+     "qty": 6
+    }
+   ],
+   "npc_slots": 4,
+   "yards": 1
+  },
+  {
+   "id": "house_19",
+   "kind": "house",
+   "name": "poor户",
+   "tier": "poor",
+   "zone": "residential",
+   "x": -23.1,
+   "y": -40,
+   "w": 7.5,
+   "d": 6,
+   "facing": 180,
+   "entrance": [
+    -23.1,
+    -25.5
+   ],
+   "materials": {
+    "rammed_earth": 45.0,
+    "thatch": 56.2,
+    "wood_beam": 1.35,
+    "wood_plank": 10,
+    "paper_window": 4,
+    "lantern": 1,
+    "stone_foundation": 3.8
+   },
+   "items": [
+    {
+     "item": "bed",
+     "qty": 2
+    },
+    {
+     "item": "stove",
+     "qty": 1
+    },
+    {
+     "item": "water_vat",
+     "qty": 1
+    },
+    {
+     "item": "lantern_pair",
+     "qty": 1
+    },
+    {
+     "item": "haystack",
+     "qty": 1
+    },
+    {
+     "item": "chicken_coop",
+     "qty": 1
+    },
+    {
+     "item": "fence",
+     "qty": 6
+    }
+   ],
+   "npc_slots": 4,
+   "yards": 1
+  },
+  {
+   "id": "house_20",
+   "kind": "house",
+   "name": "destitute户",
+   "tier": "destitute",
+   "zone": "residential",
+   "x": -5.15,
+   "y": -40,
+   "w": 5,
+   "d": 4,
+   "facing": 180,
+   "entrance": [
+    -5.15,
+    -25.5
+   ],
+   "materials": {
+    "rammed_earth": 30.0,
+    "thatch": 25.0,
+    "wood_beam": 0.9,
+    "wood_plank": 10,
+    "paper_window": 4,
+    "lantern": 1,
+    "stone_foundation": 2.5
+   },
+   "items": [
+    {
+     "item": "bed",
+     "qty": 2
+    },
+    {
+     "item": "stove",
+     "qty": 1
+    },
+    {
+     "item": "water_vat",
+     "qty": 1
+    },
+    {
+     "item": "lantern_pair",
+     "qty": 1
+    },
+    {
+     "item": "haystack",
+     "qty": 1
+    },
+    {
+     "item": "chicken_coop",
+     "qty": 1
+    },
+    {
+     "item": "fence",
+     "qty": 6
+    }
+   ],
+   "npc_slots": 4,
+   "yards": 0
+  },
+  {
+   "id": "house_21",
+   "kind": "house",
+   "name": "destitute户",
+   "tier": "destitute",
+   "zone": "residential",
+   "x": 11.83,
+   "y": -40,
+   "w": 5,
+   "d": 4,
+   "facing": 180,
+   "entrance": [
+    11.83,
+    -25.5
+   ],
+   "materials": {
+    "rammed_earth": 30.0,
+    "thatch": 25.0,
+    "wood_beam": 0.9,
+    "wood_plank": 10,
+    "paper_window": 4,
+    "lantern": 1,
+    "stone_foundation": 2.5
+   },
+   "items": [
+    {
+     "item": "bed",
+     "qty": 2
+    },
+    {
+     "item": "stove",
+     "qty": 1
+    },
+    {
+     "item": "water_vat",
+     "qty": 1
+    },
+    {
+     "item": "lantern_pair",
+     "qty": 1
+    },
+    {
+     "item": "haystack",
+     "qty": 1
+    },
+    {
+     "item": "chicken_coop",
+     "qty": 1
+    },
+    {
+     "item": "fence",
+     "qty": 6
+    }
+   ],
+   "npc_slots": 4,
+   "yards": 0
+  },
+  {
+   "id": "house_22",
+   "kind": "house",
+   "name": "destitute户",
+   "tier": "destitute",
+   "zone": "residential",
+   "x": 30.83,
+   "y": -40,
+   "w": 5,
+   "d": 4,
+   "facing": 180,
+   "entrance": [
+    30.83,
+    -25.5
+   ],
+   "materials": {
+    "rammed_earth": 30.0,
+    "thatch": 25.0,
+    "wood_beam": 0.9,
+    "wood_plank": 10,
+    "paper_window": 4,
+    "lantern": 1,
+    "stone_foundation": 2.5
+   },
+   "items": [
+    {
+     "item": "bed",
+     "qty": 2
+    },
+    {
+     "item": "stove",
+     "qty": 1
+    },
+    {
+     "item": "water_vat",
+     "qty": 1
+    },
+    {
+     "item": "lantern_pair",
+     "qty": 1
+    },
+    {
+     "item": "haystack",
+     "qty": 1
+    },
+    {
+     "item": "chicken_coop",
+     "qty": 1
+    },
+    {
+     "item": "fence",
+     "qty": 6
+    }
+   ],
+   "npc_slots": 4,
+   "yards": 0
+  },
+  {
+   "id": "house_23",
+   "kind": "house",
+   "name": "destitute户",
+   "tier": "destitute",
+   "zone": "residential",
+   "x": 48.84,
+   "y": -40,
+   "w": 5,
+   "d": 4,
+   "facing": 180,
+   "entrance": [
+    48.84,
+    -25.5
+   ],
+   "materials": {
+    "rammed_earth": 30.0,
+    "thatch": 25.0,
+    "wood_beam": 0.9,
+    "wood_plank": 10,
+    "paper_window": 4,
+    "lantern": 1,
+    "stone_foundation": 2.5
+   },
+   "items": [
+    {
+     "item": "bed",
+     "qty": 2
+    },
+    {
+     "item": "stove",
+     "qty": 1
+    },
+    {
+     "item": "water_vat",
+     "qty": 1
+    },
+    {
+     "item": "lantern_pair",
+     "qty": 1
+    },
+    {
+     "item": "haystack",
+     "qty": 1
+    },
+    {
+     "item": "chicken_coop",
+     "qty": 1
+    },
+    {
+     "item": "fence",
+     "qty": 6
+    }
+   ],
+   "npc_slots": 4,
+   "yards": 0
+  },
+  {
+   "id": "smithy",
+   "kind": "workshop",
+   "name": "铁匠坊",
+   "zone": "workshop",
+   "x": -84,
+   "y": 42,
+   "w": 10,
+   "d": 8,
+   "facing": 180,
+   "entrance": [
+    -84,
+    37
+   ],
+   "materials": {
+    "brick_blue": 60,
+    "tile_roof": 80,
+    "iron": 20,
+    "wood_beam": 2
+   },
+   "items": [
+    {
+     "item": "anvil",
+     "qty": 1
+    },
+    {
+     "item": "stove",
+     "qty": 1
+    },
+    {
+     "item": "crate",
+     "qty": 3
+    }
+   ],
+   "npc_slots": 2
+  },
+  {
+   "id": "mill",
+   "kind": "workshop",
+   "name": "磨坊",
+   "zone": "riverbank",
+   "x": 12,
+   "y": -70,
+   "w": 8,
+   "d": 7,
+   "facing": 0,
+   "entrance": [
+    10,
+    -65
+   ],
+   "materials": {
+    "plaster_white": 55,
+    "tile_roof": 62,
+    "wood_beam": 2.2
+   },
+   "items": [
+    {
+     "item": "millstone",
+     "qty": 1
+    },
+    {
+     "item": "crate",
+     "qty": 4
+    }
+   ],
+   "npc_slots": 2
+  },
+  {
+   "id": "bridge",
+   "kind": "bridge",
+   "name": "石拱桥",
+   "zone": "riverbank",
+   "x": 0,
+   "y": -82,
+   "w": 8,
+   "d": 16,
+   "facing": 180,
+   "entrance": [
+    0,
+    -73
+   ],
+   "materials": {
+    "stone_foundation": 40,
+    "stone_slab": 90,
+    "lantern": 2
+   },
+   "items": [
+    {
+     "item": "lantern_pair",
+     "qty": 2
+    }
+   ],
+   "npc_slots": 0
+  },
+  {
+   "id": "paifang",
+   "kind": "paifang",
+   "name": "牌坊",
+   "zone": "riverbank",
+   "x": 0,
+   "y": -68,
+   "w": 10,
+   "d": 2,
+   "facing": 180,
+   "entrance": [
+    0,
+    -66
+   ],
+   "materials": {
+    "brick_blue": 24,
+    "tile_roof": 16,
+    "wood_beam": 1.2,
+    "paper_sign": 2
+   },
+   "items": [
+    {
+     "item": "signboard",
+     "qty": 1
+    },
+    {
+     "item": "lantern_pair",
+     "qty": 1
+    }
+   ],
+   "npc_slots": 0
+  },
+  {
+   "id": "field_1",
+   "kind": "field",
+   "name": "田1",
+   "zone": "fields",
+   "x": -86,
+   "y": -58,
+   "w": 24,
+   "d": 18,
+   "facing": 180,
+   "entrance": [
+    -86,
+    -48
+   ],
+   "materials": {
+    "field_soil": 0.65,
+    "water": 30
+   },
+   "items": [],
+   "npc_slots": 3
+  },
+  {
+   "id": "field_2",
+   "kind": "field",
+   "name": "田2",
+   "zone": "fields",
+   "x": -58,
+   "y": -58,
+   "w": 24,
+   "d": 18,
+   "facing": 180,
+   "entrance": [
+    -58,
+    -48
+   ],
+   "materials": {
+    "field_soil": 0.65,
+    "water": 30
+   },
+   "items": [],
+   "npc_slots": 3
+  },
+  {
+   "id": "field_3",
+   "kind": "field",
+   "name": "田3",
+   "zone": "fields",
+   "x": -30,
+   "y": -58,
+   "w": 24,
+   "d": 18,
+   "facing": 180,
+   "entrance": [
+    -30,
+    -48
+   ],
+   "materials": {
+    "field_soil": 0.65,
+    "water": 30
+   },
+   "items": [],
+   "npc_slots": 3
+  },
+  {
+   "id": "field_4",
+   "kind": "field",
+   "name": "田4",
+   "zone": "fields",
+   "x": 30,
+   "y": -58,
+   "w": 24,
+   "d": 18,
+   "facing": 180,
+   "entrance": [
+    30,
+    -48
+   ],
+   "materials": {
+    "field_soil": 0.65,
+    "water": 30
+   },
+   "items": [],
+   "npc_slots": 3
+  },
+  {
+   "id": "field_5",
+   "kind": "field",
+   "name": "田5",
+   "zone": "fields",
+   "x": 58,
+   "y": -58,
+   "w": 24,
+   "d": 18,
+   "facing": 180,
+   "entrance": [
+    58,
+    -48
+   ],
+   "materials": {
+    "field_soil": 0.65,
+    "water": 30
+   },
+   "items": [],
+   "npc_slots": 3
+  },
+  {
+   "id": "field_6",
+   "kind": "field",
+   "name": "田6",
+   "zone": "fields",
+   "x": 86,
+   "y": -58,
+   "w": 24,
+   "d": 18,
+   "facing": 180,
+   "entrance": [
+    86,
+    -48
+   ],
+   "materials": {
+    "field_soil": 0.65,
+    "water": 30
+   },
+   "items": [],
+   "npc_slots": 3
+  }
+ ],
+ "lights": [
+  {
+   "plot": "ancestral_hall",
+   "x": 0,
+   "y": 34,
+   "material": "lantern",
+   "candela": 220000,
+   "night_only": true
+  },
+  {
+   "plot": "plaza",
+   "x": 0,
+   "y": 17,
+   "material": "lantern",
+   "candela": 220000,
+   "night_only": true
+  },
+  {
+   "plot": "shop_herb",
+   "x": -72.44,
+   "y": 5.5,
+   "material": "lantern",
+   "candela": 220000,
+   "night_only": true
+  },
+  {
+   "plot": "shop_noodle",
+   "x": -71.58,
+   "y": -5.5,
+   "material": "lantern",
+   "candela": 220000,
+   "night_only": true
+  },
+  {
+   "plot": "shop_tea",
+   "x": -54.68,
+   "y": 5.5,
+   "material": "lantern",
+   "candela": 220000,
+   "night_only": true
+  },
+  {
+   "plot": "shop_grocery",
+   "x": -55.29,
+   "y": -5.5,
+   "material": "lantern",
+   "candela": 220000,
+   "night_only": true
+  },
+  {
+   "plot": "shop_smith",
+   "x": -38.01,
+   "y": 5.5,
+   "material": "lantern",
+   "candela": 220000,
+   "night_only": true
+  },
+  {
+   "plot": "shop_inn",
+   "x": -38.06,
+   "y": -5.5,
+   "material": "lantern",
+   "candela": 220000,
+   "night_only": true
+  },
+  {
+   "plot": "shop_cloth",
+   "x": -20.82,
+   "y": 5.5,
+   "material": "lantern",
+   "candela": 220000,
+   "night_only": true
+  },
+  {
+   "plot": "shop_flower",
+   "x": -20.65,
+   "y": -5.5,
+   "material": "lantern",
+   "candela": 220000,
+   "night_only": true
+  },
+  {
+   "plot": "stall_01",
+   "x": 22.0,
+   "y": -6,
+   "material": "lantern",
+   "candela": 220000,
+   "night_only": true
+  },
+  {
+   "plot": "stall_02",
+   "x": 31.5,
+   "y": -6,
+   "material": "lantern",
+   "candela": 220000,
+   "night_only": true
+  },
+  {
+   "plot": "stall_03",
+   "x": 41.0,
+   "y": -6,
+   "material": "lantern",
+   "candela": 220000,
+   "night_only": true
+  },
+  {
+   "plot": "stall_04",
+   "x": 50.5,
+   "y": -6,
+   "material": "lantern",
+   "candela": 220000,
+   "night_only": true
+  },
+  {
+   "plot": "stall_05",
+   "x": 60.0,
+   "y": -6,
+   "material": "lantern",
+   "candela": 220000,
+   "night_only": true
+  },
+  {
+   "plot": "stall_06",
+   "x": 22.0,
+   "y": -20,
+   "material": "lantern",
+   "candela": 220000,
+   "night_only": true
+  },
+  {
+   "plot": "stall_07",
+   "x": 31.5,
+   "y": -20,
+   "material": "lantern",
+   "candela": 220000,
+   "night_only": true
+  },
+  {
+   "plot": "stall_08",
+   "x": 41.0,
+   "y": -20,
+   "material": "lantern",
+   "candela": 220000,
+   "night_only": true
+  },
+  {
+   "plot": "stall_09",
+   "x": 50.5,
+   "y": -20,
+   "material": "lantern",
+   "candela": 220000,
+   "night_only": true
+  },
+  {
+   "plot": "stall_10",
+   "x": 60.0,
+   "y": -20,
+   "material": "lantern",
+   "candela": 220000,
+   "night_only": true
+  },
+  {
+   "plot": "house_01",
+   "x": -28,
+   "y": 20.5,
+   "material": "lantern",
+   "candela": 220000,
+   "night_only": true
+  },
+  {
+   "plot": "house_02",
+   "x": 28,
+   "y": 20.5,
+   "material": "lantern",
+   "candela": 220000,
+   "night_only": true
+  },
+  {
+   "plot": "house_03",
+   "x": 44,
+   "y": 20.5,
+   "material": "lantern",
+   "candela": 220000,
+   "night_only": true
+  },
+  {
+   "plot": "house_04",
+   "x": -76,
+   "y": 20.5,
+   "material": "lantern",
+   "candela": 220000,
+   "night_only": true
+  },
+  {
+   "plot": "house_05",
+   "x": -60,
+   "y": 20.5,
+   "material": "lantern",
+   "candela": 220000,
+   "night_only": true
+  },
+  {
+   "plot": "house_06",
+   "x": -44,
+   "y": 20.5,
+   "material": "lantern",
+   "candela": 220000,
+   "night_only": true
+  },
+  {
+   "plot": "house_07",
+   "x": 60,
+   "y": 20.5,
+   "material": "lantern",
+   "candela": 220000,
+   "night_only": true
+  },
+  {
+   "plot": "house_08",
+   "x": 76,
+   "y": 20.5,
+   "material": "lantern",
+   "candela": 220000,
+   "night_only": true
+  },
+  {
+   "plot": "house_09",
+   "x": 90,
+   "y": 20.5,
+   "material": "lantern",
+   "candela": 220000,
+   "night_only": true
+  },
+  {
+   "plot": "house_10",
+   "x": -59.06,
+   "y": -25.5,
+   "material": "lantern",
+   "candela": 220000,
+   "night_only": true
+  },
+  {
+   "plot": "house_11",
+   "x": -41.55,
+   "y": -25.5,
+   "material": "lantern",
+   "candela": 220000,
+   "night_only": true
+  },
+  {
+   "plot": "house_12",
+   "x": -23.94,
+   "y": -25.5,
+   "material": "lantern",
+   "candela": 220000,
+   "night_only": true
+  },
+  {
+   "plot": "house_13",
+   "x": -5.47,
+   "y": -25.5,
+   "material": "lantern",
+   "candela": 220000,
+   "night_only": true
+  },
+  {
+   "plot": "house_14",
+   "x": 12.88,
+   "y": -25.5,
+   "material": "lantern",
+   "candela": 220000,
+   "night_only": true
+  },
+  {
+   "plot": "house_15",
+   "x": 30.11,
+   "y": -25.5,
+   "material": "lantern",
+   "candela": 220000,
+   "night_only": true
+  },
+  {
+   "plot": "house_16",
+   "x": 47.69,
+   "y": -25.5,
+   "material": "lantern",
+   "candela": 220000,
+   "night_only": true
+  },
+  {
+   "plot": "house_17",
+   "x": -59.65,
+   "y": -25.5,
+   "material": "lantern",
+   "candela": 220000,
+   "night_only": true
+  },
+  {
+   "plot": "house_18",
+   "x": -41.48,
+   "y": -25.5,
+   "material": "lantern",
+   "candela": 220000,
+   "night_only": true
+  },
+  {
+   "plot": "house_19",
+   "x": -23.1,
+   "y": -25.5,
+   "material": "lantern",
+   "candela": 220000,
+   "night_only": true
+  },
+  {
+   "plot": "house_20",
+   "x": -5.15,
+   "y": -25.5,
+   "material": "lantern",
+   "candela": 220000,
+   "night_only": true
+  },
+  {
+   "plot": "house_21",
+   "x": 11.83,
+   "y": -25.5,
+   "material": "lantern",
+   "candela": 220000,
+   "night_only": true
+  },
+  {
+   "plot": "house_22",
+   "x": 30.83,
+   "y": -25.5,
+   "material": "lantern",
+   "candela": 220000,
+   "night_only": true
+  },
+  {
+   "plot": "house_23",
+   "x": 48.84,
+   "y": -25.5,
+   "material": "lantern",
+   "candela": 220000,
+   "night_only": true
+  },
+  {
+   "plot": "bridge",
+   "x": 0,
+   "y": -73,
+   "material": "lantern",
+   "candela": 220000,
+   "night_only": true
+  },
+  {
+   "plot": "paifang",
+   "x": 0,
+   "y": -66,
+   "material": "lantern",
+   "candela": 220000,
+   "night_only": true
+  }
+ ],
+ "vegetation": [
+  {
+   "kind": "planter",
+   "x": -88,
+   "y": 4.6,
+   "material": "vegetation"
+  },
+  {
+   "kind": "planter",
+   "x": -88,
+   "y": -4.6,
+   "material": "vegetation"
+  },
+  {
+   "kind": "planter",
+   "x": -77,
+   "y": 4.6,
+   "material": "vegetation"
+  },
+  {
+   "kind": "planter",
+   "x": -77,
+   "y": -4.6,
+   "material": "vegetation"
+  },
+  {
+   "kind": "planter",
+   "x": -66,
+   "y": 4.6,
+   "material": "vegetation"
+  },
+  {
+   "kind": "planter",
+   "x": -66,
+   "y": -4.6,
+   "material": "vegetation"
+  },
+  {
+   "kind": "planter",
+   "x": -55,
+   "y": 4.6,
+   "material": "vegetation"
+  },
+  {
+   "kind": "planter",
+   "x": -55,
+   "y": -4.6,
+   "material": "vegetation"
+  },
+  {
+   "kind": "planter",
+   "x": -44,
+   "y": 4.6,
+   "material": "vegetation"
+  },
+  {
+   "kind": "planter",
+   "x": -44,
+   "y": -4.6,
+   "material": "vegetation"
+  },
+  {
+   "kind": "planter",
+   "x": -33,
+   "y": 4.6,
+   "material": "vegetation"
+  },
+  {
+   "kind": "planter",
+   "x": -33,
+   "y": -4.6,
+   "material": "vegetation"
+  },
+  {
+   "kind": "planter",
+   "x": -22,
+   "y": 4.6,
+   "material": "vegetation"
+  },
+  {
+   "kind": "planter",
+   "x": -22,
+   "y": -4.6,
+   "material": "vegetation"
+  },
+  {
+   "kind": "planter",
+   "x": -11,
+   "y": 4.6,
+   "material": "vegetation"
+  },
+  {
+   "kind": "planter",
+   "x": -11,
+   "y": -4.6,
+   "material": "vegetation"
+  },
+  {
+   "kind": "planter",
+   "x": 0,
+   "y": 4.6,
+   "material": "vegetation"
+  },
+  {
+   "kind": "planter",
+   "x": 0,
+   "y": -4.6,
+   "material": "vegetation"
+  },
+  {
+   "kind": "planter",
+   "x": 11,
+   "y": 4.6,
+   "material": "vegetation"
+  },
+  {
+   "kind": "planter",
+   "x": 11,
+   "y": -4.6,
+   "material": "vegetation"
+  },
+  {
+   "kind": "planter",
+   "x": 22,
+   "y": 4.6,
+   "material": "vegetation"
+  },
+  {
+   "kind": "planter",
+   "x": 22,
+   "y": -4.6,
+   "material": "vegetation"
+  },
+  {
+   "kind": "planter",
+   "x": 33,
+   "y": 4.6,
+   "material": "vegetation"
+  },
+  {
+   "kind": "planter",
+   "x": 33,
+   "y": -4.6,
+   "material": "vegetation"
+  },
+  {
+   "kind": "planter",
+   "x": 44,
+   "y": 4.6,
+   "material": "vegetation"
+  },
+  {
+   "kind": "planter",
+   "x": 44,
+   "y": -4.6,
+   "material": "vegetation"
+  },
+  {
+   "kind": "planter",
+   "x": 55,
+   "y": 4.6,
+   "material": "vegetation"
+  },
+  {
+   "kind": "planter",
+   "x": 55,
+   "y": -4.6,
+   "material": "vegetation"
+  },
+  {
+   "kind": "planter",
+   "x": 66,
+   "y": 4.6,
+   "material": "vegetation"
+  },
+  {
+   "kind": "planter",
+   "x": 66,
+   "y": -4.6,
+   "material": "vegetation"
+  },
+  {
+   "kind": "planter",
+   "x": 77,
+   "y": 4.6,
+   "material": "vegetation"
+  },
+  {
+   "kind": "planter",
+   "x": 77,
+   "y": -4.6,
+   "material": "vegetation"
+  },
+  {
+   "kind": "planter",
+   "x": 88,
+   "y": 4.6,
+   "material": "vegetation"
+  },
+  {
+   "kind": "planter",
+   "x": 88,
+   "y": -4.6,
+   "material": "vegetation"
+  },
+  {
+   "kind": "tree",
+   "x": -84,
+   "y": 16.5,
+   "material": "vegetation"
+  },
+  {
+   "kind": "tree",
+   "x": -77,
+   "y": -21,
+   "material": "vegetation"
+  },
+  {
+   "kind": "tree",
+   "x": -63,
+   "y": 16.5,
+   "material": "vegetation"
+  },
+  {
+   "kind": "tree",
+   "x": -56,
+   "y": -21,
+   "material": "vegetation"
+  },
+  {
+   "kind": "tree",
+   "x": -42,
+   "y": 16.5,
+   "material": "vegetation"
+  },
+  {
+   "kind": "tree",
+   "x": -35,
+   "y": -21,
+   "material": "vegetation"
+  },
+  {
+   "kind": "tree",
+   "x": -21,
+   "y": 16.5,
+   "material": "vegetation"
+  },
+  {
+   "kind": "tree",
+   "x": -14,
+   "y": -21,
+   "material": "vegetation"
+  },
+  {
+   "kind": "tree",
+   "x": 0,
+   "y": 16.5,
+   "material": "vegetation"
+  },
+  {
+   "kind": "tree",
+   "x": 7,
+   "y": -21,
+   "material": "vegetation"
+  },
+  {
+   "kind": "tree",
+   "x": 21,
+   "y": 16.5,
+   "material": "vegetation"
+  },
+  {
+   "kind": "tree",
+   "x": 28,
+   "y": -21,
+   "material": "vegetation"
+  },
+  {
+   "kind": "tree",
+   "x": 42,
+   "y": 16.5,
+   "material": "vegetation"
+  },
+  {
+   "kind": "tree",
+   "x": 49,
+   "y": -21,
+   "material": "vegetation"
+  },
+  {
+   "kind": "tree",
+   "x": 63,
+   "y": 16.5,
+   "material": "vegetation"
+  },
+  {
+   "kind": "tree",
+   "x": 70,
+   "y": -21,
+   "material": "vegetation"
+  },
+  {
+   "kind": "tree",
+   "x": 84,
+   "y": 16.5,
+   "material": "vegetation"
+  },
+  {
+   "kind": "tree",
+   "x": 91,
+   "y": -21,
+   "material": "vegetation"
+  }
+ ],
+ "river": {
+  "y": -82,
+  "width": 12,
+  "material": "water"
+ }
+}
