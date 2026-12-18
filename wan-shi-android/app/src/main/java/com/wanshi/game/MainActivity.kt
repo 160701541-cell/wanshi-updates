@@ -78,7 +78,7 @@ class MainActivity : ComponentActivity() {
             director.attachToEvents()
             director.setScene("village_day")
         }
-        setContent { WanshiTheme { WanshiApp(); AutoUpdateHost() } } // 启动自动检测后台热更新，有新版弹窗
+        setContent { WanshiTheme { WanshiApp(); AutoUpdateHost(); CrashGate() } } // 闪退后重进第一时间弹窗一键复制bug码 // 启动自动检测后台热更新，有新版弹窗
     }
 
     override fun onPause() {

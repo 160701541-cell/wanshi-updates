@@ -34,4 +34,12 @@ class BugReportTest {
         assertTrue(text.contains("柳溪镇"))
         assertTrue(text.contains("NullPointerException"))
     }
+
+    @Test fun abnormalExitReasons() {
+        // native闪退/ANR/OOM/Java崩溃必须判异常，正常退出不弹窗
+        listOf(2,3,4,5,6,7,9).forEach { assertTrue(BugReport.isAbnormalExit(it)) }
+        listOf(0,1,8,10,11).forEach { assertTrue(!BugReport.isAbnormalExit(it)) }
+        assertTrue(BugReport.exitReasonLabel(5).contains("Native"))
+        assertTrue(BugReport.exitReasonLabel(6).contains("ANR"))
+    }
 }
