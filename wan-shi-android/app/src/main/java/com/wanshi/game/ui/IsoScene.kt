@@ -1415,7 +1415,14 @@ fun IsoProceduralScene(
     val l1Assembly = remember(l1Plan, l1VisualVariants) {
         l1RenderInstances(l1Plan, l1VisualVariants)
     }
-    val l1Street = remember(l1Seed) { SettlementGen.L1.streetIso(l1Seed) }
+    // 主街几何只消费统一聚落计划中的道路；旧 streetIso 仅由适配测试校验。
+    val l1Street = remember(l1Plan) {
+        val road = l1Plan.roads.single { it.roadClass == "MAIN" }
+        val scale = SettlementGen.L1.ISO_PER_METER
+        val center = SettlementGen.L1.ISO_CENTER
+        (Pair(center + road.start.xMeters * scale, center - road.start.zMeters * scale) to
+            Pair(center + road.end.xMeters * scale, center - road.end.zMeters * scale))
+    }
     // v0.4.0 性能: 生态/聚落/田条按天 remember，不再每帧重算（内容不变）
     val ecoDayKey = Relationships.absoluteDay(state)
     val ecoSeedKey = WorldGen.worldSeed(state.name + state.lifeNumber)
