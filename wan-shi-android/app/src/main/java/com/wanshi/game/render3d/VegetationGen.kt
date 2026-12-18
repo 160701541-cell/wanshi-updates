@@ -298,8 +298,8 @@ object VegetationGen {
     }
 
     private fun emitGrassTuft(m: VillageMesh.Mesh, p: Placement, pal: Palette) {
-        for (i in 0 until 5) {
-            val a = p.phase + i * 1.256f
+        for (i in 0 until 4) {
+            val a = p.phase + i * 1.571f
             val h = (0.32f + hash(p.seedKey, i) * 0.24f) * p.scale
             val col = mix(pal.grassA, pal.grassB, hash(p.seedKey, 10 + i))
             m.blade(p.x + sin(a) * 0.09f, p.z + cos(a) * 0.09f, h, 0.055f, a,
@@ -339,15 +339,15 @@ object VegetationGen {
     /** 灌木：深/中/顶三层叶团错落（~150 面），春季缀花点。 */
     fun emitShrub(m: VillageMesh.Mesh, cx: Float, cz: Float, seedKey: Int,
                   scale: Float, pal: Palette) {
-        m.sphere(cx, 0.42f * scale, cz, 0.72f * scale, pal.bushDeep, 6, 4, scaleY = 0.82f)
+        m.sphere(cx, 0.42f * scale, cz, 0.72f * scale, pal.bushDeep, 5, 4, scaleY = 0.82f)
         for (i in 0 until 3) {
             val a = i * 2.094f + hash(seedKey, i) * 0.8f
             m.sphere(cx + sin(a) * 0.5f * scale, (0.52f + hash(seedKey, 10 + i) * 0.24f) * scale,
                 cz + cos(a) * 0.5f * scale, (0.44f + hash(seedKey, 20 + i) * 0.16f) * scale,
-                if (i % 2 == 0) pal.bushMid else shade(pal.bushMid, 0.9f), 6, 4, scaleY = 0.85f)
+                if (i % 2 == 0) pal.bushMid else shade(pal.bushMid, 0.9f), 5, 4, scaleY = 0.85f)
         }
         m.sphere(cx + 0.1f * scale, 0.84f * scale, cz - 0.06f * scale,
-            0.48f * scale, pal.leafTop, 6, 4, scaleY = 0.85f)
+            0.48f * scale, pal.leafTop, 5, 4, scaleY = 0.85f)
         if (pal.flowers.isNotEmpty() && pal.flowerRate > 0.6f) {
             for (i in 0 until 4) {
                 val a = hash(seedKey, 30 + i) * 6.28318f
@@ -367,7 +367,7 @@ object VegetationGen {
         }
         // 根盘草色圆盘：树根不直接插进纯色地面
         m.cylinder(p.x, 0f, p.z, 0.55f * p.scale, 0.68f * p.scale, 0.14f,
-            shade(pal.grassB, 0.78f), 9)
+            shade(pal.grassB, 0.78f), 7)
     }
 
     private fun emitBroadleaf(m: VillageMesh.Mesh, p: Placement, pal: Palette) {
@@ -389,16 +389,16 @@ object VegetationGen {
         }
         // 层叠树冠：深层打底/中层环绕/顶层受光，秋色逐团混 ochre 由色板承担
         val cy = h + 1.0f * s
-        m.sphere(topX, cy - 0.4f * s, topZ, 1.4f * s, pal.leafDeep, 8, 5, scaleY = 0.72f)
+        m.sphere(topX, cy - 0.4f * s, topZ, 1.4f * s, pal.leafDeep, 7, 5, scaleY = 0.72f)
         for (i in 0 until 4) {
             val a = i * 1.57f + hash(seed, 40 + i) * 0.6f
             val rr = (0.9f + hash(seed, 50 + i) * 0.35f) * s
             m.sphere(topX + sin(a) * rr, cy - 0.05f * s + hash(seed, 60 + i) * 0.3f * s,
                 topZ + cos(a) * rr, (0.8f + hash(seed, 70 + i) * 0.3f) * s,
-                if (i % 2 == 0) pal.leafMid else shade(pal.leafMid, 0.9f), 8, 5, scaleY = 0.78f)
+                if (i % 2 == 0) pal.leafMid else shade(pal.leafMid, 0.9f), 7, 5, scaleY = 0.78f)
         }
         m.sphere(topX + 0.3f * s, cy + 0.62f * s, topZ - 0.18f * s,
-            0.85f * s, pal.leafTop, 8, 5, scaleY = 0.82f)
+            0.85f * s, pal.leafTop, 7, 5, scaleY = 0.82f)
         if (pal.flowers.isNotEmpty() && pal.flowerRate >= 1f && hash(seed, 88) < 0.3f) {
             // 春季花树：冠面缀粉花点
             for (i in 0 until 5) {
@@ -419,9 +419,9 @@ object VegetationGen {
             val r = (1.55f - t * 0.95f) * s
             val y = h * (0.38f + t * 0.42f)
             m.cone(p.x, y, p.z, r, h * 0.3f,
-                if (i % 2 == 0) pal.leafDeep else pal.leafMid, 8)
+                if (i % 2 == 0) pal.leafDeep else pal.leafMid, 7)
         }
-        m.cone(p.x, h * 0.92f, p.z, 0.42f * s, h * 0.22f, pal.leafTop, 8)
+        m.cone(p.x, h * 0.92f, p.z, 0.42f * s, h * 0.22f, pal.leafTop, 7)
     }
 
     private fun emitWillow(m: VillageMesh.Mesh, p: Placement, pal: Palette) {
@@ -431,8 +431,8 @@ object VegetationGen {
         m.cylinderBetween(p.x, 0f, p.z, p.x + leanX, h, p.z,
             0.3f * s, 0.14f * s, pal.trunk, 7)
         val topX = p.x + leanX
-        m.sphere(topX, h + 0.55f * s, p.z, 1.35f * s, pal.leafMid, 8, 5, scaleY = 0.62f)
-        m.sphere(topX, h + 0.95f * s, p.z, 0.95f * s, pal.leafTop, 8, 5, scaleY = 0.6f)
+        m.sphere(topX, h + 0.55f * s, p.z, 1.35f * s, pal.leafMid, 7, 5, scaleY = 0.62f)
+        m.sphere(topX, h + 0.95f * s, p.z, 0.95f * s, pal.leafTop, 7, 5, scaleY = 0.6f)
         // 垂枝：冠缘细枝下垂近水面
         for (i in 0 until 8) {
             val a = i * 0.785f + hash(seed, 10 + i) * 0.4f
@@ -458,7 +458,7 @@ object VegetationGen {
             val a = i * 2.094f + hash(seed, 40 + i)
             m.sphere(p.x + sin(a) * 0.55f * s, (4.3f + hash(seed, 50 + i) * 0.9f) * s,
                 p.z + cos(a) * 0.55f * s, 0.72f * s,
-                if (i % 2 == 0) pal.leafMid else pal.leafTop, 7, 4, scaleY = 0.7f)
+                if (i % 2 == 0) pal.leafMid else pal.leafTop, 6, 4, scaleY = 0.7f)
         }
     }
 }
