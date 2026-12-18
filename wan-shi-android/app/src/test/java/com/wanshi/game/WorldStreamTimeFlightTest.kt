@@ -38,6 +38,20 @@ class WorldStreamTimeFlightTest {
         assertEquals(2, store.visitedChunks.size)
     }
 
+    @Test fun generatedBuildingIdentityAndChunkDeltaSurviveRoundTrip() {
+        val seed = ProceduralWorldData.WorldSeed(20261218)
+        val plan = ProceduralWorldData.generateL1Village(seed)
+        val building = plan.buildings.first()
+        val chunk = WorldStream.chunkOf(building.center.xMeters, building.center.zMeters)
+            .key(seed.value)
+        val store = WorldStream.DeltaStore()
+        store.record(chunk, building.id, "state=destroyed")
+
+        val restored = WorldStream.DeltaStore().apply { decode(store.encode()) }
+        assertEquals("state=destroyed", restored.changes(chunk)[building.id])
+        assertEquals(chunk, restored.visitedChunks.single())
+    }
+
     @Test fun deltaCodecPreservesArbitraryTextAndMigratesLegacy() {
         val store = WorldStream.DeltaStore()
         val chunk = "世界|1,2"
