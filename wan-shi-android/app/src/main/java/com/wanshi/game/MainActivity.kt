@@ -422,24 +422,24 @@ private fun WanshiApp() {
                 // 屏幕摇杆方向→世界方向（相机相对: 上=画面深处, 右=画面右）
                 val (vx, vz) = PlayerController.worldMoveDir(joyDx, joyDy, camAzimuth)
                 val stepM = speed * dt
-                playerX = (playerX + vx * stepM / 150f).coerceIn(-3f, 4f)
-                playerY = (playerY + vz * stepM / 126f).coerceIn(-1f, 2.5f)
+                playerX = (playerX + vx * stepM / PlayerPerformance.PLAYER_X_METRES).coerceIn(-3f, 4f)
+                playerY = (playerY + vz * stepM / PlayerPerformance.PLAYER_Y_METRES).coerceIn(-1f, 2.5f)
                 if (kotlin.math.abs(vx) > 0.2f) playerFacingState = if (vx >= 0) 1f else -1f
                 moveSpeedMs = speed
                 moveLabel = terrain.label + " · " + gait.label + " " +
                     String.format("%.1f", speed) + "m/s"
             } else if (walkTargetX != null && walkTargetY != null) {
                 // 动作走位: 朝目标疾走, 到达停下 (替代旧版坐标直赋瞬移)
-                val dxM = (walkTargetX!! - playerX) * 150f
-                val dzM = (walkTargetY!! - playerY) * 126f
+                val dxM = (walkTargetX!! - playerX) * PlayerPerformance.PLAYER_X_METRES
+                val dzM = (walkTargetY!! - playerY) * PlayerPerformance.PLAYER_Y_METRES
                 val dist = kotlin.math.sqrt(dxM * dxM + dzM * dzM)
                 if (dist < 0.35f) {
                     walkTargetX = null; walkTargetY = null; moveSpeedMs = 0f
                 } else {
                     val speed = 3.4f
                     val step = minOf(dist, speed * rawDt)
-                    playerX += dxM / dist * step / 150f
-                    playerY += dzM / dist * step / 126f
+                    playerX += dxM / dist * step / PlayerPerformance.PLAYER_X_METRES
+                    playerY += dzM / dist * step / PlayerPerformance.PLAYER_Y_METRES
                     if (kotlin.math.abs(dxM) > 0.2f) playerFacingState = if (dxM >= 0) 1f else -1f
                     moveSpeedMs = speed
                 }
