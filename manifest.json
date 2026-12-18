@@ -6,20 +6,20 @@
   "minimum_client_version": 1,
   "maximum_client_version": 9999,
   "release_notes": [
-    "修复反复弹更新:版本号改读BuildConfig",
-    "自动玩家横屏坐标与弹窗处理",
+    "一条街密度:8家店面货架招牌绿植",
+    "NPC状态气泡",
     "固定签名直接覆盖安装勿卸载"
   ],
   "packages": [],
   "signature": {
     "key_id": "wanshi-release-1",
-    "value": "MEQCIFO0V3mzMu+R2UAUTmBp+722iR261SumCfDBz3PDoj98AiAr61/mJgAIyaPn3qicB+H6nlwfgsk4BCj+61pguVDcqw=="
+    "value": "MEYCIQCBNNBx5O6NmU2NFz0uhSwilhseOjeh/OUgTg+8zjSiIgIhAMWKfxAIllGnmdghbRuGpNvMSmfK5LCp6kq/JRdJe3au"
   },
   "apk": {
-    "version_code": 47,
-    "version_name": "0.4.25",
-    "url": "https://github.com/160701541-cell/wanshi-updates/releases/download/v0.4.25/wanshi-debug-v0.4.25.apk",
-    "size": 42023852,
-    "sha256": "63174ccff393fc584760ed2294f24f08d826930b9d4d54b561775de490def683"
+    "version_code": 48,
+    "version_name": "0.4.26",
+    "url": "https://github.com/160701541-cell/wanshi-updates/releases/download/v0.4.26/wanshi-debug-v0.4.26.apk",
+    "size": 42023848,
+    "sha256": "4d95895aadf81624c8c614fb21d0c8302b310685b6f7ce0a4686d4dab9a48427"
   }
 }
