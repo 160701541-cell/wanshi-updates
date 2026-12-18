@@ -194,3 +194,26 @@
 - The L1 renderer-neutral `ProceduralWorldData.BuildingInstance.id` is already deterministic and seed-scoped (`l1-village-<seed>-building-<index>`). It is the intended entity key for future construction/destruction/renovation deltas; renderer display names or pixel positions must not be used as persistent identity.
 - Added JVM regression test `generatedBuildingIdentityAndChunkDeltaSurviveRoundTrip`: it generates an L1 building, derives its 128m chunk from the authoritative meter-space center, records a destroyed-state delta under the generated building ID, serializes/restores the store, and asserts both chunk and entity identity survive.
 - Scope boundary: this proves the data-key contract and codec round-trip only. It does not create a gameplay demolition event, mutate the rendered building list, or restore a modified building in `IsoProceduralScene`. Those runtime mutation/render-consumption paths remain unimplemented.
+
+
+## 2026-12-18 性能与移动连续性复核补充
+
+### 主3D Canvas 计时边界
+
+- `IsoScene.kt` 在 Canvas draw lambda 入口记录 `frameStartNs`，在本帧场景构建、图元生成、排序/flush 和粒子绘制之后计算 `frameMs`，并更新 `IsoDrawStats.frameMsEma/frameMsMax`。
+- 该计时是场景 Canvas 回调的总耗时指标，不等同于 Android 系统完整帧时长，也不是 GPU 完成时间；不能单独据此归因主线程、GPU 或合成器。
+- 当前计时没有拆分地形/建筑/人物生成、精灵缓存构建、排序、Canvas drawPath/drawImage、粒子层等子阶段；`lastFramePrimitives`、`lastFrameBatches`、`lastFrameCulled` 与缓存命中统计可用于关联分析，但不能代替分段耗时。
+- 性能排查下一步应先增加低开销分段采样/聚合，记录 P50/P95/P99，而不是直接削减建筑、地形或人物细节。需同时用 Android Studio System Trace/Perfetto 观察主线程、RenderThread、GPU 与音频线程，避免将 Canvas 回调耗时误报为完整帧时长。
+
+### 玩家移动连续性代码边界
+
+- `MainActivity.kt` 移动协程目标周期为 16ms；每次以系统时钟差计算 `rawDt`，并限制在 0–50ms。摇杆移动使用 `speed * dt` 米制积分；动作赶路使用 `min(distance, 3.4m/s * rawDt)` 限制单步位移；A* 路径按累计米制距离采样。
+- A* 路径结束时会将坐标设置为路线末端；按当前积分方式，正常情况下该末端修正应不超过最后一个积分步长，但尚无自动化测试证明这一点。
+- 场景触摸手势在 `IsoScene.kt` 以 Compose pointerInput 处理，HUD 消费的事件会屏蔽场景 tap/相机手势；目前已有逻辑分支，但缺少触摸事件到移动协程、玩家米制坐标、最终绘制脚点的端到端连续性测试。
+- 现有单测覆盖米制尺度和部分移动规划，不覆盖真实触摸事件注入、协程调度延迟、寻路终点与渲染脚点连续性。不得据此宣称瞬移问题已彻底修复。
+
+### 当前诊断结论
+
+- 旧模拟器记录的约 8 FPS / 133ms 平均帧时间和 ANR 仍是待解释的性能证据。
+- 当前代码可观测到 Canvas 总耗时与图元/批次计数，但没有足够证据定位耗时归属；必须结合系统级 trace 与分段采样。
+- 任何性能优化必须保留场景几何质量目标，以数据证明收益，并执行画质/布局回归；不允许仅以降低建筑细节或减少世界内容作为默认方案。
