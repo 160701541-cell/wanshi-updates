@@ -135,3 +135,30 @@
 - Godot `valley_terrain_500.gd` 运行时通过 `ClassDB` 实例化 Terrain3D，读取打包的 `terrain_assets.tres` 和 region 数据，依赖原生 Terrain3D 类与资源。其 2km 地形、512m region、8级 clipmap、碰撞构建与河流网格属于 Godot 运行时。
 - `world_partition.gd` 文件明确声明“ARCHITECTURE NOT IMPLEMENTATION”；其256m cell与区域层级只是策略/坐标辅助，不是已实现的大世界加载器。
 - 结论：可复用的是已验证的世界坐标约定、离线高度/材质数据导出思路和地形约束；不能直接把 Godot Terrain3D Node、原生库或 region 资源当作 Kotlin Compose Canvas 的可用渲染对象。若要跨运行时复用，需定义明确的中立二进制高度/控制数据格式、坐标原点/轴向/高程基准、版本号和采样测试，再由 Kotlin 渲染器独立读取。
+
+
+## 本轮增量实施记录（2026-12-18）
+
+### 已提交的两项接线
+
+1. **世界种子版本兼容**
+   - 保留 `WorldGen.worldSeed(worldId)` 原实现，确保旧存档及仍调用旧接口的生成路径不因本次变更自动重排。
+   - 新增 `worldSeedV2(worldId)` 与 `domainSeedV2(worldId, domain, index)`，通过 `ProceduralWorldData.WorldSeed` 的 UTF-8 稳定哈希及分域派生生成新世界种子。
+   - 当前没有存档生成版本字段的完整迁移证据，因此V2接口暂不替换旧建筑、树木、矿脉等既有调用路径。后续必须先确认存档元数据和旧档回归策略，再逐域迁移。
+
+2. **L1主街道路数据接线**
+   - `IsoScene` 的主街端点现在由 `l1Plan.roads` 的 MAIN 道路端点投影得出。
+   - 保留现有道路面、车辙、横向石板、雪地脚印、灯柱等绘制表现，尽量避免视觉回归。
+   - 旧 `SettlementGen.L1.streetIso` 不再是主街渲染运行时的数据来源，仅在单元测试中作为投影一致性基准。
+
+3. **测试增量**
+   - 新增旧世界种子公式保持不变、V2稳定性、分域隔离和索引隔离测试。
+   - 新增道路计划端点投影与既有等距投影一致性测试。
+   - 测试源码已提交；截至记录时，PR head没有对应的 pull_request Actions 运行记录，不能标记为测试通过。
+
+### 当前仍未完成
+
+- `WorldGen.buildings/trees/veins` 的旧地点哈希路径仍保留，等待存档版本化迁移设计。
+- `WorldStream` 仍未接入主3D场景生命周期；不得将其逻辑模块描述为已经实现真实区块加载。
+- Android 与 Godot 仍未共享统一高度场资产格式；两套高度函数不能混称同一地形。
+- 仍需验证Android构建、单元测试、性能和真机表现。PR保持draft，不合并。
