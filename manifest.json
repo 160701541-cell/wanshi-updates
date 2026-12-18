@@ -6,24 +6,21 @@
   "minimum_client_version": 1,
   "maximum_client_version": 9999,
   "release_notes": [
-    "天光天气:太阳月亮星星云雨雪雾",
-    "夜晚月光灯笼光",
-    "人物分模动作库",
-    "修炼地点逻辑",
-    "按键防漂移移动不瞬移",
-    "UI情境化操作",
-    "管线自动补色门禁"
+    "村落网格同步:人物部件衣纹袖口帽翅细节",
+    "画质分档同步",
+    "触控分区双根修复",
+    "固定签名直接覆盖安装勿卸载"
   ],
   "packages": [],
   "signature": {
     "key_id": "wanshi-release-1",
-    "value": "MEUCIQDiMx2osFJLGOwyV1Z2qJV7nhKzBTzsKp1XDTQx1c8wlAIgArcgKc3kwcerO/m/6ozEYk8V/jW8BnTyBbQBzCEAY5Q="
+    "value": "MEYCIQCb9zdfzpHDKjXROzsxoW+cXDOVBTW73FxjeC7ZwwPwuQIhANgfMqVzZ8dpeIk83GY/rjR2Yv0qXo/7JFQ3k2vcg9Pt"
   },
   "apk": {
-    "version_code": 45,
-    "version_name": "0.4.23",
-    "url": "https://raw.githubusercontent.com/160701541-cell/wanshi-updates/main/wanshi-debug-v0.4.23.apk",
+    "version_code": 46,
+    "version_name": "0.4.24",
+    "url": "https://github.com/160701541-cell/wanshi-updates/releases/download/v0.4.24/wanshi-debug-v0.4.24.apk",
     "size": 42023852,
-    "sha256": "985f2fcc75e7022619b8aa8bd239ef5b0527be4456a576456fdee2a42d922f97"
+    "sha256": "70a0b0ed61acf22c8c982bd0f60148bc31e4d78a27b9a57711d4380fe9f42f19"
   }
 }
