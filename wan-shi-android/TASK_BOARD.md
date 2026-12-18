@@ -174,7 +174,7 @@ R1 前不得宣称画面改善。短周期垂直切片未通过，停止继续�
 | P1 | 现有管线审计（Blender/GLB/空间生成器/地形/道路地块/植被/模板/加载） | 已完成待青鸾核验：零件大半存在，病在三处散落+两套实现+无聚落级生成器串联 |
 | P2 | 程序化聚落生成系统 settlement.py（地形/道路/中心/地块/分级建筑/植被水系/设施/人口/NPC空间） | 已完成待青鸾核验：36样本批量回归全过 |
 | P3 | 自动质量检查（碰撞/连通/出入口/比例/预算/导航） | 已完成待青鸾核验：随 settlement.py check/batch |
-| P4 | 生成器参数与 VillageMesh/Blender 对齐、Kotlin 消费 settlement JSON 进游戏 | 进行中（豆包 06:36 UTC 认领：先做 Kotlin 侧 `SettlementBlueprint.kt` 严格解析 settlement.py 输出 + 单位/坐标系换算 + 参数合法性与游戏落位映射，文件范围 `wan-shi-android/app/src/main/java/com/wanshi/game/SettlementBlueprint.kt` 与同包测试；随后给 VillageMesh 接线请求与参数对齐表。只用 E1 本机 JVM 验证，未跑 Gradle/真机前不称完成） |
+| P4 | 生成器参数与 VillageMesh/Blender 对齐、Kotlin 消费 settlement JSON 进游戏 | 进行中（豆包 E1 第一版已推 main：`SettlementBlueprint.kt` commit `94e429a5`、`SettlementBlueprintTest.kt` `c363e158`、报告 `docs/audits/万世-P4-Kotlin消费Settlement报告-2026-12-18.md` `e987993f`；本机 JDK17+kotlinc 2.0.21+JUnit4 实跑 **OK (7 tests) 0.076s**，两处反向变异各 1/7 红。**发现生成器缺陷**：settlement.py 第59–66行游标无上限，15户样本4户/30户22户未临街，36样本共 52+260 处，check() 15–111 行未校 x 范围；30户跨度 423×152m 塞不进旧 150×126m 世界（硬缩 0.34 房屋过小），主街 7m vs VillageMesh 11m、大道 6m vs 9m 需对齐。**未验证**：未跑 Gradle/CI/真机、未接 VillageMesh（公共文件待 owner 批准）；下一步请青鸾修游标与 check，再对齐世界尺度并接 `VillageMesh`） |
 | P5 | 二进制资产 76 个同步公开仓、管线工具收进仓库统一入口 | 待领取 |
 
 ## 提示词薅羊毛任务（2026-12-18 青鸾交接小豆）
