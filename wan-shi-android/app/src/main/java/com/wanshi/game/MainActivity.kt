@@ -716,12 +716,6 @@ private fun WanshiApp() {
         }
     }
 
-    // 批1a 入口隔离：plan+perform+save 全包（原仅 perform 被 catch，plan/save 裸奔）；
-    // 防抖在按钮层（WanshiActionButton 300ms），入口不防抖免误杀程序化连招
-    fun runAction(command: String = action) {
-        HudTapGuard.safeOnClick("执行-" + command.take(12), 0L) { runActionInner(command) }
-    }
-
     fun runActionInner(command: String) {
         // 玩家小人先动起来：移动到目标点做对应动作，世界同步生活。
         val perf = PlayerPerformance.plan(command, playerX, playerY,
@@ -752,6 +746,12 @@ private fun WanshiApp() {
         action = ""
         save()
         revision++
+    }
+
+    // 批1a 入口隔离（须在 runActionInner 之后：Kotlin 局部函数不可前向引用，S4 CI#277 编译红根因）：plan+perform+save 全包（原仅 perform 被 catch，plan/save 裸奔）；
+    // 防抖在按钮层（WanshiActionButton 300ms），入口不防抖免误杀程序化连招
+    fun runAction(command: String = action) {
+        HudTapGuard.safeOnClick("执行-" + command.take(12), 0L) { runActionInner(command) }
     }
 
     // P5.3 free NPC talk/command via the player's own API. The model
