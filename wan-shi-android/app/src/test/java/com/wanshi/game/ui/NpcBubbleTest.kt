@@ -226,13 +226,17 @@ class RoutineScheduleTest {
         assertNull(NpcBubble.label(talker, 0f, NpcBubble.Context(2)))
         assertEquals("道友请留步",
             NpcBubble.label(talker, 0f, NpcBubble.Context(11)))
-        // 夜巡/打坐醒着, 深夜有气泡
-        assertEquals("夜巡中", NpcBubble.label(
+        // 夜巡/打坐醒着, 深夜有气泡且是人话(全时段禁状态词, 无深夜例外)
+        val patrol = NpcBubble.label(
             agent(Crowd.Role.OFFICIAL, Crowd.CrowdAction.WALK, routine = "巡街"),
-            0f, NpcBubble.Context(1)))
-        assertEquals("打坐调息", NpcBubble.label(
+            0f, NpcBubble.Context(1))
+        assertTrue("深夜巡街人话: $patrol", patrol in setOf(
+            "夜里更得睁大眼，别出岔子", "这条街巡完就换班", "谁家灯还亮着，过去瞧瞧"))
+        val meditate = NpcBubble.label(
             agent(Crowd.Role.CULTIVATOR, Crowd.CrowdAction.REST, routine = "打坐"),
-            0f, NpcBubble.Context(1)))
+            0f, NpcBubble.Context(1))
+        assertTrue("深夜打坐人话: $meditate", meditate in setOf(
+            "夜里清净，正好入定", "这一周天走完再起身", "杂念太多，慢慢收"))
     }
 
     @Test fun mealAndAffinityBubble() {
@@ -259,12 +263,14 @@ class NpcThoughtGreetTest {
     @Test fun statusLabelsGoneEverywhere() {
         val banned = setOf("打坐调息", "夜巡中", "巡街中", "玩耍中", "回家路上",
             "刚起身", "劳作中", "扫雪中", "冒雨劳作", "摆摊中", "歇息", "病卧", "被抱着")
-        for (r in listOf("打坐", "巡街", "玩耍", "回家", "晨起", "读书", "歇息", "赶路"))
-            for (t in listOf(0f, 6f, 12f, 18f)) {
-                val s = NpcBubble.label(agent(Crowd.CrowdAction.REST, r), t,
-                    NpcBubble.Context(hour = 11)) ?: continue
-                assertTrue("状态词泄漏 $r: $s", s !in banned && s.length >= 5)
-            }
+        // hour 补深夜 0/23: 禁词全时段, 深夜醒着例外也不许状态词
+        for (hour in listOf(11, 0, 23))
+            for (r in listOf("打坐", "巡街", "玩耍", "回家", "晨起", "读书", "歇息", "赶路"))
+                for (t in listOf(0f, 6f, 12f, 18f)) {
+                    val s = NpcBubble.label(agent(Crowd.CrowdAction.REST, r), t,
+                        NpcBubble.Context(hour = hour)) ?: continue
+                    assertTrue("状态词泄漏 $r ${hour}时: $s", s !in banned && s.length >= 5)
+                }
         for (act in listOf(Crowd.CrowdAction.LABOR, Crowd.CrowdAction.REST,
                            Crowd.CrowdAction.LIE, Crowd.CrowdAction.HELD)) {
             val s = NpcBubble.label(agent(act), 0f, NpcBubble.Context(hour = 11))!!
