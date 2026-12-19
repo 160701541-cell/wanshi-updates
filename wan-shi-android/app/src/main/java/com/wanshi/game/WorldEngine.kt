@@ -583,6 +583,9 @@ object WorldEngine {
         if (Business.isBusinessCommand(input)) {
             return settleAction(state, Business.command(state, input, seed))
         }
+        if (Professions.isJobCommand(input)) {
+            return settleAction(state, Professions.command(state, input))
+        }
         // 文明路由在前：「颁布仙律」不能被权力的「颁布政令」拦截。
         if (Civilization.isCivilizationCommand(input)) {
             return settleAction(state, Civilization.command(state, input, seed))
@@ -1211,57 +1214,14 @@ object WorldEngine {
         }
         state.people.forEach { person ->
             person.activity = when {
-                hour in 5..7 -> when (person.occupation) {
-                    "农户" -> "去田间查看农活"
-                    "渔户" -> "整理渔网、准备出船"
-                    "药农" -> "查看药圃与草药长势"
-                    "猎户" -> "检查猎具、准备进山"
-                    "商贩" -> "整理货物、准备开市"
-                    "工匠" -> "整理工具与材料"
-                    "读书人" -> "晨读"
-                    "医者" -> "整理药柜"
-                    "修士" -> "晨间吐纳"
-                    else -> "开始一天的事务"
-                }
-                hour in 8..11 -> when (person.occupation) {
-                    "农户" -> "在田间劳作"
-                    "渔户" -> "在溪河撒网捕鱼"
-                    "药农" -> "照料药田、采收药材"
-                    "猎户" -> "在山林布置猎套"
-                    "商贩" -> if (seasonInfo.isMarketDay) "集市日摊前人来人往" else "在集市经营摊铺"
-                    "工匠" -> "接活做工"
-                    "读书人" -> "读书或授课"
-                    "医者" -> "坐堂问诊"
-                    "修士" -> "修炼或外出办事"
-                    else -> "处理日常事务"
-                }
                 hour in 12..13 -> "用饭与短暂休息"
-                hour in 14..17 -> when (person.occupation) {
-                    "农户" -> "继续农事"
-                    "渔户" -> "收网、整理渔获"
-                    "药农" -> "晾晒药材、整理药圃"
-                    "猎户" -> "收拾猎获、返回镇上"
-                    "商贩" -> "招呼客人与盘点"
-                    "工匠" -> "继续手艺活"
-                    "读书人" -> "访友或研读"
-                    "医者" -> "出诊或采买药材"
-                    "修士" -> "修炼、访友或处理委托"
-                    else -> "处理个人事务"
-                }
                 hour in 18..20 -> "收拾手头事务，准备歇息"
                 hour in 21..23 || hour in 0..3 -> "休息或睡眠"
-                else -> "处理私事"
+                else -> Professions.activityOf(person.occupation, hour, seasonInfo.isMarketDay)
             }
             person.location = ActionRules.scheduledLocation(person, hour)
             if (hour in 8..17 && hour != 12 && hour != 13) {
-                val income = when (person.occupation) {
-                    "商贩", "医者", "县城商贩" -> 2
-                    "府城商贩" -> 3
-                    "修士商贩" -> 4
-                    "工匠" -> 3
-                    "农户", "渔户", "药农", "猎户" -> 1
-                    else -> 0
-                }
+                val income = Professions.hourlyIncome(person.occupation)
                 person.wealth += income
             }
             if (hour == 20) {

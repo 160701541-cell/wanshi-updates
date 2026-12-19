@@ -92,7 +92,8 @@ object ActionRules {
             person.occupation == "府城商贩" -> "临江府"
             person.occupation == "修士商贩" -> "修仙坊市"
             person.occupation == "化形妖修" -> "山林"
-            else -> "柳溪镇"
+            // 表外/人口池职业回本区域，不瞬移柳溪镇；本地职业 region 即柳溪镇。
+            else -> Professions.regionOf(person.occupation)
         }
     }
 

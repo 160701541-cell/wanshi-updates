@@ -372,15 +372,7 @@ object Crowd {
     fun namedAgents(state: GameState): List<Agent> =
         state.people.filter { it.location == state.location }.take(6).mapIndexed { i, person ->
             val seed = person.id.hashCode()
-            val role = when {
-                person.occupation.contains("修士") -> Role.CULTIVATOR
-                person.occupation.contains("商") || person.occupation.contains("掌柜") -> Role.VENDOR
-                person.occupation.contains("农") -> Role.FARMER
-                person.occupation.contains("医") || person.occupation.contains("郎中") -> Role.ELDER
-                person.occupation.contains("官") -> Role.OFFICIAL
-                person.occupation.contains("僧") -> Role.MONK
-                else -> Role.SCHOLAR
-            }
+            val role = Professions.roleOf(person.occupation)
             val stage = if (seed % 3 == 0) LifeStage.MIDDLE else LifeStage.ADULT
             val routine = routineOf(role, stage, state.hour,
                 SceneDynamics.hash01(seed + state.hour * 131))
