@@ -38,7 +38,7 @@ object Occlusion {
 
     /**
      * 相机防穿墙: 期望机位在建筑内/视线穿建筑时, 沿注视点->相机拉近到墙前,
-     * 并抬高到屋檐上方附近, 不钻墙、不贴脸(距玩家至少约2.8m)。
+     * 不钻墙、不陡抬(camera-third 抬高封顶注视点+2.2m, 挡视线靠半透明)。
      */
     fun resolveCamera(rig: ThirdPersonCamera.Rig, buildings: List<Aabb>): ThirdPersonCamera.Rig {
         var bestT: Double? = null; var bestB: Aabb? = null
@@ -58,7 +58,11 @@ object Occlusion {
         val lookingUp = rig.pitchDeg < 0f
         val minDist = if (lookingUp) 1.6 else 3.4
         val minT = (minDist / fullLen).coerceAtMost(0.9)
-        val t = max(tHit - 0.07, minT)
+        // camera-fix-1047: minDist 防贴脸不得越过墙面入射点 tHit——旧 max(tHit-0.07,minT)
+        // 在默认7.5m/16°下 minT=0.472>tHit=0.305, 把相机顶进屋内(camZ=0.80>墙面0.5,
+        // camY=2.4249<屋高6.5, CI OcclusionTest 红实证); 抬高封顶+2.2 后靠抬高出屋已不成立,
+        // 必须停在扩展墙面之前, minDist 只在墙外范围内生效。
+        val t = max(tHit - 0.07, min(minT, tHit))
         val camX = rig.lookX + dx * t
         val camZ = rig.lookZ + dz * t
         // camera-third-0956: 拉近后只许小幅抬高(<=注视点+2.2m)防钻墙,

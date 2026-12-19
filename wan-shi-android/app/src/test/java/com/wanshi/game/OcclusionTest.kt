@@ -9,20 +9,32 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 视野死角: 防穿墙拉近抬高 / 遮挡半透明判定 / 目标透视投影 / 建筑拆分。 */
+/** 视野死角: 防穿墙拉近不陡抬 / 遮挡半透明判定 / 目标透视投影 / 建筑拆分。 */
 class OcclusionTest {
 
     private val house = Occlusion.Aabb(1, 0f, 6f, 6.5f, 5.5f, 6.5f)
 
-    @Test fun cameraPullsInAndRaisesInsteadOfClippingWall() {
-        // 玩家在原点, 相机期望位在南边房子里(z约6.7)
+    @Test fun cameraPullsInBeforeWallWithoutSteepRaise() {
+        // camera-fix-1047: 旧期望"抬高过檐"(camY>=desired)随 camera-third 抬高封顶
+        // 注视点+2.2m 过期; 且旧 minDist 把相机顶进屋内(camZ=0.80>墙面z=0.5,
+        // camY=2.4249<屋高6.5)是生产回归。默认7.5m/16°: desired camY≈3.52/camZ≈4.61
+        // 在南边房子占地内(z 0.5..11.5), 修正后应停在扩展墙面(z=-0.4)之前不陡抬。
         val desired = ThirdPersonCamera.rig(0f, 0f, 0f, 0f, 0.38f, 1f)
         val resolved = Occlusion.resolveCamera(desired, listOf(house))
         assertTrue("camZ=${resolved.camZ} desired=${desired.camZ}",
             resolved.camZ < desired.camZ)
-        assertTrue("camY=${resolved.camY}", resolved.camY >= desired.camY)
-        // 相机不再位于建筑占地内(留边距)
-        assertTrue(resolved.camZ < 6f - 5.5f + 1.5f || resolved.camY > 6.5f)
+        // 相机不在建筑占地内: 墙面z=6-5.5=0.5, 且高度低于屋高时不许靠抬高蒙混
+        assertTrue("camZ=${resolved.camZ} camY=${resolved.camY}",
+            resolved.camZ < 0.5 && resolved.camY < 6.5)
+        // 不陡抬: camY<=注视点+2.2封顶且低于期望机位, 有效俯角<=30°(实算约16°)
+        assertTrue("camY=${resolved.camY} lookY=${resolved.lookY}",
+            resolved.camY <= resolved.lookY + 2.2 + 0.01 &&
+                resolved.camY < desired.camY)
+        val horiz = kotlin.math.hypot(
+            resolved.camX - resolved.lookX, resolved.camZ - resolved.lookZ)
+        val effPitch = Math.toDegrees(
+            kotlin.math.atan2(resolved.camY - resolved.lookY, horiz))
+        assertTrue("effPitch=$effPitch", effPitch <= 30.0)
     }
 
     @Test fun lookingUpCollisionDoesNotRaiseCameraToEave() {

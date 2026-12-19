@@ -32,6 +32,9 @@ class ControlsTest {
     @Test fun npcTapRadiusAtLeastOneFinger() {
         assertEquals(60f, Controls.npcTapRadiusPx(10f, 2f), 0.001f)
         assertTrue(Controls.npcTapRadiusPx(100f, 2f) >= 100f)
+        // camera-fix-1047: 上限50dp封顶, Iso s放大后热区不许涨到约84dp堵死点地
+        assertEquals(100f, Controls.npcTapRadiusPx(139.7f, 2f), 0.001f)
+        assertEquals(100f, Controls.npcTapRadiusPx(1000f, 2f), 0.001f)
     }
 
     @Test fun joystickContinuousFromDeadzoneNoJump() {

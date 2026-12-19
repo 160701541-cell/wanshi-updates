@@ -188,9 +188,14 @@ class TouchPartitionQaTest {
 
             // 8. 点空地必须正常点地(防误触不堵通道); 个别点可能点中行人,
             //    换几个空地点直到寻路浮签出现。
+            //    camera-fix-1047: 旧点位中595/640两点落在右上展开区(x>485dp,y<340dp,
+            //    IsoScene inOpenPanel 无条件不算场景tap)、275,247落在摇杆区
+            //    (x<311dp,y>232dp), 三点结构性永不触发点地; camera-third 后NPC热区
+            //    涨到约84dp(已封顶50dp)又拦截其余点位, 六点全灭。现点位全部位于
+            //    SCENE_TAP/CAMERA 区且避开摇杆/展开/小地图区, 判定不变不放宽。
             val spots = listOf(
-                457f to 227f, 320f to 185f, 595f to 185f,
-                457f to 145f, 275f to 247f, 640f to 247f)
+                457f to 227f, 320f to 185f, 457f to 145f,
+                240f to 200f, 380f to 120f, 200f to 150f)
             var routed = false
             for ((x, y) in spots) {
                 tapDp(x, y)

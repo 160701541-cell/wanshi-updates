@@ -17,6 +17,8 @@ object Controls {
     const val JOY_DEADZONE = 0.14f
     /** NPC点选热区半径下限(dp):人物再小也点得中,约一指宽。 */
     const val NPC_TAP_RADIUS_DP = 30f
+    /** NPC点选热区半径上限(dp):热区不随画面缩放无限膨胀堵死点地通道。 */
+    const val NPC_TAP_MAX_RADIUS_DP = 50f
     /** 拖屏转镜头灵敏度:每px横移转方位角(度)。 */
     const val CAM_YAW_PER_PX = 0.16f
     /** 拖屏俯仰灵敏度:每px竖移改俯角系数。 */
@@ -84,7 +86,13 @@ object Controls {
     fun cameraPitch(current: Float, dragYPx: Float): Float =
         (current + dragYPx * CAM_PITCH_PER_PX).coerceIn(CAM_PITCH_MIN, CAM_PITCH_MAX)
 
-    /** NPC热区半径(px):随缩放但不小于一指宽。 */
+    /**
+     * NPC热区半径(px):随缩放, 钳在30..50dp。camera-fix-1047: camera-third 把 Iso s
+     * 放大28%(109->140px)后旧公式半径涨到约84dp, 空地点击大面积被最近NPC拦截、
+     * 点地寻路通道堵死(CI TouchPartitionQaTest 第8步红); 人物屏高约87dp,
+     * 50dp半径已覆盖整个人物, 再大只是抢地面点击。
+     */
     fun npcTapRadiusPx(isoScalePx: Float, density: Float): Float =
-        maxOf(isoScalePx * 1.2f, NPC_TAP_RADIUS_DP * density)
+        (isoScalePx * 1.2f).coerceIn(
+            NPC_TAP_RADIUS_DP * density, NPC_TAP_MAX_RADIUS_DP * density)
 }

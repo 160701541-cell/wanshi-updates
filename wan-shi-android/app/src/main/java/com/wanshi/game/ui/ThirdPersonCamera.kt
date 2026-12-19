@@ -1,6 +1,8 @@
 package com.wanshi.game.ui
 
 import kotlin.math.cos
+import kotlin.math.ln
+import kotlin.math.pow
 import kotlin.math.sin
 
 /**
@@ -39,10 +41,20 @@ object ThirdPersonCamera {
         val distanceM: Float, val pitchDeg: Float
     )
 
+    // camera-fix-1047: 距离映射与默认距离解耦——旧 DEFAULT/zoom 在默认9.5->7.5m后
+    // 把捏合最远72m带偏成57.69m、俯瞰预设59m带偏成46.9m(CI pinchOutSeesWholeBigMap 红),
+    // 大地图全貌是独立规格不随默认机位缩放。分段幂律锚点: zoom0.13->72m / 1->7.5m / 2.8->4.5m,
+    // 俯瞰预设0.16->约57.2m、近景预设1.9->约5.5m, 单调连续。
+    private val FAR_EXPONENT = ln((MAX_DISTANCE_M / DEFAULT_DISTANCE_M).toDouble()) / ln(1.0 / 0.13)
+    private val NEAR_EXPONENT = ln((DEFAULT_DISTANCE_M / MIN_DISTANCE_M).toDouble()) / ln(2.8)
+
     /** zoom(捏合系数,1=默认) -> 跟随距离 m。zoom 越大越近。 */
-    fun distanceM(zoom: Float): Float =
-        (DEFAULT_DISTANCE_M / zoom.coerceIn(0.13f, 2.8f))
-            .coerceIn(MIN_DISTANCE_M, MAX_DISTANCE_M)
+    fun distanceM(zoom: Float): Float {
+        val z = zoom.coerceIn(0.13f, 2.8f).toDouble()
+        val d = if (z <= 1.0) DEFAULT_DISTANCE_M * (1.0 / z).pow(FAR_EXPONENT)
+        else DEFAULT_DISTANCE_M / z.pow(NEAR_EXPONENT)
+        return d.toFloat().coerceIn(MIN_DISTANCE_M, MAX_DISTANCE_M)
+    }
 
     /**
      * 俯角系数(0..1) -> 俯角(度),分段线性: 0=-65°仰望天顶, 0.15=-20°抬头,

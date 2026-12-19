@@ -51,7 +51,7 @@ class ThirdPersonCameraTest {
     }
 
     @Test fun pinchOutSeesWholeBigMap() {
-        // 拉最远72m + 俯瞰预设约59m, 看150m跨度村落全貌
+        // 拉最远72m + 俯瞰预设约57m, 看150m跨度村落全貌(camera-fix-1047: 距离映射与默认7.5m解耦)
         assertEquals(72f, ThirdPersonCamera.distanceM(0.13f), 0.01f)
         val preset = CameraController.preset("俯瞰")
         val d = ThirdPersonCamera.distanceM(preset.zoom)
