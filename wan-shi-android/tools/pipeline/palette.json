@@ -76,7 +76,17 @@
     "flower.red": "E85A4A",
     "flower.pink": "E87A9A",
     "flower.yellow": "F2C14E",
-    "sign.paper.bright": "FFF2CC"
+    "sign.paper.bright": "FFF2CC",
+    "beast.wolf": "606874",
+    "beast.fox": "C46034",
+    "beast.snake": "3A6058",
+    "beast.ape": "7A5E42",
+    "beast.eagle": "54483C",
+    "beast.turtle": "4E6854",
+    "beast.default": "6E685C",
+    "beast.cream": "EEE4D6",
+    "beast.beak": "D8A03C",
+    "beast.goldback": "C49E54"
   },
   "required_parts": {
     "house": [
