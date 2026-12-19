@@ -124,6 +124,11 @@ class VillageFilamentController(private val context: Context, private val surfac
     private var surfaceW = 0
     private var surfaceH = 0
     private var lastBatches = 0
+    // diag 重建追踪: 控制器新建初值 controllerRecreate, 与 key 变化重建可区分。
+    private var prevVillageKey: String? = null
+    private var rebuildSeq = 0
+    private var rebuildReasonStr = "controllerRecreate"
+    private var villageSourceStr = "none"
     private var lastDiagPersistMs = 0L
     @Volatile var lastPresentedMs: Long = 0L
 
@@ -164,6 +169,15 @@ class VillageFilamentController(private val context: Context, private val surfac
             val r = renderer ?: return
             val sc = swapChain
             if (sc == null) {
+                // diag 零批帧也发 (场景消失帧正是诊断最需要的帧); 分项全 0 与 batches=0 对账。
+                if (FrameDiag.enabled) FrameDiag.publish(
+                    "renderPath=Filament renderReason=${FrameDiag.renderReason} " +
+                    "batches=0 budget=${profile.batchBudget} base=0 veg=0 buildings=0 " +
+                    "buildingsTotal=${buildingStates.size} actorsParts=0 " +
+                    "actorsPeople=${actorAssets.size} vfx=0 sky=0 " +
+                    "villageKey=${villageKey ?: "none"} prevVillageKey=${prevVillageKey ?: "none"} " +
+                    "villageSource=$villageSourceStr rebuildSeq=$rebuildSeq " +
+                    "rebuildReason=$rebuildReasonStr")
                 // Surface 已 detach/未就绪: 如实发布 0 批 + 本档预算并落诊断,
                 // 旧版静默 return, HUD 读到过期数据显 0/50, 白/紫/黑无从定位。
                 lastBatches = 0
@@ -175,6 +189,10 @@ class VillageFilamentController(private val context: Context, private val surfac
             try {
                 pendingVillage?.let { (key, parts) ->
                     if (key != villageKey) {
+                        rebuildReasonStr = FrameDiag.rebuildReason(villageKey, key)
+                        prevVillageKey = villageKey
+                        rebuildSeq++
+                        villageSourceStr = key.substringBefore('/')
                         villageAsset?.let { old ->
                             scene?.removeEntities(old.entities); assetLoader?.destroyAsset(old)
                         }
@@ -238,12 +256,18 @@ class VillageFilamentController(private val context: Context, private val surfac
                 // + 演员部件, 与 estimatedBatches 同口径; 预算随画质档位。
                 // 村落未加载也如实发布 0+本档预算: 旧版不发布, HUD 过期回退
                 // Canvas 0/50, 满配机也显 50 预算, 误导定位 (F7 批0/50)。
+                // 分项拆变量 (数值与原公式逐项相同只拆不改), diag 分项和 == batches 对账;
+                // buildings/actorsParts/vfx 用公式口径, 栋数/人数另名 buildingsTotal/actorsPeople。
+                val bBase = 1
+                val bVeg = vegetationAssets.count { it != null }
+                val bBuildings = buildingStates.count {
+                    (if (it.isFaded) it.faded else it.opaque) != null }
+                val bActorsParts = actorAssets.values.sumOf { it.size }
+                val bVfx = vfxSlots.values.count { it.asset != null && it.shownFrame >= 0 }
+                val bSky = listOf(skyAsset, haloAsset, cloudAsset, precipAsset)
+                    .count { it != null }
                 lastBatches = if (villageAsset == null) 0 else
-                    1 + vegetationAssets.count { it != null } +
-                        buildingStates.count { (if (it.isFaded) it.faded else it.opaque) != null } +
-                        actorAssets.values.sumOf { it.size } +
-                        vfxSlots.values.count { it.asset != null && it.shownFrame >= 0 } +
-                        listOf(skyAsset, haloAsset, cloudAsset, precipAsset).count { it != null }
+                    bBase + bVeg + bBuildings + bActorsParts + bVfx + bSky
                 // 批0告警: 村落已加载且呈现过却批0=场景消失嫌疑,落诊断不静默(边界A2/D4)
                 val alarm = BlackboardWiring.batchZeroAlarm(
                     lastBatches, villageAsset != null, lastPresentedMs > 0L)
@@ -258,6 +282,20 @@ class VillageFilamentController(private val context: Context, private val surfac
                     budget = profile.batchBudget,
                     nowMs = System.currentTimeMillis()
                 )
+                if (FrameDiag.enabled) FrameDiag.publish(
+                    "renderPath=Filament renderReason=${FrameDiag.renderReason} " +
+                    "batches=$lastBatches budget=${profile.batchBudget} " +
+                    "base=${if (villageAsset == null) 0 else bBase} " +
+                    "veg=${if (villageAsset == null) 0 else bVeg} " +
+                    "buildings=${if (villageAsset == null) 0 else bBuildings} " +
+                    "buildingsTotal=${buildingStates.size} " +
+                    "actorsParts=${if (villageAsset == null) 0 else bActorsParts} " +
+                    "actorsPeople=${actorAssets.size} " +
+                    "vfx=${if (villageAsset == null) 0 else bVfx} " +
+                    "sky=${if (villageAsset == null) 0 else bSky} " +
+                    "villageKey=${villageKey ?: "none"} prevVillageKey=${prevVillageKey ?: "none"} " +
+                    "villageSource=$villageSourceStr rebuildSeq=$rebuildSeq " +
+                    "rebuildReason=$rebuildReasonStr")
                 persistDiag()
                 if (r.beginFrame(sc, frameTimeNanos)) {
                     r.render(v)

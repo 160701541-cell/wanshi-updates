@@ -42,20 +42,31 @@ object RenderEnv {
             dv.contains("generic")
     }
 
-    /** 是否禁用 Filament 走 Canvas。强制开关优先于自动判定。 */
-    fun shouldDisableFilament(context: Context): Boolean {
+    /**
+     * 单一判定一次返回 (disable, reason), 防 shouldDisableFilament 与
+     * disableReason 各读一次 prefs 时开关被改导致路径与原因自相矛盾。
+     * 判定结果与旧 shouldDisableFilament 逐字一致, 只多带原因标签。
+     */
+    fun decision(context: Context): Pair<Boolean, String> {
         val forced = try {
             System.getProperty("wanshi.render")
                 ?: context.getSharedPreferences("wanshi-render", 0)
                     .getString("mode", null)
         } catch (t: Throwable) { null }
         when (forced?.lowercase()) {
-            "canvas" -> return true
-            "filament" -> return false
+            "canvas" -> return true to "forcedCanvas"
+            "filament" -> return false to "forcedFilament"
         }
-        return isEmulatorLike(
+        val emu = isEmulatorLike(
             Build.FINGERPRINT, Build.MODEL, Build.MANUFACTURER,
             Build.HARDWARE, Build.PRODUCT, Build.BRAND, Build.DEVICE
         )
+        return emu to if (emu) "emulatorLike" else "normal"
     }
+
+    /** 是否禁用 Filament 走 Canvas。强制开关优先于自动判定。 */
+    fun shouldDisableFilament(context: Context): Boolean = decision(context).first
+
+    /** 判定原因串, 供 FrameDiag renderReason 自报。 */
+    fun disableReason(context: Context): String = decision(context).second
 }

@@ -42,6 +42,19 @@ adb install -r -t "$APK" || { wait_device; adb install -r -t "$APK" || true; }
 adb shell pm list packages | grep -i wanshi || true
 adb shell dumpsys package com.wanshi.game 2>/dev/null | grep -E "versionCode|versionName" | head -4 || true
 
+# diag 验收模式开启 (install 后首 launch 前写 wanshi-debug diagFrame=1;
+# 已有 weather/hour 等键时合并增键不覆盖; launch 的 force-stop 不清 prefs,
+# 19-relaunch 自动带 diagMode 正好验 restored 对照)
+adb shell run-as com.wanshi.game sh -c '
+  mkdir -p shared_prefs
+  f=shared_prefs/wanshi-debug.xml
+  if [ -f "$f" ] && grep -q diagFrame "$f"; then exit 0; fi
+  if [ -f "$f" ]; then
+    sed -i "s|</map>|<string name=\"diagFrame\">1</string></map>|" "$f"
+  else
+    printf "%s\n" "<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"yes\" ?>" "<map><string name=\"diagFrame\">1</string></map>" > "$f"
+  fi' || true
+
 shot() {
   name="$1"
   wait_device
@@ -52,6 +65,15 @@ shot() {
     adb pull "/sdcard/${name}.png" "ci-artifacts/screenshots/${name}.png" || true
   fi
   ls -lh "ci-artifacts/screenshots/${name}.png" || true
+  # diag sidecar 同帧配对 (顺序 png->diag.txt->logcat 同帧窗口):
+  # 主路 pull 应用内原子文件, 兜底 logcat 最近一行 WS-DIAG。
+  adb exec-out run-as com.wanshi.game cat files/diag-frame.txt \
+      > "ci-artifacts/screenshots/${name}.diag.txt" 2>/dev/null || true
+  if [ ! -s "ci-artifacts/screenshots/${name}.diag.txt" ]; then
+    adb logcat -d -s WS-DIAG 2>/dev/null | tail -1 \
+        > "ci-artifacts/screenshots/${name}.diag.txt" || true
+  fi
+  ls -lh "ci-artifacts/screenshots/${name}.diag.txt" || true
   save_logcat "$name" || true
   return 0
 }
@@ -161,6 +183,8 @@ sleep 10
 dismiss_dialogs
 shot 19-relaunch
 dump_ui 19-relaunch
+# diag 71 保留位: 浮层可读性特写 (frame-number-1010, diag 落仓后启用)
+shot 71-diag-overlay
 
 wait_device
 adb shell dumpsys activity activities > ci-artifacts/logs/activities.txt 2>/dev/null || true
@@ -170,6 +194,15 @@ if grep -E "FATAL EXCEPTION|AndroidRuntime.*com.wanshi" ci-artifacts/logs/logcat
   echo "::warning::Possible crash markers in logcat (see artifact)"
 fi
 ls -R ci-artifacts || true
+# diag 完整性门: 每 png 须有非空同名 .diag.txt, 缺一整批打回 (不只 warning)
+DIAG_MISSING=0
+for png in ci-artifacts/screenshots/*.png; do
+  if [ ! -s "${png%.png}.diag.txt" ]; then
+    echo "::error::missing diag sidecar for $png"
+    DIAG_MISSING=1
+  fi
+done
+if [ "$DIAG_MISSING" -ne 0 ]; then exit 1; fi
 COUNT=$(find ci-artifacts/screenshots -name '*.png' -size +5k | wc -l)
 echo "screenshot_count=$COUNT"
 if [ "$COUNT" -lt 5 ]; then

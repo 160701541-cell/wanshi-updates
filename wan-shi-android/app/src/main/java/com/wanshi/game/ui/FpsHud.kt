@@ -19,6 +19,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.wanshi.game.render3d.FrameDiag
 import com.wanshi.game.render3d.RenderDrawStats
 import java.util.Locale
 
@@ -132,6 +133,39 @@ fun FpsHudOverlay(enabled: Boolean, modifier: Modifier = Modifier) {
             .semantics { contentDescription = "帧率显示 $text" }
             .background(Color(0xB30D1210), RoundedCornerShape(6.dp))
             .border(1.dp, Color(0x66D8B878), RoundedCornerShape(6.dp))
+            .padding(horizontal = 6.dp, vertical = 2.dp)
+    )
+}
+
+/**
+ * diag 验收浮层 (仅 FrameDiag.enabled 时由 MainActivity 挂载, 关时不挂载
+ * 不是挂载后隐藏, 真机默认画面逐像素不变)。底部两行等宽小字, frameSeq
+ * 在第一行; 同帧判定走夹逼 (FrameDiag.bracketOk) 不要求 seq 等值。
+ * cleanHud 落仓后须服从其不挂载 (hud 包接线, diag 行 cleanHud 字段解释缺席)。
+ */
+@Composable
+fun DiagFrameOverlay(modifier: Modifier = Modifier) {
+    var text by remember { mutableStateOf(FrameDiag.line) }
+    LaunchedEffect(Unit) {
+        var lastUiNanos = 0L
+        while (true) {
+            withFrameNanos { frameNanos ->
+                if (frameNanos - lastUiNanos >= 250_000_000L) {
+                    lastUiNanos = frameNanos
+                    text = FrameDiag.line
+                }
+            }
+        }
+    }
+    Text(
+        text,
+        color = Color(0xFFD8F0D8),
+        fontSize = 10.sp,
+        fontFamily = FontFamily.Monospace,
+        maxLines = 2,
+        modifier = modifier
+            .semantics { contentDescription = "diag帧 $text" }
+            .background(Color(0xB30D1210), RoundedCornerShape(6.dp))
             .padding(horizontal = 6.dp, vertical = 2.dp)
     )
 }

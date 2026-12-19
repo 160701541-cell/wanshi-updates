@@ -55,6 +55,11 @@ data class GameSettings(
 
         fun decode(fields: Map<String, String?>): GameSettings {
             val defaults = GameSettings()
+            // diag 开关来源: 值可解析=persisted, 缺键/不可解析走默认=default
+            // (persisted 只证 prefs 里有值, 不证有人开过; encode 全量写九键)。
+            SettingsSources.fpsHud = sourceOf(fields, "showFpsHud")
+            SettingsSources.touchFb = sourceOf(fields, "showTouchFeedback")
+            SettingsSources.zones = sourceOf(fields, "showTouchZones")
             return GameSettings(
                 fontScale = fields["fontScale"]?.toFloatOrNull()
                     ?.coerceIn(0.8f, 1.4f) ?: defaults.fontScale,
@@ -77,3 +82,13 @@ data class GameSettings(
         }
     }
 }
+
+/** diag 开关来源 (只存内存供 FrameDiag 发布, 不进 encode 持久化)。 */
+object SettingsSources {
+    @Volatile var zones: String = "default"
+    @Volatile var fpsHud: String = "default"
+    @Volatile var touchFb: String = "default"
+}
+
+internal fun sourceOf(fields: Map<String, String?>, key: String): String =
+    if (fields[key]?.toBooleanStrictOrNull() != null) "persisted" else "default"

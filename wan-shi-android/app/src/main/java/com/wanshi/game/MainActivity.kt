@@ -53,6 +53,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import com.wanshi.game.settings.GameSettings
+import com.wanshi.game.settings.SettingsSources
+import com.wanshi.game.render3d.FrameDiag
 import com.wanshi.game.audio.AudioCueCatalog
 import com.wanshi.game.audio.AudioDirector
 import com.wanshi.game.audio.ProceduralAudioBackend
@@ -68,6 +70,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         hideSystemBars()
         BugReport.installCrashCapture(this) // 一键反馈：崩溃堆栈落盘，下次点反馈带码
+        FrameDiag.init(this) // diag 验收模式: debug包+wanshi-debug diagFrame=1 才开, 默认恒关
         AssetPack.init(assets) // v0.4.4 真文件资产包（纹理/音频落盘，清单校验）
         audioDirector = AudioDirector(
             cues = AudioCueCatalog.cues,
@@ -349,6 +352,11 @@ private fun WanshiApp() {
     var camPanY by remember { mutableFloatStateOf(0f) }
     var camAzimuth by remember { mutableFloatStateOf(loopSnapshot?.camAzimuth ?: 0f) }
     var camPitch by remember { mutableFloatStateOf(loopSnapshot?.camPitch ?: 0.38f) }
+    // diag 恢复值定格 (整局不变, 与 19-relaunch 对照验俯瞰档带回)
+    val restoredPitch = loopSnapshot?.camPitch ?: 0.38f
+    val restoredZoom = loopSnapshot?.camZoom ?: 1f
+    val restoredAz = loopSnapshot?.camAzimuth ?: 0f
+    val restoreSource = if (loopSnapshot != null) "snapshot" else "default"
     var playerAltM by remember { mutableFloatStateOf(0f) }
     var flying by remember { mutableStateOf(false) }
     // 紧急整改C: 起飞二次确认(首点武装3秒, 再点才起飞)+切换防抖, 防面板误触起飞。
@@ -1083,6 +1091,22 @@ private fun WanshiApp() {
                     }
                     // 帧率 HUD: 小地图正下方小字(FPS/帧时间/绘耗时/batches),
                     // 默认开便于真机验收卡顿; 设置-画面或菜单可关, 选择持久化。
+                    // diag 公共段每帧更新 (关时不拼装); cleanHud 未落仓恒 off, hud 包接线。
+                    if (FrameDiag.enabled) FrameDiag.common =
+                        "camPitch=${"%.2f".format(camPitch)} camZoom=${"%.2f".format(camZoom)} " +
+                        "camAz=${camAzimuth.toInt()} restoredPitch=${"%.2f".format(restoredPitch)} " +
+                        "restoredZoom=${"%.2f".format(restoredZoom)} restoredAz=${restoredAz.toInt()} " +
+                        "restoreSource=$restoreSource " +
+                        "zones=${if (gameSettings.showTouchZones) "on" else "off"} " +
+                        "zonesSource=${SettingsSources.zones} " +
+                        "fpsHud=${if (gameSettings.showFpsHud) "on" else "off"} " +
+                        "fpsHudSource=${SettingsSources.fpsHud} " +
+                        "touchFb=${if (gameSettings.showTouchFeedback) "on" else "off"} " +
+                        "touchFbSource=${SettingsSources.touchFb} cleanHud=off " +
+                        "hour=${state.hour} weather=${Weather.of(state).name}"
+                    if (FrameDiag.enabled) DiagFrameOverlay(
+                        modifier = Modifier.align(Alignment.BottomStart)
+                            .padding(start = 8.dp, bottom = 8.dp))
                     FpsHudOverlay(
                         enabled = gameSettings.showFpsHud,
                         modifier = Modifier.align(Alignment.TopStart)
@@ -1637,6 +1661,7 @@ private fun WanshiApp() {
                                     modifier = Modifier.width(176.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
                                         .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
                                         .clickable {
+                                            SettingsSources.fpsHud = "menu"
                                             val updated = gameSettings.copy(
                                                 showFpsHud = !gameSettings.showFpsHud)
                                             gameSettings = updated
@@ -1654,6 +1679,7 @@ private fun WanshiApp() {
                                     modifier = Modifier.width(176.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
                                         .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
                                         .clickable {
+                                            SettingsSources.touchFb = "menu"
                                             val updated = gameSettings.copy(
                                                 showTouchFeedback = !gameSettings.showTouchFeedback)
                                             gameSettings = updated
@@ -1671,6 +1697,7 @@ private fun WanshiApp() {
                                     modifier = Modifier.width(176.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
                                         .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
                                         .clickable {
+                                            SettingsSources.zones = "menu"
                                             val updated = gameSettings.copy(
                                                 showTouchZones = !gameSettings.showTouchZones)
                                             gameSettings = updated
@@ -1784,6 +1811,13 @@ private fun WanshiApp() {
                 AppTab.SETTINGS -> SettingsScreen(
                     settings = gameSettings,
                     onSettingsChange = { updated ->
+                        // diag 来源 settings: 单点 diff 覆盖三开关, 不改 SettingsScreen 签名
+                        if (updated.showFpsHud != gameSettings.showFpsHud)
+                            SettingsSources.fpsHud = "settings"
+                        if (updated.showTouchFeedback != gameSettings.showTouchFeedback)
+                            SettingsSources.touchFb = "settings"
+                        if (updated.showTouchZones != gameSettings.showTouchZones)
+                            SettingsSources.zones = "settings"
                         gameSettings = updated
                         val editor = context.getSharedPreferences(GameSettings.PREFS_NAME, 0).edit()
                         updated.encode().forEach { (k, v) -> editor.putString(k, v) }

@@ -34,6 +34,7 @@ import com.wanshi.game.SettlementGen
 import com.wanshi.game.Seasons
 import com.wanshi.game.Weather
 import com.wanshi.game.WorldGen
+import com.wanshi.game.render3d.FrameDiag
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -450,6 +451,16 @@ private class Iso(val w: Float, val h: Float, val ambient: Float,
         IsoDrawStats.lastFrameBatches = batches
         IsoDrawStats.staticCacheHits = IsoCache.staticHits
         IsoDrawStats.spriteCacheHits = IsoCache.spriteHits
+        // diag Iso 路径同格式发布 (此前完全不发, 路径切换查不到); 批数口径不同
+        // buildings/actorsParts/vfx 明写 na 防与 Filament 混比; Context 走
+        // FrameDiag.init 存量 (必改2), 本层不传 context。
+        if (FrameDiag.enabled) FrameDiag.publish(
+            "renderPath=Iso renderReason=${FrameDiag.renderReason} " +
+            "batches=$batches budget=50 buildings=na actorsParts=na vfx=na " +
+            "prims=$primCount culled=$culled " +
+            "layers=" + IsoDrawStats.lastByLayer.entries.sortedBy { it.key }
+                .joinToString(",") { "${it.key}:${it.value}" } +
+            " isoOverlay=${if (IsoDrawStats.showOverlay) "on" else "off"}")
     }
 }
 

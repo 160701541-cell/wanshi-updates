@@ -34,6 +34,7 @@ import com.wanshi.game.Seasons
 import com.wanshi.game.Weather
 import com.wanshi.game.WorldGen
 import com.wanshi.game.render3d.QualityDetector
+import com.wanshi.game.render3d.FrameDiag
 import com.wanshi.game.render3d.RenderEnv
 import com.wanshi.game.render3d.VillageFilamentController
 import com.wanshi.game.render3d.VegetationGen
@@ -75,6 +76,11 @@ fun Village3DScene(
     // 模拟器/Robolectric/软件渲染: Filament 原生库不可用会拖死模拟器,
     // 直接 Canvas 回退(玩法/HUD/手势不变), 验收能截到真界面。真机不受影响。
     val disableFilament = remember { RenderEnv.shouldDisableFilament(context) }
+    // diag 分流自报: 判定点本身报 renderReason, 不再靠 HUD 批数新鲜度反推路径。
+    val renderReasonBase = remember { RenderEnv.disableReason(context) }
+    FrameDiag.renderReason = failed?.let {
+        "filamentFailed:" + it.take(60).replace(' ', '_')
+    } ?: renderReasonBase
     if (disableFilament || failed != null) {
         // GPU 路径失败回退手绘, 游戏可玩优先; 失败原因进日志不冒充真3D。
         IsoProceduralScene(state, tSec, modifier, crowdTier, highlightSeed, onCrowdTap,
