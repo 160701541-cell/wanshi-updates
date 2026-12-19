@@ -240,6 +240,9 @@ data class GameState(
     var alertStance: Int = 0,
     val armyUnits: MutableList<String> = mutableListOf(),
     var grainStock: Int = 0,
+    // 古代村落三制（常平仓/租佃/水利，see AncientVillage.kt）。
+    // 老档空串走默认底仓；单串编码防字段膨胀。
+    var ancientVillage: String = "",
     val warLog: MutableList<String> = mutableListOf(),
     var captiveUntilDay: Long = -1,
     var maimed: Int = 0,
@@ -460,6 +463,7 @@ data class GameState(
         alertStance = other.alertStance
         armyUnits.clear(); armyUnits.addAll(other.armyUnits)
         grainStock = other.grainStock
+        ancientVillage = other.ancientVillage
         warLog.clear(); warLog.addAll(other.warLog)
         captiveUntilDay = other.captiveUntilDay; maimed = other.maimed
         inheritancePoints = other.inheritancePoints
