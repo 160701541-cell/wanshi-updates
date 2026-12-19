@@ -215,3 +215,13 @@ dependencies {
 // AGP 8.11.1 + compileSdk 36 仍不兼容(需37)，故本批用 1.65.0（UiHelper 等所用 API 一致）。
 // 后续整批升级 AGP+compileSdk 37 后再升回新版。
 
+// CI 编译错误具名通道: Kotlin e: file:line:col msg -> GitHub annotation
+// (日志 API 需 admin, annotations 公开可读; 仅打印 add-matcher, 不改编译语义)
+tasks.configureEach {
+    if (name.contains("Kotlin") && name.startsWith("compile")) {
+        doFirst {
+            println("::add-matcher::.github/matchers/kotlin.json")
+            println("::add-matcher::wan-shi-android/.github/matchers/kotlin.json")
+        }
+    }
+}
