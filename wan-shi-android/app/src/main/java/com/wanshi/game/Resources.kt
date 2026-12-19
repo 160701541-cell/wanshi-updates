@@ -57,7 +57,7 @@ val p = state.mineStates.firstOrNull { it.startsWith(def.id + "|")}
 ?.split("|")?: emptyList()
 MineState(
 def,
-p.getOrNull(1)?.toIntOrNull()?: def.reserve,
+(p.getOrNull(1)?.toIntOrNull()?: def.reserve).coerceAtLeast(0),
 p.getOrNull(2)?.takeIf { it.isNotBlank()}?: def.controller,
 p.getOrNull(3) == "1"
 )
@@ -358,7 +358,23 @@ return power
 }
 
 private fun addItem(state: GameState, item: String, amount: Int) {
-if (amount > 0) state.inventory[item] = (state.inventory[item]?: 0) + amount
+if (amount > 0) {
+val current = (state.inventory[item]?: 0).coerceAtLeast(0)
+state.inventory[item] =
+(current.toLong() + amount).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+}
+}
+
+/** 集市单品库存上限：满仓时产出留在源头（矿脉储量/植株），不凭空消失也不无限堆积。 */
+const val MARKET_STOCK_CAP = 60
+
+/** 向集市入账，返回实际入账量（受上限约束，余量由调用方留在源头）。 */
+private fun addToMarket(state: GameState, item: String, amount: Int): Int {
+if (amount <= 0) return 0
+val current = (state.marketStock[item]?: 0).coerceAtLeast(0)
+val added = minOf(amount, (MARKET_STOCK_CAP - current).coerceAtLeast(0))
+if (added > 0) state.marketStock[item] = current + added
+return added
 }
 
 fun command(state: GameState, input: String, seed: Int): ActionOutcome {
@@ -451,19 +467,29 @@ if (mine.exhausted) {
 return ActionOutcome(mine.def.name + "储量枯竭，需等新矿眼发现或去他处。", 30, false)
 }
 if (state.stamina < 20) return ActionOutcome("体力不足，先休息再开采。", 0, false)
-var yield = mine.def.yieldPerDay + rng.nextInt(2)
+// B1 空区间步内修：不用 coerceIn(1, reserve)（reserve<=0 时区间为空抛错）；
+// exhausted 守卫 + 负储量钳 0 后此处 reserve>=1，min/max 形态对任意 reserve 不抛。
+val gross = minOf(maxOf(1, mine.def.yieldPerDay + rng.nextInt(2)), mine.reserve)
 var note = ""
+var tax = 0
 if (mine.controller!= "玩家势力" && mine.controller!= "无主") {
-val tax = (yield / 2).coerceAtLeast(1)
-yield -= tax
-note = "（" + mine.controller + "抽走" + tax + "份矿税，夺下矿脉可全得）"
+// 矿税入集市库存（控制方出售），不再凭空消失；集市满仓则税额留给开采者。
+tax = addToMarket(state, mine.def.item, (gross / 2).coerceAtLeast(1))
+if (tax > 0) note = "（" + mine.controller + "抽走" + tax + "份矿税入市，夺下矿脉可全得）"
 }
-yield = yield.coerceIn(1, mine.reserve)
-mine.reserve -= yield; saveMine(state, mine)
+val yield = gross - tax
+mine.reserve -= gross
 addItem(state, mine.def.item, yield)
-if (mine.def.item == "下品灵石" && rng.nextInt(100) < 6) {
-addItem(state, "中品灵石", 1); note += "，意外采到一枚中品灵石！"
+// 富矿意外：中品成本动态读 Money 当量（L13 后 x100=100 份下品储量），
+// 不写死第二真值；阶梯若为 x1000 则成本 1000、储量不足时中品产出关闭，
+// 不许称正常（landing-order L20），更不许按 100 扣储量凭空放大 10 倍。
+val midCost = Money.spiritStoneValueInLow["中品灵石"] ?: 0L
+if (mine.def.item == "下品灵石" && midCost in 1..Int.MAX_VALUE.toLong() &&
+mine.reserve >= midCost && rng.nextInt(100) < 6) {
+mine.reserve -= midCost.toInt()
+addItem(state, "中品灵石", 1); note += "，采到富矿层，凝出一枚中品灵石（耗储量" + midCost + "）！"
 }
+saveMine(state, mine)
 return ActionOutcome(
 "开采" + mine.def.name + "，得" + mine.def.item + "×" + yield + note +
 "。储量余" + mine.reserve + if (mine.exhausted) "，矿脉枯竭。" else "。",
@@ -702,12 +728,16 @@ state.inventory["下品灵石"] = stones - payStones
 used.forEach {
 state.inventory[it.first] = (state.inventory[it.first]?: 0) - it.second
 }
+// 以物易物不可分割造成的溢付由商会以下品灵石找零，不销毁价值。
+val change = if (used.isNotEmpty()) stones + barterValue - price else 0
+if (change > 0) addItem(state, "下品灵石", change)
 addItem(state, goods.first, 1)
 state.journal.add(0, "向" + merchant.name + "购得" + goods.first)
 return ActionOutcome(
 "经传送阵与" + merchant.name + "成交：得" + goods.first + "×1，付下品灵石" +
-payStones + if (used.isNotEmpty()) "，以物易物抵" +
-used.joinToString("、") { it.first + "×" + it.second} else "" +
+payStones + (if (used.isNotEmpty()) "，以物易物抵" +
+used.joinToString("、") { it.first + "×" + it.second} +
+(if (change > 0) "，商会找零下品灵石" + change else "") else "") +
 "。大世界势力记下了你的名字，关系是后续跨界的门票。",
 120, true, -10)
 }
@@ -718,16 +748,33 @@ ensure(state)
 val today = Relationships.absoluteDay(state)
 if (state.resourceDay == today) return emptyList()
 val first = state.resourceDay < 0
+val from = state.resourceDay
 state.resourceDay = today
-if (first) return emptyList()
+if (first || today < from) return emptyList()
+// 跨多日一次推进（闭关/快进）逐日补结，上限 60 日与 SiteCapacity 一致；
+// 同日重复调用由 resourceDay 守卫拦截，不双倍入账。
 val notes = mutableListOf<String>()
+val elapsed = minOf(today - from, 60L)
+for (offset in 1..elapsed) {
+settleOneDay(state, from + offset, notes)
+}
+return notes
+}
+
+private fun settleOneDay(state: GameState, today: Long, notes: MutableList<String>) {
 val rng = Random(today * 7919 + 34)
 
 // 矿脉：势力开采消耗，枯竭推高物价；无主矿偶被势力占据
 mines(state).forEach { mine ->
 if (!mine.exhausted && mine.controller!= "无主") {
-mine.reserve = (mine.reserve - mine.def.yieldPerDay).coerceAtLeast(0)
-if (mine.exhausted) {
+// 日产守恒：储量减少量 = 入账量。玩家势力入背包，NPC 势力入集市
+// （受库存上限约束，满仓部分留在储量里，不烧掉）。
+val wanted = minOf(mine.def.yieldPerDay, mine.reserve)
+val produced = if (mine.controller == "玩家势力") {
+addItem(state, mine.def.item, wanted); wanted
+} else addToMarket(state, mine.def.item, wanted)
+mine.reserve -= produced
+if (mine.exhausted && produced > 0) {
 notes.add("" + mine.def.name + "储量枯竭，" +
 mine.def.item + "市价上涨，势力转而争夺他矿。")
 val price = state.marketPrices[mine.def.item]?: 10
@@ -751,6 +798,13 @@ plant.growth = (plant.growth + growthRate).coerceAtMost(100)
 if (!plant.guardianAlive && plant.growth >= 80 && rng.nextInt(100) < 20) {
 plant.guardianAlive = true
 notes.add("" + plant.def.name + "将熟，" + plant.def.guardian + "重新聚来守药。")
+}
+// NPC 与玩家同规则：守护兽在场不得采；成熟灵植可能被采药人采走入市，
+// 植株留根重新生长，玩家不再独占永熟灵植。
+if (plant.mature && !plant.guardianAlive && rng.nextInt(100) < 12 &&
+addToMarket(state, plant.def.item, 1) > 0) {
+plant.growth = 30
+notes.add("采药人采走了成熟的" + plant.def.name + "入市，植株留根再生。")
 }
 savePlant(state, plant)
 }
@@ -827,7 +881,6 @@ PROVINCES[expander.province].name + "无主之地扩张，国力上升。")
 changed = true
 }
 if (changed) saveCountries(state, list)
-return notes
 }
 
 fun summary(state: GameState): String {

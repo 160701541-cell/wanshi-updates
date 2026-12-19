@@ -260,6 +260,8 @@ data class GameState(
     var notoriety: Int = 0,
     var reputation: Int = 50,
     val bountyOrders: MutableList<String> = mutableListOf(),
+    // 支线委托已接单（编码见 SideQuests.Active）。
+    val sideQuests: MutableList<String> = mutableListOf(),
     var bountyHunterDay: Long = -1,
     var blackMarketDay: Long = -1,
     // P4.30 事件池与经营产业 (see FreeWorld.kt).
@@ -470,6 +472,7 @@ data class GameState(
         populationDay = other.populationDay
         notoriety = other.notoriety; reputation = other.reputation
         bountyOrders.clear(); bountyOrders.addAll(other.bountyOrders)
+        sideQuests.clear(); sideQuests.addAll(other.sideQuests)
         bountyHunterDay = other.bountyHunterDay
         blackMarketDay = other.blackMarketDay
         businessTier = other.businessTier; businessType = other.businessType
@@ -612,6 +615,9 @@ object WorldEngine {
         if (Reincarnation.isReincarnationCommand(input)) {
             return settleAction(state, Reincarnation.command(state, input))
         }
+        if (SideQuests.isSideQuestCommand(input)) {
+            return settleAction(state, SideQuests.command(state, input))
+        }
         val storyOutcome = MainQuestEngine.perform(state, input, seed)
         if (storyOutcome != null) {
             // 主线拦截对话时，泄密被知晓仍须结算并呈现。
@@ -650,6 +656,20 @@ object WorldEngine {
                     ActionOutcome((if (found > 0) "你在" + state.location + "辨认草木，采得常见草药" + found + "份。"
                         else "此地药草已被采得稀疏，今日无获，休养几日再来。") +
                         Skills.gainText(state, Skills.GATHER, 2), 90, true, -18)
+                }
+            }
+            listOf("打水", "取水", "汲水").any { input.contains(it) } -> {
+                val rejection = ActionRules.gateRejection(
+                    state, setOf("溪边", "镇外田地", "柳溪镇"), 10,
+                    "这里没有可取的水源。请前往溪边、镇外田地或柳溪镇井台。", "打水"
+                )
+                if (rejection != null) ActionOutcome(rejection, 0, false)
+                else {
+                    // 与 NPC 日产同一水源存量池：抽多少扣多少，枯竭无获。
+                    val amount = SiteCapacity.harvest(state, "water", state.location, 2)
+                    if (amount > 0) state.inventory["清水"] = (state.inventory["清水"] ?: 0) + amount
+                    ActionOutcome((if (amount > 0) "你在" + state.location + "汲得清水" + amount + "份。"
+                        else "水源已被汲得见底，须等降雨补给。"), 30, amount > 0, -6)
                 }
             }
             listOf("钓鱼", "捕鱼").any { input.contains(it) } -> {
@@ -900,6 +920,14 @@ object WorldEngine {
                     state.hunger = max(0, state.hunger - if (food in listOf("猪肉", "鸡肉", "鲜鱼")) 45 else 35)
                     ActionOutcome("你食用了" + food + "，饥饿感减轻。", 20, true)
                 } else ActionOutcome("你没有可直接食用的食物。", 0, false)
+            }
+            listOf("喝水", "饮水").any { input.contains(it) } -> {
+                if ((state.inventory["清水"] ?: 0) > 0) {
+                    state.inventory["清水"] = (state.inventory["清水"] ?: 0) - 1
+                    state.stamina = min(100, state.stamina + 5)
+                    state.hunger = max(0, state.hunger - 5)
+                    ActionOutcome("你喝了一份清水，喉咙润了，体力稍复。", 10, true)
+                } else ActionOutcome("你没有清水，先去溪边或井台打水。", 0, false)
             }
             listOf("看病", "求医", "请郎中", "抓药").any { input.contains(it) } -> {
                 when {
@@ -1266,36 +1294,70 @@ object WorldEngine {
             "常见草药" to herbalists * (if (season == "春" || season == "夏") rng.nextInt(1, 3) else 0),
             "止血草" to herbalists * (if (season == "春" || season == "夏") rng.nextInt(0, 2) else 0)
         )
-        dailySupply.forEach { (item, amount) ->
-            if (amount > 0) state.marketStock[item] = (state.marketStock[item] ?: 0) + amount
+        // 资源全类同规则：NPC 日产与玩家采集抽同一产能点存量，
+        // 集市单品上限 60，满仓部分不生产（留在源头），不凭空入市。
+        fun siteOf(item: String): Pair<String, String>? = when (item) {
+            "白米", "糙米", "小麦", "白菜", "萝卜", "青菜", "南瓜", "玉米",
+            "黄豆", "绿豆", "红豆", "苹果", "梨" -> "grain" to "镇外田地"
+            "木料" -> "wood" to "山林"
+            "常见草药", "止血草" -> "herb" to "镇外田地"
+            "鲜鱼", "鲫鱼", "鲤鱼", "河虾" -> "fish" to "溪边"
+            "猪肉", "鹿肉", "兔肉", "兽皮" -> "hunt" to "山林"
+            "清水" -> "water" to "溪边"
+            else -> null // 鸡蛋等农家副产无产能点，仅受集市上限约束
         }
+        fun addSupply(item: String, amount: Int) {
+            if (amount <= 0) return
+            val room = (Resources.MARKET_STOCK_CAP -
+                (state.marketStock[item] ?: 0).coerceAtLeast(0)).coerceAtLeast(0)
+            var added = minOf(amount, room)
+            val site = siteOf(item)
+            if (site != null) {
+                added = SiteCapacity.harvest(state, site.first, site.second, added)
+            }
+            if (added > 0) state.marketStock[item] =
+                (state.marketStock[item] ?: 0).coerceAtLeast(0) + added
+        }
+        dailySupply.forEach { (item, amount) -> addSupply(item, amount) }
+        addSupply("清水", 3) // 镇民汲水入市，与玩家打水同一水源池
         // P4.1 market day: farm households bring extra produce to town.
         val marketBonus = Seasons.marketSupplyBonus(seasonInfo) * farmers
         if (marketBonus > 0) {
-            state.marketStock["白米"] = (state.marketStock["白米"] ?: 0) + marketBonus
-            state.marketStock["青菜"] = (state.marketStock["青菜"] ?: 0) + marketBonus
-            state.marketStock["鸡蛋"] = (state.marketStock["鸡蛋"] ?: 0) + marketBonus / 2
+            addSupply("白米", marketBonus)
+            addSupply("青菜", marketBonus)
+            addSupply("鸡蛋", marketBonus / 2)
         }
         // Town households consume part of the incoming goods every day.
         val dailyDemand = mapOf(
             "白米" to 2, "糙米" to 3, "小麦" to 1, "白菜" to 2, "萝卜" to 1,
             "青菜" to 2, "猪肉" to 1, "鲜鱼" to 1, "鸡蛋" to 1, "食盐" to 1,
-            "粗粮饼" to 2, "粗茶" to 1
+            "粗粮饼" to 2, "粗茶" to 1, "清水" to 2
         )
         dailyDemand.forEach { (item, amount) ->
             val stock = state.marketStock[item] ?: 0
             state.marketStock[item] = (stock - amount).coerceAtLeast(0)
         }
+        // 专科库存同样抽产能点（药农的草药先供集市再供医馆，同一池），
+        // 作坊木器耗林木存量；纸品为加工品仅受上限约束。
+        fun addSpecialty(key: String, amount: Int, kind: String?, location: String) {
+            val room = (Resources.MARKET_STOCK_CAP -
+                (state.specialtyMarketStock[key] ?: 0).coerceAtLeast(0)).coerceAtLeast(0)
+            var added = minOf(amount, room)
+            if (kind != null) added = SiteCapacity.harvest(state, kind, location, added)
+            if (added > 0) state.specialtyMarketStock[key] =
+                (state.specialtyMarketStock[key] ?: 0).coerceAtLeast(0) + added
+        }
         if (herbalists > 0) {
-            state.specialtyMarketStock["医馆::常见草药"] = (state.specialtyMarketStock["医馆::常见草药"] ?: 0) + herbalists
-            if (season == "春" || season == "夏") state.specialtyMarketStock["医馆::止血草"] = (state.specialtyMarketStock["医馆::止血草"] ?: 0) + herbalists
+            addSpecialty("医馆::常见草药", herbalists, "herb", "镇外田地")
+            if (season == "春" || season == "夏")
+                addSpecialty("医馆::止血草", herbalists, "herb", "镇外田地")
         }
         if (state.day % 3 == 0) {
-            state.specialtyMarketStock["作坊::木凳"] = (state.specialtyMarketStock["作坊::木凳"] ?: 0) + 1
-            state.specialtyMarketStock["作坊::竹篮"] = (state.specialtyMarketStock["作坊::竹篮"] ?: 0) + 1
-            state.specialtyMarketStock["书斋::宣纸"] = (state.specialtyMarketStock["书斋::宣纸"] ?: 0) + 2
+            addSpecialty("作坊::木凳", 1, "wood", "山林")
+            addSpecialty("作坊::竹篮", 1, "wood", "山林")
+            addSpecialty("书斋::宣纸", 2, null, "")
         }
-        if (state.day % 5 == 0) state.specialtyMarketStock["静室::普通符纸"] = (state.specialtyMarketStock["静室::普通符纸"] ?: 0) + 2
+        if (state.day % 5 == 0) addSpecialty("静室::普通符纸", 2, null, "")
         // P4.4 regional markets: staples restock slowly (capped), and
         // city consumption drains flooded stock so dumping goods in
         // the prefecture cannot be repeated at full price forever.

@@ -155,8 +155,11 @@ object Weather {
  * 天气变化；采集实际所得不超过存量，枯竭后须休养恢复。
  */
 object SiteCapacity {
+    // 上限按 NPC 日产 + 玩家采集的同池需求定：粮田/水源为新增全类节点，
+    // 与灵草/木材/渔场/猎场同一存量池，NPC 与玩家同规则抽取。
     private val maxStock = mapOf(
-        "herb" to 24, "fish" to 20, "wood" to 30, "mine" to 16, "hunt" to 12
+        "herb" to 36, "fish" to 30, "wood" to 40, "mine" to 16, "hunt" to 20,
+        "grain" to 60, "water" to 24
     )
 
     fun maxOf(kind: String): Int = maxStock[kind] ?: 20
@@ -193,11 +196,24 @@ object SiteCapacity {
         state.siteStock.keys.toList().forEach { siteKey ->
             val kind = siteKey.substringBefore("@")
             val location = siteKey.substringAfter("@", "")
-            var rate = seasonRate
+            // 分kind恢复：矿点不再生（矿石守恒走 Resources 矿脉储量，
+            // 此处只是浅层矿眼存量）；粮田秋收最快、水源靠降雨补给最快。
+            var rate = when (kind) {
+                "mine" -> 0
+                "grain" -> when (season) {
+                    Seasons.Season.AUTUMN -> 20
+                    Seasons.Season.WINTER -> 4
+                    else -> 12
+                }
+                "water" -> 8
+                "fish" -> seasonRate + 2
+                "herb", "wood" -> seasonRate + 1
+                else -> seasonRate
+            }
             val weather = Weather.of(state.year, state.month, state.day, location)
-            if (weather == Weather.Kind.RAIN && (kind == "herb" || kind == "fish")) rate += 2
+            if (weather == Weather.Kind.RAIN && kind in listOf("herb", "fish", "water", "grain")) rate += 2
             if (weather == Weather.Kind.SNOW && kind != "hunt") rate = (rate - 1).coerceAtLeast(0)
-            val current = state.siteStock[siteKey] ?: maxOf(kind)
+            val current = (state.siteStock[siteKey] ?: maxOf(kind)).coerceIn(0, maxOf(kind))
             state.siteStock[siteKey] =
                 (current + rate * elapsed.toInt()).coerceIn(0, maxOf(kind))
         }
@@ -229,15 +245,16 @@ object SiteCapacity {
 
     private val kindNames = mapOf(
         "herb" to "药草", "fish" to "渔场", "wood" to "林木",
-        "mine" to "矿脉", "hunt" to "猎物"
+        "mine" to "矿脉", "hunt" to "猎物", "grain" to "粮田", "water" to "水源"
     )
 
     /** 当前地点可见的产能点摘要（世界页展示）。 */
     fun summary(state: GameState): String {
         val kinds = when (state.location) {
             "山林" -> listOf("herb", "wood", "mine", "hunt")
-            "镇外田地" -> listOf("herb")
-            "溪边" -> listOf("fish")
+            "镇外田地" -> listOf("grain", "herb", "water")
+            "溪边" -> listOf("fish", "water")
+            "柳溪镇" -> listOf("water")
             Regions.NORTH -> listOf("hunt", "mine")
             Regions.SOUTH -> listOf("herb")
             Regions.EAST -> listOf("fish")
