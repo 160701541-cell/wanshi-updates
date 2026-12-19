@@ -26,6 +26,7 @@ import com.google.android.filament.gltfio.UbershaderProvider
 import com.google.android.filament.utils.Utils
 import com.wanshi.game.BugReport
 import com.wanshi.game.blackboard.BlackboardWiring
+import com.wanshi.game.ui.CameraSmoothing
 import com.wanshi.game.ui.Occlusion
 import com.wanshi.game.ui.ThirdPersonCamera
 import java.nio.ByteBuffer
@@ -78,6 +79,9 @@ class VillageFilamentController(private val context: Context, private val surfac
                                 val aabb: Occlusion.Aabb, var isFaded: Boolean = false)
     private val buildingStates = ArrayList<BuildingState>()
     private var smoothCam: DoubleArray? = null
+    // 线27: 平滑的是相机相对注视点的偏移(非绝对机位), 跑动平移不吃距离
+    private var smoothOffset: CameraSmoothing.State? = null
+    private var lastCamT = -1f
     private val actorAssets = HashMap<Int, List<FilamentAsset>>()
     private val actorHeading = HashMap<Int, Float>()
     // NPC 动作过渡: 每人记上帧姿态与当前动作, 动作切换时 0.38s 混合不瞬跳
@@ -228,7 +232,7 @@ class VillageFilamentController(private val context: Context, private val surfac
                             bs.opaque?.let { scene?.removeEntities(it.entities); assetLoader?.destroyAsset(it) }
                             bs.faded?.let { scene?.removeEntities(it.entities); assetLoader?.destroyAsset(it) }
                         }
-                        buildingStates.clear(); smoothCam = null
+                        buildingStates.clear(); smoothCam = null; smoothOffset = null; lastCamT = -1f
                         // 基础层(大地/街道/远山)不投阴影: 480m大地+远山锥体投影会把
                         // 整个地面压进阴影图黑区(真机地面全黑根因); 只接影。
                         villageAsset = loadAsset(parts.base, castShadow = false)
@@ -540,18 +544,22 @@ class VillageFilamentController(private val context: Context, private val surfac
         val aabbs = buildingStates.map { it.aabb }
         // 防穿墙: 拉近到墙前+抬高; 平滑防抖
         val resolved = Occlusion.resolveCamera(desired, aabbs)
-        val prev = smoothCam
-        val snap = prev == null ||
-            kotlin.math.abs(resolved.camX - prev[0]) + kotlin.math.abs(resolved.camZ - prev[2]) > 14.0
-        val cam = if (snap) doubleArrayOf(resolved.camX, resolved.camY, resolved.camZ)
-            else doubleArrayOf(
-                prev!![0] + (resolved.camX - prev[0]) * 0.65,
-                prev[1] + (resolved.camY - prev[1]) * 0.65,
-                prev[2] + (resolved.camZ - prev[2]) * 0.65)
-        smoothCam = cam
+        // 线27: 旧固定 0.65/帧平滑帧率相关(30Hz 拖尾/120Hz 几乎瞬移, 一加高刷更明显),
+        // 且平滑绝对机位会吃掉跑动平移(向前跑镜头距离被压缩)。改指数平滑偏移:
+        // alpha=1-exp(-rate*dt), 防穿墙拉近快(20/s)、出墙恢复慢(8/s)防弹跳。
+        val rawDt = if (lastCamT < 0f) 1f / 60f else f.tSec - lastCamT
+        lastCamT = f.tSec
+        if (rawDt < 0f || rawDt > 1f) smoothOffset = null // 时钟重置/切后台回来: 硬切不横扫
+        val (_, smoothed) = CameraSmoothing.step(smoothOffset, resolved, rawDt)
+        // 平滑中间态可能侧切进墙(转向时偏移弧线扫过墙角): 复检一次保证不穿模,
+        // 状态以复检后偏移为准, 避免与防穿墙互相打架逐帧抖动。
+        val guarded = Occlusion.resolveCamera(smoothed, aabbs)
+        val cam = doubleArrayOf(guarded.camX, guarded.camY, guarded.camZ)
         // 仰望沉地钳制: 平滑后相机高>=玩家高+0.35m(边界D1,无钳制-65°沉0.07m穿地)
         cam[1] = BlackboardWiring.clampCamY(cam[1], f.player.altM)
-        val rig = resolved.copy(camX = cam[0], camY = cam[1], camZ = cam[2])
+        smoothCam = cam
+        val rig = guarded.copy(camX = cam[0], camY = cam[1], camZ = cam[2])
+        smoothOffset = CameraSmoothing.stateOf(rig)
         camera?.lookAt(rig.camX, rig.camY, rig.camZ,
             rig.lookX, rig.lookY, rig.lookZ, 0.0, 1.0, 0.0)
         // 遮挡建筑半透明: 挡在玩家与相机之间的整栋换 faded 版
