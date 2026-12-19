@@ -282,9 +282,10 @@ object VegetationGen {
 
     // ---- 几何发射：静态层（树/灌木）进基础 Mesh，风吹层（草/花/芦苇）分 4 桶 ----
 
-    fun emitStatic(m: VillageMesh.Mesh, placements: List<Placement>, pal: Palette) {
+    fun emitStatic(m: VillageMesh.Mesh, placements: List<Placement>, pal: Palette,
+                   season: Season = Season.SUMMER) {
         for (p in placements) when (p.kind) {
-            Kind.TREE -> emitTree(m, p, pal)
+            Kind.TREE -> emitTree(m, p, pal, season)
             Kind.SHRUB -> emitShrub(m, p.x, p.z, p.seedKey, p.scale, pal)
             else -> Unit
         }
@@ -368,13 +369,13 @@ object VegetationGen {
         }
     }
 
-    private fun emitTree(m: VillageMesh.Mesh, p: Placement, pal: Palette) {
-        when (p.species) {
-            Species.PINE -> emitPine(m, p, pal)
-            Species.WILLOW -> emitWillow(m, p, pal)
-            Species.BAMBOO -> emitBamboo(m, p, pal)
-            Species.BROADLEAF -> emitBroadleaf(m, p, pal)
-        }
+    private fun emitTree(m: VillageMesh.Mesh, p: Placement, pal: Palette,
+                         season: Season) {
+        // 线9接线: TreeGrowth 已落仓零调用，旧同模在此退役（竹除外）。
+        // 大树 depthCap=3 枝繁，小树=2 守 120000 面数门禁。
+        if (p.species == Species.BAMBOO) emitBamboo(m, p, pal)
+        else TreeGrowth.emit(m, p, pal, season,
+            depthCap = if (p.scale >= 1.2f) 3 else 2)
         // 根盘草色圆盘：树根不直接插进纯色地面
         m.cylinder(p.x, 0f, p.z, 0.55f * p.scale, 0.68f * p.scale, 0.14f,
             shade(pal.grassB, 0.78f), 7)

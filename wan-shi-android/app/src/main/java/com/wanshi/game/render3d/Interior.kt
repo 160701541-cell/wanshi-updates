@@ -104,6 +104,14 @@ object Interior {
             Furniture("博古架", 0f, -hd, 2.2f, 1.9f, 0.4f),
             Furniture("太师椅", -1.8f, 0.4f, 0.65f, 1.0f, 0.6f),
         )
-        return list
+        // fix-1404 补 line-interior patch.diff 漏掉的家具钳制(D2): AABB 整类钳进墙内
+        // (赤贫草席2.35>2.1 / 贫户木床3.55>3.25 曾穿墙)。maxOf(0f,..) 防家具宽于
+        // 屋内净宽时 coerceIn(min>max) 抛 IllegalArgumentException 闪退: 此时居中,
+        // 仍出墙由 InteriorWiringTest 判红暴露, 不静默吞掉。
+        return list.map { f ->
+            val mx = maxOf(0f, s.w / 2 - f.sx / 2 - 0.05f)
+            val mz = maxOf(0f, s.d / 2 - f.sz / 2 - 0.05f)
+            f.copy(lx = f.lx.coerceIn(-mx, mx), lz = f.lz.coerceIn(-mz, mz))
+        }
     }
 }

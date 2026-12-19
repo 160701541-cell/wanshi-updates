@@ -155,6 +155,26 @@ class VegetationGenTest {
     }
 
     @Test
+    fun treeGrowthWiringWinterBareAndSeedVaries() {
+        // 线9: emitTree 须真走 TreeGrowth——冬季落叶树叶团大减（三角
+        // 明显少于夏季），旧层叠球冠满冠必 FAIL；异 seed 拓扑不同
+        // 三角数不同，旧恒5枝同模近恒定必 FAIL。
+        fun tris(seedKey: Int, season: VegetationGen.Season): Int {
+            val m = VillageMesh.Mesh()
+            VegetationGen.emitStatic(m, listOf(VegetationGen.Placement(
+                VegetationGen.Kind.TREE, 0f, 0f, 1.3f, 0f,
+                VegetationGen.Species.BROADLEAF, seedKey)),
+                VegetationGen.paletteFor(season, false), season)
+            return m.triangles
+        }
+        val summer = tris(777, VegetationGen.Season.SUMMER)
+        val winter = tris(777, VegetationGen.Season.WINTER)
+        assertTrue("冬$winter 应 < 夏$summer", winter < summer)
+        val others = (1..8).map { tris(it * 131, VegetationGen.Season.SUMMER) }
+        assertTrue("异seed三角应多值: $others", others.distinct().size >= 4)
+    }
+
+    @Test
     fun clusterExpandsPlanVegetationPoint() {
         val cluster = VegetationGen.clusterAround(42, 10f, 20f,
             VegetationGen.Kind.TREE, VegetationGen.Species.WILLOW,

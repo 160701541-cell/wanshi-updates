@@ -2,6 +2,7 @@ package com.wanshi.game.render3d
 
 import com.wanshi.game.SettlementBlueprint
 import com.wanshi.game.SettlementPlanV1
+import com.wanshi.game.world.TerrainMeshGen
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -405,6 +406,19 @@ object VillageMesh {
          * 草叶单三角（D5 植被工具）：根部双点+叶尖，lean 为叶尖水平偏移
          * （静止倾斜+风向），材质 doubleSided 双面可见，1 面/叶守三角预算。
          */
+        /** 索引网格整块灌入（地形高度场）：transform(x,y,z)->新y，颜色已线性。 */
+        fun addRaw(positions: FloatArray, normals: FloatArray, colors: FloatArray,
+                   indices: IntArray, transformY: (Float, Float, Float) -> Float) {
+            val base = pos.size / 3
+            for (i in 0 until positions.size / 3) {
+                val x = positions[i * 3]; val y = positions[i * 3 + 1]; val z = positions[i * 3 + 2]
+                v(x, transformY(x, y, z),
+                  z, floatArrayOf(normals[i * 3], normals[i * 3 + 1], normals[i * 3 + 2]),
+                  floatArrayOf(colors[i * 3], colors[i * 3 + 1], colors[i * 3 + 2]))
+            }
+            for (ix in indices) idx.add(base + ix)
+        }
+
         fun blade(cx: Float, cz: Float, h: Float, w: Float, yaw: Float,
                   leanX: Float, leanZ: Float, color: FloatArray) {
             val px = cos(yaw) * w / 2; val pz = -sin(yaw) * w / 2
@@ -414,6 +428,26 @@ object VillageMesh {
             val b = v(cx + px, 0.02f, cz + pz, n, shade(color, 0.82f))
             val t = v(cx + leanX, h, cz + leanZ, n, shade(color, 1.08f))
             idx.add(a); idx.add(b); idx.add(t)
+        }
+    }
+
+
+    /** 线17地形接线：MacroTerrain 高度场真进渲染。村域椭圆(150x120m)内压平
+     *  守建筑/街道/河道既有 y 口径，村外 smoothstep 渐入起伏，远山真地形
+     *  不再靠 ridge 剪影独撑。biome 色为 sRGB 近似，平方转 linear 与色板同域。 */
+    private fun addTerrain(m: Mesh, seed: Int, winter: Boolean) {
+        val hf = TerrainMeshGen.heightfield(seed.toLong(), 0.0, 0.0,
+            sizeM = 1024.0, stepM = 16.0, reliefScale = 0.35)
+        val cols = FloatArray(hf.colors.size)
+        for (i in hf.colors.indices) {
+            var cLin = hf.colors[i] * hf.colors[i]
+            if (winter) cLin += (SNOW[i % 3] - cLin) * 0.55f
+            cols[i] = cLin
+        }
+        m.addRaw(hf.positions, hf.normals, cols, hf.indices) { x, y, z ->
+            val r = sqrt((x / 150f) * (x / 150f) + (z / 120f) * (z / 120f))
+            var t = ((r - 1f) / 1.2f).coerceIn(0f, 1f); t = t * t * (3f - 2f * t)
+            (-0.08f + y * t).coerceIn(-6f, 120f)
         }
     }
 
@@ -430,8 +464,19 @@ object VillageMesh {
         val roofCol = if (winter) mix(roofCol0, SNOW, 0.12f) else roofCol0
         val w = when (wealth) { 3 -> 10.8f; 2 -> 9.0f; 1 -> 6.5f; else -> 4.2f }
         val d = when (wealth) { 3 -> 7.0f; 2 -> 5.8f; 1 -> 4.6f; else -> 3.6f }
-        val wallH = when (wealth) { 3 -> 3.2f; 2 -> 3.0f; 1 -> 2.6f; else -> 2.2f }
-        val rise = d * 0.42f
+        // fix-1404 钳制照单: 层高2.6-3.4m(赤贫2.2曾破下限) / 门高1.9-2.2m /
+        // 屋面坡度24-38deg(按实际渲染屋面半深(d+1.3)/2计, tan24=0.4452 tan38=0.7813)。
+        // 三钳联动保证门楣 wallH-doorH >= 2.6-2.2 = 0.4m > 0, 永不负高。
+        val wallH = (when (wealth) { 3 -> 3.2f; 2 -> 3.0f; 1 -> 2.6f; else -> 2.2f })
+            .coerceIn(2.6f, 3.4f)
+        val doorH = Interior.DOOR_H.coerceIn(1.9f, 2.2f)
+        // boundary-fix B3: d<-1.3 时 roofHalf<0 使坡度钳制 min>max 空区间
+        // 闪退；d=NaN/Inf 时 NaN 穿过 coerceIn 进网格顶点。roofHalf 钳非负
+        // 且非有限回 0，rise 输入非有限回 0（此时 rise=0 平顶，不崩不 NaN）。
+        // 正常四档 d=3.6/4.6/5.8/7.0 数值与修前逐位相同。
+        val roofHalf = ((d + 1.3f) / 2).takeIf { it.isFinite() }?.coerceAtLeast(0f) ?: 0f
+        val rise = ((d * 0.42f).takeIf { it.isFinite() } ?: 0f)
+            .coerceIn(roofHalf * 0.4452f, roofHalf * 0.7813f)
         fun L(lx: Float, lz: Float): Pair<Float, Float> {
             val co = cos(yaw); val si = sin(yaw)
             return (cx + lx * co + lz * si) to (cz - lx * si + lz * co)
@@ -439,19 +484,47 @@ object VillageMesh {
         fun bx(lx: Float, cy: Float, lz: Float, sx: Float, sy: Float, sz: Float, col: FloatArray) {
             val (x, z) = L(lx, lz); m.box(x, cy, z, sx, sy, sz, col, yaw)
         }
+        // line-interior: 贴墙带四面分段, 南面留门洞贯通 (整块 box 横过门洞堵腿)
+        fun band(cy: Float, sy: Float, col: FloatArray) {
+            val bt = 0.12f; val seg = (w - Interior.DOOR_W) / 2
+            bx(0f, cy, -d / 2 - 0.01f, w + 0.08f, sy, bt, col)
+            bx(-w / 2 - 0.01f, cy, 0f, bt, sy, d + 0.08f, col)
+            bx(w / 2 + 0.01f, cy, 0f, bt, sy, d + 0.08f, col)
+            bx(-(Interior.DOOR_W / 2 + seg / 2), cy, d / 2 + 0.01f, seg, sy, bt, col)
+            bx(Interior.DOOR_W / 2 + seg / 2, cy, d / 2 + 0.01f, seg, sy, bt, col)
+        }
         // 台基双层 + 墙体 + 青砖墙裙(富/殷实, 参考图灰砖裙+白灰墙)
         bx(0f, 0.12f, 0f, w + 1.15f, 0.24f, d + 1.15f, shade(STONE, 0.9f))
         bx(0f, 0.3f, 0f, w + 0.8f, 0.24f, d + 0.8f, STONE)
-        bx(0f, 0.36f + wallH / 2, 0f, w, wallH, d, wall)
+        // line-interior: 分段墙真留门洞, 屋内有空间可进 (旧实心墙进不去)
+        val wt = Interior.WALL_T; val wcy = 0.36f + wallH / 2
+        bx(0f, wcy, -d / 2 + wt / 2, w, wallH, wt, wall)                       // 北墙
+        bx(-w / 2 + wt / 2, wcy, 0f, wt, wallH, d, wall)                       // 西墙
+        bx(w / 2 - wt / 2, wcy, 0f, wt, wallH, d, wall)                        // 东墙
+        val segW = (w - Interior.DOOR_W) / 2
+        bx(-(Interior.DOOR_W / 2 + segW / 2), wcy, d / 2 - wt / 2, segW, wallH, wt, wall)
+        bx(Interior.DOOR_W / 2 + segW / 2, wcy, d / 2 - wt / 2, segW, wallH, wt, wall)
+        bx(0f, 0.36f + doorH + (wallH - doorH) / 2, d / 2 - wt / 2,
+            Interior.DOOR_W, wallH - doorH, wt, wall)                          // 门楣(钳制门高)
+        bx(0f, Interior.FLOOR_Y + 0.02f, 0f, w - wt, 0.04f, d - wt, shade(WOOD, 0.85f))
+        val spec = Interior.HouseSpec(cx, cz, yaw, w, d, wallH, wealth)
+        for (f in Interior.furniture(spec))
+            bx(f.lx, Interior.FLOOR_Y + f.sy / 2, f.lz, f.sx, f.sy, f.sz,
+                if (f.kind == "草席" || f.kind == "屏风") shade(WOOD, 1.1f) else DARKWOOD)
         if (wealth >= 2) {
-            bx(0f, 0.75f, 0f, w + 0.06f, 0.8f, d + 0.06f, BRICK)
+            band(0.75f, 0.8f, BRICK)
             // 墙裙砖缝: 南面横缝两道+竖缝, 读出青砖肌理
-            for (gy in listOf(0.58f, 0.92f)) bx(0f, gy, d / 2 + 0.045f, w, 0.035f, 0.03f, shade(BRICK, 0.72f))
+            for (gy in listOf(0.58f, 0.92f)) for (sx in listOf(-1f, 1f))
+                bx(sx * (Interior.DOOR_W / 2 + segW / 2), gy, d / 2 + 0.045f, segW, 0.035f, 0.03f, shade(BRICK, 0.72f))
             var gx = -w / 2 + 0.45f
-            while (gx < w / 2 - 0.2f) { bx(gx, 0.75f, d / 2 + 0.045f, 0.035f, 0.78f, 0.03f, shade(BRICK, 0.78f)); gx += 0.62f }
-            bx(0f, 1.17f, 0f, w + 0.1f, 0.07f, d + 0.1f, shade(STONE, 1.05f)) // 裙顶压线
+            while (gx < w / 2 - 0.2f) {
+                if (kotlin.math.abs(gx) > Interior.DOOR_W / 2 + 0.1f)
+                    bx(gx, 0.75f, d / 2 + 0.045f, 0.035f, 0.78f, 0.03f, shade(BRICK, 0.78f))
+                gx += 0.62f
+            }
+            band(1.17f, 0.07f, shade(STONE, 1.05f)) // 裙顶压线
         } else {
-            bx(0f, 0.62f, 0f, w + 0.05f, 0.52f, d + 0.05f, shade(RAMMED, 0.82f)) // 夯土墙脚
+            band(0.62f, 0.52f, shade(RAMMED, 0.82f)) // 夯土墙脚
         }
         // 檐柱廊 (南面, 富/殷实): 柱+额枋
         if (wealth >= 2) {
@@ -480,16 +553,14 @@ object VillageMesh {
             bx(lx, topY - 0.96f, lz, 0.05f, 0.22f, 0.05f, c(0xD8B878))
         }
         // 槅扇门 (南面中央, 门高1.92, 参考图木棂格双扇) + 门框 + 三级台阶
-        bx(0f, 0.36f + 0.96f, d / 2 + 0.04f, 1.06f, 1.92f, 0.1f, shade(WOOD, 0.72f))
-        bx(0f, 1.72f, d / 2 + 0.1f, 0.92f, 0.95f, 0.04f, c(0xD9C9A8)) // 上部纸面
-        for (dx in listOf(-0.36f, -0.12f, 0.12f, 0.36f))
-            bx(dx, 1.72f, d / 2 + 0.13f, 0.045f, 0.98f, 0.035f, DARKWOOD)
-        for (dy in listOf(1.42f, 1.72f, 2.02f))
-            bx(0f, dy, d / 2 + 0.13f, 0.96f, 0.045f, 0.035f, DARKWOOD)
-        bx(0f, 0.82f, d / 2 + 0.1f, 0.96f, 0.72f, 0.04f, DARKWOOD)     // 下部裙板
-        bx(-0.6f, 0.36f + 0.96f, d / 2 + 0.07f, 0.14f, 2.0f, 0.14f, WOOD)
-        bx(0.6f, 0.36f + 0.96f, d / 2 + 0.07f, 0.14f, 2.0f, 0.14f, WOOD)
-        bx(0f, 0.36f + 2.02f, d / 2 + 0.07f, 1.36f, 0.16f, 0.15f, WOOD)
+        // line-interior: 门扇内开贴西墙内侧, 不再贴墙堵门洞 (首版常开, 开合动画下一刀)
+        bx(-Interior.DOOR_W / 2 + 0.06f, 0.36f + doorH / 2, d / 2 - Interior.DOOR_W / 2,
+            0.08f, doorH, Interior.DOOR_W, shade(WOOD, 0.72f))
+        bx(-Interior.DOOR_W / 2 + 0.12f, 1.72f, d / 2 - Interior.DOOR_W / 2,
+            0.04f, 0.95f, 0.92f, c(0xD9C9A8)) // 门扇纸面
+        bx(-0.6f, 0.36f + doorH / 2, d / 2 + 0.07f, 0.14f, doorH + 0.08f, 0.14f, WOOD)
+        bx(0.6f, 0.36f + doorH / 2, d / 2 + 0.07f, 0.14f, doorH + 0.08f, 0.14f, WOOD)
+        bx(0f, 0.36f + doorH + 0.1f, d / 2 + 0.07f, 1.36f, 0.16f, 0.15f, WOOD)
         bx(0f, 0.3f, d / 2 + 0.62f, 1.7f, 0.14f, 0.55f, STONE)
         bx(0f, 0.18f, d / 2 + 0.92f, 1.9f, 0.13f, 0.55f, shade(STONE, 0.94f))
         bx(0f, 0.07f, d / 2 + 1.22f, 2.1f, 0.12f, 0.55f, shade(STONE, 0.88f))
@@ -530,7 +601,7 @@ object VillageMesh {
         bx(0f, 0.36f + wallH - 0.09f, d / 2 + 0.02f, w, 0.18f, 0.05f, shade(wall, 0.8f))
         bx(0f, 0.36f + wallH - 0.09f, -d / 2 - 0.02f, w, 0.18f, 0.05f, shade(wall, 0.8f))
         // 墙脚风化/溅泥带: 近地 0.3m 压暗, 雨水溅痕不靠贴图猜
-        bx(0f, 0.51f, 0f, w + 0.04f, 0.3f, d + 0.04f, shade(wall, 0.86f))
+        band(0.51f, 0.3f, shade(wall, 0.86f))
         // 屋前灌木 (第一张图标准: 茂密层叠叶团, 不挡门)
         if (wealth >= 1) {
             val (b1x, b1z) = L(-w / 2 - 0.5f, d / 2 + 0.9f)
@@ -551,7 +622,8 @@ object VillageMesh {
             bx(0f, yh + 0.12f, d / 2 + 5.6f, yw, 0.24f, 0.55f, TILE)     // 墙帽
             bx(w * 0.38f, 1.15f, d / 2 + 5.6f, 1.8f, 2.3f, 0.4f, VERMILION) // 院门
             val (gx, gz) = L(w * 0.38f, d / 2 + 5.6f)
-            m.roof(gx, 2.35f, gz, 3.0f, 1.6f, 0.7f, TILE, yaw, PLASTER)  // 门楼
+            // fix-1404: 门楼坡度 atan(0.7/0.8)=41.2deg 破38上限, 钳 rise<=0.8*tan38=0.625
+            m.roof(gx, 2.35f, gz, 3.0f, 1.6f, 0.625f, TILE, yaw, PLASTER)  // 门楼
         }
         if (wealth == 1) { // 篱笆小院
             for (i in 0..8) bx(-w / 2 - 1f + i * (w + 2f) / 8, 0.5f, d / 2 + 2.6f, 0.09f, 1.0f, 0.09f, WOOD)
@@ -884,7 +956,7 @@ object VillageMesh {
         }
         val ground = if (winter) mix(GRASS, SNOW, 0.62f) else GRASS
         // 大地 + 远山山脊(非锥体) + 大气透视: 近脊深青灰, 远脊淡蓝灰
-        m.plane(0f, -0.08f, 0f, 560f, 460f, shade(ground, 1.02f))
+        addTerrain(m, seed, winter) // 线17: 真高度场替代平面大地
         // 草地色调分层: 确定性色块拼贴打破整块灰板感 (村域内, 避开街道河道)
         for (gx in -5..5) for (gz in -3..3) {
             val px = gx * 26f + (hash(seed, 3000 + gx * 31 + gz) - 0.5f) * 8f
@@ -1101,7 +1173,7 @@ object VillageMesh {
         val vegPal = VegetationGen.paletteFor(season, snowCover)
         val veg = VegetationGen.scatter(seed, vegZones, vegExclusions, season, riverZ = 54f)
         val vegStaticBefore = m.triangles
-        VegetationGen.emitStatic(m, veg, vegPal)
+        VegetationGen.emitStatic(m, veg, vegPal, season)
         val vegWindMeshes = VegetationGen.emitWindLayers(veg, vegPal)
         val vegLayers = vegWindMeshes.map { toGlb(it) }
         val vegStats = VegetationGen.stats(veg,
@@ -1177,7 +1249,7 @@ object VillageMesh {
         val roadCol = if (winter) mix(ROAD, SNOW, 0.35f) else ROAD
         val yardCol = if (winter) mix(ROAD, SNOW, 0.42f) else mix(ROAD, GRASS, 0.35f)
         // 大地 + 远山（与种子版同基底，图纸只定聚落布局）
-        m.plane(0f, -0.08f, 0f, 560f, 460f, shade(ground, 1.02f))
+        addTerrain(m, seed, winter) // 线17: 真高度场替代平面大地
         fun ridgeHeights(base: Float, amp: Float, k0: Int): FloatArray =
             FloatArray(25) { i ->
                 val edge = kotlin.math.min(i, 24 - i) / 6f
@@ -1427,7 +1499,7 @@ object VillageMesh {
                 kind, species, season, scale))
         }
         val vegStaticBefore = m.triangles
-        VegetationGen.emitStatic(m, veg, vegPal)
+        VegetationGen.emitStatic(m, veg, vegPal, season)
         val vegWindMeshes = VegetationGen.emitWindLayers(veg, vegPal)
         val vegLayers = vegWindMeshes.map { toGlb(it) }
         val vegStats = VegetationGen.stats(veg,
