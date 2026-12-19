@@ -1,6 +1,7 @@
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 import java.util.Base64
 import java.util.zip.ZipFile
 
@@ -250,7 +251,7 @@ val decodeHouseAsset by tasks.registering {
         val out = houseGeneratedDir.get().file("models/house.glb").asFile
         out.parentFile.mkdirs()
         out.writeBytes(bytes)
-        val sha = java.security.MessageDigest.getInstance("SHA-256")
+        val sha = MessageDigest.getInstance("SHA-256")
             .digest(bytes).joinToString("") { "%02x".format(it) }
         logger.lifecycle("decodeHouseAsset: models/house.glb ${bytes.size}B sha256=$sha")
     }
