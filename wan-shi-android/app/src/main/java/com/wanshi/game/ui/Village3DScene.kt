@@ -858,7 +858,7 @@ internal object NpcBubble {
     }
 
     private fun remember(seed: Int, bucket: Int, id: String) {
-        if (recentBySeed.size >= MAX_COOLDOWN_SEEDS && seed !in recentBySeed) {
+        if (recentBySeed.size >= MAX_COOLDOWN_SEEDS && !recentBySeed.containsKey(seed)) {
             recentBySeed.entries.removeIf { (_, q) ->
                 synchronized(q) { q.isEmpty() || bucket - q.last().second > COOLDOWN_BUCKETS }
             }
