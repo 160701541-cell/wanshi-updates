@@ -17,8 +17,8 @@ import kotlin.math.sqrt
  *    灯笼/窗纸是静态合并网格里的普通顶点色 (0xFF7A4D / 0xD9C9A8),
  *    无自发光材质层 -> 点光预算外 (12/8/4 盏、20m 内) 的灯全是暗红球,
  *    远看村子夜里没有灯火, bloom 也没有 HDR 亮源可触发。
- * 2. LightSource.Kind.WINDOW / HEARTH 定义了却从未登记: nightSources
- *    只有主街/店面/集市 20 盏硬编码灯笼, 民居檐下灯笼与窗光全缺,
+ * 2. LightSource.Kind.WINDOW / HEARTH 定义了却从未登记: 旧登记
+ *    只有主街/店面/集市 20 盏硬编码灯笼 (L17 已删三表, 改同源登记), 民居檐下灯笼与窗光全缺,
  *    夜里房子是黑剪影。
  * 3. 池每 250ms 用 LightManager.Builder 重建全部槽位组件, 且闪烁只在
  *    重分配时采样 (4Hz 混叠); 多盏近距叠加无总量守恒, 与 GI 预算表
@@ -167,6 +167,12 @@ object NightGlow {
             val overlapScale = 1f / sqrt(1f + neighbours)
             Assignment(s, s.kind.candela * lit * flicker(nowMs, s) * overlapScale)
         }
+    }
+
+    /** 发光层重建桶: 0.25 游戏小时一桶, lit 集合只在桶界变化时重建 GLB。 */
+    fun glowBucket(hourFloat: Float): Int {
+        val h = ((hourFloat % 24f) + 24f) % 24f
+        return (h * 4f).toInt().coerceIn(0, 95)
     }
 
     // ---------- 民居灯火登记 (与 VillageMesh.house 同形制公式) ----------

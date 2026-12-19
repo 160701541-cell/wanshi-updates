@@ -169,6 +169,30 @@ object GlobalIllumination {
         )
     }
 
+    // ---------- 光照接线纯逻辑 (line-light, 控制器只执行) ----------
+    /** IBL 是否需重建: 强度相对变化>3% 或天空色任一通道>0.03。
+     *  旧控制器拿从不更新的 lastSkyboxColor(-1,-1,-1) 算 skyDelta,
+     *  恒>0.03 -> IndirectLight 每 updateLighting(~20Hz) 销毁重建。 */
+    fun iblNeedsRebuild(lastIntensity: Float, lastSky: FloatArray, p: Params): Boolean {
+        if (lastIntensity <= 0f) return true
+        if (kotlin.math.abs(p.iblIntensity - lastIntensity) / lastIntensity > 0.03f) return true
+        return (0..2).any { kotlin.math.abs(p.skyColor[it] - lastSky[it]) > 0.03f }
+    }
+
+    /** 补光方向 (光行进方向): 从太阳对侧斜打, 随太阳方位走。
+     *  旧版固定 (0.55,-0.45,0.7), 清晨/傍晚与太阳同侧叠亮、背光面仍死黑。 */
+    fun fillDirection(sunDirToSun: FloatArray): FloatArray {
+        val x = sunDirToSun[0] * 0.55f; val y = -0.5f; val z = sunDirToSun[2] * 0.55f
+        val l = kotlin.math.sqrt(x * x + y * y + z * z).coerceAtLeast(0.001f)
+        return floatArrayOf(x / l, y / l, z / l)
+    }
+
+    /** 阴影开关: 强度近零的光不投阴影 (省 shadow pass, 防夜里太阳影残留);
+     *  月影只 HIGH/ULTRA (shadowSpec.moonCastShadow 旧版零消费)。 */
+    fun sunShadowOn(p: Params): Boolean = p.sunIntensity > 50f
+    fun moonShadowOn(tier: String, p: Params): Boolean =
+        shadowSpec(tier).moonCastShadow && p.moonIntensity > 50f
+
     // ---------- SSAO 分档（Filament AmbientOcclusionOptions） ----------
     data class SsaoSpec(
         val tier: String, val enabled: Boolean, val radiusM: Float,

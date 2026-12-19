@@ -86,19 +86,4 @@ object NightLighting {
         )
     }
 
-    /** 主街灯笼杆位置 (与 VillageMesh 灯笼杆同坐标), 控制器据此放点光源。 */
-    val streetLanterns: List<FloatArray> =
-        (-4..4).filter { it != 0 }.map { floatArrayOf(it * 17f, 3.02f, -5.98f) }
-
-    /** 集市摊位灯笼位置 (摊位排 z=±9, 灯笼挂棚角高约 2.3m)。 */
-    /** 一条街店面灯笼 (南北两排店前, 与 shopfront 同坐标)。 */
-    val shopLanterns: List<FloatArray> =
-        (0..3).flatMap { i -> listOf(
-            floatArrayOf(-64f + i * 15f, 2.6f, -8.2f),
-            floatArrayOf(-56f + i * 15f, 2.6f, 8.2f)) }
-
-    val marketLanterns: List<FloatArray> = listOf(
-        floatArrayOf(33f, 2.3f, -7.6f), floatArrayOf(54f, 2.3f, -7.6f),
-        floatArrayOf(38f, 2.3f, 7.6f), floatArrayOf(59f, 2.3f, 7.6f)
-    )
 }

@@ -108,7 +108,7 @@ class VillageFilamentController(private val context: Context, private val surfac
     private var indirectLight: IndirectLight? = null
     private var lastLightHour = -1f
     private var lastLightWeather = -1
-    private var lastSkyboxColor = floatArrayOf(-1f, -1f, -1f)
+    private var lastIblSkyColor = floatArrayOf(-1f, -1f, -1f)
     private var lastIblIntensity = -1f
     private var running = false
     private val frameGuard = FramePairGuard()
@@ -122,7 +122,13 @@ class VillageFilamentController(private val context: Context, private val surfac
     private var skyKey: String? = null
     // 黑板接线: 夜光池(登记场景灯源,预算按档) + 天气1.5s渐变 + 批0告警
     private var nightLightPool: NightLightPool? = null
-    private var nightSources: List<LightSource> = emptyList()
+    // line-light: NightGlow 接线 (旧版落仓零调用, 夜里民居黑剪影/灯罩不发光)
+    private var glowSources: List<NightGlow.GlowSource> = emptyList()
+    private var glowAsset: FilamentAsset? = null
+    private var glowBucket = -1
+    private var prevGlowIds: Set<Int> = emptySet()
+    private var sunShadowOn = true
+    private var moonShadowOn = false
     private var weatherBlend: BlackboardWiring.WeatherBlend? = null
     private var batchZeroAlarmed = false
     // 闪退/场景消失定位 (2026-12-18 F6/F7): Skybox 句柄必须持有并销毁旧的,
@@ -233,6 +239,8 @@ class VillageFilamentController(private val context: Context, private val surfac
                             bs.faded?.let { scene?.removeEntities(it.entities); assetLoader?.destroyAsset(it) }
                         }
                         buildingStates.clear(); smoothCam = null; smoothOffset = null; lastCamT = -1f
+                        glowAsset?.let { scene?.removeEntities(it.entities); assetLoader?.destroyAsset(it) }
+                        glowAsset = null; glowBucket = -1; prevGlowIds = emptySet()
                         // 基础层(大地/街道/远山)不投阴影: 480m大地+远山锥体投影会把
                         // 整个地面压进阴影图黑区(真机地面全黑根因); 只接影。
                         villageAsset = loadAsset(parts.base, castShadow = false)
@@ -253,6 +261,9 @@ class VillageFilamentController(private val context: Context, private val surfac
                                 Occlusion.Aabb(part.id, part.cx, part.cz,
                                     part.halfW, part.halfD, part.heightM)))
                         }
+                        // 灯火登记: 街/店/市/民居全在 parts.glowSources
+                        // (VillageMesh 与灯笼壳/house 同位同源, L17 三表已删)
+                        glowSources = parts.glowSources
                         villageKey = key
                     }
                     pendingVillage = null
@@ -292,7 +303,7 @@ class VillageFilamentController(private val context: Context, private val surfac
                     (if (it.isFaded) it.faded else it.opaque) != null }
                 val bActorsParts = actorAssets.values.sumOf { it.size }
                 val bVfx = vfxSlots.values.count { it.asset != null && it.shownFrame >= 0 }
-                val bSky = listOf(skyAsset, haloAsset, cloudAsset, precipAsset)
+                val bSky = listOf(skyAsset, haloAsset, cloudAsset, precipAsset, glowAsset)
                     .count { it != null }
                 lastBatches = if (villageAsset == null) 0 else
                     bBase + bVeg + bBuildings + bActorsParts + bVfx + bSky
@@ -594,12 +605,15 @@ class VillageFilamentController(private val context: Context, private val surfac
             .also { weatherBlend = it }
         blend.retarget(f.weather, f.tSec)
         val blending = blend.factor(f.tSec) < 1f
+        val e = engine ?: return
+        val p = GlobalIllumination.params(f.hourFloat, f.weather)
+        // 灯火逐帧 (line-light): 旧版池更新在节流门内, 时间暂停时玩家走动
+        // 灯光不重分配; rank 逐帧给闪烁, 发光层只在 0.25h 桶界重建。
+        updateNightGlow(f)
         val dh = kotlin.math.abs(f.hourFloat - lastLightHour)
         if (!blending && f.weather == lastLightWeather && dh < 0.004f && dh < 12f) return
         lastLightHour = f.hourFloat; lastLightWeather = f.weather
         lastHour = f.hour; lastWeather = f.weather
-        val e = engine ?: return
-        val p = GlobalIllumination.params(f.hourFloat, f.weather)
         val pPrev = if (blending) GlobalIllumination.params(f.hourFloat, blend.previous) else p
         val lm = e.lightManager
         val d = SkyWeather.sunDir(f.hourFloat)
@@ -607,29 +621,31 @@ class VillageFilamentController(private val context: Context, private val surfac
             lm.setDirection(it, -d[0], -d[1].coerceAtLeast(0.08f), -d[2])
             lm.setIntensity(it, p.sunIntensity)
             lm.setColor(it, p.sunColor[0], p.sunColor[1], p.sunColor[2])
+            // 夜里太阳强度 0 仍投阴影 = 白跑 shadow pass + 残影; 只在跨界切换
+            val on = GlobalIllumination.sunShadowOn(p)
+            if (on != sunShadowOn) { sunShadowOn = on; lm.setShadowCaster(it, on) }
         }
         val md = SkyWeather.moonDir(f.hourFloat)
         lm.getInstance(moonEntity).takeIf { it != 0 }?.let {
             lm.setDirection(it, -md[0], -md[1], -md[2])
             lm.setIntensity(it, p.moonIntensity)
+            lm.setColor(it, 0.725f, 0.796f, 0.91f)
+            // 月影 HIGH/ULTRA (shadowSpec.moonCastShadow 旧版零消费, 夜里无影)
+            val on = GlobalIllumination.moonShadowOn(profile.tier.name, p)
+            if (on != moonShadowOn) { moonShadowOn = on; lm.setShadowCaster(it, on) }
         }
         lm.getInstance(ambientEntity).takeIf { it != 0 }?.let {
+            val fd = GlobalIllumination.fillDirection(d)
+            lm.setDirection(it, fd[0], fd[1], fd[2])
             lm.setIntensity(it, p.fillIntensity)
             lm.setColor(it, p.fillColor[0], p.fillColor[1], p.fillColor[2])
         }
-        // 夜光登记: 灯源已登记进 NightLightPool(预算12/8/4),按黄昏因子点亮,
-        // 不再全量 lanternEntities 点光(双份灯光+超预算)。emissive回调暂无
-        // 逐灯材质句柄,传空实现并如实登记缺陷(灯罩自发光未分层)。
-        nightLightPool?.update(
-            System.currentTimeMillis(), f.player.x, f.player.z,
-            p.duskFactor, nightSources) { _, _ -> }
         // 曝光天气渐变: ISO/光圈在新旧天气间1.5s插值
         camera?.setExposure(
             blend.blendValue(pPrev.aperture, p.aperture, f.tSec), 1f / 60f,
             blend.blendValue(pPrev.iso, p.iso, f.tSec))
         // 防双天空: 天穹几何(BlackboardSky)是唯一天空,Skybox只作首帧底色,
         // 天穹就绪后摘除Skybox,不再逐帧换单色天空盒与天穹叠加。
-        val skyDelta = (0..2).maxOf { kotlin.math.abs(p.skyColor[it] - lastSkyboxColor[it]) }
         if (skyAsset != null && skyBox != null) {
             scene?.skybox = null
             skyBox?.let { e.destroySkybox(it) }; skyBox = null
@@ -644,10 +660,12 @@ class VillageFilamentController(private val context: Context, private val surfac
             fogColorFromIbl = false
             maximumOpacity = 0.96f
         }
-        val iblDelta = if (lastIblIntensity > 0f)
-            kotlin.math.abs(p.iblIntensity - lastIblIntensity) / lastIblIntensity else 1f
-        if (indirectLight == null || iblDelta > 0.03f || skyDelta > 0.03f) {
+        // IBL 重建门 (line-light): 旧版 skyDelta 对从不更新的 (-1,-1,-1) 算,
+        // 恒触发 -> IndirectLight ~20Hz 销毁重建。现重建后同步登记天空色。
+        if (indirectLight == null ||
+            GlobalIllumination.iblNeedsRebuild(lastIblIntensity, lastIblSkyColor, p)) {
             lastIblIntensity = p.iblIntensity
+            lastIblSkyColor = p.skyColor.copyOf()
             val old = indirectLight
             indirectLight = IndirectLight.Builder()
                 .irradiance(2, p.iblSh)
@@ -655,6 +673,33 @@ class VillageFilamentController(private val context: Context, private val surfac
                 .build(e)
             scene?.indirectLight = indirectLight
             old?.let { e.destroyIndirectLight(it) }
+        }
+    }
+
+    /** 夜晚灯火 (line-light): 点光池逐帧 rank + 发光层桶界重建。
+     *  白天 buildGlowGlb=null 摘资产省 draw; 发光层不投/不接阴影。 */
+    private fun updateNightGlow(f: Frame) {
+        val pool = nightLightPool ?: return
+        if (glowSources.isEmpty()) return
+        val nowMs = System.currentTimeMillis()
+        val assignments = NightGlow.rank(
+            glowSources, f.player.x, f.player.z, f.hourFloat,
+            pool.slotCount, prevGlowIds, nowMs)
+        prevGlowIds = assignments.map { it.source.id }.toSet()
+        pool.updateGlow(assignments)
+        val bucket = NightGlow.glowBucket(f.hourFloat)
+        if (bucket != glowBucket) {
+            glowBucket = bucket
+            glowAsset?.let { scene?.removeEntities(it.entities); assetLoader?.destroyAsset(it) }
+            glowAsset = NightGlow.buildGlowGlb(glowSources, f.hourFloat)
+                ?.let { loadAsset(it, castShadow = false) }
+            glowAsset?.let { a ->
+                val rm = engine?.renderableManager ?: return@let
+                for (ent in a.entities) {
+                    val inst = rm.getInstance(ent)
+                    if (inst != 0) rm.setReceiveShadows(inst, false)
+                }
+            }
         }
     }
 
@@ -691,11 +736,15 @@ class VillageFilamentController(private val context: Context, private val surfac
         }
         place(skyAsset, 0f); place(haloAsset, 0f)
         // 云漂移(天空线1222): 风速随天气(晴1.2/阴2.0/雨雪3.2/雾0.5 m/s),
-        // 根节点x三角波往返[-120,120]; 云簇半径60..430m, 被天穹半径620包住。
-        // 风速单真值取 WEATHER_TABLE(旧手写when与表雨3.4/雪1.6不一致已删);
-        // 三角波往返无回绕跳变(天空线)。
-        val windMs = BlackboardSky.WEATHER_TABLE.getValue(kind).windMs
-        place(cloudAsset, 0f, sway = BlackboardSky.cloudSway(f.tSec, windMs))
+        // 根节点x平移在[-120,120]回绕; 云簇半径60..430m, 回绕跳变在远云层
+        // 且被天穹半径620包住, 近云跳变如实登记待双层云轮换。
+        val windMs = when (kind) {
+            com.wanshi.game.Weather.Kind.RAIN, com.wanshi.game.Weather.Kind.SNOW -> 3.2f
+            com.wanshi.game.Weather.Kind.CLOUDY -> 2.0f
+            com.wanshi.game.Weather.Kind.FOG -> 0.5f
+            else -> 1.2f
+        }
+        place(cloudAsset, 0f, sway = ((f.tSec * windMs) % 240f) - 120f)
         val visual = BlackboardSky.WEATHER_TABLE.getValue(kind)
         if (visual.precipSpeedMs > 0f) {
             val fall = (f.tSec * visual.precipSpeedMs) % 32f
@@ -764,9 +813,9 @@ class VillageFilamentController(private val context: Context, private val surfac
                     QualityTier.LOW -> View.QualityLevel.LOW
                 }
             })
-            if (profile.ambientOcclusion) {
-                // SSAO 全参数按档 (光照线): 半径/强度/分辨率/bias 不再走引擎默认,
-                // 补烘焙管不到的动体接触阴影 (人物脚下/摊位墙角)
+            run {
+                // SSAO 单一真值 (line-light): 旧版 profile.ambientOcclusion 与
+                // SSAO 表打架 (MEDIUM 表内 enabled=true 却被 profile=false 挡掉)。
                 val ssao = GlobalIllumination.SSAO.first { it.tier == profile.tier.name }
                 v.setAmbientOcclusionOptions(View.AmbientOcclusionOptions().apply {
                     enabled = ssao.enabled
@@ -780,7 +829,11 @@ class VillageFilamentController(private val context: Context, private val surfac
                 })
             }
             if (profile.bloom) {
-                v.setBloomOptions(View.BloomOptions().apply { enabled = true })
+                // 默认 strength=0.1 灯晕几乎不可见; 0.3 + threshold 只让
+                // emissive>1 的灯芯/窗纸进 bloom, 白天屋面不泛光。
+                v.setBloomOptions(View.BloomOptions().apply {
+                    enabled = true; strength = 0.3f; threshold = true
+                })
             }
             // 动态分辨率：满配 minScale=1.0 原生不降；中低档允许降分辨率保帧
             v.setDynamicResolutionOptions(View.DynamicResolutionOptions().apply {
@@ -821,16 +874,21 @@ class VillageFilamentController(private val context: Context, private val surfac
         // 月光: 冷蓝斜打, 夜里竖直面/人物轮廓靠它 (白天强度 0)
         moonEntity = EntityManager.get().create()
         LightManager.Builder(LightManager.Type.DIRECTIONAL)
-            .color(0.62f, 0.72f, 1f).intensity(0f)
-            .direction(-0.55f, -0.75f, 0.35f).castShadows(false)
+            .color(0.725f, 0.796f, 0.91f).intensity(0f)
+            .direction(-0.55f, -0.75f, 0.35f)
+            .castShadows(GlobalIllumination.shadowSpec(profile.tier.name).moonCastShadow)
+            .shadowOptions(LightManager.ShadowOptions().apply {
+                mapSize = profile.shadowMapSize / 2
+                shadowCascades = 2
+                shadowFar = profile.shadowDistanceM
+                maxShadowDistance = profile.shadowDistanceM
+                stable = true
+            })
             .build(e, moonEntity)
+        moonShadowOn = false // 首帧 updateLighting 按强度校准 setShadowCaster
         scene?.addEntity(moonEntity)
-        // 夜光登记(黑板组2): 主街/店面/集市灯笼登记为 LightSource 进池,
-        // 真点光预算按档12/8/4,近距优先+滞回,其余只靠emissive/月光。
-        nightSources = (NightLighting.streetLanterns + NightLighting.shopLanterns +
-            NightLighting.marketLanterns).mapIndexed { i, pos ->
-            LightSource(i, pos[0], pos[1], pos[2], LightSource.Kind.LANTERN)
-        }
+        // 夜光池: 灯源随村落 parts.glowSources 登记 (见 loadVillage),
+        // 真点光预算按档12/8/4,近距优先+滞回,其余靠发光层/月光。
         scene?.let { sc ->
             nightLightPool = NightLightPool(
                 e, sc, BlackboardWiring.nightLightBudget(profile.tier.name))
@@ -894,6 +952,8 @@ class VillageFilamentController(private val context: Context, private val surfac
         destroyAsset(haloAsset); haloAsset = null
         destroyAsset(cloudAsset); cloudAsset = null
         destroyAsset(precipAsset); precipAsset = null
+        destroyAsset(glowAsset); glowAsset = null; glowBucket = -1
+        glowSources = emptyList(); prevGlowIds = emptySet()
         nightLightPool?.destroy(); nightLightPool = null
         weatherBlend = null; batchZeroAlarmed = false
         skyKey = null; villageKey = null; pendingVillage = null; frame = null
@@ -907,7 +967,7 @@ class VillageFilamentController(private val context: Context, private val surfac
         sunEntity = 0; ambientEntity = 0; moonEntity = 0; lanternEntities.clear()
         indirectLight?.let { e.destroyIndirectLight(it) }; indirectLight = null
         lastLightHour = -1f; lastLightWeather = -1; lastIblIntensity = -1f
-        lastSkyboxColor = floatArrayOf(-1f, -1f, -1f)
+        lastIblSkyColor = floatArrayOf(-1f, -1f, -1f); sunShadowOn = true; moonShadowOn = false
         skyBox?.let { e.destroySkybox(it) }; skyBox = null
         assetLoader?.destroy(); assetLoader = null
         resourceLoader?.destroy(); resourceLoader = null

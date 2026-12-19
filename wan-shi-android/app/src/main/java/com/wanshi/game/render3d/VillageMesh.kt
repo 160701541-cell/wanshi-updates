@@ -41,7 +41,10 @@ object VillageMesh {
     )
     data class VillageParts(val base: ByteArray, val buildings: List<BuildingPart>, val layout: Layout,
                             /** D5 风吹植被层（草/花/芦苇分相位桶 ≤4 份 GLB），控制器逐帧摆动。 */
-                            val vegetationLayers: List<ByteArray> = emptyList())
+                            val vegetationLayers: List<ByteArray> = emptyList(),
+                            /** 民居灯火登记 (line-light): 与 house() 同坐标同形制,
+                             *  控制器接 NightGlow 发光层+点光池, 夜里房子不再黑剪影。 */
+                            val glowSources: List<NightGlow.GlowSource> = emptyList())
 
     data class Layout(
         val houses: Int, val stalls: Int, val trees: Int,
@@ -854,6 +857,25 @@ object VillageMesh {
         val winter = snowCover || season == VegetationGen.Season.WINTER
         val m = Mesh()
         val buildings = ArrayList<BuildingPart>()
+        val glow = ArrayList<NightGlow.GlowSource>()
+        fun regGlow(cx: Float, cz: Float, yaw: Float, wealth: Int, seed: Int) {
+            glow += NightGlow.houseSources(glow.size, glow.size, cx, cz, yaw, wealth, seed)
+        }
+        // 公共灯笼登记 (L17 三表删): 与灯笼壳几何同位同源生成, 禁硬编码坐标表。
+        fun regLantern(x: Float, y: Float, z: Float) {
+            glow += NightGlow.GlowSource(glow.size, x, y, z,
+                NightGlow.GlowKind.LANTERN, seed = glow.size)
+        }
+        fun regShopLanterns(cx: Float, cz: Float, yaw: Float) {
+            for (sx in listOf(-2.35f, 2.35f)) { // shopfront L(sx,0.85) y2.36 灯笼壳
+                val co = cos(yaw); val si = sin(yaw)
+                regLantern(cx + sx * co + 0.85f * si, 2.36f, cz - sx * si + 0.85f * co)
+            }
+        }
+        fun regStallLantern(cx: Float, cz: Float, yaw: Float) {
+            val co = cos(yaw); val si = sin(yaw) // stall L(1.3,0.8) y2.18 棚角灯笼壳
+            regLantern(cx + 1.3f * co + 0.8f * si, 2.18f, cz - 1.3f * si + 0.8f * co)
+        }
         fun addBuilding(cx: Float, cz: Float, halfW: Float, halfD: Float, heightM: Float,
                         build: (Mesh) -> Unit) {
             val bm = Mesh(); build(bm)
@@ -939,7 +961,7 @@ object VillageMesh {
         }
         // 祠堂 (北中轴高地) + 广场 + 牌坊
         m.plane(0f, 0.06f, -42f, 40f, 18f, shade(STONE, 1.05f))
-        addBuilding(0f, -56f, 7f, 6f, 6.8f) { house(it, 0f, -56f, 0f, 3, seed + 999, winter) }
+        addBuilding(0f, -56f, 7f, 6f, 6.8f) { house(it, 0f, -56f, 0f, 3, seed + 999, winter) }; regGlow(0f, -56f, 0f, 3, seed + 999)
         m.box(-6f, 2.6f, -31f, 0.5f, 5.2f, 0.5f, VERMILION)
         m.box(6f, 2.6f, -31f, 0.5f, 5.2f, 0.5f, VERMILION)
         m.box(0f, 5.1f, -31f, 14.5f, 0.5f, 0.6f, DARKWOOD)
@@ -952,17 +974,17 @@ object VillageMesh {
         val wealthN = listOf(1, 2, 3, 3, 2, 1); val wealthS = listOf(0, 1, 2, 2, 1, 0)
         northX.forEachIndexed { i, hx ->
             m.plane(hx, 0.035f, -21f, 17.5f, 16f, yardCol) // 院落空地(晒场/菜畦留白)
-            addBuilding(hx, -24f, 6.5f, 5.5f, 6.5f) { house(it, hx, -24f, 0f, wealthN[i], seed + i * 17, winter) }; houses++
+            addBuilding(hx, -24f, 6.5f, 5.5f, 6.5f) { house(it, hx, -24f, 0f, wealthN[i], seed + i * 17, winter) }; regGlow(hx, -24f, 0f, wealthN[i], seed + i * 17); houses++
             m.plane(hx, 0.04f, -9.5f, 3f, 9f, roadCol) // 门前石板路连街
         }
         southX.forEachIndexed { i, hx ->
             m.plane(hx, 0.035f, 23f, 17.5f, 16f, yardCol)
-            addBuilding(hx, 26f, 6.5f, 5.5f, 6.5f) { house(it, hx, 26f, 3.14159f, wealthS[i], seed + 300 + i * 19, winter) }; houses++
+            addBuilding(hx, 26f, 6.5f, 5.5f, 6.5f) { house(it, hx, 26f, 3.14159f, wealthS[i], seed + 300 + i * 19, winter) }; regGlow(hx, 26f, 3.14159f, wealthS[i], seed + 300 + i * 19); houses++
             m.plane(hx, 0.04f, 10.5f, 3f, 9f, roadCol)
         }
         // 村边赤贫棚屋 + 井台大树
-        addBuilding(-84f, 17f, 3.5f, 3f, 4f) { house(it, -84f, 17f, 0.4f, 0, seed + 777, winter) }; houses++
-        addBuilding(85f, -17f, 3.5f, 3f, 4f) { house(it, 85f, -17f, -0.3f, 0, seed + 778, winter) }; houses++
+        addBuilding(-84f, 17f, 3.5f, 3f, 4f) { house(it, -84f, 17f, 0.4f, 0, seed + 777, winter) }; regGlow(-84f, 17f, 0.4f, 0, seed + 777); houses++
+        addBuilding(85f, -17f, 3.5f, 3f, 4f) { house(it, 85f, -17f, -0.3f, 0, seed + 778, winter) }; regGlow(85f, -17f, -0.3f, 0, seed + 778); houses++
         m.plane(-13f, 0.04f, 11f, 9f, 8f, shade(STONE, 1.03f)) // 井台空地
         m.cylinder(-13f, 0f, 11f, 0.9f, 1.0f, 0.95f, STONE, 10) // 井
         m.cylinder(-13f, 0.8f, 11f, 0.72f, 0.72f, 0.12f, DARK, 10)
@@ -975,8 +997,8 @@ object VillageMesh {
             m.plane(20f + tx * 6f, 0.045f, -9.4f + tz * 6.25f, 5.7f, 5.95f,
                 shade(yardCol, if ((tx + tz) % 2 == 0) 1.04f else 0.96f))
         for (i in 0 until 5) {
-            stall(m, 28f + i * 10.5f, -9f, 0f, seed + 500 + i, winter); stalls++
-            stall(m, 33f + i * 10.5f, 9f, 3.14159f, seed + 600 + i, winter); stalls++
+            stall(m, 28f + i * 10.5f, -9f, 0f, seed + 500 + i, winter); regStallLantern(28f + i * 10.5f, -9f, 0f); stalls++
+            stall(m, 33f + i * 10.5f, 9f, 3.14159f, seed + 600 + i, winter); regStallLantern(33f + i * 10.5f, 9f, 3.14159f); stalls++
         }
         // 一条街做满: 西段主街两侧 8 家参数化店面 (药铺/面摊/茶棚/杂货/
         // 铁匠/客栈/布庄/花摊), 店前货架招牌绿植桌椅货箱全满, 通道留中街。
@@ -984,9 +1006,9 @@ object VillageMesh {
         val shopKinds = listOf(0, 1, 2, 3, 4, 5, 6, 7)
         for (i in 0 until 4) {
             densityProps += shopfront(m, -64f + i * 15f, -10.5f, 0f, seed + 2000 + i, winter, shopKinds[i])
-            shopfronts++
+            regShopLanterns(-64f + i * 15f, -10.5f, 0f); shopfronts++
             densityProps += shopfront(m, -56f + i * 15f, 10.5f, 3.14159f, seed + 2100 + i, winter, shopKinds[i + 4])
-            shopfronts++
+            regShopLanterns(-56f + i * 15f, 10.5f, 3.14159f); shopfronts++
         }
         // 街边花坛绿植带: 主街两侧每 11m 一段 (避开南北大道与集市摊位区)
         for (i in -7..7) {
@@ -1003,7 +1025,7 @@ object VillageMesh {
             val lx = i * 17f
             m.cylinder(lx, 0f, -6.8f, 0.07f, 0.09f, 3.6f, DARKWOOD, 6)
             m.box(lx, 3.35f, -6.35f, 0.09f, 0.09f, 0.9f, DARKWOOD)
-            m.sphere(lx, 3.02f, -5.98f, 0.27f, c(0xFF7A4D), 7, 4)
+            m.sphere(lx, 3.02f, -5.98f, 0.27f, c(0xFF7A4D), 7, 4); regLantern(lx, 3.02f, -5.98f)
         }
         // 街道杂物/家具物件: 货车/木桶/竹筐/柴堆/水缸/长凳/石磨 (细节落地)
         for (i in 0 until 14) {
@@ -1095,7 +1117,7 @@ object VillageMesh {
                 shopfronts = shopfronts, densityProps = densityProps,
                 vegGrass = vegStats.grass, vegFlowers = vegStats.flowers,
                 vegReeds = vegStats.reeds, vegShrubs = vegStats.shrubs),
-            vegetationLayers = vegLayers)
+            vegetationLayers = vegLayers, glowSources = glow)
     }
 
     /** 兼容旧调用: 图纸版只回基础层 GLB + 布局统计。 */
@@ -1126,6 +1148,25 @@ object VillageMesh {
         val layout = SettlementBlueprint.layout(plan) // identity 真实米制
         val m = Mesh()
         val buildings = ArrayList<BuildingPart>()
+        val glow = ArrayList<NightGlow.GlowSource>()
+        fun regGlow(cx: Float, cz: Float, yaw: Float, wealth: Int, seed: Int) {
+            glow += NightGlow.houseSources(glow.size, glow.size, cx, cz, yaw, wealth, seed)
+        }
+        // 公共灯笼登记 (L17 三表删): 与灯笼壳几何同位同源生成, 禁硬编码坐标表。
+        fun regLantern(x: Float, y: Float, z: Float) {
+            glow += NightGlow.GlowSource(glow.size, x, y, z,
+                NightGlow.GlowKind.LANTERN, seed = glow.size)
+        }
+        fun regShopLanterns(cx: Float, cz: Float, yaw: Float) {
+            for (sx in listOf(-2.35f, 2.35f)) { // shopfront L(sx,0.85) y2.36 灯笼壳
+                val co = cos(yaw); val si = sin(yaw)
+                regLantern(cx + sx * co + 0.85f * si, 2.36f, cz - sx * si + 0.85f * co)
+            }
+        }
+        fun regStallLantern(cx: Float, cz: Float, yaw: Float) {
+            val co = cos(yaw); val si = sin(yaw) // stall L(1.3,0.8) y2.18 棚角灯笼壳
+            regLantern(cx + 1.3f * co + 0.8f * si, 2.18f, cz - 1.3f * si + 0.8f * co)
+        }
         fun addBuilding(cx: Float, cz: Float, halfW: Float, halfD: Float, heightM: Float,
                         build: (Mesh) -> Unit) {
             val bm = Mesh(); build(bm)
@@ -1202,9 +1243,11 @@ object VillageMesh {
                 val shopKinds = listOf(0, 1, 2, 3, 4, 5, 6, 7)
                 for (i in 0 until 4) {
                     densityProps += shopfront(m, -64f + i * 15f, streetZ - 10.5f, 0f,
-                        seed + 2000 + i, winter, shopKinds[i]); shopfronts++
+                        seed + 2000 + i, winter, shopKinds[i])
+                    regShopLanterns(-64f + i * 15f, streetZ - 10.5f, 0f); shopfronts++
                     densityProps += shopfront(m, -56f + i * 15f, streetZ + 10.5f, 3.14159f,
-                        seed + 2100 + i, winter, shopKinds[i + 4]); shopfronts++
+                        seed + 2100 + i, winter, shopKinds[i + 4])
+                    regShopLanterns(-56f + i * 15f, streetZ + 10.5f, 3.14159f); shopfronts++
                 }
                 for (i in -4..4) {
                     if (i == 0) continue
@@ -1212,6 +1255,7 @@ object VillageMesh {
                     m.cylinder(lx, 0f, streetZ - 6.8f, 0.07f, 0.09f, 3.6f, DARKWOOD, 6)
                     m.box(lx, 3.35f, streetZ - 6.35f, 0.09f, 0.09f, 0.9f, DARKWOOD)
                     m.sphere(lx, 3.02f, streetZ - 5.98f, 0.27f, c(0xFF7A4D), 7, 4)
+                    regLantern(lx, 3.02f, streetZ - 5.98f)
                     densityProps++
                 }
                 // 街面物件：木桶/竹筐/柴堆/水缸/长凳方桌（避集市与大道）
@@ -1291,7 +1335,7 @@ object VillageMesh {
                     m.plane(cx, 0.06f, cz + 14f, 40f, 18f, shade(STONE, 1.05f))
                     addBuilding(cx, cz, pub.halfWidthM.toFloat(), pub.halfDepthM.toFloat(),
                         pub.heightM.toFloat()) { house(it, cx, cz, 0f, 3, seed + 999, winter) }
-                    houses++
+                    regGlow(cx, cz, 0f, 3, seed + 999); houses++
                 }
                 "plaza" -> m.plane(cx, 0.05f, cz, pub.halfWidthM.toFloat() * 2,
                     pub.halfDepthM.toFloat() * 2, shade(STONE, 1.03f))
@@ -1301,8 +1345,10 @@ object VillageMesh {
                     val n = maxOf(2, (pub.halfWidthM / 5).toInt())
                     for (i in 0 until n) {
                         val sx = cx - pub.halfWidthM.toFloat() + 5f + i * 10f
-                        stall(m, sx, cz - 3f, 0f, seed + 500 + i, winter); stalls++
-                        stall(m, sx + 4f, cz + 4f, 3.14159f, seed + 600 + i, winter); stalls++
+                        stall(m, sx, cz - 3f, 0f, seed + 500 + i, winter)
+                        regStallLantern(sx, cz - 3f, 0f); stalls++
+                        stall(m, sx + 4f, cz + 4f, 3.14159f, seed + 600 + i, winter)
+                        regStallLantern(sx + 4f, cz + 4f, 3.14159f); stalls++
                     }
                 }
                 "well" -> {
@@ -1333,7 +1379,7 @@ object VillageMesh {
                 // 祠堂/城门楼保留独立部件供遮挡半透明与相机防穿墙。
                 else -> {
                     house(m, cx, cz, 0f, 2, seed + 700 + houses, winter)
-                    houses++
+                    regGlow(cx, cz, 0f, 2, seed + 700 + houses); houses++
                 }
             }
         }
@@ -1350,7 +1396,7 @@ object VillageMesh {
                 place.heightM.toFloat()) {
                 house(it, cx, cz, doorYaw, place.wealthCode, seed + i * 17, winter)
             }
-            houses++
+            regGlow(cx, cz, doorYaw, place.wealthCode, seed + i * 17); houses++
             val ex = p.entranceXM.toFloat(); val ez = (-p.entranceYM).toFloat()
             val dx = ex - cx; val dz = ez - cz; val len = sqrt(dx * dx + dz * dz)
             if (len > 0.5f) m.plane((cx + ex) / 2, 0.04f, (cz + ez) / 2, len, 2.4f,
@@ -1397,7 +1443,7 @@ object VillageMesh {
                 shopfronts = shopfronts, densityProps = densityProps,
                 vegGrass = vegStats.grass, vegFlowers = vegStats.flowers,
                 vegReeds = vegStats.reeds, vegShrubs = vegStats.shrubs),
-            vegetationLayers = vegLayers)
+            vegetationLayers = vegLayers, glowSources = glow)
     }
 
     /** 人物 GLB: 袍身/头/发/臂/腿/腰带/帽, 身高约1.7m*heightScale。 */

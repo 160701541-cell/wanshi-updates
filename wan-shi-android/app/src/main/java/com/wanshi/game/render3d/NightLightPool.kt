@@ -21,48 +21,44 @@ data class LightSource(val id: Int, val x: Float, val y: Float, val z: Float,
 
 class NightLightPool(private val engine: Engine, private val scene: Scene, budget: Int) {
     private val slots = IntArray(budget) { EntityManager.get().create() }
-    private val assigned = IntArray(budget) { -1 }
-    private var lastAssignMs = 0L
-    init { slots.forEach { scene.addEntity(it) } } // 实体常驻，只改参数，避免增删抖动
-
-    /** 每帧调用；内部 4Hz 重分配，带 2m 滞回防灯光跳变。onEmissive 回调设置材质 emissive 强度。 */
-    fun update(nowMs: Long, camX: Float, camZ: Float, nightFactor: Float,
-               sources: List<LightSource>, onEmissive: (Int, Float) -> Unit) {
-        // emissive 分层：<35m 全亮，35-70m 渐隐，>70m 熄（轮廓靠月光）
-        for (s in sources) {
-            val d = hypot(s.x - camX, s.z - camZ)
-            val tier = when { d < 35f -> 1f; d < 70f -> 1f - (d - 35f) / 35f; else -> 0f }
-            onEmissive(s.id, s.kind.emissive * nightFactor * tier)
+    val slotCount: Int get() = slots.size
+    init {
+        // 槽位组件只建一次 (line-light): 旧版每 250ms Builder 重建全部槽位,
+        // 闪烁 4Hz 采样混叠 + native 组件 churn。现只 setPosition/Color/
+        // Intensity/Falloff, 闪烁由 NightGlow.rank 逐帧给强度。
+        slots.forEach { e ->
+            scene.addEntity(e)
+            LightManager.Builder(LightManager.Type.POINT).intensity(0f)
+                .castShadows(false).build(engine, e)
         }
-        if (nowMs - lastAssignMs < 250 || nightFactor <= 0.01f) {
-            if (nightFactor <= 0.01f) assigned.fill(-1).also { rebuild(sources, 0f, nowMs) }
-            return
-        }
-        lastAssignMs = nowMs
-        val ranked = sources.map { it to hypot(it.x - camX, it.z - camZ) }
-            .filter { it.second < 20f }                       // 18m + 2m 滞回
-            .sortedBy { it.second - if (it.first.id in assigned) 2f else 0f }
-            .take(slots.size)
-        assigned.fill(-1); ranked.forEachIndexed { i, (s, _) -> assigned[i] = s.id }
-        rebuild(sources, nightFactor, nowMs)
     }
 
-    private fun rebuild(sources: List<LightSource>, nightFactor: Float, nowMs: Long) {
-        val byId = sources.associateBy { it.id }
+    /** 吃 NightGlow.rank 分配 (已含 lit/闪烁/叠加守恒), 空槽熄灭。 */
+    fun updateGlow(assignments: List<NightGlow.Assignment>) {
+        val lm = engine.lightManager
         slots.forEachIndexed { i, e ->
-            val s = byId[assigned[i]]
-            if (s == null || nightFactor <= 0f) {
-                LightManager.Builder(LightManager.Type.POINT).intensity(0f).build(engine, e); return@forEachIndexed
-            }
-            val flick = 1f + s.kind.flicker * sin(nowMs * 0.044f + s.id * 1.7f) // ~7Hz 微闪
-            LightManager.Builder(LightManager.Type.POINT)
-                .color(s.kind.r, s.kind.g, s.kind.b)
-                .intensity(s.kind.candela * nightFactor * flick)
-                .falloff(s.kind.falloff)
-                .position(s.x, s.y, s.z)
-                .castShadows(false)
-                .build(engine, e)
+            val inst = lm.getInstance(e); if (inst == 0) return@forEachIndexed
+            val a = assignments.getOrNull(i)
+            if (a == null) { lm.setIntensity(inst, 0f); return@forEachIndexed }
+            val s = a.source
+            lm.setPosition(inst, s.x, s.y, s.z)
+            lm.setColor(inst, s.kind.r, s.kind.g, s.kind.b)
+            lm.setFalloff(inst, s.kind.falloff)
+            lm.setIntensity(inst, a.intensityCd)
         }
+    }
+
+    /** 旧登记口径兼容 (LightSource 调用方过渡期), 新代码走 updateGlow。 */
+    fun update(nowMs: Long, camX: Float, camZ: Float, nightFactor: Float,
+               sources: List<LightSource>, onEmissive: (Int, Float) -> Unit) {
+        val glow = sources.map {
+            NightGlow.GlowSource(it.id, it.x, it.y, it.z,
+                NightGlow.GlowKind.valueOf(it.kind.name), it.houseId, seed = it.id)
+        }
+        // nightFactor 折进 hour 口径近似: 深夜 0 时 lit=1, 白天 12 时 lit=0
+        val hour = if (nightFactor > 0.01f) 0f else 12f
+        updateGlow(NightGlow.rank(glow, camX, camZ, hour, slots.size, emptySet(), nowMs))
+        for (s in sources) onEmissive(s.id, s.kind.emissive * nightFactor)
     }
     fun destroy() { slots.forEach { scene.removeEntity(it); engine.destroyEntity(it); EntityManager.get().destroy(it) } }
 }

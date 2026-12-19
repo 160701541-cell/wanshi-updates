@@ -70,9 +70,10 @@ class NightLightingTest {
     }
 
     @Test
-    fun lanternPositionsCoverStreetAndMarket() {
-        assertEquals(8, NightLighting.streetLanterns.size)
-        assertEquals(4, NightLighting.marketLanterns.size)
-        assertTrue(NightLighting.streetLanterns.all { it[1] in 2.5f..3.5f })
+    fun lanternIntensityOnAtNightOffAtNoon() {
+        // L17: 灯位登记改 VillageMesh 同源生成, 三表已删, 此处只守强度口径。
+        assertTrue(NightLighting.params(20).lanternIntensity > 0f)
+        assertTrue(NightLighting.params(0).lanternIntensity > 0f)
+        assertEquals(0f, NightLighting.params(12).lanternIntensity, 0.01f)
     }
 }
