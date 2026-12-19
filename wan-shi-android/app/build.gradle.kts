@@ -240,10 +240,18 @@ tasks.configureEach {
 // ---- 资产交付链 (民居垂直切片落仓) ----
 val houseArchiveB64 = layout.projectDirectory.file("../assets-archive/models/house.glb.b64")
 val houseGeneratedDir = layout.buildDirectory.dir("generated/houseAssets")
+val strayGeneratedHouse = layout.projectDirectory.file("src/main/assets/models/house.glb")
 val decodeHouseAsset by tasks.registering {
     inputs.file(houseArchiveB64)
     outputs.dir(houseGeneratedDir)
     doLast {
+        // 模拟器workflow旧gen_house_glb步会往src assets写同名house.glb(未入git),
+        // 与generated源目录duplicate merge失败且sha与manifest不符; 以归档解码版为准删除stray。
+        val stray = strayGeneratedHouse.asFile
+        if (stray.isFile) {
+            stray.delete()
+            logger.lifecycle("decodeHouseAsset: 删除stray generated house.glb, 以assets-archive解码版为准")
+        }
         val src = houseArchiveB64.asFile
         check(src.isFile) { "民居资产归档缺失: $src (必需资产, 阻断构建)" }
         val bytes = Base64.getMimeDecoder().decode(src.readText())
