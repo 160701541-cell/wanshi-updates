@@ -145,8 +145,45 @@ object Relationships {
         ofPerson(state, person).apply(atDay = absoluteDay(state))
     }
 
+
+    /**
+     * 关系表键：玩家条目沿用目标 ID（旧存档/SaveGame 直读口径不变），
+     * NPC-NPC 条目用 "from>to"。旧版一律以目标 ID 为键，NPC 之间
+     * 同目标多条记录互相覆盖，关系网根本存不下。
+     */
+    fun key(fromId: String, toId: String): String =
+        if (fromId == PLAYER_ID) toId else "$fromId>$toId"
+
+    /** 任意两人之间的关系记录（缺失时新建陌生记录，不推导镜像）。 */
+    fun between(
+        state: GameState, fromId: String, toId: String, kind: String = "npc"
+    ): RelationshipState = state.relationships.getOrPut(key(fromId, toId)) {
+        RelationshipState(fromId = fromId, toId = toId, kind = kind)
+    }
+
+    /**
+     * 任意两人关系变化入口（NPC-NPC 用；玩家对 NPC 仍走 changePerson
+     * 同步 affinity 镜像）。from 为玩家且目标是 NPC 时同步镜像防脱节。
+     */
+    fun changeBetween(
+        state: GameState, fromId: String, toId: String,
+        closenessDelta: Int = 0, trustDelta: Int = 0,
+        respectDelta: Int = 0, resentmentDelta: Int = 0
+    ): RelationshipState {
+        val relationship = between(state, fromId, toId)
+        relationship.apply(
+            closenessDelta, trustDelta, respectDelta, resentmentDelta,
+            absoluteDay(state)
+        )
+        if (fromId == PLAYER_ID) {
+            state.people.firstOrNull { it.id == toId }?.affinity = relationship.closeness
+        }
+        return relationship
+    }
+
     fun encode(relationships: Map<String, RelationshipState>): String =
-        (listOf(VERSION) + relationships.values.sortedBy { it.toId }.map { rel ->
+        (listOf(VERSION) + relationships.values
+            .sortedBy { key(it.fromId, it.toId) }.map { rel ->
             listOf(
                 rel.fromId, rel.toId, rel.kind, rel.closeness.toString(),
                 rel.trust.toString(), rel.respect.toString(),
@@ -168,7 +205,7 @@ object Relationships {
             val respect = f[5].toIntOrNull() ?: return@forEach
             val resentment = f[6].toIntOrNull() ?: return@forEach
             val lastDay = f[7].toLongOrNull() ?: return@forEach
-            result[f[1]] = RelationshipState(
+            result[key(f[0].ifBlank { PLAYER_ID }, f[1])] = RelationshipState(
                 fromId = f[0].ifBlank { PLAYER_ID }, toId = f[1],
                 kind = f[2].ifBlank { "npc" },
                 closeness = closeness.coerceIn(-100, 100),

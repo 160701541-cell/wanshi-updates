@@ -22,6 +22,7 @@ object RelationshipEvents {
     /** Fire any newly-unlocked events; returns their texts for the result message. */
     fun check(state: GameState): List<String> {
         Relationships.ensure(state)
+        RelationGraph.seedNpcWeb(state) // 线30: NPC-NPC 关系网幂等播种
         val fired = mutableListOf<String>()
         state.people.forEach { person ->
             val trustedId = "npc_trusted_" + person.id
