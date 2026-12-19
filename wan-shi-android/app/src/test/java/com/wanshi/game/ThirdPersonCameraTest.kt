@@ -13,14 +13,14 @@ class ThirdPersonCameraTest {
 
     @Test fun defaultIsTrueThirdPersonNotAerial() {
         // 默认距离约9.5m (旧40m), 玩家占画面高12%-30% (旧约5%)
-        assertEquals(9.5f, ThirdPersonCamera.distanceM(1f), 0.01f)
+        assertEquals(7.5f, ThirdPersonCamera.distanceM(1f), 0.01f) // camera-third 默认7.5m
         val frac = ThirdPersonCamera.playerScreenFraction(1f)
         assertTrue("playerFrac=$frac", frac in 0.12f..0.30f)
         // 默认俯角约22° (旧39°), FOV58 (旧45)
-        assertTrue(ThirdPersonCamera.pitchDeg(0.38f) in 18f..28f)
+        assertTrue(ThirdPersonCamera.pitchDeg(0.38f) in 12f..22f) // camera-third 默认16°
         // 俯仰全程: 0=-65°仰望过天顶(上沿91.3°), 1=68°近正俯视, 默认22°不变
         assertEquals(-65f, ThirdPersonCamera.pitchDeg(0f), 0.01f)
-        assertEquals(22f, ThirdPersonCamera.pitchDeg(0.38f), 0.01f)
+        assertEquals(16f, ThirdPersonCamera.pitchDeg(0.38f), 0.01f) // camera-third
         assertTrue(ThirdPersonCamera.pitchDeg(1f) >= 60f)
         assertEquals(58.0, ThirdPersonCamera.FOV_DEG, 0.01)
     }
@@ -31,7 +31,7 @@ class ThirdPersonCameraTest {
         assertEquals(0.0, rig.lookX, 0.001)
         assertTrue("lookZ=${rig.lookZ}", rig.lookZ < -1.5)
         assertTrue("camY=${rig.camY}", rig.camY in 3.0..7.0)
-        assertTrue(rig.camZ > 5.0) // 相机在玩家身后(南)
+        assertTrue(rig.camZ > 4.0) // camera-third 7.5m/16°/前移2.6m: camZ≈4.61 // 相机在玩家身后(南)
     }
 
     @Test fun swipeUpLooksAtOverheadSky() {

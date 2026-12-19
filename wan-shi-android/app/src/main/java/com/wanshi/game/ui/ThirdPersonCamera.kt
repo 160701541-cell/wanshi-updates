@@ -18,13 +18,13 @@ object ThirdPersonCamera {
     /** 垂直 FOV(度): 45 太窄建筑压屏, 58 是手游第三人称常用值。 */
     const val FOV_DEG = 58.0
     /** 默认(zoom=1)跟随距离 m。 */
-    const val DEFAULT_DISTANCE_M = 9.5f
+    const val DEFAULT_DISTANCE_M = 7.5f   // camera-third: 9.5->7.5m 玩家占画面高约16%->约21%
     const val MIN_DISTANCE_M = 4.5f   // 推最近: 看清人物/互动
     const val MAX_DISTANCE_M = 72f    // 拉最远: 大地图全貌俯瞰 (村落150m跨度)
     /** 注视点高度: 玩家胸口略上, 不是头顶也不是脚下。 */
     const val LOOK_HEIGHT_M = 1.45f
     /** 注视点沿镜头前方前移 m: 玩家落到画面中下部, 前方路/NPC 进画面。 */
-    const val LOOK_AHEAD_M = 2.1f
+    const val LOOK_AHEAD_M = 2.6f         // camera-third: 2.1->2.6m 注视点更靠前, 玩家落下方中间
     /** 镜头最低高度 m: 防钻地。仰望时镜头须降到头顶以下,旧2.3m把仰角锁死。 */
     const val MIN_CAM_HEIGHT_M = 0.45 // Double: 0.45f转Double是0.44999…会跌破0.45下限
     /** 仰望极限(度,负=抬头): -65°时镜头钳在0.45m、注视点抬高,实测视线朝上62.3°,
@@ -46,15 +46,16 @@ object ThirdPersonCamera {
 
     /**
      * 俯角系数(0..1) -> 俯角(度),分段线性: 0=-65°仰望天顶, 0.15=-20°抬头,
-     * 0.25=6°平视略俯, 0.38=22°默认(不变), 0.85=55°俯瞰, 1=68°近正俯视。
+     * 0.25=2°平视略俯, 0.38=16°默认(camera-third), 0.85=55°俯瞰, 1=68°近正俯视。
      * 2026-12-18真机判定"视角不能往头顶看": 旧6..48°镜头永远在头顶上方往下看,
      * 上滑到头也看不见天空。负俯角=镜头降到注视点下方、视线朝上。
      */
     fun pitchDeg(pitch: Float): Float {
         val p = pitch.coerceIn(0f, 1f)
         val pts = arrayOf(
-            0f to MAX_LOOK_UP_DEG, 0.15f to -20f, 0.25f to 6f,
-            0.38f to 22f, 0.85f to 55f, 1f to MAX_LOOK_DOWN_DEG
+            0f to MAX_LOOK_UP_DEG, 0.15f to -20f, 0.25f to 2f,
+            0.38f to 16f, 0.85f to 55f, 1f to MAX_LOOK_DOWN_DEG
+            // camera-third: 默认俯角22->16deg看街道立面而非屋顶; 仰望端-65deg不变
         )
         for (i in 0 until pts.size - 1) {
             val (x0, y0) = pts[i]; val (x1, y1) = pts[i + 1]

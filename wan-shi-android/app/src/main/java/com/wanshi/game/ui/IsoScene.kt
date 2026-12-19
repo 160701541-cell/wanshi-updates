@@ -112,9 +112,11 @@ private class Iso(val w: Float, val h: Float, val ambient: Float,
     val staticCached: Boolean = staticKey != null && IsoCache.staticKey == staticKey &&
         IsoCache.staticBitmap != null
     // 空间版同步：近景相机（原 w/18 远景俯瞰全村，房子挤成一团），跟随玩家。
-    val s: Float = (if (h > w) w / 12.4f else minOf(w / 14.1f, h / 7.55f)) * zoom // v0.4.4 紧急整改:照活世界近相机跟随,横屏s放大约1.35倍
+    val s: Float = (if (h > w) w / 10.5f else minOf(w / 11.0f, h / 5.9f)) * zoom // camera-third: 视野收窄, 人不再显小 // v0.4.4 紧急整改:照活世界近相机跟随,横屏s放大约1.35倍
     val ox: Float = w * 0.5f
-    val oy: Float = h * 0.50f // 近相机人物居中跟随 // 世界下移填前景，底部不再空雪
+    // camera-third-0956: 玩家锚点下方中间(脚底约68%高); pitch<0.38(抬头)时地平线下移露天空,
+    // pitch=0(仰望到头) oy=0.95h, 天空占画面高>=25%且太阳/天空渐变不再被地面盖满。
+    val oy: Float = h * (0.68f + (0.38f - pitch).coerceIn(0f, 0.38f) / 0.38f * 0.27f)
     // 分层：1地形/远山 2地面细节(投影/河道/田垄) 3雾带 4物件
     private val items = ArrayList<Item>(4096)
     var culled: Int = 0
@@ -1575,7 +1577,7 @@ fun IsoProceduralScene(
             }
         }
         // 静态层缓存：相机量化 2u 格+平移补偿；时段/天气/季节/地点变化失效
-        val sEst = (if (h > w) w / 12.4f else minOf(w / 14.1f, h / 7.55f)) * camZoom // 与 Iso.s 同步
+        val sEst = (if (h > w) w / 10.5f else minOf(w / 11.0f, h / 5.9f)) * camZoom // 与 Iso.s 同步
         val qCamX = kotlin.math.round(camWx / 2f) * 2f
         val qCamY = kotlin.math.round(camWy / 2f) * 2f
         val staticKey = "$kind|${state.location}|$l1Seed|${w.toInt()}x${h.toInt()}|" +

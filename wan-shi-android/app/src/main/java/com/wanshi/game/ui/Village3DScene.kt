@@ -62,7 +62,7 @@ fun Village3DScene(
     pathIso: List<Pair<Float, Float>> = emptyList(),
     playerSpeedMs: Float = 0f,
     camZoom: Float = 1f, camPanX: Float = 0f, camPanY: Float = 0f,
-    camAzimuthDeg: Float = 0f, camPitch: Float = 0.5f,
+    camAzimuthDeg: Float = 0f, camPitch: Float = 0.38f, // camera-third: 与CameraState/MainActivity默认一致, 防漏传更陡
     playerAltM: Float = 0f,
     // 玩家动作库 id (GaitPose.ACTION_*): 打坐/攻击驱动姿态+序列帧特效同场景合演
     playerAction: Int = 8,

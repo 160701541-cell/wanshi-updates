@@ -84,13 +84,15 @@ object VillageLoop {
         return Snapshot(
             playerX = px.coerceIn(-3f, 4f),
             playerY = py.coerceIn(-1f, 2.5f),
+            // camera-third-0956: 重进世界回默认第三人称, 俯瞰档(zoom0.16/pitch0.85)不跨重进保留;
+            // 捏合/预设仍可在局内拉到72m全貌, 只是开局不许是高空俯视(#240根因A)。
             camZoom = (fields["loopCamZoom"]?.toFloatOrNull() ?: 1f)
-                .coerceIn(CameraController.ZOOM_MIN, CameraController.ZOOM_MAX),
+                .coerceIn(0.55f, CameraController.ZOOM_MAX),
             // 镜头已360环绕: 方位回绕到-180..180, 不再钳制±75(重进跳变根因)
             camAzimuth = ((fields["loopCamAzimuth"]?.toFloatOrNull() ?: 0f) + 180f)
                 .mod(360f) - 180f,
             camPitch = (fields["loopCamPitch"]?.toFloatOrNull() ?: 0.38f)
-                .coerceIn(Controls.CAM_PITCH_MIN, Controls.CAM_PITCH_MAX),
+                .coerceIn(Controls.CAM_PITCH_MIN, 0.60f),
             selectedTarget = fields["loopSelected"]?.takeIf { it.isNotEmpty() }
         )
     }

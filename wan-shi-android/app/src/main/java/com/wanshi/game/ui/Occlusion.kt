@@ -61,9 +61,11 @@ object Occlusion {
         val t = max(tHit - 0.07, minT)
         val camX = rig.lookX + dx * t
         val camZ = rig.lookZ + dz * t
+        // camera-third-0956: 拉近后只许小幅抬高(<=注视点+2.2m)防钻墙,
+        // 旧+6.0m把16-22deg机位顶成陡俯(#240前景大屋占下半屏根因A);
+        // 实在挡视线靠已有 occluderIds 半透明, 不靠抬相机。
         val camY = if (lookingUp) max(rig.lookY + dy * t, 0.45)
-        else max(rig.lookY + dy * t,
-            min(b.heightM + 1.1, rig.lookY + 6.0)) // 俯视: 抬高过檐口下沿防钻墙
+        else min(max(rig.lookY + dy * t, 0.45), rig.lookY + 2.2)
         return rig.copy(camX = camX, camY = camY, camZ = camZ)
     }
 
