@@ -6,23 +6,23 @@
   "minimum_client_version": 1,
   "maximum_client_version": 9999,
   "release_notes": [
-    "UI/HUD全屏响应式整改",
-    "NPC作息气泡按时辰",
-    "闪退定位补强一键复制bug码",
-    "全局光照昼夜连续渐变",
+    "1222批施工落仓:天空天气/人物步态/按键/物品能用/建筑纹理/修炼/夜光/色板/NPC台词/界面/村落闭环",
+    "闪退SwapChainGuard修复(WS-CRASH-61040E66)",
+    "法器/摆摊命令路由,战斗66招,势力外交,地图真路",
     "固定签名直接覆盖勿卸载",
-    "单测934条2红如实"
+    "国内加速链下载,sha256校验",
+    "黑板15/QA80/全局17%数字未变如实"
   ],
   "packages": [],
   "signature": {
     "key_id": "wanshi-release-1",
-    "value": "MEYCIQDFE/LPlmCEtTssf7eWe3alMyYnklflRiBPpn/ihdwqAQIhAILlCWnWLaOY1lq5r3qJcwJ9uYm2erOwdbpt11fIxrAO"
+    "value": "MEQCIF0wvgGToOn1jf1XtelcLjE/NDoBuT5g/9/lqTikAkGiAiAh/ehNvM4JNB7lnbi5NcMOgmQS+0K6Yi1QPo0Csq9fGQ=="
   },
   "apk": {
-    "version_code": 53,
-    "version_name": "0.4.31",
-    "url": "https://github.com/160701541-cell/wanshi-updates/releases/download/v0.4.31/wanshi-debug-v0.4.31.apk",
-    "size": 42253286,
-    "sha256": "6c725734274470934887e5eb8538844faace677b02df3633359635bf7d60379c"
+    "version_code": 54,
+    "version_name": "0.4.32",
+    "url": "https://gh-proxy.com/https://github.com/160701541-cell/wanshi-updates/releases/download/v0.4.32/wanshi-debug-v0.4.32.apk",
+    "size": 42515489,
+    "sha256": "e4ba21b3c7eb713bacc021d3b80590af1f2a824fd165af6717af2dacbc204e21"
   }
 }
