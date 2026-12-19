@@ -140,6 +140,38 @@ fun QuestLogScreen(state: GameState, onAction: (String) -> Unit) {
             }
         }
         item {
+            val activeQuests = SideQuests.actives(state)
+            val offers = SideQuests.offers(state)
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFF17231F))) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("支线委托", style = MaterialTheme.typography.titleMedium, color = Color(0xFFF0E6D2))
+                    if (activeQuests.isEmpty() && offers.isEmpty()) {
+                        Text("此处今日没有委托。换个地方或明日再来。", color = muted, style = MaterialTheme.typography.bodySmall)
+                    }
+                    activeQuests.forEach { q ->
+                        val npc = state.people.firstOrNull { it.id == q.npcId }
+                        val have = state.inventory[q.item] ?: 0
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Text("${npc?.name ?: q.npcId} · ${q.item} $have/${q.qty} · 报酬 ${q.reward} 两",
+                                color = muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                            if (have >= q.qty && npc?.location == state.location) {
+                                OutlinedButton(onClick = { onAction("交付委托 ${npc.name}") }) { Text("交付") }
+                            }
+                        }
+                    }
+                    offers.forEach { o ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Text("${o.npcName} · ${o.item}×${o.qty} · 报酬 ${o.reward} 两",
+                                color = muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                            OutlinedButton(onClick = { onAction("接委托 ${o.npcName}") }) { Text("接取") }
+                        }
+                    }
+                }
+            }
+        }
+        item {
             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFF17231F))) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("日常历练", style = MaterialTheme.typography.titleMedium, color = Color(0xFFF0E6D2))

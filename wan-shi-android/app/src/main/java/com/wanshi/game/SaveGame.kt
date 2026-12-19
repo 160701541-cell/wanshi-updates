@@ -90,7 +90,7 @@ object SaveCodec {
         "inheritancePoints", "achievements", "talents",
         "adDrawCredits", "adRewardDay", "adRewardCount",
         "populationPool", "emergentNpcs", "populationDay",
-        "notoriety", "reputation", "bountyOrders", "bountyHunterDay", "blackMarketDay",
+        "notoriety", "reputation", "bountyOrders", "sideQuests", "bountyHunterDay", "blackMarketDay",
         "businessTier", "businessType", "businessReputation", "employees",
         "businessDay", "eventCooldowns",
         "courtRank", "merit", "fief", "courtDay", "fiefDay",
@@ -296,6 +296,7 @@ object SaveCodec {
         "notoriety" to state.notoriety.toString(),
         "reputation" to state.reputation.toString(),
         "bountyOrders" to encodeFields(state.bountyOrders),
+        "sideQuests" to encodeFields(state.sideQuests),
         "bountyHunterDay" to state.bountyHunterDay.toString(),
         "blackMarketDay" to state.blackMarketDay.toString(),
         "businessTier" to state.businessTier.toString(),
@@ -954,6 +955,8 @@ object SaveCodec {
         state.reputation = (present["reputation"]?.toIntOrNull() ?: 50).coerceIn(0, 100)
         state.bountyOrders.clear()
         decodeStringList(present["bountyOrders"])?.let { state.bountyOrders.addAll(it) }
+        state.sideQuests.clear()
+        decodeStringList(present["sideQuests"])?.let { state.sideQuests.addAll(it) }
         state.bountyHunterDay = present["bountyHunterDay"]?.toLongOrNull() ?: -1L
         state.blackMarketDay = present["blackMarketDay"]?.toLongOrNull() ?: -1L
         state.businessTier = (present["businessTier"]?.toIntOrNull() ?: 0).coerceIn(0, 4)

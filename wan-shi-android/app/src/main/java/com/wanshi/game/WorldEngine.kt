@@ -259,6 +259,8 @@ data class GameState(
     var notoriety: Int = 0,
     var reputation: Int = 50,
     val bountyOrders: MutableList<String> = mutableListOf(),
+    // 支线委托已接单（编码见 SideQuests.Active）。
+    val sideQuests: MutableList<String> = mutableListOf(),
     var bountyHunterDay: Long = -1,
     var blackMarketDay: Long = -1,
     // P4.30 事件池与经营产业 (see FreeWorld.kt).
@@ -610,6 +612,9 @@ object WorldEngine {
         }
         if (Reincarnation.isReincarnationCommand(input)) {
             return settleAction(state, Reincarnation.command(state, input))
+        }
+        if (SideQuests.isSideQuestCommand(input)) {
+            return settleAction(state, SideQuests.command(state, input))
         }
         val storyOutcome = MainQuestEngine.perform(state, input, seed)
         if (storyOutcome != null) {
