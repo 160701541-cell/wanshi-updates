@@ -86,6 +86,54 @@ dump_ui() {
   return 0
 }
 
+# emu-gate 0015-1: dump 并把全部非空 content-desc 打进日志，下次失败只看日志判读三因
+# (未进 HUD / 模式藏菜单 / semantics 未进 dump)；xml 留 ci-artifacts/logs/ 随 artifact 上传。
+dump_descs() {
+  name="$1"
+  dump_ui "$name"
+  echo "=== content-desc dump: $name (ci-artifacts/logs/${name}.xml) ==="
+  python3 - "ci-artifacts/logs/${name}.xml" <<'PYEOF_DESC' || echo "::warning::dump_descs: cannot parse ci-artifacts/logs/${name}.xml"
+import re,sys,collections
+try: data=open(sys.argv[1],encoding="utf-8",errors="ignore").read()
+except Exception as e: print(f"dump unreadable: {e}"); sys.exit(1)
+descs=[d for d in re.findall(r'content-desc="([^"]*)"',data) if d]
+for d,c in sorted(collections.Counter(descs).items()):
+    print(f"desc x{c}: {d}")
+print(f"desc total={len(descs)} distinct={len(set(descs))}")
+PYEOF_DESC
+  echo "=== end content-desc dump: $name ==="
+}
+
+# emu-gate 0015-2: HUD 状态门。菜单环前先证明已进 LIFE HUD，
+# 标记 = 摇杆 或 打开大地图 任一 desc。未见：dismiss_dialogs + Back + 等待重试，
+# 上限 HUD_GATE_MAX 轮（默认 6，env 可覆盖）；仍不见早失败 exit 1 保留 dump+截图+logcat，
+# 不再让菜单 8 项 + 底栏 9 项级联全灭白跑。
+HUD_GATE_MAX="${HUD_GATE_MAX:-6}"
+wait_hud_gate() {
+  round=1
+  while [ "$round" -le "$HUD_GATE_MAX" ]; do
+    dump_descs "pre-menu-$round"
+    if grep -q 'content-desc="摇杆"\|content-desc="打开大地图"' \
+        "ci-artifacts/logs/pre-menu-$round.xml" 2>/dev/null; then
+      echo "hud gate: HUD marker found round $round/$HUD_GATE_MAX"
+      cp "ci-artifacts/logs/pre-menu-$round.xml" ci-artifacts/logs/pre-menu.xml || true
+      return 0
+    fi
+    echo "::warning::hud gate: no HUD marker round $round/$HUD_GATE_MAX"
+    if [ "$round" -eq "$HUD_GATE_MAX" ]; then break; fi
+    dismiss_dialogs
+    adb shell input keyevent 4 || true; sleep 2
+    dismiss_dialogs
+    sleep 3
+    round=$((round + 1))
+  done
+  echo "::error::hud gate: HUD marker not found after $HUD_GATE_MAX rounds; early fail, pre-menu dump retained"
+  shot "14b-pre-menu-hud-missing" || true
+  save_logcat "pre-menu-hud-missing" || true
+  ls -lh ci-artifacts/logs/pre-menu-*.xml 2>/dev/null || true
+  exit 1
+}
+
 launch() {
   wait_device
   adb shell am force-stop com.wanshi.game || true
@@ -108,6 +156,9 @@ launch_clean() {
 # 找不到返回非零, 调用方拍 *-missing 帧, COUNT 门见 missing 即不过
 tap_desc() {
   desc="$1"
+  # emu-gate 0015-3: $2=1 才允许面板上滑重试（仅菜单已开点面板内 tab-* 时传），
+  # 菜单未开上滑只会拖动世界污染现场，默认禁用。
+  allow_swipe="${2:-0}"
   wait_device
   adb shell uiautomator dump /sdcard/tap_desc.xml >/dev/null 2>&1 || true
   adb pull /sdcard/tap_desc.xml ci-artifacts/logs/tap_desc.xml >/dev/null 2>&1 || true
@@ -120,7 +171,7 @@ if not m: sys.exit(1)
 x1,y1,x2,y2=map(int,m.groups()); print((x1+x2)//2,(y1+y2)//2)
 PYEOF2
 )
-  if [ -z "$coords" ]; then
+  if [ -z "$coords" ] && [ "$allow_swipe" = "1" ]; then
     # 菜单面板限高 verticalScroll: QUEST/COMBAT/SETTINGS 在折叠下不在 dump 里,
     # 在面板区上滑后重试一次 (真入口仍按 desc 定位, 禁写死坐标点项)
     adb shell input swipe 2100 820 2100 320 400 || true; sleep 2
@@ -137,6 +188,9 @@ if not (0<=x1<2400 and 0<=y1<1080): sys.exit(1)
 print((x1+x2)//2,(y1+y2)//2)
 PYEOF3
 )
+  fi
+  if [ -z "$coords" ] && [ "$allow_swipe" != "1" ]; then
+    echo "tap_desc: swipe retry disabled (menu not open): $desc"
   fi
   if [ -z "$coords" ]; then echo "::error::tap_desc not found: $desc"; return 1; fi
   echo "tap_desc $desc -> $coords"
@@ -219,10 +273,14 @@ tap 150 150 2
 shot 14-top-left
 # hud C: 页签真实入口 (旧 y=1010 假坐标三帧作废, LIFE 页无底栏点空充数)
 # 菜单 8 项逐项: 开菜单 -> tap tab-<name> -> 帧; 回 LIFE 靠底栏 tab-LIFE
+# emu-gate 0015: 先过 HUD 门并打印 pre-menu 全部 desc 再进菜单环，门不过已早失败保留 dump。
+wait_hud_gate
+dump_descs pre-menu
 for tab in WORLD PEOPLE BAG JOURNAL CHARACTER QUEST COMBAT SETTINGS; do
-  if tap_desc "打开功能菜单（地图/角色/行囊/纪事/设置）" && tap_desc "tab-$tab"; then
+  if tap_desc "打开功能菜单（地图/角色/行囊/纪事/设置）" && tap_desc "tab-$tab" 1; then
     shot "15-menu-tab-$tab"
   else
+    dump_descs "menu-missing-$tab"
     shot "15-menu-tab-$tab-missing"
   fi
   tap_desc "tab-LIFE" || true
