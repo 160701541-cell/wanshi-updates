@@ -14,8 +14,8 @@
 ## 迭代与验证
 - 经过 5 版看图迭代：V1 无明显变化（手部过曝）→ V2 加暗核 0.60 变灰泡泡 → V3 改对数螺线 + 暗核 0.34 旋臂读出但纯白 → V4 收核加彩臂 → V5 压扁 0.88 + 调核/臂配比定稿。
 - 产物：五灵根手机五联 https://aka.doubaocdn.com/s/9SnVMx4tDG ｜ 桌面五联 https://aka.doubaocdn.com/s/xniWYb9Ylh ｜ 火灵根阶段四联 https://aka.doubaocdn.com/s/aq1TOpCCpk ｜ 五灵根上手特写横条 https://aka.doubaocdn.com/s/fVd8x7ADEi
-- 全量重跑 `all --frames 14`：shot 10 张、5 条 14 帧 mp4、publish、report；另重拍 stages(huo)/combos(huo)/seq(huo,jin)/pulse(huo, 16:26)；无 pageerror、#err 为空（logs_v52.txt / logs_v52_extra.txt）。
-- 校验：模板 `b30c572c…e5d8`（63884→67099B）｜config `adcc3c58…e4f6`（39 tune 键）｜pipeline `565d83bb…285d`（未改）｜dist `c0965309…ee81`。
+- 全量重跑 `all --frames 14`：shot 10 张、5 条 14 帧 mp4、publish、report；另重拍 stages(huo)/combos(huo)/seq(huo,jin)/pulse(huo)；无 pageerror、#err 为空（logs_v52.txt / logs_v52_extra.txt）。
+- 校验：模板 `b30c572c…e5d8`（66413B）｜config `adcc3c58…e4f6`（5147B，39 tune 键）｜pipeline `565d83bb…285d`（未改）｜dist `c0965309…ee81`（67853B）。
 - 备份：`preview/.bak_v51.html`、`config/.bak_v51_roots.json`、`tools/.bak_v51_pipeline.py`。
 
 ## 诚实口径 / 待办
