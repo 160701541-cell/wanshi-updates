@@ -205,7 +205,7 @@ object SaveCodec {
         "sectContribution" to state.sectContribution.toString(),
         "sectTaskDay" to state.sectTaskDay.toString(),
         "sectActivityDay" to state.sectActivityDay.toString(),
-        )
+        ))
         fields.putAll(linkedMapOf(
         "examRank" to state.examRank.toString(),
         "examYear" to state.examYear.toString(),
@@ -248,7 +248,7 @@ object SaveCodec {
         "hireDay" to state.hireDay.toString(),
         "priceIndexHistory" to encodeFields(
             state.priceIndexHistory.map { it.toString() }),
-        )
+        ))
         fields.putAll(linkedMapOf(
         "cultivationPath" to state.cultivationPath,
         "karma" to state.karma.toString(),
@@ -290,7 +290,7 @@ object SaveCodec {
         "grainStock" to state.grainStock.toString(),
         "ancientVillage" to state.ancientVillage,
         "warLog" to encodeFields(state.warLog),
-        )
+        ))
         fields.putAll(linkedMapOf(
         "captiveUntilDay" to state.captiveUntilDay.toString(),
         "maimed" to state.maimed.toString(),
@@ -332,7 +332,7 @@ object SaveCodec {
         "mineStates" to encodeFields(state.mineStates),
         "plantStates" to encodeFields(state.plantStates),
         "bossStates" to encodeFields(state.bossStates),
-        )
+        ))
         fields.putAll(linkedMapOf(
         "worldCountries" to encodeFields(state.worldCountries),
         "resourceDay" to state.resourceDay.toString(),
@@ -363,7 +363,7 @@ object SaveCodec {
         "eventCooldowns" to encodeFields(
             state.eventCooldowns.entries.sortedBy { it.key }
                 .flatMap { listOf(it.key, it.value.toString()) })
-        )
+        ))
         fields["saveChecksum"] = checksum(fields)
         return fields
     }
