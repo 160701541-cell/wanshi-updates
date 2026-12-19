@@ -55,17 +55,26 @@ object VillageWalk {
         var distM: Float = 0f; private set
 
         fun advance(speedMs: Float, dtSec: Float): Float {
-            val dt = dtSec.coerceIn(0f, 0.05f)
+            // 根因修复: 旧版 dt 钳到 0.05s 直接丢弃多余时长, 低帧率/
+            // 大 dt 时相位只积一半距离 = 脚滑 (10fps 时恰少一倍)。
+            // 改子步积分: 总时长封顶 0.5s (切后台回来不瞬间转圈),
+            // 切成 <=0.05s 子步逐段积满, 与分帧粒度无关。
+            if (!speedMs.isFinite() || !dtSec.isFinite()) return phaseRad
+            var remain = dtSec.coerceIn(0f, 0.5f)
             val v = abs(speedMs)
-            if (v > 0.02f && dt > 0f) {
-                val stride = (0.55f + v * 0.16f).coerceIn(0.6f, 1.15f) // 同 PathSpeed.stepFreqHz
-                phaseRad += (v * dt / stride) * PI.toFloat()
-                distM += v * dt
-                if (phaseRad > 1e4f) phaseRad %= (2f * PI.toFloat())
-            }
             val target = if (v >= 0.15f) 1f else 0f // 同 NpcAnimState.STOP_SPEED_MS
-            val k = (dt / 0.25f).coerceIn(0f, 1f)
-            blend += (target - blend) * k
+            while (remain > 0f) {
+                val dt = minOf(remain, 0.05f)
+                if (v > 0.02f) {
+                    val stride = (0.55f + v * 0.16f).coerceIn(0.6f, 1.15f) // 同 PathSpeed.stepFreqHz
+                    phaseRad += (v * dt / stride) * PI.toFloat()
+                    distM += v * dt
+                    if (phaseRad > 1e4f) phaseRad %= (2f * PI.toFloat())
+                }
+                val k = (dt / 0.25f).coerceIn(0f, 1f)
+                blend += (target - blend) * k
+                remain -= dt
+            }
             return phaseRad
         }
     }
