@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.graphics.nativeCanvas
 import com.wanshi.game.Crowd
+import com.wanshi.game.BeastEcology
 import com.wanshi.game.Cultivation
 import com.wanshi.game.DialogueCorpusPack
 import com.wanshi.game.DialogueLibrary
@@ -37,6 +38,7 @@ import com.wanshi.game.WorldGen
 import com.wanshi.game.render3d.QualityDetector
 import com.wanshi.game.render3d.FrameDiag
 import com.wanshi.game.render3d.RenderEnv
+import com.wanshi.game.render3d.RenderDrawStats
 import com.wanshi.game.render3d.VillageFilamentController
 import com.wanshi.game.render3d.VfxParticles
 import com.wanshi.game.render3d.VegetationGen
@@ -171,8 +173,15 @@ fun Village3DScene(
     LaunchedEffect(agents, playerAgent, highlightSeed) {
         val map = HashMap<Int, VillageFilamentController.Appearance>()
         agents.forEach { a ->
+            // fix-1404/L27: 礼服袍/滚边取 CeremonyColors 唯一口径 (HEAD 真3D
+            // 原取职业色, 婚嫁队不红/送葬队不白; HEAD 无 ClothingTier 分档段,
+            // 非礼服仍职业色, 不顺带引入 cloth 线)。
+            val robe = com.wanshi.game.cloth.CeremonyColors.robeArgb(a.eventTag)
+                ?: a.role.robeArgb
+            val trim = com.wanshi.game.cloth.CeremonyColors.trimArgb(a.eventTag)
+                ?: a.role.trimArgb
             map[a.seed] = VillageFilamentController.Appearance(
-                a.role.robeArgb, a.role.trimArgb, a.role.hat, a.stage.heightScale, false,
+                robe, trim, a.role.hat, a.stage.heightScale, false,
                 highlighted = a.seed == highlightSeed,
                 bodyWidth = a.bodyWidth, stoop = a.stage.stoop,
                 hairArgb = a.stage.hairArgb,
@@ -197,6 +206,9 @@ fun Village3DScene(
     // 玩家灵根属性 (招式粒子颜色/运动族): 确定性推导, 同名恒定
     val playerElement = remember(state.name) { Cultivation.spiritRoot(state).element }
     val hourState = rememberUpdatedState(state.hour)
+    // fix-1404: 妖兽生态每帧取最新 state (LaunchedEffect(Unit) 闭包里的
+    // state 是首帧旧值, 不用 updatedState 会刷首个地点的妖兽不更新)
+    val stateState = rememberUpdatedState(state)
     // 真时辰/真日期(天空线1222): 分钟进hourFloat, 年积日(360天年缩放365)+绝对日进Frame
     val minuteState = rememberUpdatedState(state.minute)
     val dayOfYearState = rememberUpdatedState(
@@ -214,6 +226,8 @@ fun Village3DScene(
         var start = 0L
         var prevPX = Float.NaN; var prevPZ = Float.NaN; var playerHeading = 1.5708f
         var lastDistReported: Float? = null
+        var cachedBeasts: List<BeastEcology.BeastAgent> = emptyList()
+        var lastBeastFetch = -1f
         while (true) {
             withFrameNanos { nanos ->
                 if (start == 0L) start = nanos
@@ -241,6 +255,103 @@ fun Village3DScene(
                     if (dx * dx + dz * dz > 0.0004f) playerHeading = atan2(dx, dz)
                 }
                 prevPX = pwx; prevPZ = pwz
+                // fix-1404 妖兽进 Filament 真3D (旧版只接 IsoScene Canvas,
+                // 真机主画面看不见妖兽): 生态个体 0.25s 节流取一次
+                // (agents 含 ensure 首帧写默认值, 不逐帧调), 位置/近身
+                // 行为逐帧算, 口径与 Canvas 线18 一致 (栖息地才有、绝迹
+                // 零个体、凝丹以上威慑不躲、弱兽外推、领地漫游)。
+                // 坐标: BeastAgent.x/y 是 Iso 世界单位 (玩家 wx=1.4+nx*33,
+                // wy=3.8+(ny-0.58)*57), 先逆变换回归一化再 worldX/Z 米制,
+                // 与 Canvas 同一落点, 不另编一套位置。
+                if (t - lastBeastFetch > 0.25f) {
+                    lastBeastFetch = t
+                    val st = stateState.value
+                    cachedBeasts = BeastEcology.agents(st,
+                        WorldGen.worldSeed(st.name + st.lifeNumber), t,
+                        threatDist = 99f)
+                }
+                val pix = 1.4f + p.first * 33f
+                val piy = 3.8f + (p.second - 0.58f) * 57f
+                // beastCap 出路定死 (L27, 禁少计): 不用原包 npcCap 推 8/5/3
+                // (绕开预算公式硬画), 改走 L18 QualityProfile.beastCap 动态
+                // 封顶: reserved 取 diag 实测 freshReserved, 无实测回退
+                // reservedEstimate (满配估算下四档 cap=0, 如实不画兽, 不抬
+                // 预算不砍 NPC); 每兽按最坏 7 部件计, 灵兽在场才预留其 7。
+                // 预算真出路=降 reserved 合批 (beastcap-budget 件) 另行落仓,
+                // 未落前 cap 随实测 reserved 放行 (ULTRA reserved<=87 满 8)。
+                val beastCap = profileState.value.beastCap(
+                    RenderDrawStats.freshReserved(System.currentTimeMillis())
+                        ?: profileState.value.reservedEstimate(),
+                    petReserved = stateState.value.petBeast.isNotBlank())
+                val beastActors = cachedBeasts.mapIndexed { idx, beast ->
+                    val bdx = beast.x - pix; val bdy = beast.y - piy
+                    val dist = sqrt(bdx * bdx + bdy * bdy)
+                    val near = dist < 1.6f
+                    val fleeK = if (near && beast.realmIndex < 2)
+                        (1.6f - dist) * 0.9f else 0f
+                    val ux = if (dist > 0.01f) bdx / dist else 1f
+                    val uy = if (dist > 0.01f) bdy / dist else 0f
+                    val wander = sin(t * 0.35f * beast.speedMult +
+                        beast.seed % 13) * 0.35f * beast.territoryRadius *
+                        beast.speedMult.coerceAtMost(1.2f)
+                    val ix = beast.x + ux * fleeK + wander
+                    val iy = beast.y + uy * fleeK + wander * 0.6f
+                    val bwx = VillageMesh.worldX((ix - 1.4f) / 33f)
+                    val bwz = VillageMesh.worldZ((iy - 3.8f) / 57f + 0.58f)
+                    val threaten = beast.behavior ==
+                        BeastEcology.Behavior.THREATEN ||
+                        (near && beast.realmIndex >= 2)
+                    val heading = if (near || threaten)
+                        atan2(pwx - bwx, pwz - bwz) // 近身/威慑正对玩家
+                    else (beast.seed % 628) / 100f + sin(t * 0.13f + beast.seed) * 0.7f
+                    val ddx = bwx - pwx; val ddz = bwz - pwz
+                    (ddx * ddx + ddz * ddz) to VillageFilamentController.BeastActor(
+                        id = -1000 - idx, // 负数段与 NPC seed/PLAYER_ID 隔离
+                        x = bwx, z = bwz,
+                        altM = if (beast.herdId == "eagle")
+                            7.0f + 0.8f * sin(t * 0.6f + beast.seed % 11) else 0f,
+                        headingRad = heading,
+                        speedMult = beast.speedMult +
+                            if (fleeK > 0f) 0.8f else 0f,
+                        seed = beast.seed, herdId = beast.herdId,
+                        form = beast.form, scale = beast.scale,
+                        auraArgb = beast.auraArgb,
+                        auraIntensity = beast.auraIntensity,
+                        behavior = when {
+                            threaten -> 1
+                            beast.behavior ==
+                                BeastEcology.Behavior.HIBERNATE -> 2
+                            else -> 0
+                        },
+                        headDip = beast.headDip,
+                        withJuvenile = beast.withJuvenile)
+                }.sortedBy { it.first }.take(beastCap).map { it.second }
+                    .toMutableList()
+                // 灵兽跟随进真3D (与 Canvas 同口径: 物种名映射、亲密度
+                // 定灵光、玩家侧后; 未知物种名兜底狼形不崩不隐形)
+                val stNow = stateState.value
+                if (stNow.petBeast.isNotBlank()) {
+                    val petHerd = when {
+                        stNow.petBeast.contains("狐") -> "fox"
+                        stNow.petBeast.contains("蛇") -> "snake"
+                        stNow.petBeast.contains("猿") -> "ape"
+                        stNow.petBeast.contains("鹰") -> "eagle"
+                        stNow.petBeast.contains("龟") -> "turtle"
+                        else -> "wolf"
+                    }
+                    beastActors.add(VillageFilamentController.BeastActor(
+                        id = -900001,
+                        x = pwx - sin(playerHeading) * 0.95f +
+                            cos(playerHeading) * 0.55f,
+                        z = pwz - cos(playerHeading) * 0.95f -
+                            sin(playerHeading) * 0.55f,
+                        altM = if (petHerd == "eagle") 2.2f else 0f,
+                        headingRad = playerHeading,
+                        speedMult = if (speedState.value > 0f) 1.4f else 0.3f,
+                        seed = 777, herdId = petHerd, form = "兽形",
+                        scale = 0.55f, auraArgb = 0xFF7FB069L,
+                        auraIntensity = (stNow.petBond / 100f).coerceIn(0.1f, 1f)))
+                }
                 c.frame = VillageFilamentController.Frame(
                     player = VillageFilamentController.Actor(
                         PLAYER_ID, pwx, pwz,
@@ -299,7 +410,8 @@ fun Village3DScene(
                     // 与存档时钟双真值; 现只认存档时+分, 世界时钟推进state即推进天空。
                     hourFloat = hourState.value + minuteState.value / 60f,
                     dayOfYear = dayOfYearState.value,
-                    absoluteDay = absoluteDayState.value
+                    absoluteDay = absoluteDayState.value,
+                    beasts = beastActors
                 )
             }
         }

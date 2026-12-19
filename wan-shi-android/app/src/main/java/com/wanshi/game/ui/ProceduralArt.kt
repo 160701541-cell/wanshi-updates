@@ -88,16 +88,16 @@ fun DrawScope.drawLittlePerson(
     val genes = WorldGen.genes(agent.seed, agent.stage)
     val h = heightPx * agent.stage.heightScale * genes.heightScale
     val w = agent.bodyWidth * genes.bodyWidth
-    val robeBase = when (agent.eventTag) {
-        "婚嫁" -> Color(0xFFB03A2E)
-        "送葬" -> Color(0xFFE8E4DA)
-        else -> argb(agent.role.robeArgb)
-    }
+    // fix-1404/L27: 礼服色唯一口径 CeremonyColors, 与真3D/Iso 同值 (HEAD 无 cloth 分档段)
+    val ceremonyRobe = com.wanshi.game.cloth.CeremonyColors.robeArgb(agent.eventTag)
+    val robeBase = if (ceremonyRobe != null) argb(ceremonyRobe)
+        else argb(agent.role.robeArgb)
     val robe = Color(
         (robeBase.red * genes.robeShade).coerceIn(0f, 1f),
         (robeBase.green * genes.robeShade).coerceIn(0f, 1f),
         (robeBase.blue * genes.robeShade).coerceIn(0f, 1f))
-    val trim = argb(agent.role.trimArgb)
+    val trim = argb(com.wanshi.game.cloth.CeremonyColors.trimArgb(agent.eventTag)
+        ?: agent.role.trimArgb)
     // 影子
     drawOval(Color.Black.copy(alpha = shadowAlpha),
         topLeft = Offset(cx - h * 0.22f * w, groundY - h * 0.03f),

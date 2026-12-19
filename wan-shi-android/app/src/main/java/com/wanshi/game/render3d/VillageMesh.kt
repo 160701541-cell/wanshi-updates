@@ -1660,6 +1660,242 @@ object VillageMesh {
     }
 
     /**
+     * 妖兽分部件真3D网格 (fix-1404): 与 buildPersonParts 同契约——每部件
+     * 独立 GLB、原点=关节枢轴, 控制器逐帧绕枢轴摆动。朝向 +Z 为前
+     * (与人物鞋尖/衣领同口径, heading=atan2(vx,vz)), 地面 y=0, 米制。
+     * 禁纸片/立牌: 躯干/头/四肢/翼/蛇节均为有厚度的盒/球/锥/斜柱实体,
+     * 同场景同光照 (太阳/月光/IBL/灯笼) 下与人物建筑一起受光投影。
+     * pivots[i] = [px,py,pz, 相位, 摆幅, 常量俯仰, 轴]:
+     *   轴0=绕X摆(腿/臂) 1=绕Z滚(翼) 2=绕Y扭(蛇节)
+     *   3=头(俯仰+headDip) 4=灵光环(地面缩放脉冲, 恒为最后一部件)
+     * 境界只露气势不露名: 体型=scale(物种×境界×品阶×年龄, 上层已算),
+     * 灵光强度=auraIntensity, 化形 form 直立人形, 高灵光生背刺/多尾。
+     * 未知 herdId 走通用四足 (不崩/不隐形, 与 Canvas else 分支同口径)。
+     */
+    data class BeastParts(val glbs: List<ByteArray>, val pivots: List<FloatArray>)
+
+    fun buildBeastParts(herdId: String, form: String, scale: Float,
+                        auraArgb: Long, auraIntensity: Float,
+                        withJuvenile: Boolean = false): BeastParts {
+        val sc = scale.coerceIn(0.35f, 2.6f) // 境界体型钳制: 防巨兽穿墙/幼兽隐形
+        val aura = c((auraArgb and 0xFFFFFF).toInt())
+        val inten = auraIntensity.coerceIn(0f, 1f)
+        val body = when (herdId) {
+            "wolf" -> c(0x606874); "fox" -> c(0xC46034)
+            "snake" -> c(0x3A6058); "ape" -> c(0x7A5E42)
+            "eagle" -> c(0x54483C); "turtle" -> c(0x4E6854)
+            else -> c(0x6E685C)
+        }
+        val cream = c(0xEEE4D6)
+        val parts = ArrayList<Triple<Mesh, FloatArray, Float>>()
+        fun part(px: Float, py: Float, pz: Float, phase: Float, amp: Float,
+                 constPitch: Float, axis: Float, alpha: Float = 1f,
+                 build: (Mesh) -> Unit) {
+            val m = Mesh(); m.forceTile = PbrAtlas.GENERIC // 兽毛/甲壳肌理, 非衣料格
+            build(m)
+            parts.add(Triple(m, floatArrayOf(px, py, pz, phase, amp, constPitch, axis), alpha))
+        }
+        fun leg(x: Float, y: Float, z: Float, len: Float, thick: Float,
+                phase: Float, amp: Float, col: FloatArray) =
+            part(x, y, z, phase, amp, 0f, 0f) { m ->
+                m.box(0f, -len / 2, 0f, thick, len, thick * 1.15f, col)
+                m.box(0f, -len + 0.03f * sc, 0.05f * sc, thick, 0.07f * sc,
+                    thick * 1.9f, shade(col, 0.78f)) // 爪掌向前
+            }
+        fun eyes(m: Mesh, dx: Float, y: Float, z: Float, r: Float) {
+            // 瞳中灵光: 夜里靠此与灵光环辨兽, 不新增光源 (光照预算守恒)
+            m.sphere(-dx, y, z, r, shade(aura, 1.15f), 6, 4)
+            m.sphere(dx, y, z, r, shade(aura, 1.15f), 6, 4)
+        }
+        when {
+            form == "化形" -> {
+                // 化形境成年直立人形: 袍身+头+袖, 兽耳保留与凡人一眼分开
+                part(0f, 0.95f * sc, 0f, 0f, 0.03f, 0f, 0f) { m ->
+                    m.cylinder(0f, -0.80f * sc, 0f, 0.24f * sc, 0.38f * sc,
+                        0.85f * sc, shade(body, 1.08f), 10)
+                    m.cylinder(0f, 0.02f * sc, 0f, 0.27f * sc, 0.29f * sc,
+                        0.12f * sc, aura, 10) // 灵光腰带
+                    m.sphere(0f, 0.63f * sc, 0f, 0.165f * sc, SKIN, 9, 6)
+                    m.sphere(0f, 0.71f * sc, -0.04f * sc, 0.17f * sc,
+                        shade(body, 0.8f), 9, 5, scaleY = 0.92f)
+                    for (sd in listOf(-1f, 1f))
+                        m.cone(sd * 0.11f * sc, 0.80f * sc, 0f, 0.06f * sc,
+                            0.20f * sc, shade(body, 0.9f), 6) // 兽耳
+                    eyes(m, 0.06f * sc, 0.65f * sc, 0.15f * sc, 0.022f * sc)
+                }
+                for (sd in listOf(-1f, 1f)) {
+                    part(sd * 0.36f * sc, 1.38f * sc, 0f,
+                        if (sd < 0) 3.14159f else 0f, 0.45f, 0f, 0f) { m ->
+                        m.box(0f, -0.30f * sc, 0f, 0.17f * sc, 0.62f * sc,
+                            0.19f * sc, shade(body, 1.0f)) // 广袖
+                        m.sphere(0f, -0.66f * sc, 0f, 0.08f * sc, SKIN, 6, 4)
+                    }
+                    leg(sd * 0.13f * sc, 0.64f * sc, 0f, 0.64f * sc, 0.16f * sc,
+                        if (sd < 0) 0f else 3.14159f, 0.5f, shade(body, 0.85f))
+                }
+            }
+            herdId == "eagle" -> {
+                part(0f, 0f, 0f, 0f, 0.04f, 0f, 0f) { m ->
+                    m.sphere(0f, 0f, 0f, 0.30f * sc, body, 9, 6, scaleY = 0.78f)
+                    m.sphere(0f, -0.10f * sc, 0.10f * sc, 0.24f * sc, cream, 8, 5,
+                        scaleY = 0.7f) // 白腹
+                    m.sphere(0f, 0.14f * sc, 0.40f * sc, 0.17f * sc,
+                        shade(body, 1.1f), 8, 6)
+                    m.cylinderBetween(0f, 0.10f * sc, 0.52f * sc,
+                        0f, 0.02f * sc, 0.78f * sc, 0.07f * sc, 0.01f,
+                        c(0xD8A03C), 6) // 钩喙
+                    m.box(0f, -0.02f * sc, -0.48f * sc, 0.38f * sc, 0.05f * sc,
+                        0.36f * sc, shade(body, 0.85f)) // 尾羽扇
+                    eyes(m, 0.10f * sc, 0.20f * sc, 0.52f * sc, 0.035f * sc)
+                }
+                for (sd in listOf(-1f, 1f)) // 双翼绕Z扇动, 左右摆幅反号同相
+                    part(sd * 0.18f * sc, 0.10f * sc, 0f, 0f, sd * 0.55f, 0f, 1f) { m ->
+                        m.box(sd * 0.55f * sc, 0f, -0.04f * sc, 1.05f * sc,
+                            0.05f * sc, 0.44f * sc, shade(body, 0.92f))
+                        m.box(sd * 1.22f * sc, 0f, -0.14f * sc, 0.52f * sc,
+                            0.04f * sc, 0.30f * sc, shade(body, 0.8f)) // 翼尖
+                    }
+            }
+            herdId == "snake" -> {
+                for (k in 0 until 5) { // 五节蛇行, 相位逐节滞后
+                    val u = k / 4f
+                    val r = (0.21f - 0.05f * u) * sc
+                    part(0f, r * 0.85f, (-0.85f + u * 1.6f) * sc,
+                        k * 1.1f, 0.38f, 0f, 2f) { m ->
+                        m.sphere(0f, 0f, 0f, r, shade(body, 0.88f + u * 0.3f),
+                            8, 5, scaleY = 0.82f)
+                        if (k == 4) { // 蛇头: 瞳灵光+信子
+                            eyes(m, 0.09f * sc, 0.07f * sc, 0.13f * sc, 0.04f * sc)
+                            m.box(0f, -0.03f * sc, 0.26f * sc, 0.03f * sc,
+                                0.02f * sc, 0.16f * sc, c(0xB03A2E))
+                        }
+                    }
+                }
+            }
+            herdId == "turtle" -> {
+                part(0f, 0f, 0f, 0f, 0.015f, 0f, 0f) { m ->
+                    m.cylinder(0f, 0.12f * sc, 0f, 0.60f * sc, 0.66f * sc,
+                        0.18f * sc, shade(body, 0.85f), 12) // 甲缘
+                    m.sphere(0f, 0.30f * sc, 0f, 0.58f * sc, body, 12, 6,
+                        scaleY = 0.55f) // 甲壳穹顶
+                    for (k in -1..1) // 甲纹脊
+                        m.box(k * 0.28f * sc, 0.60f * sc, 0f, 0.07f * sc,
+                            0.06f * sc, 0.72f * sc, shade(body, 0.68f))
+                    m.box(0f, 0.60f * sc, 0f, 0.80f * sc, 0.06f * sc,
+                        0.07f * sc, shade(body, 0.68f))
+                }
+                part(0f, 0.30f * sc, 0.56f * sc, 0f, 0.10f, 0f, 3f) { m ->
+                    m.cylinderBetween(0f, 0f, 0f, 0f, 0.02f * sc, 0.22f * sc,
+                        0.10f * sc, 0.12f * sc, shade(body, 1.12f), 7) // 颈
+                    m.sphere(0f, 0.04f * sc, 0.30f * sc, 0.16f * sc,
+                        shade(body, 1.15f), 8, 6)
+                    eyes(m, 0.08f * sc, 0.10f * sc, 0.42f * sc, 0.032f * sc)
+                }
+                for ((lx, lz, ph) in listOf(
+                    Triple(-0.44f, 0.38f, 0f), Triple(0.44f, 0.38f, 3.14159f),
+                    Triple(-0.44f, -0.38f, 3.14159f), Triple(0.44f, -0.38f, 0f)))
+                    leg(lx * sc, 0.24f * sc, lz * sc, 0.24f * sc, 0.17f * sc,
+                        ph, 0.20f, shade(body, 0.8f))
+            }
+            herdId == "ape" -> {
+                part(0f, 0.72f * sc, 0f, 0f, 0.03f, 0.10f, 0f) { m ->
+                    m.cylinder(0f, -0.30f * sc, 0f, 0.30f * sc, 0.36f * sc,
+                        0.72f * sc, body, 10) // 直立躯干
+                    m.box(0f, 0.34f * sc, -0.24f * sc, 0.44f * sc, 0.30f * sc,
+                        0.14f * sc, c(0xC49E54)) // 金背
+                    m.sphere(0f, 0.62f * sc, 0.06f * sc, 0.21f * sc,
+                        shade(body, 1.12f), 9, 6)
+                    m.box(0f, 0.68f * sc, 0.22f * sc, 0.30f * sc, 0.09f * sc,
+                        0.12f * sc, shade(body, 0.82f)) // 眉骨
+                    eyes(m, 0.08f * sc, 0.62f * sc, 0.25f * sc, 0.034f * sc)
+                    if (withJuvenile) { // 育幼幼崽贴身
+                        m.sphere(0.42f * sc, -0.45f * sc, 0.18f * sc,
+                            0.17f * sc, shade(body, 1.16f), 7, 5)
+                        m.sphere(0.42f * sc, -0.22f * sc, 0.30f * sc,
+                            0.11f * sc, shade(body, 1.2f), 7, 5)
+                    }
+                }
+                for (sd in listOf(-1f, 1f)) {
+                    part(sd * 0.36f * sc, 1.24f * sc, 0f,
+                        if (sd < 0) 3.14159f else 0f, 0.48f, 0f, 0f) { m ->
+                        m.box(0f, -0.56f * sc, 0f, 0.17f * sc, 1.16f * sc,
+                            0.19f * sc, shade(body, 0.92f)) // 长臂垂地
+                        m.sphere(0f, -1.16f * sc, 0.03f * sc, 0.11f * sc,
+                            shade(body, 0.85f), 7, 5)
+                    }
+                    leg(sd * 0.17f * sc, 0.58f * sc, 0f, 0.58f * sc, 0.19f * sc,
+                        if (sd < 0) 0f else 3.14159f, 0.48f, shade(body, 0.85f))
+                }
+            }
+            else -> { // wolf / fox / 未知物种通用四足
+                val fox = herdId == "fox"
+                part(0f, 0f, 0f, 0f, 0.025f, 0f, 0f) { m ->
+                    m.box(0f, 0.62f * sc, 0f, 0.40f * sc, 0.44f * sc,
+                        1.02f * sc, body) // 躯干
+                    m.sphere(0f, 0.64f * sc, 0.38f * sc, 0.27f * sc,
+                        shade(body, 1.05f), 9, 6) // 胸
+                    m.sphere(0f, 0.64f * sc, -0.40f * sc, 0.26f * sc,
+                        shade(body, 0.96f), 9, 6) // 臀
+                    if (fox) m.box(0f, 0.44f * sc, 0.02f * sc, 0.34f * sc,
+                        0.18f * sc, 0.86f * sc, cream) // 赤狐白腹
+                    if (inten > 0.6f) for (k in 0 until 4) // 高境界背刺鬃
+                        m.cone(0f, 0.82f * sc, (0.34f - k * 0.24f) * sc,
+                            0.07f * sc, 0.22f * sc, shade(aura, 0.9f), 5)
+                    // 尾: 狐蓬松上扬、狼下垂; 高灵光狐生多尾 (境界形态)
+                    val tails = if (fox && inten > 0.75f) 3 else 1
+                    for (ti in 0 until tails) {
+                        val off = (ti - (tails - 1) / 2f) * 0.16f * sc
+                        if (fox) {
+                            m.cylinderBetween(off * 0.4f, 0.72f * sc, -0.50f * sc,
+                                off, 1.08f * sc, -0.96f * sc, 0.13f * sc,
+                                0.07f * sc, shade(body, 0.94f), 7)
+                            m.sphere(off, 1.10f * sc, -0.98f * sc, 0.09f * sc,
+                                cream, 7, 5)
+                        } else m.cylinderBetween(0f, 0.70f * sc, -0.50f * sc,
+                            0f, 0.36f * sc, -0.94f * sc, 0.085f * sc,
+                            0.04f * sc, shade(body, 0.9f), 7)
+                    }
+                    if (withJuvenile) {
+                        m.box(0.46f * sc, 0.34f * sc, 0.10f * sc, 0.24f * sc,
+                            0.26f * sc, 0.52f * sc, shade(body, 1.15f))
+                        m.sphere(0.46f * sc, 0.50f * sc, 0.44f * sc,
+                            0.14f * sc, shade(body, 1.18f), 7, 5)
+                    }
+                }
+                part(0f, 0.78f * sc, 0.52f * sc, 0f, 0.08f, 0f, 3f) { m ->
+                    m.box(0f, 0.08f * sc, 0.14f * sc, 0.34f * sc, 0.32f * sc,
+                        0.36f * sc, shade(body, 1.07f)) // 头
+                    m.box(0f, -0.01f * sc, 0.44f * sc, 0.20f * sc, 0.18f * sc,
+                        0.28f * sc, shade(body, 0.96f)) // 吻
+                    m.box(0f, 0.03f * sc, 0.59f * sc, 0.10f * sc, 0.08f * sc,
+                        0.05f * sc, DARK) // 鼻
+                    for (sd in listOf(-1f, 1f)) // 竖耳
+                        m.cone(sd * 0.11f * sc, 0.24f * sc, 0.04f * sc,
+                            0.085f * sc, 0.26f * sc, shade(body, 0.88f), 6)
+                    eyes(m, 0.11f * sc, 0.14f * sc, 0.31f * sc, 0.036f * sc)
+                }
+                // 对角步态: 左前+右后同相, 右前+左后反相
+                for ((lx, lz, ph) in listOf(
+                    Triple(-0.15f, 0.36f, 0f), Triple(0.15f, 0.36f, 3.14159f),
+                    Triple(-0.15f, -0.36f, 3.14159f), Triple(0.15f, -0.36f, 0f)))
+                    leg(lx * sc, 0.52f * sc, lz * sc, 0.52f * sc, 0.13f * sc,
+                        ph, 0.55f, shade(body, 0.82f))
+            }
+        }
+        // 属性灵光环 (恒最后一部件): 地面薄环, 强度随境界品阶; 半透明
+        // 不投阴影 (控制器按轴4识别), 夜里与月光/灯笼同场不自发光冒充光源。
+        part(0f, 0f, 0f, 0f, 0f, 0f, 4f,
+            alpha = (0.10f + 0.28f * inten).coerceAtMost(0.42f)) { m ->
+            m.cylinder(0f, 0.015f, 0f, 0.68f * sc, 0.68f * sc, 0.035f, aura, 20)
+            m.cylinder(0f, 0.02f, 0f, 0.50f * sc, 0.50f * sc, 0.03f,
+                shade(aura, 1.2f), 20)
+        }
+        return BeastParts(
+            parts.map { toGlb(it.first, alpha = it.third, detail = false) },
+            parts.map { it.second })
+    }
+
+    /**
      * 天空穹顶 GLB (以原点为中心, 控制器随玩家平移): 渐变天幕带 +
      * 太阳圆盘/光晕 + 月亮 + 星星 + 云团。旧版只有单色 Skybox 死灰。
      * 半径 620m 在远裁剪内 (满配1500/流畅档亦>620)。

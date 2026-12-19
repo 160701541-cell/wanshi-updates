@@ -1096,11 +1096,14 @@ private fun Iso.personBody(agent: Crowd.Agent, wx: Float, wy: Float, tSec: Float
     val genes = WorldGen.genes(agent.seed, agent.stage)
     val scale = agent.stage.heightScale * genes.heightScale * 0.60f // v0.4.0 尺度锚: 成人高约0.65u=1.7m,1u=2.62m
     val hh = 1.02f * scale
-    val robeBase = when (agent.eventTag) {
-        "婚嫁" -> rgb(176, 58, 46); "送葬" -> rgb(232, 228, 218); else -> argb(agent.role.robeArgb)
-    }
+    // fix-1404/L27: 礼服色唯一口径 CeremonyColors, 与真3D/Procedural 同值。
+    // HEAD Iso 无 ClothingTier 分档段 (原包上下文含 cloth 已过期), 不顺带引入。
+    val ceremonyRobe = com.wanshi.game.cloth.CeremonyColors.robeArgb(agent.eventTag)
+    val robeBase = if (ceremonyRobe != null) argb(ceremonyRobe)
+        else argb(agent.role.robeArgb)
     val robe = shade(robeBase, genes.robeShade)
-    val trim = argb(agent.role.trimArgb)
+    val trim = argb(com.wanshi.game.cloth.CeremonyColors.trimArgb(agent.eventTag)
+        ?: agent.role.trimArgb)
     val skin = argb(genes.skinArgb)
     if (agent.action == Crowd.CrowdAction.LIE) {
         box(wx - 0.42f, wy - 0.16f, 0f, 0.84f, 0.34f, 0.14f, rgb(138, 122, 90))

@@ -60,6 +60,20 @@ class VillageFilamentController(private val context: Context, private val surfac
     data class ParticleCue(val kind: VfxParticles.Kind, val element: String = "",
                            val x: Float, val z: Float, val altM: Float = 0f,
                            val startT: Float, val seed: Int = 0)
+    /**
+     * 妖兽真3D演员 (fix-1404/L27): 与 NPC 同 Frame 同场景同光照, 网格由
+     * VillageMesh.buildBeastParts 分部件生成。behavior: 0常态 1威慑
+     * 2蛰伏 (调用方由 BeastEcology.Behavior 映射, 控制器不依赖生态层)。
+     * id 须与 NPC seed 空间隔离 (调用方用负数段), 防 actorAssets 串台。
+     * 与 L25 vfx 邻接: BeastActor 紧随 ParticleCue, Frame.beasts 紧随
+     * particleCues, 两线字段不撞名不互删。
+     */
+    data class BeastActor(val id: Int, val x: Float, val z: Float, val altM: Float,
+                          val headingRad: Float, val speedMult: Float, val seed: Int,
+                          val herdId: String, val form: String, val scale: Float,
+                          val auraArgb: Long, val auraIntensity: Float,
+                          val behavior: Int = 0, val headDip: Float = 0f,
+                          val withJuvenile: Boolean = false)
     data class Frame(
         val player: Actor, val npcs: List<Actor>,
         val azimuthDeg: Float, val pitch: Float, val zoom: Float,
@@ -68,7 +82,8 @@ class VillageFilamentController(private val context: Context, private val surfac
         // 默认冬至附近仅兼容未喂日期的旧调用方, 主画面必须喂存档真日期。
         val dayOfYear: Int = 352, val absoluteDay: Long = 0L,
         val vfxCues: List<VfxCue> = emptyList(),
-        val particleCues: List<ParticleCue> = emptyList()
+        val particleCues: List<ParticleCue> = emptyList(),
+        val beasts: List<BeastActor> = emptyList()
     )
 
     @Volatile var frame: Frame? = null
@@ -119,6 +134,12 @@ class VillageFilamentController(private val context: Context, private val surfac
         var shownPhase: Int = -1
     }
     private val particleSlots = HashMap<String, ParticleSlot>()
+    // fix-1404 妖兽部件资产 (与 actorAssets 分表, id 负数段隔离)
+    private val beastAssets = HashMap<Int, List<FilamentAsset>>()
+    private val beastKeys = HashMap<Int, String>()
+    private val beastPivots = HashMap<Int, List<FloatArray>>()
+    private val beastHeading = HashMap<Int, Float>()
+    private var beastLastT = -1f
     private val uiHelper = UiHelper(UiHelper.ContextErrorPolicy.DONT_CHECK)
     private var sunEntity = 0
     private var ambientEntity = 0
@@ -170,7 +191,7 @@ class VillageFilamentController(private val context: Context, private val surfac
         val f = frame
         return "backend=$backendName villageLoaded=${villageAsset != null} " +
             "villageKey=${villageKey ?: "none"} buildings=${buildingStates.size} " +
-            "actors=${actorAssets.size} vfx=${vfxSlots.size} vfxP=${particleSlots.size} skyKey=${skyKey ?: "none"} " +
+            "actors=${actorAssets.size} beasts=${beastAssets.size} vfx=${vfxSlots.size} vfxP=${particleSlots.size} skyKey=${skyKey ?: "none"} " +
             "hour=${f?.hour ?: -1} weather=${f?.weather ?: -1} " +
             "batches=$lastBatches budget=${profile.batchBudget} " +
             "swapChain=${swapChain != null} swapDetach=${SwapChainGuard.processWide.totalDetaches} " +
@@ -302,6 +323,7 @@ class VillageFilamentController(private val context: Context, private val surfac
                             0f, 0f, 1f, 0f, dx, 0f, dz, 1f))
                     }
                     syncActors(e, f)
+                    syncBeasts(e, f)
                     updateCamera(f)
                     // 真3D粒子先占合并限额 (玩家灵根/阵法优先), 序列帧用剩余额度;
                     // 阵法只留粒子 FORMATION, 序列帧禁再喂 (syncVfx 硬过滤).
@@ -325,6 +347,7 @@ class VillageFilamentController(private val context: Context, private val surfac
                 val bBuildings = buildingStates.count {
                     (if (it.isFaded) it.faded else it.opaque) != null }
                 val bActorsParts = actorAssets.values.sumOf { it.size }
+                val bBeastsParts = beastAssets.values.sumOf { it.size }
                 val bVfxSeq = vfxSlots.values.count { it.asset != null && it.shownFrame >= 0 }
                 val bVfxP = particleSlots.values.count { it.asset != null && it.shownPhase >= 0 }
                 val bVfx = bVfxSeq + bVfxP // 合并限额口径, beastCap 公式另扣 vfxCap 不双扣
@@ -334,8 +357,10 @@ class VillageFilamentController(private val context: Context, private val surfac
                 // bReserved=兽/特效/发光之外的 diag 实测基线, 喂 beastCap 动态封顶。
                 val bGlow = if (glowAsset != null) QualityProfile.GLOW_BATCHES else 0
                 val bReserved = bBase + bVeg + bBuildings + bActorsParts + bSky
+                // 妖兽部件计入总批 (禁少计), 但不进 bReserved: beastCap 公式
+                // 的 reserved 口径本就排除兽/glow/vfx, 进了会双扣封顶。
                 lastBatches = if (villageAsset == null) 0 else
-                    bReserved + bVfx + bGlow
+                    bReserved + bVfx + bGlow + bBeastsParts
                 // 批0告警: 村落已加载且呈现过却批0=场景消失嫌疑,落诊断不静默(边界A2/D4)
                 val alarm = BlackboardWiring.batchZeroAlarm(
                     lastBatches, villageAsset != null, lastPresentedMs > 0L)
@@ -359,7 +384,8 @@ class VillageFilamentController(private val context: Context, private val surfac
                     "buildings=${if (villageAsset == null) 0 else bBuildings} " +
                     "buildingsTotal=${buildingStates.size} " +
                     "actorsParts=${if (villageAsset == null) 0 else bActorsParts} " +
-                    "actorsPeople=${actorAssets.size} " +
+                    "actorsPeople=${actorAssets.size} beasts=${if (villageAsset == null) 0 else beastAssets.size} " +
+                    "beastsParts=${if (villageAsset == null) 0 else bBeastsParts} " +
                     "vfx=${if (villageAsset == null) 0 else bVfx} " +
                     "vfxP=${if (villageAsset == null) 0 else bVfxP} " +
                     "sky=${if (villageAsset == null) 0 else bSky} " +
@@ -680,6 +706,97 @@ class VillageFilamentController(private val context: Context, private val surfac
             }
         }
         lastFrameT = f.tSec
+    }
+
+    /**
+     * 妖兽同步 (fix-1404): 镜像 syncActors 的 wanted/gone/外观键重建,
+     * 但部件数随物种变 (蛇5+环/四足6+环/鹰3+环…), 不套人物 assets<7
+     * 门禁——部件与枢轴同源生成, 只校验两者等长且非空, 缺一整只跳过
+     * 并留 diag beasts 计数可查, 不静默半只。摆动按枢轴轴型:
+     * 腿臂绕X/翼绕Z/蛇节绕Y/头俯仰+headDip/灵光环地面脉冲。
+     * 蛰伏摆幅×0.15 压低, 威慑灵光环×1.6 且根俯仰前压; 夜里不加
+     * 光源, 与人物同吃太阳/月光/IBL/灯笼 (同场景同光照门禁)。
+     */
+    private fun syncBeasts(e: Engine, f: Frame) {
+        val wanted = HashMap<Int, BeastActor>()
+        f.beasts.forEach { wanted[it.id] = it }
+        val gone = beastAssets.keys.filter { it !in wanted }
+        for (id in gone) {
+            beastAssets.remove(id)?.forEach { old ->
+                scene?.removeEntities(old.entities); assetLoader?.destroyAsset(old)
+            }
+            beastKeys.remove(id); beastPivots.remove(id); beastHeading.remove(id)
+        }
+        val tm = e.transformManager
+        for ((id, b) in wanted) {
+            // 外观键: 境界形态变化 (scale/form/灵光档/育幼) 才重建网格,
+            // 位置/朝向/行为逐帧走矩阵不重建 (防每帧 GLB 生成卡顿)。
+            val key = "${b.herdId}/${b.form}/${(b.scale * 20).toInt()}/" +
+                "${b.auraArgb}/${(b.auraIntensity * 10).toInt()}/${b.withJuvenile}"
+            if (beastKeys[id] != key) {
+                beastAssets.remove(id)?.forEach { old ->
+                    scene?.removeEntities(old.entities); assetLoader?.destroyAsset(old)
+                }
+                val built = VillageMesh.buildBeastParts(b.herdId, b.form, b.scale,
+                    b.auraArgb, b.auraIntensity, b.withJuvenile)
+                // 灵光环恒最后一部件: 半透明不投阴影, 其余部件投接影同人物
+                beastAssets[id] = built.glbs.mapIndexedNotNull { i, glb ->
+                    loadAsset(glb, castShadow = i < built.glbs.size - 1)
+                }
+                beastPivots[id] = built.pivots
+                beastKeys[id] = key
+            }
+            val assets = beastAssets[id] ?: continue
+            val pivots = beastPivots[id] ?: continue
+            if (assets.isEmpty() || assets.size != pivots.size) continue
+            // 注: lastFrameT 已被 syncActors 置为本帧, 妖兽自备时钟算 dt
+            val dt = if (beastLastT < 0f) 0.016f
+                else (f.tSec - beastLastT).coerceIn(0f, 0.1f)
+            val heading = GaitPose.lerpHeading(
+                beastHeading[id] ?: b.headingRad, b.headingRad, GaitPose.turnK(dt))
+            beastHeading[id] = heading
+            val hiber = b.behavior == 2
+            val threaten = b.behavior == 1
+            val ampK = (0.3f + b.speedMult.coerceIn(0f, 2f)) * if (hiber) 0.15f else 1f
+            val bob = if (b.herdId == "eagle") 0f
+                else kotlin.math.abs(kotlin.math.sin(
+                    f.tSec * (2.6f + b.speedMult * 2.4f) + b.seed % 9)) *
+                    0.035f * b.scale * ampK
+            val root = GaitPose.rootMatPitch(b.x,
+                b.altM + bob - if (hiber) 0.08f * b.scale else 0f, b.z,
+                heading, if (threaten) 0.07f else 0f)
+            for (i in assets.indices) {
+                val pv = pivots[i]
+                val axis = pv[6].toInt()
+                val swing = kotlin.math.sin(f.tSec * (2.6f + b.speedMult * 2.4f) +
+                    b.seed % 9 + pv[3]) * pv[4] * ampK
+                val mat = when (axis) {
+                    4 -> { // 灵光环: 贴地 (鹰掠空环留在地面), 脉冲缩放
+                        val pulse = (if (threaten) 1.6f else 1f) *
+                            (1f + 0.08f * kotlin.math.sin(f.tSec * 2.2f + b.seed % 7))
+                        floatArrayOf(pulse, 0f, 0f, 0f, 0f, 1f, 0f, 0f,
+                            0f, 0f, pulse, 0f, b.x, 0.02f, b.z, 1f)
+                    }
+                    3 -> GaitPose.partMat(root, pv[0], pv[1], pv[2],
+                        pv[5] + b.headDip.coerceIn(0f, 1f) * 0.5f + swing)
+                    1, 2 -> {
+                        val ang = pv[5] + swing
+                        val co = kotlin.math.cos(ang); val si = kotlin.math.sin(ang)
+                        val local = if (axis == 1)
+                            floatArrayOf(co, si, 0f, 0f, -si, co, 0f, 0f,
+                                0f, 0f, 1f, 0f, pv[0], pv[1], pv[2], 1f)
+                        else
+                            floatArrayOf(co, 0f, -si, 0f, 0f, 1f, 0f, 0f,
+                                si, 0f, co, 0f, pv[0], pv[1], pv[2], 1f)
+                        GaitPose.mul(root, local)
+                    }
+                    else -> GaitPose.partMat(root, pv[0], pv[1], pv[2], pv[5] + swing)
+                }
+                val inst = tm.getInstance(assets[i].root)
+                if (inst != 0) tm.setTransform(inst, mat)
+            }
+        }
+        beastLastT = f.tSec
     }
 
     private fun updateCamera(f: Frame) {
@@ -1080,6 +1197,8 @@ class VillageFilamentController(private val context: Context, private val surfac
         buildingStates.clear()
         actorAssets.values.forEach { parts -> parts.forEach { destroyAsset(it) } }
         actorAssets.clear(); actorKeys.clear(); actorHeading.clear(); actorPose.clear()
+        beastAssets.values.forEach { parts -> parts.forEach { destroyAsset(it) } }
+        beastAssets.clear(); beastKeys.clear(); beastPivots.clear(); beastHeading.clear()
         vfxSlots.values.forEach { destroyAsset(it.asset) }; vfxSlots.clear()
         particleSlots.values.forEach { destroyAsset(it.asset) }; particleSlots.clear()
         destroyAsset(skyAsset); skyAsset = null
