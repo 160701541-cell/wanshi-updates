@@ -2342,7 +2342,7 @@ fun IsoProceduralScene(
             val must = agent.eventTag == "命名" || highlightSeed == agent.seed
             // v0.3.6 人群照空间版摊开: 普通路人按种子确定性抖动 +-0.22 破除
             // 同点叠团(命名/选中不抖, 点选/名牌语义不变), 间距门槛 0.55->0.78。
-            val jx = if (must || agent.action == Crowd.CrowdAction.WALK) 0f else // 施工线12: 路由NPC不抖动离径穿墙 (SceneDynamics.hash01(agent.seed * 37 + 5) - 0.5f) * 0.44f
+            val jx = if (must || agent.action == Crowd.CrowdAction.WALK) 0f else (SceneDynamics.hash01(agent.seed * 37 + 5) - 0.5f) * 0.44f // 施工线12: 路由NPC不抖动离径穿墙
             val jy = if (must || agent.action == Crowd.CrowdAction.WALK) 0f else (SceneDynamics.hash01(agent.seed * 53 + 9) - 0.5f) * 0.44f
             val wx = 1.4f + pos.x * 33f + jx
             val wy = 3.8f + (pos.y - 0.58f) * 57f + jy
