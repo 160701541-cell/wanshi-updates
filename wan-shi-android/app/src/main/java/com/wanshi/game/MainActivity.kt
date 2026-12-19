@@ -432,6 +432,8 @@ private fun WanshiApp() {
                     is Float -> backupEditor.putFloat(key, value)
                     is Boolean -> backupEditor.putBoolean(key, value)
                     is String -> backupEditor.putString(key, value)
+                    is Set<*> -> backupEditor.putStringSet(
+                        key, value.filterIsInstance<String>().toSet())
                 }
             }
             // 备份先 commit 落盘再写主档: 进程被杀时至少一份完整。
@@ -1903,7 +1905,10 @@ private fun WanshiApp() {
                     revision = currentRevision,
                     onNewLife = { showNewLifeDialog = true },
                     onClearSave = {
+                        // 清档必须同清备份槽：只清主档则备份旧档会在
+                        // 主档再损坏时被回退复活，违背玩家清档意图。
                         prefs.edit().clear().apply()
+                        backupPrefs.edit().clear().apply()
                         latestResult = "存档已清除，重启游戏后从新人生开始。"
                         revision++
                     }

@@ -20,16 +20,39 @@ package com.wanshi.game
  */
 object SaveGuard {
 
-    /** 当前主档是否值得轮转进备份槽：无存档或 checksum 坏都不轮转。 */
-    fun shouldRotateBackup(primary: Map<String, String?>): Boolean {
-        if (primary["saveInitialized"] == null) return false
-        val result = SaveCodec.decode(primary)
-        return result.warnings.none { it.contains("checksum") }
+    /**
+     * 一份存档是否完整可信（轮转进备份/作为回退目标的共同判据）：
+     * - 无 saveInitialized（空档/已清档/截断到只剩外来键）：不可信，
+     *   绝不轮转覆盖好备份、绝不作为回退目标复活已清存档。
+     * - 有 checksum：相符才可信（快速路径不全量 decode，save() 高频
+     *   调用不付全字段解码成本）；不符=损坏/篡改/新版字段，不可信。
+     * - 无 checksum（旧档）：核心键 name/age/year 齐全且 decode 无
+     *   unreadable/unknown schema 警告才可信；缺可选键走默认仍可信
+     *   （旧档缺键兼容不误伤），截断档（只剩 saveInitialized）不可信。
+     * 旧 shouldRotateBackup 只查 checksum 警告：截断档/旧档 unreadable/
+     * 未知 schema 无 checksum 警告时会把坏档轮转覆盖唯一好备份。
+     */
+    fun isIntactSave(save: Map<String, String?>): Boolean {
+        if (save["saveInitialized"] == null) return false
+        SaveCodec.verifyChecksum(save)?.let { return it }
+        if (save["name"] == null || save["age"] == null ||
+            save["year"] == null) return false
+        val result = SaveCodec.decode(save)
+        // checksum 警告一并拦：现行 schema 档 checksum 被删/截断时
+        // verifyChecksum=null 走到此处，核心键齐也不得当旧档轮转。
+        return result.warnings.none {
+            it.contains("checksum") || it.contains("unreadable") ||
+                it.contains("unknown schema")
+        }
     }
 
-    /** SharedPreferences 可原样复制的值类型（备份轮转全类型）。 */
+    /** 当前主档是否值得轮转进备份槽：主档完整才轮转，坏档不覆盖好备份。 */
+    fun shouldRotateBackup(primary: Map<String, String?>): Boolean =
+        isIntactSave(primary)
+
+    /** SharedPreferences 可原样复制的值类型（备份轮转全类型，含 StringSet）。 */
     fun copyableValue(value: Any?): Boolean = when (value) {
-        is Int, is Long, is Float, is Boolean, is String -> true
+        is Int, is Long, is Float, is Boolean, is String, is Set<*> -> true
         else -> false
     }
 

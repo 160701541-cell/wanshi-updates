@@ -349,14 +349,34 @@ object SaveCodec {
         return fields
     }
 
-    /** 存档校验和：覆盖全部字段，损坏/篡改可检出（旧档无此字段不误报）。 */
+    /**
+     * 存档校验和：只覆盖存档字段（knownKeys），损坏/篡改可检出
+     * （旧档无此字段不误报）。主档 prefs 与 loop 位置快照
+     * （loopPlayerX 等）、hudButtonScale/hudOpacity 等外来键混写同一
+     * SharedPreferences，encode 时不在 fields 内、decode 校验时若全量
+     * 覆盖则首次 save 写 loop 键后 checksum 恒 mismatch：回退判定与
+     * 备份轮转（SaveGuard.shouldRotateBackup）双双形同虚设。故校验
+     * 范围与 encode 范围必须同为 knownKeys，外来键不参与也不被误伤；
+     * 未知新字段（新版存档）不参与校验、仍由 unknownFields 原样保留。
+     */
     fun checksum(fields: Map<String, String>): String {
         var h = 2166136261L
         for ((k, v) in fields.toSortedMap()) {
-            if (k == "saveChecksum") continue
+            if (k == "saveChecksum" || k !in knownKeys) continue
             for (c in k + "=" + v + ";") { h = h xor c.code.toLong(); h *= 16777619L }
         }
         return (h and 0x7fffffffffffffffL).toString(16)
+    }
+
+    /**
+     * 仅验 checksum 的快速完整性判定（不做全量 decode）：
+     * true=有 checksum 且相符；false=有但不符（损坏/篡改/新版字段）；
+     * null=无 checksum（旧档，完整性须走 decode 警告判定）。
+     */
+    fun verifyChecksum(raw: Map<String, String?>): Boolean? {
+        val present = raw.filterValues { it != null }.mapValues { it.value!! }
+        val saved = present["saveChecksum"] ?: return null
+        return saved == checksum(present)
     }
 
     fun decode(raw: Map<String, String?>): Result {
