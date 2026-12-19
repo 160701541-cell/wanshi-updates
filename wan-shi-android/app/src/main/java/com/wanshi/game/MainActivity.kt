@@ -28,7 +28,9 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.input.pointer.changedToDown
+import androidx.compose.ui.input.pointer.changedToUp
+import androidx.compose.ui.input.pointer.changedToUpOrCanceled
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -521,7 +523,13 @@ private fun WanshiApp() {
                     minOf(targetAlt, playerAltM + step) else maxOf(targetAlt, playerAltM - step)
             }
             if (!jumpState.grounded) jumpState = PlayerController.stepJump(jumpState, rawDt)
-            if (selectedTab != AppTab.LIFE || showLifeDetail) { moveSpeedMs = 0f; continue }
+            // B3 input接线: 切页/全屏UI/死亡残速清零。旧版只 moveSpeedMs=0 continue,
+            // velX/velZ 与 joy 原样保留, 回LIFE无按键续走=漂移。
+            if (MoveLoopGuard.shouldZeroVelocity(
+                    selectedTab == AppTab.LIFE, showLifeDetail, state.dead)) {
+                velX = 0f; velZ = 0f; joyDx = 0f; joyDy = 0f; joyActive = false
+                moveSpeedMs = 0f; continue
+            }
             val seed = (WorldGen.worldSeed(state.name + state.lifeNumber) xor
                 state.location.hashCode()).let { ((it % 100000) + 100000) % 100000 + 1 }
             val winter = Seasons.of(state).season == Seasons.Season.WINTER ||
@@ -603,7 +611,11 @@ private fun WanshiApp() {
             // 黑板组4接线: 目标速度经 VelocityController 限加速度积分,
             // 卡帧dt钳0.05s+120Hz子步,按键不瞬移/不漂移。
             velocityController.vel = BbVec2(velX, velZ)
-            velocityController.step(BbVec2(targetVelX, targetVelZ), dt)
+            // B3 input接线: 用子步积分返回的真实位移(m) stepM 喂飞行/slideMove,
+            // 不再帧末速度矩形积分 vel*dt (加速段多走, 卡帧窜动)。里程口径:
+            // L28 follower/dispSpeedMs 已按滑后真实位移推进, delta2 的
+            // stepM.mag 同口径被其 supersede (更严: 含撞墙/钳边), 不再叠加。
+            val stepM = velocityController.step(BbVec2(targetVelX, targetVelZ), dt)
             velX = velocityController.vel.x; velZ = velocityController.vel.y
             val actualSpeed = kotlin.math.sqrt(velX * velX + velZ * velZ)
             var dispSpeedMs = 0f // 真位移速度: 步态/STUCK 共用, 顶墙不踏步
@@ -611,12 +623,12 @@ private fun WanshiApp() {
                 // 碰撞滑动 (path 线唯一保留件) 必须在 dispSpeed 测速之前:
                 // 先滑后量, 量到的才是撞墙后的真实位移。飞行/高空放行。
                 if (flying || playerAltM > 1f) {
-                    playerX = (playerX + velX * dt / 150f).coerceIn(-3f, 4f)
-                    playerY = (playerY + velZ * dt / 126f).coerceIn(-1f, 2.5f)
+                    playerX = (playerX + stepM.x / 150f).coerceIn(-3f, 4f)
+                    playerY = (playerY + stepM.y / 126f).coerceIn(-1f, 2.5f)
                 } else {
                     val sl = VillageWalk.slideMove(
                         { bx, by -> PathSpeed.isBlocked(seed, bx, by, winter) },
-                        playerX, playerY, velX * dt, velZ * dt)
+                        playerX, playerY, stepM.x, stepM.y)
                     playerX = sl.x; playerY = sl.y
                     if (sl.hitX) velX = 0f // hit 回喂: 清该轴速度防顶墙抖/踏步
                     if (sl.hitY) velZ = 0f
@@ -1065,6 +1077,37 @@ private fun WanshiApp() {
                     hudPanelOpen = showControlPanel || showMoreMenu,
                     onTargetDistance = { d -> selectedDistM = d }
                 )
+                // B3 ui接线: NormalGameHudLayout 布局引擎(右上地图+菜单/左下摇杆/
+                // 右下动作/中央留世界)。mode 映射: 菜单/视角面板开=MENU, 自由输入开
+                // (现无独立对话UI状态, 以此为对话开)=DIALOGUE, 修炼演出中=CULTIVATE,
+                // 其余按 HudModes 计划分 COMBAT/INTERACT/EXPLORE。顶簇(地图/菜单/
+                // 任务/时辰/目标条)读 placement() 矩形放置; 摇杆/动作簇读 visible()
+                // 门控挂载(其矩形仍由 HudLayoutV2.layout 同源槽位给出)。帧率/触摸
+                // 调试浮层与 cleanHud 不动。
+                val hudPlanEarly = HudModes.plan(selectedTargetName, selectedDistM,
+                    VillageLoop.ATTACK_RANGE_M, VillageLoop.INTERACT_RANGE_M,
+                    state.stamina, trayExpanded = showActionTray)
+                val hudMode = when {
+                    showMoreMenu || showControlPanel -> HudLayoutV2.Mode.MENU
+                    showFreeInput -> HudLayoutV2.Mode.DIALOGUE
+                    perf0?.kind == PlayerPerformance.Kind.CULTIVATE ->
+                        HudLayoutV2.Mode.CULTIVATE
+                    hudPlanEarly.showAttack -> HudLayoutV2.Mode.COMBAT
+                    hudPlanEarly.showInteract -> HudLayoutV2.Mode.INTERACT
+                    else -> HudLayoutV2.Mode.EXPLORE
+                }
+                val hudVisible = NormalGameHudLayout.visible(hudMode)
+                val hudRects = NormalGameHudLayout.placement(screenWDp, screenHDp, hudMode)
+                // 摇杆被情境藏起(菜单/对话/修炼)或横竖屏切换时清残余向量,
+                // 防 unmount 后 joyDx 残留导致无按键自走。
+                LaunchedEffect(hudMode) {
+                    if (NormalGameHudLayout.Element.JOYSTICK !in hudVisible) {
+                        joyDx = 0f; joyDy = 0f; joyActive = false
+                    }
+                }
+                LaunchedEffect(screenWDp, screenHDp) {
+                    joyDx = 0f; joyDy = 0f; joyActive = false
+                }
                 // 玩家小人已进 IsoScene 骨骼渲染（金圈+名牌避让）。
                 // 不再全屏压暗渐变(实机判定黑条压画面);HUD各自带底衬。
                 // HUD V2: 顶部状态胶囊完整显示姓名/境界/层数/气血/体力/银钱，
@@ -1145,14 +1188,23 @@ private fun WanshiApp() {
                             }
                         }
                     }
-                    Spacer(Modifier.weight(1f))
-                    // HUD V2: 右上只留 时辰/天气 + ☰；暂停/倍速/视角/反馈全收进 ☰。
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        ResourcePill("时", state.location + " " + state.hour.toString().padStart(2, '0') + "时 · " + Weather.of(state).label)
+                }
+                // B3 ui接线: 时辰排小地图左侧、菜单贴右上角, 矩形读布局引擎;
+                // placement() 已按 visible(mode) 过滤, 无矩形即不挂载。
+                if (screenWDp >= 640f && NormalGameHudLayout.Element.CLOCK in hudVisible) // delta(ui): 窄屏<640dp时辰让位防压状态胶囊/截断
+                hudRects[NormalGameHudLayout.Element.CLOCK]?.let { r ->
+                    ResourcePill("时", state.location + " " + state.hour.toString().padStart(2, '0') + "时 · " + Weather.of(state).label,
+                        modifier = Modifier.align(Alignment.TopStart)
+                            .offset(x = r.left.dp, y = r.top.dp)
+                            .widthIn(max = r.width.dp))
+                }
+                if (NormalGameHudLayout.Element.MENU in hudVisible)
+                hudRects[NormalGameHudLayout.Element.MENU]?.let { r ->
                         Box(
                             // 可点区域 44dp；视觉 30dp（规格的 30dp 只作视觉尺寸）。
-                            Modifier.size(44.dp).clip(CircleShape)
+                            Modifier.align(Alignment.TopStart)
+                                .offset(x = r.left.dp, y = r.top.dp)
+                                .size(width = r.width.dp, height = r.height.dp).clip(CircleShape)
                                 .semantics { contentDescription = "打开功能菜单（地图/角色/行囊/纪事/设置）" }
                                 .clickable {
                                     showMoreMenu = !showMoreMenu
@@ -1169,7 +1221,6 @@ private fun WanshiApp() {
                                     style = MaterialTheme.typography.titleSmall)
                             }
                         }
-                    }
                 }
                 // 空间版首屏：无对话卡、无按钮墙。结果只作一条小字浮签，
                 // 交谈靠点场景里的人/互动键，行动靠摇杆走动触发。
@@ -1214,9 +1265,8 @@ private fun WanshiApp() {
                     }
                 }
                 if (selectedTab == AppTab.LIFE && !showLifeDetail) {
-                    // 紧急整改B(照搬活世界空间横屏UI): 左上舆图与目标条同排错开,
-                    // 右侧只露暂停+倍速+「视角」展开键的40dp竖排小条;
-                    // 倍速全档/视角预设/旋转俯角/起飞落地收进展开面板, 功能不删。
+                    // B3 ui接线后: 小地图/任务条在右上簇(布局引擎矩形),
+                    // 暂停/倍速/视角/反馈收进 ☰ 菜单与展开面板, 功能不删。
                     val toggleFlight: () -> Unit = {
                         // 紧急整改C: 600ms 内重复切换直接忽略(防连点误触)。
                         val nowMs = System.currentTimeMillis()
@@ -1249,7 +1299,7 @@ private fun WanshiApp() {
                         }
                         revision++
                     }
-                    // 帧率 HUD: 小地图正下方小字(FPS/帧时间/绘耗时/batches),
+                    // 帧率 HUD: 左上小字(FPS/帧时间/绘耗时/batches), 小地图已移右上;
                     // 默认开便于真机验收卡顿; 设置-画面或菜单可关, 选择持久化。
                     // diag 公共段每帧更新 (关时不拼装); cleanHud 由 hud A段 extra 接线。
                     if (FrameDiag.enabled) FrameDiag.common =
@@ -1270,17 +1320,16 @@ private fun WanshiApp() {
                     FpsHudOverlay(
                         enabled = gameSettings.showFpsHud && !cleanHud,
                         modifier = Modifier.align(Alignment.TopStart)
-                            .padding(start = 12.dp, top = 154.dp)
+                            .padding(start = 12.dp, top = 64.dp) // delta(ui): 小地图移右上后FPS回左上状态下,旧154悬空
                     )
-                    // HUD V2: 84dp 圆形小地图 = 大地图直达按钮（无「舆图」生僻字，只留「地图 ›」）。
-                    Row(
+                    // B3 ui接线: 84dp 圆形小地图 = 大地图直达按钮, 排菜单左侧;
+                    // 任务条排小地图下方右对齐。矩形读 NormalGameHudLayout。
+                    if (NormalGameHudLayout.Element.MINIMAP in hudVisible)
+                    hudRects[NormalGameHudLayout.Element.MINIMAP]?.let { r ->
+                    Box(
                         Modifier.align(Alignment.TopStart)
-                            .padding(start = 12.dp, top = 64.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        Box(
-                            Modifier.size(HudLayoutV2.MINIMAP_DP.dp)
+                            .offset(x = r.left.dp, y = r.top.dp)
+                            .size(width = r.width.dp, height = r.height.dp)
                                 .clip(CircleShape)
                                 .background(HudC(HudTokens.MINIMAP_BG))
                                 .border(1.dp, HudC(HudTokens.BORDER_GOLD_HI), CircleShape)
@@ -1338,9 +1387,12 @@ private fun WanshiApp() {
                                     .background(HudC(HudTokens.BUBBLE_BG), RoundedCornerShape(3.dp))
                                     .padding(horizontal = 4.dp, vertical = 1.dp))
                         }
-                        if (HUDLayout.visibility(
-                                ContextActions.contextOf(selectedTargetName, false),
-                                immersiveHud).questTracker)
+                    }
+                    if (NormalGameHudLayout.Element.QUEST in hudVisible &&
+                        HUDLayout.visibility(
+                            ContextActions.contextOf(selectedTargetName, false),
+                            immersiveHud).questTracker)
+                    hudRects[NormalGameHudLayout.Element.QUEST]?.let { r ->
                         Text("◆ " + MainQuestEngine.objective(state.mainQuestStage) + " · 点此导航",
                             color = HudC(HudTokens.TEXT_MAIN),
                             style = MaterialTheme.typography.labelMedium.copy(shadow = HudTextShadow),
@@ -1348,7 +1400,9 @@ private fun WanshiApp() {
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                             // 任务追踪：左实右渐隐、无硬边框；放宽到 420dp 少截字。
                             // 热区≥44dp (F5 同口径): 旧版字高+7dp 内边距约34dp, 横屏易误触小地图
-                            modifier = Modifier.widthIn(max = HudLayoutV2.questMaxWidthDp(screenWDp).dp).heightIn(min = 44.dp)
+                            modifier = Modifier.align(Alignment.TopStart)
+                                .offset(x = r.left.dp, y = r.top.dp)
+                                .width(r.width.dp).heightIn(min = r.height.dp)
                                 .semantics { contentDescription = "任务目标自动寻路" }
                                 .background(
                                     Brush.horizontalGradient(listOf(
@@ -1358,7 +1412,10 @@ private fun WanshiApp() {
                                 .padding(horizontal = 10.dp, vertical = 12.dp))
                     }
                     // 选中条: 名字+距离+可及判定, 互动攻击门控一眼可见。
-                    if (selectedTargetName != null) Text(
+                    if (selectedTargetName != null &&
+                        NormalGameHudLayout.Element.TARGET_BAR in hudVisible)
+                    hudRects[NormalGameHudLayout.Element.TARGET_BAR]?.let { r ->
+                    Text(
                         selectedTargetName + " · " +
                             VillageLoop.rangeText(selectedDistM, VillageLoop.INTERACT_RANGE_M) +
                             " · 气血" + targetHp + " · " +
@@ -1368,17 +1425,18 @@ private fun WanshiApp() {
                         color = HudC(HudTokens.TEXT_MAIN),
                         style = MaterialTheme.typography.labelMedium, maxLines = 1,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                        modifier = Modifier.align(Alignment.TopCenter)
-                            .padding(top = HudLayoutV2.targetBarTopDp(screenWDp).dp)
-                            .widthIn(max = HudLayoutV2.targetBarMaxWidthDp(screenWDp).dp)
+                        modifier = Modifier.align(Alignment.TopStart)
+                            .offset(x = r.left.dp, y = r.top.dp)
+                            .widthIn(max = r.width.dp)
                             .consumeHudTouches()
                             .background(HudC(HudTokens.TARGET_BG), RoundedCornerShape(4.dp))
                             .border(1.dp, HudC(HudTokens.DANGER), RoundedCornerShape(4.dp))
                             .padding(horizontal = 10.dp, vertical = 5.dp))
+                    }
                     // HUD V2: 暂停/倍速/视角/反馈已收进 ☰ 菜单；只有御器飞行中
                     // 才临时出现「落地」键与高度读数，落地即消失。
                     if (flying || playerAltM > 0.5f) Row(
-                        Modifier.align(Alignment.TopEnd).padding(end = 8.dp, top = 58.dp),
+                        Modifier.align(Alignment.TopEnd).padding(end = 8.dp, top = ((hudRects[NormalGameHudLayout.Element.QUEST]?.bottom ?: 144f) + 8f).dp), // delta(ui)裁决: 动态任务条底+8,无矩形(战斗/菜单)回退144+8=152
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -1467,39 +1525,58 @@ private fun WanshiApp() {
                             }
                         }
                     }
-                    // 王者世界/开放世界手游布局:左下浮动摇杆(落指为原点,推满疾走)
-                    Box(
+                    // 王者世界/开放世界手游布局:左下浮动摇杆(落指为原点,推满疾走);
+                    // 对话/菜单/修炼情境按 visible(mode) 不挂载。
+                    if (NormalGameHudLayout.Element.JOYSTICK in hudVisible) Box(
                         Modifier.align(Alignment.BottomStart)
                             .fillMaxWidth(HUDLayout.JOYSTICK_ZONE_WIDTH_FRACTION).height(HUDLayout.JOYSTICK_ZONE_HEIGHT_DP.dp)
                             .semantics { contentDescription = "摇杆" }
-                            // 注意: 这里绝不能挂 consumeHudTouches()。屏障与拖拽手势同节点时
-                            // 屏障先消费 down/move, detectDragGestures 永远起不来——
-                            // 2026-12-17真机"无法移动"根因。拖拽自身 consume, 场景靠
-                            // isConsumed 忽略该手势, 不需要屏障。
-                            .pointerInput(Unit) {
+                            // 注意: 这里绝不能挂 consumeHudTouches()。屏障与手势同节点时
+                            // 屏障先消费 down/move, 手势永远起不来——2026-12-17真机
+                            // "无法移动"根因。手势自身 consume, 场景靠 isConsumed 忽略。
+                            // B3 input接线: 自管指针所有权替代 detectDragGestures。
+                            // 旧版: ①clampOrigin从未接线,拖出1.35R回拉死行程;
+                            // ②第二指被忽略,主指抬起即清零且不接管(多指失灵);
+                            // ③touch slop后才锚原点,轻推方向被slop吃掉。
+                            // key 含屏宽高: 横竖屏切换重启手势, tracker 区尺寸不 stale
+                            // (残余 joy 向量由上方 LaunchedEffect 同步清零)。
+                            .pointerInput(screenWDp, screenHDp) {
                                 val radiusPx = Controls.JOY_RADIUS_DP * density
-                                var origin = Offset.Zero
-                                detectDragGestures(
-                                    onDragStart = { offset ->
-                                        origin = offset; joyActive = true
-                                        joyOriginX = offset.x / density
-                                        joyOriginY = (size.height - offset.y) / density
-                                        joyDx = 0f; joyDy = 0f
-                                    },
-                                    onDragEnd = { joyActive = false; joyDx = 0f; joyDy = 0f },
-                                    onDragCancel = { joyActive = false; joyDx = 0f; joyDy = 0f }
-                                ) { change, _ ->
-                                    change.consume()
-                                    // 黑板组4接线: 径向死区0.14+响应曲线1.35(StickInput),
-                                    // 斜向模长封顶1,轻触不窜。
-                                    val raw = BbVec2(
-                                        (change.position.x - origin.x) / radiusPx,
-                                        (change.position.y - origin.y) / radiusPx)
-                                    val v = StickInput.radialDeadzone(raw)
+                                val tracker = JoystickPointerTracker(
+                                    radiusPx, size.width.toFloat(), size.height.toFloat())
+                                fun publish() {
+                                    val v = tracker.vector
+                                    joyActive = tracker.active
                                     joyDx = v.x; joyDy = v.y
+                                    joyOriginX = tracker.origin.x / density
+                                    joyOriginY = (size.height - tracker.origin.y) / density
                                     if (v.x != 0f || v.y != 0f) {
-                                        playerPerf = null; pathRoute = null // 摇杆打断自动寻路
+                                        playerPerf = null; pathRoute = null // 摇杆打断寻路 (L28 follower/dest 同清)
                                         pathFollower = null; pathDestX = null; pathDestY = null
+                                    }
+                                }
+                                awaitPointerEventScope {
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        for (change in event.changes) {
+                                            val wasActive = tracker.active
+                                            val pos = BbVec2(change.position.x, change.position.y)
+                                            val id = change.id.value
+                                            when {
+                                                change.changedToDown() ->
+                                                    tracker.onDown(id, pos, change.uptimeMillis)
+                                                // delta(input): CANCEL(来电/手势导航)也清零/转移;
+                                                // changedToUp()对cancel为false,故用OrCanceled区分
+                                                change.changedToUpOrCanceled() ->
+                                                    tracker.onUp(id, change.uptimeMillis,
+                                                        canceled = !change.changedToUp())
+                                                change.pressed ->
+                                                    tracker.onMove(id, pos, change.uptimeMillis)
+                                            }
+                                            // wasActive: 主指抬起的 up 也消费, 防场景误判点地寻路
+                                            if (wasActive || tracker.active) change.consume()
+                                        }
+                                        publish()
                                     }
                                 }
                             }
@@ -1670,6 +1747,7 @@ private fun WanshiApp() {
                         val v2 = HudLayoutV2.layout(
                             maxWidth.value, maxHeight.value, v2Mode,
                             trayOpen = showActionTray)
+                        if (NormalGameHudLayout.Element.PRIMARY in hudVisible)
                         v2.primary?.let { slot ->
                             val r = slot.rect
                             val label = when (v2Mode) {
@@ -1701,7 +1779,8 @@ private fun WanshiApp() {
                                 }
                             }
                         }
-                        if (hudPlan.showJump && v2.secondary != null) {
+                        if (hudPlan.showJump && v2.secondary != null &&
+                            NormalGameHudLayout.Element.SECONDARY in hudVisible) {
                             val r = v2.secondary.rect
                             HudSlotButton("跃",
                                 Modifier.align(Alignment.TopStart)
@@ -1710,7 +1789,8 @@ private fun WanshiApp() {
                                 Color(HudTokens.JUMP_FILL), "跳跃", large = false,
                                     dim = !jumpState.grounded) { performJump() }
                         }
-                        if (hudPlan.showTrayToggle && v2.trayToggle != null) {
+                        if (hudPlan.showTrayToggle && v2.trayToggle != null &&
+                            NormalGameHudLayout.Element.TRAY in hudVisible) {
                             val r = v2.trayToggle.rect
                             Box(
                                 Modifier.align(Alignment.TopStart)
@@ -1728,7 +1808,8 @@ private fun WanshiApp() {
                                     style = MaterialTheme.typography.labelLarge)
                             }
                         }
-                        if (hudPlan.showCultivate && v2.trayCultivate != null) {
+                        if (hudPlan.showCultivate && v2.trayCultivate != null &&
+                            NormalGameHudLayout.Element.TRAY in hudVisible) {
                             val r = v2.trayCultivate.rect
                             HudSlotButton("修炼",
                                 Modifier.align(Alignment.TopStart)
@@ -1736,7 +1817,8 @@ private fun WanshiApp() {
                                     .size(width = r.width.dp, height = r.height.dp),
                                 Color(0xCC3B4A6B), "修炼", large = false) { performCultivate() }
                         }
-                        if (hudPlan.showRest && v2.trayRest != null) {
+                        if (hudPlan.showRest && v2.trayRest != null &&
+                            NormalGameHudLayout.Element.TRAY in hudVisible) {
                             val r = v2.trayRest.rect
                             HudSlotButton("休息",
                                 Modifier.align(Alignment.TopStart)
