@@ -285,30 +285,6 @@ data class GameState(
     var gender: String = "",
     var powerPath: String = "",
     var rebelCities: Int = 0,
-    val policies: MutableList<String> = mutableListOf(),
-    var policyDay: Long = -1,
-    var sectRank: Int = 0,
-    val immortalLaws: MutableList<String> = mutableListOf(),
-    val researchLevels: MutableMap<String, Int> = mutableMapOf(),
-    val researchProgress: MutableMap<String, Int> = mutableMapOf(),
-    var researchDay: Long = -1,
-    // P4.34 资源与百州世界：矿脉/灵植/Boss/国家演化 (see Resources.kt)。
-    val mineStates: MutableList<String> = mutableListOf(),
-    val plantStates: MutableList<String> = mutableListOf(),
-    val bossStates: MutableList<String> = mutableListOf(),
-    val worldCountries: MutableList<String> = mutableListOf(),
-    var resourceDay: Long = -1,
-    // 伤病医疗深化 (see Medical.kt)：伤病实体/后遗症残疾/
-    // 家人照料日/QA死因统计。Old saves: 无伤病。
-    val medicalConditions: MutableList<String> = mutableListOf(),
-    var disability: Int = 0,
-    var medicalCareDay: Long = -1,
-    val deathCauseStats: MutableMap<String, Int> = mutableMapOf(),
-    // 人性因果 (see HumanNature.kt)：性格覆盖/因果账本/结算日/伙计忠诚。
-    val npcTraits: MutableMap<String, String> = mutableMapOf(),
-    val karmaLedger: MutableList<String> = mutableListOf(),
-    var karmaSettleDay: Long = -1,
-    var employeeLoyalty: Int = 50
 ) {
     // 转世重生体系 (see Reincarnation.kt)：入世路径/前世记忆/
     // 记忆觉醒度/神魂排斥/户籍/语言熟悉度/夺舍宿主/日结守卫。
@@ -331,6 +307,34 @@ data class GameState(
     // 旧档默认空（境界未明）。置于类体同 rebirth 字段，避构造器上限。
     val knownRealms: MutableMap<String, String> = mutableMapOf()
     val probeStrikes: MutableMap<String, String> = mutableMapOf()
+    // 以下字段原在主构造器尾部（P4.32-P4.34/伤病/人性因果），2026-12-19 移入类体：
+    // GameState 208 参数/248 槽位使 copy$default 与 <init>$default 达 256 槽超 JVM 255 上限，
+    // 类加载 ClassFormatError（单测 463/1038 红、真机闪退同因）。移出 20 参数/25 槽后合成方法约 230 槽。
+    // 默认值与原构造器一致；存档编解码与 restoreFrom 均按字段赋值，不受影响。
+    val policies: MutableList<String> = mutableListOf()
+    var policyDay: Long = -1
+    var sectRank: Int = 0
+    val immortalLaws: MutableList<String> = mutableListOf()
+    val researchLevels: MutableMap<String, Int> = mutableMapOf()
+    val researchProgress: MutableMap<String, Int> = mutableMapOf()
+    var researchDay: Long = -1
+    // P4.34 资源与百州世界：矿脉/灵植/Boss/国家演化 (see Resources.kt)。
+    val mineStates: MutableList<String> = mutableListOf()
+    val plantStates: MutableList<String> = mutableListOf()
+    val bossStates: MutableList<String> = mutableListOf()
+    val worldCountries: MutableList<String> = mutableListOf()
+    var resourceDay: Long = -1
+    // 伤病医疗深化 (see Medical.kt)：伤病实体/后遗症残疾/
+    // 家人照料日/QA死因统计。Old saves: 无伤病。
+    val medicalConditions: MutableList<String> = mutableListOf()
+    var disability: Int = 0
+    var medicalCareDay: Long = -1
+    val deathCauseStats: MutableMap<String, Int> = mutableMapOf()
+    // 人性因果 (see HumanNature.kt)：性格覆盖/因果账本/结算日/伙计忠诚。
+    val npcTraits: MutableMap<String, String> = mutableMapOf()
+    val karmaLedger: MutableList<String> = mutableListOf()
+    var karmaSettleDay: Long = -1
+    var employeeLoyalty: Int = 50
 
     init {
         LifeBackgrounds.ensure(this)
