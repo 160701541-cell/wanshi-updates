@@ -1681,120 +1681,98 @@ private fun WanshiApp() {
                                     .padding(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                // 自由行动是核心入口, 放面板首行: 横屏412dp
-                                // 面板上限308dp, 埋第6行会被裁掉点不到。
+                                // 菜单压行(开局入口不可达根因): 412dp横屏面板限高222dp
+                                // 只装得下4行(4*48+3*4+16=220), 旧版9行把战斗/设置
+                                // 埋到第6行(y326dp>面板底280dp)被verticalScroll裁掉,
+                                // 点中心落到场景上只关菜单不导航。现: 核心2行+页签
+                                // 4列2行=4行全可见; 显示开关保留帧率/触摸(分区框
+                                // 开关在设置页), 时速固定为无操作死键移除。
                                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text("自由行动", color = Color(0xFFFFD76A),
-                                        style = MaterialTheme.typography.labelLarge,
+                                        style = MaterialTheme.typography.labelLarge, maxLines = 1,
                                         modifier = Modifier.width(86.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
                                             .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
                                             .clickable { showFreeInput = true; showMoreMenu = false }
-                                            .padding(horizontal = 12.dp, vertical = 8.dp))
+                                            .padding(horizontal = 6.dp, vertical = 8.dp))
                                     Text("人生详情", color = Color(0xFFF0E6D2),
-                                        style = MaterialTheme.typography.labelLarge,
+                                        style = MaterialTheme.typography.labelLarge, maxLines = 1,
                                         modifier = Modifier.width(86.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
                                             .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
                                             .clickable { showLifeDetail = true; showMoreMenu = false }
-                                            .padding(horizontal = 12.dp, vertical = 8.dp))
-                                }
-                                // 视角控制是核心入口, 放第二行: 横屏面板限高约222dp,
-                                // 埋第6行在折叠下方点不到(测试实锤+玩家须滚屏)。
-                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text("时速固定",
-                                        color = Color(0xFFF0E6D2),
-                                        style = MaterialTheme.typography.labelLarge,
-                                        modifier = Modifier.width(86.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
-                                            .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
-                                            .clickable { /* 流速统一固定,不可调 */ }
-                                            .padding(horizontal = 12.dp, vertical = 8.dp))
+                                            .padding(horizontal = 6.dp, vertical = 8.dp))
                                     Text("视角控制", color = Color(0xFFF0E6D2),
-                                        style = MaterialTheme.typography.labelLarge,
+                                        style = MaterialTheme.typography.labelLarge, maxLines = 1,
                                         modifier = Modifier.width(86.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
                                             .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
-                                            .clickable {
-                                                showMoreMenu = false; showControlPanel = true
-                                                lastHudToggleMs = System.currentTimeMillis()
-                                            }
-                                            .padding(horizontal = 12.dp, vertical = 8.dp))
+                                            .clickable { showMoreMenu = false; showControlPanel = true; lastHudToggleMs = System.currentTimeMillis() }
+                                            .padding(horizontal = 6.dp, vertical = 8.dp))
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text("反馈", color = Color(0xFFF0E6D2),
-                                        style = MaterialTheme.typography.labelLarge,
+                                        style = MaterialTheme.typography.labelLarge, maxLines = 1,
                                         modifier = Modifier.width(86.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
                                             .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
                                             .clickable { showMoreMenu = false; copyBugReport() }
-                                            .padding(horizontal = 12.dp, vertical = 8.dp))
+                                            .padding(horizontal = 6.dp, vertical = 8.dp))
+                                    Text(if (gameSettings.showFpsHud) "帧率：开" else "帧率：关",
+                                        color = Color(0xFF9AA79D), maxLines = 1,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        modifier = Modifier.width(86.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
+                                            .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
+                                            .semantics { contentDescription = "显示或隐藏帧率显示" }
+                                            .clickable {
+                                                SettingsSources.fpsHud = "menu"
+                                                val updated = gameSettings.copy(
+                                                    showFpsHud = !gameSettings.showFpsHud)
+                                                gameSettings = updated
+                                                val editor = context.getSharedPreferences(
+                                                    GameSettings.PREFS_NAME, 0).edit()
+                                                updated.encode().forEach { (k, v) ->
+                                                    editor.putString(k, v) }
+                                                editor.apply()
+                                                showMoreMenu = false
+                                            }
+                                            .padding(horizontal = 6.dp, vertical = 8.dp))
+                                    Text(if (gameSettings.showTouchFeedback) "触摸：开" else "触摸：关",
+                                        color = Color(0xFF9AA79D), maxLines = 1,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        modifier = Modifier.width(86.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
+                                            .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
+                                            .semantics { contentDescription = "显示或隐藏触摸数字" }
+                                            .clickable {
+                                                SettingsSources.touchFb = "menu"
+                                                val updated = gameSettings.copy(
+                                                    showTouchFeedback = !gameSettings.showTouchFeedback)
+                                                gameSettings = updated
+                                                val editor = context.getSharedPreferences(
+                                                    GameSettings.PREFS_NAME, 0).edit()
+                                                updated.encode().forEach { (k, v) ->
+                                                    editor.putString(k, v) }
+                                                editor.apply()
+                                                showMoreMenu = false
+                                            }
+                                            .padding(horizontal = 6.dp, vertical = 8.dp))
                                 }
                                 val items = listOf(
                                     "地图" to AppTab.WORLD, "关系" to AppTab.PEOPLE,
                                     "行囊" to AppTab.BAG, "纪事" to AppTab.JOURNAL,
                                     "角色档案" to AppTab.CHARACTER, "征途任务" to AppTab.QUEST,
                                     "战斗" to AppTab.COMBAT, "设置" to AppTab.SETTINGS)
-                                items.chunked(2).forEach { row ->
+                                items.chunked(4).forEach { row ->
                                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                         row.forEach { (label, tab) ->
                                             Text(label, color = Color(0xFFF0E6D2),
-                                                style = MaterialTheme.typography.labelLarge,
-                                                modifier = Modifier.width(86.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
+                                                style = MaterialTheme.typography.labelMedium,
+                                                maxLines = 1,
+                                                modifier = Modifier.width(63.dp)
+                                                    .heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
                                                     .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
                                                     .semantics { contentDescription = "tab-${tab.name}" }
                                                     .clickable { selectedTab = tab; showMoreMenu = false }
-                                                    .padding(horizontal = 12.dp, vertical = 8.dp))
+                                                    .padding(horizontal = 4.dp, vertical = 8.dp))
                                         }
                                     }
                                 }
-                                Text(if (gameSettings.showFpsHud) "隐藏帧率显示" else "显示帧率显示",
-                                    color = Color(0xFF9AA79D),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    modifier = Modifier.width(176.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
-                                        .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
-                                        .clickable {
-                                            SettingsSources.fpsHud = "menu"
-                                            val updated = gameSettings.copy(
-                                                showFpsHud = !gameSettings.showFpsHud)
-                                            gameSettings = updated
-                                            val editor = context.getSharedPreferences(
-                                                GameSettings.PREFS_NAME, 0).edit()
-                                            updated.encode().forEach { (k, v) ->
-                                                editor.putString(k, v) }
-                                            editor.apply()
-                                            showMoreMenu = false
-                                        }
-                                        .padding(horizontal = 12.dp, vertical = 8.dp))
-                                Text(if (gameSettings.showTouchFeedback) "隐藏触摸数字" else "显示触摸数字",
-                                    color = Color(0xFF9AA79D),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    modifier = Modifier.width(176.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
-                                        .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
-                                        .clickable {
-                                            SettingsSources.touchFb = "menu"
-                                            val updated = gameSettings.copy(
-                                                showTouchFeedback = !gameSettings.showTouchFeedback)
-                                            gameSettings = updated
-                                            val editor = context.getSharedPreferences(
-                                                GameSettings.PREFS_NAME, 0).edit()
-                                            updated.encode().forEach { (k, v) ->
-                                                editor.putString(k, v) }
-                                            editor.apply()
-                                            showMoreMenu = false
-                                        }
-                                        .padding(horizontal = 12.dp, vertical = 8.dp))
-                                Text(if (gameSettings.showTouchZones) "隐藏测试分区框" else "显示测试分区框",
-                                    color = Color(0xFF9AA79D),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    modifier = Modifier.width(176.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
-                                        .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
-                                        .clickable {
-                                            SettingsSources.zones = "menu"
-                                            val updated = gameSettings.copy(
-                                                showTouchZones = !gameSettings.showTouchZones)
-                                            gameSettings = updated
-                                            val editor = context.getSharedPreferences(
-                                                GameSettings.PREFS_NAME, 0).edit()
-                                            updated.encode().forEach { (k, v) ->
-                                                editor.putString(k, v) }
-                                            editor.apply()
-                                            showMoreMenu = false
-                                        }
-                                        .padding(horizontal = 12.dp, vertical = 8.dp))
                             }
                     }
                 }

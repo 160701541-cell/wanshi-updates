@@ -152,7 +152,8 @@ object Combat {
             if (state.cultivation >= 150 && round >= 1) break
             if (damageTaken >= 25) break
         }
-        state.health = (state.health - damageTaken).coerceAtLeast(0)
+        // 败退不致死(类注释铁律): NPC出手至多重伤, 气血保底1, 不触发死亡轮回。
+        state.health = (state.health - damageTaken).coerceAtLeast(1)
         state.injuryLevel = injuryFor(state.injuryLevel, damageTaken)
         state.stamina = (state.stamina - rounds * STAMINA_PER_ROUND).coerceAtLeast(0)
         if (damageTaken > 0) state.combatLosses++ else state.combatWins++
@@ -253,7 +254,7 @@ object Combat {
     private fun resolveSurrender(state: GameState, foe: Foe): Result {
         state.combatLosses++
         return if (foe == Foe.GUARD) {
-            val fine = minOf(15, state.silver / 3)
+            val fine = minOf(15, maxOf(0, state.silver) / 3) // 无钱/负银罚款为0, 不倒找钱
             state.silver -= fine
             raiseAlert(state, 15)
             state.location = "青河县"
@@ -362,8 +363,12 @@ object Combat {
                 rounds * 6, staminaDelta)
         } else {
             state.combatLosses++
+            // 败退结算保命: T06招式加成叠加后单场可打空60气血(seed3护卫16/击),
+            // 旧结算只驱逐/罚款/警戒不保底, 气血0被上层判死=变相Game Over,
+            // 与本类"defeat is never a Game Over"矛盾。败退至多重伤保底1。
+            state.health = maxOf(1, state.health)
             val consequence = if (foe == Foe.GUARD) {
-                val fine = minOf(10, state.silver / 4)
+                val fine = minOf(10, maxOf(0, state.silver) / 4) // 无钱/负银罚款为0, 不倒找钱
                 state.silver -= fine
                 raiseAlert(state, 25)
                 state.location = "青河县"
@@ -382,7 +387,8 @@ object Combat {
     }
 
     private fun applyDamage(state: GameState, taken: Int) {
-        state.health = maxOf(0, state.health - taken)
+        // 被追上/装死投降同属败退保命分支, 气血保底1不致死。
+        state.health = maxOf(1, state.health - taken)
         state.injuryLevel = injuryFor(state.injuryLevel, taken)
     }
 

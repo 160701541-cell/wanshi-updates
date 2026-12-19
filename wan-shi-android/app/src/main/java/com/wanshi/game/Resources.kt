@@ -439,7 +439,7 @@ ActionOutcome(
 "）。矿脉每日产出归你，但原主与邻近势力不会善罢甘休，宗门大战隐患上升。",
 240, true, -30)
 } else {
-state.health = (state.health - 12).coerceAtLeast(0)
+state.health = (state.health - 12).coerceAtLeast(1) // 争夺失败负伤退走保命, 不变相判死(同Combat败退铁律)
 ActionOutcome(
 "争夺" + mine.def.name + "失败，对方守卫森严（需战力约" +
 mine.def.power + "，你约" + power + "）。你负伤退走，招兵买马/提升境界再来。",
@@ -504,7 +504,7 @@ return ActionOutcome(
 if (plant.guardianAlive) {
 val power = playerPower(state, team = false)
 if (power + rng.nextInt(35) < plant.def.guardianPower) {
-state.health = (state.health - 10).coerceAtLeast(0)
+state.health = (state.health - 10).coerceAtLeast(1) // 守护兽不敌被逼退保命, 不变相判死(同Combat败退铁律)
 return ActionOutcome(
 plant.def.guardian + "守在" + plant.def.name + "旁，你不敌被逼退负伤" +
 "（需战力约" + plant.def.guardianPower + "，你约" + power + "）。",
@@ -586,7 +586,7 @@ ActionOutcome(
 "，区域安危回升，名声远播。约" + boss.def.respawnDays + "日后或有新王聚生。",
 240, true, -35)
 } else {
-state.health = (state.health - 18).coerceAtLeast(0)
+state.health = (state.health - 18).coerceAtLeast(1) // 败退负伤逃回保命, 不变相判死(同Combat败退铁律)
 state.combatLosses++
 boss.threat = (boss.threat + 5).coerceAtMost(100); saveBoss(state, boss)
 ActionOutcome(

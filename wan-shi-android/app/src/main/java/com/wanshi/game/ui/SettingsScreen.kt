@@ -11,6 +11,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import com.wanshi.game.BuildConfig
 import com.wanshi.game.BuildInfo
 import com.wanshi.game.HotUpdate
@@ -45,7 +47,8 @@ fun SettingsScreen(
     ) {
         item { SectionTitle("设置", "画面、玩法、API 接口与存档管理") }
         item { // v0.4.2 横屏: 新人生入口置顶,不用滚到存档卡
-            OutlinedButton(onClick = onNewLife, modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(onClick = onNewLife, modifier = Modifier.fillMaxWidth()
+                .semantics { contentDescription = "开启全新人生入口" }) {
                 Text("开启一段全新人生")
             }
         }
@@ -201,9 +204,8 @@ fun SettingsScreen(
                             " · " + com.wanshi.game.AssetPack.summary(),
                         style = MaterialTheme.typography.bodySmall
                     )
-                    OutlinedButton(onClick = onNewLife, modifier = Modifier.fillMaxWidth()) {
-                        Text("开启一段全新人生")
-                    }
+                    // 新人生入口只保留页首唯一一份: 同文案双入口在LazyColumn
+                    // 同屏组合时语义节点重名, 点击定位歧义(开局入口不可达同类)。
                     OutlinedButton(
                         onClick = { confirmClearSave = true },
                         modifier = Modifier.fillMaxWidth()
