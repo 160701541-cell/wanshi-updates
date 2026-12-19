@@ -74,7 +74,7 @@ object SaveCodec {
         "diplomacyScores", "diplomacyStatus", "envoyDay",
         "loanSilver", "loanDay", "properties", "rentUntilDay",
         "rentCollectDay", "guildMember", "hireDay", "priceIndexHistory",
-        "cultivationPath", "karma", "lastFortuneDay",
+        "cultivationPath", "karma", "karmicDebt", "lastFortuneDay",
         "beastHerds", "petBeast", "petBond", "beastHuntDay",
         "fiveSectId", "fiveSectContribution", "fiveSectTaskDay",
         "sideDoors", "sideDoorDay",
@@ -246,6 +246,7 @@ object SaveCodec {
             state.priceIndexHistory.map { it.toString() }),
         "cultivationPath" to state.cultivationPath,
         "karma" to state.karma.toString(),
+        "karmicDebt" to state.karmicDebt.toString(),
         "lastFortuneDay" to state.lastFortuneDay.toString(),
         "beastHerds" to encodeMap(state.beastHerds),
         "petBeast" to state.petBeast,
@@ -351,14 +352,34 @@ object SaveCodec {
         return fields
     }
 
-    /** 存档校验和：覆盖全部字段，损坏/篡改可检出（旧档无此字段不误报）。 */
+    /**
+     * 存档校验和：只覆盖存档字段（knownKeys），损坏/篡改可检出
+     * （旧档无此字段不误报）。主档 prefs 与 loop 位置快照
+     * （loopPlayerX 等）、hudButtonScale/hudOpacity 等外来键混写同一
+     * SharedPreferences，encode 时不在 fields 内、decode 校验时若全量
+     * 覆盖则首次 save 写 loop 键后 checksum 恒 mismatch：回退判定与
+     * 备份轮转（SaveGuard.shouldRotateBackup）双双形同虚设。故校验
+     * 范围与 encode 范围必须同为 knownKeys，外来键不参与也不被误伤；
+     * 未知新字段（新版存档）不参与校验、仍由 unknownFields 原样保留。
+     */
     fun checksum(fields: Map<String, String>): String {
         var h = 2166136261L
         for ((k, v) in fields.toSortedMap()) {
-            if (k == "saveChecksum") continue
+            if (k == "saveChecksum" || k !in knownKeys) continue
             for (c in k + "=" + v + ";") { h = h xor c.code.toLong(); h *= 16777619L }
         }
         return (h and 0x7fffffffffffffffL).toString(16)
+    }
+
+    /**
+     * 仅验 checksum 的快速完整性判定（不做全量 decode）：
+     * true=有 checksum 且相符；false=有但不符（损坏/篡改/新版字段）；
+     * null=无 checksum（旧档，完整性须走 decode 警告判定）。
+     */
+    fun verifyChecksum(raw: Map<String, String?>): Boolean? {
+        val present = raw.filterValues { it != null }.mapValues { it.value!! }
+        val saved = present["saveChecksum"] ?: return null
+        return saved == checksum(present)
     }
 
     fun decode(raw: Map<String, String?>): Result {
@@ -409,13 +430,14 @@ object SaveCodec {
             name = stringField("name", "沈知远"),
             age = intField("age", 16, 0..150),
             background = stringField("background", "柳溪镇普通人家"),
-            year = intField("year", 1286),
+            year = intField("year", 1286, 0..100000),
             month = intField("month", 1, 1..12),
             day = intField("day", 1, 1..31),
             hour = intField("hour", 7, 0..23),
             minute = intField("minute", 0, 0..59),
             location = stringField("location", "柳溪镇"),
-            silver = intField("silver", 30),
+            // 容负债(罚金可扣成负)但钳损坏极值, 防极大年份/银两进经济时钟下游
+            silver = intField("silver", 30, -1000000..(Int.MAX_VALUE / 2)),
             health = intField("health", 90, 0..100),
             stamina = intField("stamina", 85, 0..100),
             hunger = intField("hunger", 15, 0..100),
@@ -820,6 +842,7 @@ object SaveCodec {
             Paths.PATHS.any { it.id == id }
         } ?: "zheng"
         state.karma = present["karma"]?.toIntOrNull() ?: 0
+        state.karmicDebt = (present["karmicDebt"]?.toIntOrNull() ?: 0).coerceIn(0, Karma.CAP)
         state.lastFortuneDay = present["lastFortuneDay"]?.toLongOrNull() ?: -1L
         // P4.18 beasts: old saves derive herds at 2/3 capacity.
         state.beastHerds.clear()

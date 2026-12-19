@@ -322,6 +322,9 @@ data class GameState(
     var languageFamiliarity: Int = 100
     var hostIdentity: String = ""
     var rebirthSettleDay: Long = -1
+    // 因果业障存量 0..100（see Karma.kt）：与功德 karma 两本账，
+    // 滥杀无辜积、到顶绝慧拦截突破、灵宝抵消。旧档默认 0。
+    var karmicDebt: Int = 0
 
     init {
         LifeBackgrounds.ensure(this)
@@ -514,6 +517,7 @@ data class GameState(
         languageFamiliarity = other.languageFamiliarity
         hostIdentity = other.hostIdentity
         rebirthSettleDay = other.rebirthSettleDay
+        karmicDebt = other.karmicDebt
     }
 
     fun dateText(): String = "大晟历" + year + "年" + month + "月" + day + "日 " +
@@ -579,6 +583,9 @@ object WorldEngine {
         }
         val rng = Random(seed)
         // P4.29 高自由度：作恶/黑市/青楼走因果后果结算。
+        if (Karma.isKarmaCommand(input)) {
+            return settleAction(state, Karma.command(state, input))
+        }
         if (Consequences.isCrimeCommand(input)) {
             return settleAction(state, Consequences.commitCrime(state, input, seed))
         }
