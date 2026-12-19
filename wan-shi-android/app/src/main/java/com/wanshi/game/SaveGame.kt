@@ -368,6 +368,19 @@ object SaveCodec {
         return (h and 0x7fffffffffffffffL).toString(16)
     }
 
+    /**
+     * 校验存档 checksum（SaveGuard 快速路径）：
+     * 无 checksum（旧档）返回 null 交调用方走核心键/decode 判据；
+     * 有则只对 knownKeys 范围复算（外来键 loop*/hud* 不污染），
+     * 相符 true、不符 false。
+     */
+    fun verifyChecksum(save: Map<String, String?>): Boolean? {
+        val present = save.filterValues { it != null }.mapValues { it.value!! }
+        val savedChecksum = present["saveChecksum"] ?: return null
+        val scoped = present.filterKeys { it in knownKeys }
+        return savedChecksum == checksum(scoped)
+    }
+
     fun decode(raw: Map<String, String?>): Result {
         val warnings = mutableListOf<String>()
         val present = raw.filterValues { it != null }.mapValues { it.value!! }

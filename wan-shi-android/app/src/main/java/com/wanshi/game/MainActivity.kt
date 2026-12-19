@@ -30,7 +30,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.changedToUp
-import androidx.compose.ui.input.pointer.changedToUpOrCanceled
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -1567,7 +1566,7 @@ private fun WanshiApp() {
                                                     tracker.onDown(id, pos, change.uptimeMillis)
                                                 // delta(input): CANCEL(来电/手势导航)也清零/转移;
                                                 // changedToUp()对cancel为false,故用OrCanceled区分
-                                                change.changedToUpOrCanceled() ->
+                                                (change.previousPressed && !change.pressed) ->
                                                     tracker.onUp(id, change.uptimeMillis,
                                                         canceled = !change.changedToUp())
                                                 change.pressed ->
