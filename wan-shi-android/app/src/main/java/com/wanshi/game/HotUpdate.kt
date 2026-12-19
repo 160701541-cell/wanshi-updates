@@ -185,7 +185,13 @@ object HotUpdate {
         val sec = json.substringAfter("\"apk\"", ""); if (sec.isBlank()) return null
         val url = strField(sec, "url") ?: return null
         val sha = strField(sec, "sha256") ?: return null
-        if (!url.startsWith("https://") || sha.length != 64) return null
+        // 收紧（原仅验 sha 长度）：大写/非十六进制 sha 放行后与小写 hex 必不符，
+        // 会每次下完整包删包反复弹；size<=0/version_code<=0 同理一律静默不弹。
+        // 发布侧 sha 必须小写、size 必须真实字节数（make_manifest.py 已如此）。
+        if (!isHttpsUrlWithHost(url) || !isSha256Hex(sha)) return null
+        val versionCode = intField(sec, "version_code") ?: return null
+        val size = longField(sec, "size") ?: return null
+        if (versionCode <= 0 || size <= 0) return null
         // 更新说明：优先 apk.notes，其次清单顶层 release_notes，弹窗里给用户看清这版改了什么。
         fun notesIn(text: String): List<String> =
             Regex("\"(?:notes|release_notes)\"\\s*:\\s*\\[([^\\]]*)\\]").find(text)
@@ -193,8 +199,8 @@ object HotUpdate {
                 ?.let { Regex("\"([^\"]*)\"").findAll(it).map { m -> m.groupValues[1] }.toList() }
                 ?: emptyList()
         val notes = notesIn(sec).ifEmpty { notesIn(json) }
-        return ApkUpdate(intField(sec, "version_code") ?: return null,
-            strField(sec, "version_name") ?: "", url, sha, longField(sec, "size") ?: 0L, notes)
+        return ApkUpdate(versionCode,
+            strField(sec, "version_name") ?: "", url, sha, size, notes)
     }
     fun apkUpdateAvailable(u: ApkUpdate, current: Int = CLIENT_VERSION) = u.versionCode > current
 
@@ -204,11 +210,85 @@ object HotUpdate {
      */
     fun shouldPromptAutoUpdate(u: ApkUpdate, current: Int = CLIENT_VERSION,
                                dismissedVersion: Int = 0, snoozeUntilMs: Long = 0L,
-                               snoozedVersion: Int = 0, nowMs: Long = 0L): Boolean {
+                               snoozedVersion: Int = 0, nowMs: Long = 0L,
+                               lastPromptedVersion: Int = 0,
+                               lastPromptedAtMs: Long = 0L): Boolean {
         if (!apkUpdateAvailable(u, current)) return false
         if (u.versionCode <= dismissedVersion) return false
         if (u.versionCode == snoozedVersion && nowMs < snoozeUntilMs) return false
+        // 点弹窗外/返回关闭不落盘的防抖：同版 6 小时内已弹过不再弹（与稍后
+        // 冷却对齐），新版（code 更大）不受影响，旋转重建/冷启动不反复弹同版。
+        if (u.versionCode == lastPromptedVersion && lastPromptedAtMs > 0 &&
+            nowMs - lastPromptedAtMs in 0 until PROMPT_COOLDOWN_MS) return false
         return true
+    }
+
+    /** 同版弹窗冷却（与「稍后再说」6 小时对齐）。 */
+    const val PROMPT_COOLDOWN_MS = 6L * 60 * 60 * 1_000L
+    /** 回前台复查最小间隔：防频繁切前台刷清单。 */
+    const val RESUME_RECHECK_MIN_INTERVAL_MS = 60_000L
+
+    fun isSha256Hex(sha: String): Boolean =
+        sha.length == 64 && sha.all { it in '0'..'9' || it in 'a'..'f' }
+
+    fun isHttpsUrlWithHost(url: String): Boolean {
+        if (!url.startsWith("https://")) return false
+        val host = url.removePrefix("https://").substringBefore("/").substringBefore("?")
+        return host.isNotBlank() && host.none { it.isWhitespace() }
+    }
+
+    /** 清单签名值抽取（apk 路径 packages 为空时 parseManifest 返回 null，
+     *  验签不能依赖它，故单独抽 signature.value）。 */
+    fun signatureValue(json: String): String {
+        val sec = json.substringAfter("\"signature\"", "")
+        return if (sec.isBlank()) "" else strField(sec, "value") ?: ""
+    }
+
+    /** 回前台是否复查：下载中/弹窗已开不查；距上次拉取 <60 秒不重复拉。 */
+    fun shouldRecheckOnResume(lastCheckMs: Long, nowMs: Long,
+                              downloading: Boolean, dialogVisible: Boolean): Boolean {
+        if (downloading || dialogVisible) return false
+        if (lastCheckMs <= 0L) return true
+        return nowMs - lastCheckMs >= RESUME_RECHECK_MIN_INTERVAL_MS
+    }
+
+    enum class DownloadPlan { REUSE_LOCAL, VERIFY_PART, RESUME_PART, RESTART }
+
+    /**
+     * 下载状态机计划（整包与内容包共用）：本地完整包复用、.part 满长直验、
+     * .part 部分续传、其余重下。size<=0（内容包旧清单）不做 size 门走 RESTART。
+     * 杀进程/切后台回收后 .part 留在磁盘，重进按此计划只补差量，不整包重下。
+     */
+    fun planDownload(localLen: Long, partLen: Long, size: Long): DownloadPlan = when {
+        size > 0 && localLen == size -> DownloadPlan.REUSE_LOCAL
+        size > 0 && partLen == size -> DownloadPlan.VERIFY_PART
+        size > 0 && partLen in 1 until size -> DownloadPlan.RESUME_PART
+        else -> DownloadPlan.RESTART
+    }
+
+    /** 续传 Range 头；无可续传字节返回 null（整包请求）。 */
+    fun resumeRangeHeader(partLen: Long, size: Long): String? =
+        if (size > 0 && partLen in 1 until size) "bytes=$partLen-" else null
+
+    /** 待安装阶段：等授权（回前台自动续装）/ 已调起安装器（回前台对账回执）。 */
+    const val INSTALL_STAGE_NONE = 0
+    const val INSTALL_STAGE_AWAITING_PERMISSION = 1
+    const val INSTALL_STAGE_INSTALLER_LAUNCHED = 2
+
+    enum class InstallReceipt { NONE, AWAITING_PERMISSION, INSTALLED, CANCELLED_OR_FAILED }
+
+    /**
+     * 安装回执对账（回前台/冷启动时调用）：已装上新版=INSTALLED；
+     * 调起安装器后仍是旧版回到游戏=用户取消或安装失败（签名不一致/空间不足
+     * 系统不回传原因，统一记 CANCELLED_OR_FAILED 并同版冷却，不静默当成功）；
+     * 等授权阶段不判失败，授权后由调用方自动续装，用户不用再点一次。
+     */
+    fun reconcileInstallReceipt(pendingCode: Int, stage: Int,
+                                current: Int = CLIENT_VERSION): InstallReceipt = when {
+        pendingCode <= 0 || stage == INSTALL_STAGE_NONE -> InstallReceipt.NONE
+        current >= pendingCode -> InstallReceipt.INSTALLED
+        stage == INSTALL_STAGE_AWAITING_PERMISSION -> InstallReceipt.AWAITING_PERMISSION
+        else -> InstallReceipt.CANCELLED_OR_FAILED
     }
 
     /** 远程配置（config.json）解析：公告与参数，坏配置回退默认。 */
