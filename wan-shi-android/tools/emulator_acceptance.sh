@@ -120,6 +120,24 @@ if not m: sys.exit(1)
 x1,y1,x2,y2=map(int,m.groups()); print((x1+x2)//2,(y1+y2)//2)
 PYEOF2
 )
+  if [ -z "$coords" ]; then
+    # 菜单面板限高 verticalScroll: QUEST/COMBAT/SETTINGS 在折叠下不在 dump 里,
+    # 在面板区上滑后重试一次 (真入口仍按 desc 定位, 禁写死坐标点项)
+    adb shell input swipe 2100 820 2100 320 400 || true; sleep 2
+    adb shell uiautomator dump /sdcard/tap_desc.xml >/dev/null 2>&1 || true
+    adb pull /sdcard/tap_desc.xml ci-artifacts/logs/tap_desc.xml >/dev/null 2>&1 || true
+    coords=$(python3 - "$desc" <<'PYEOF3'
+import re,sys
+try: data=open("ci-artifacts/logs/tap_desc.xml",encoding="utf-8",errors="ignore").read()
+except Exception: sys.exit(1)
+m=re.search(r'content-desc="'+re.escape(sys.argv[1])+r'"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',data)
+if not m: sys.exit(1)
+x1,y1,x2,y2=map(int,m.groups())
+if not (0<=x1<2400 and 0<=y1<1080): sys.exit(1)
+print((x1+x2)//2,(y1+y2)//2)
+PYEOF3
+)
+  fi
   if [ -z "$coords" ]; then echo "::error::tap_desc not found: $desc"; return 1; fi
   echo "tap_desc $desc -> $coords"
   adb shell input tap $coords || true; sleep 2
