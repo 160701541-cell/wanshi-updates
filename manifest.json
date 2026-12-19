@@ -6,23 +6,22 @@
   "minimum_client_version": 1,
   "maximum_client_version": 9999,
   "release_notes": [
-    "1222批施工落仓:天空天气/人物步态/按键/物品能用/建筑纹理/修炼/夜光/色板/NPC台词/界面/村落闭环",
-    "闪退SwapChainGuard修复(WS-CRASH-61040E66)",
-    "法器/摆摊命令路由,战斗66招,势力外交,地图真路",
+    "零调用整批接线进包:天空太阳月亮星星/夜光灯笼窗光/步态气泡/境界不直写",
+    "战斗/HUD/地图点选/修炼/音频/寻路贴地/界面/存档守卫",
     "固定签名直接覆盖勿卸载",
     "国内加速链下载,sha256校验",
-    "黑板15/QA80/全局17%数字未变如实"
+    "黑板15/QA80/全局17%数字未变,真机判定为准"
   ],
   "packages": [],
   "signature": {
     "key_id": "wanshi-release-1",
-    "value": "MEQCIF0wvgGToOn1jf1XtelcLjE/NDoBuT5g/9/lqTikAkGiAiAh/ehNvM4JNB7lnbi5NcMOgmQS+0K6Yi1QPo0Csq9fGQ=="
+    "value": "MEUCIQDbI5l5fd1CyXS4OmYuDY08Vgw6833Eq3Zj1m7Ife3v0wIgDe5XSZGiEDj9h5vwUXcyzErlxHcHRDazXLNxHLEW4VE="
   },
   "apk": {
-    "version_code": 54,
-    "version_name": "0.4.32",
-    "url": "https://gh-proxy.com/https://github.com/160701541-cell/wanshi-updates/releases/download/v0.4.32/wanshi-debug-v0.4.32.apk",
-    "size": 42515489,
-    "sha256": "e4ba21b3c7eb713bacc021d3b80590af1f2a824fd165af6717af2dacbc204e21"
+    "version_code": 55,
+    "version_name": "0.4.33",
+    "url": "https://gh-proxy.com/https://github.com/160701541-cell/wanshi-updates/releases/download/v0.4.33/wanshi-debug-v0.4.33.apk",
+    "size": 42662945,
+    "sha256": "6a4f2d1831dd9f9db2a0b87487fb91f598b7f3122fcd38a576c33989ca1eb3d3"
   }
 }
