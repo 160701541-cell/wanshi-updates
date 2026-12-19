@@ -85,7 +85,7 @@ class MainActivity : ComponentActivity() {
             director.attachToEvents()
             director.setScene("village_day")
         }
-        setContent { WanshiTheme { WanshiApp(); AutoUpdateHost(); CrashGate() } } // 闪退后重进第一时间弹窗一键复制bug码 // 启动自动检测后台热更新，有新版弹窗
+        setContent { WanshiTheme { WanshiApp(); AutoUpdateHost(); CrashGate(); SaveGate() } } // 闪退后重进第一时间弹窗一键复制bug码 // 启动自动检测后台热更新，有新版弹窗
     }
 
     override fun onPause() {
@@ -295,12 +295,17 @@ private fun WanshiApp() {
     val loadedSave = remember {
         val primary = SaveCodec.decode(prefs.all.mapValues { it.value?.toString() })
         // 主体存档稳定：主档校验失败时回退备份槽（MASTER_PLAN §4）。
-        if (primary.warnings.any { it.contains("checksum") } &&
+        // 只认 checksum 触发回退：旧档缺键走默认、不回退不弹窗。
+        val backup = if (primary.warnings.any { it.contains("checksum") } &&
             backupPrefs.contains("saveInitialized")) {
-            val backup = SaveCodec.decode(
-                backupPrefs.all.mapValues { it.value?.toString() })
-            if (backup.warnings.none { it.contains("checksum") }) backup else primary
-        } else primary
+            SaveCodec.decode(backupPrefs.all.mapValues { it.value?.toString() })
+                .takeIf { it.warnings.none { w -> w.contains("checksum") } }
+        } else null
+        // WS-SAVE 唯一生产者接线：坏档证据须在随后自动存档覆盖主档前
+        // 同步落盘（recordSaveWarning 内 commit）；缺键旧档不触发。
+        BugReport.recordSaveWarning(
+            context, primary.warnings, primary.sourceVersion, backup != null)
+        backup ?: primary
     }
     val state = remember { loadedSave.state }
     val preservedSaveFields = remember { loadedSave.unknownFields }

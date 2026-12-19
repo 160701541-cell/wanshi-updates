@@ -226,6 +226,10 @@ private const val KEY_BREADCRUMBS = "breadcrumbs"
 private const val KEY_LAST_VERSION = "last_version"
 private const val KEY_SAVE_WARNING = "last_save_warning"
 private const val KEY_SAVE_WARNING_TS = "last_save_warning_ts"
+private const val KEY_SAVE_CODE = "pending_save_code"
+private const val KEY_SAVE_TEXT = "pending_save_text"
+private const val KEY_SAVE_FINGERPRINT = "pending_save_fingerprint"
+private const val KEY_SAVE_SEEN_FINGERPRINT = "seen_save_fingerprint"
 @Volatile private var crashCaptureInstalled = false
 
 /**
@@ -252,16 +256,90 @@ fun recordAppReady(context: Context) {
     if (streak >= 3) recordBreadcrumb(context, "startup-loop-recovered streak=$streak")
 }
 
-/** 存档损坏/校验警告落盘+面包屑, 反馈按钮据此生成 WS-SAVE 码, 不再静默回退。 */
-fun recordSaveWarning(context: Context, warnings: List<String>) {
-    if (warnings.isEmpty()) return
-    val text = warnings.joinToString(";").take(500)
+/** 待上报的存档异常：重进第一时间弹窗、一键复制（与 PendingCrash 同口径）。 */
+data class PendingSave(val code: String, val text: String, val ts: Long)
+
+/**
+ * 存档损坏唯一生产者（land-1542/L1-reanchor 二选一裁决）：
+ * 保留仓内已有 recordSaveWarning 为唯一入口，不新增第二入口，
+ * 防两套 pending/seen 键双生产者互相覆盖。净增量并入本函数：
+ * reportable 过滤（旧档缺键/信息类警告不弹码）、指纹去重（同损坏
+ * 已看过不再弹、待上报同指纹不重写不刷面包屑）、同步 commit 落盘
+ * （紧接着的自动存档会覆盖坏主档、进程可能被杀，apply 会丢证据）。
+ * KEY_SAVE_WARNING 仍写（反馈按钮 copyToClipboard 读回口径不变）。
+ */
+fun recordSaveWarning(
+    context: Context, warnings: List<String>,
+    sourceVersion: Int = 0, usedBackup: Boolean = false
+) {
+    val reportable = SaveGuard.reportableSaveWarnings(warnings)
+    if (reportable.isEmpty()) return
+    val fingerprint = SaveGuard.saveIssueFingerprint(warnings, sourceVersion, usedBackup)
+    val text = reportable.joinToString(";").take(500)
+    var recorded = false
     runCatching {
-        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        val prefs = context.applicationContext
+            .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (fingerprint == prefs.getString(KEY_SAVE_SEEN_FINGERPRINT, null)) return
+        if (fingerprint == prefs.getString(KEY_SAVE_FINGERPRINT, null)) return
+        val bugCode = code(Category.SAVE, fingerprint)
+        val pkg = runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0)
+        }.getOrNull()
+        val report = buildString {
+            appendLine("$bugCode（存档）")
+            appendLine("版本: v${pkg?.versionName ?: "unknown"} (code ${pkg?.longVersionCode?.toInt() ?: 0})")
+            appendLine("机型: ${Build.MANUFACTURER} ${Build.MODEL}")
+            appendLine("系统: Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
+            appendLine("时间: ${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA).format(Date())}")
+            appendLine("存档来源版本: $sourceVersion")
+            appendLine(if (usedBackup) "处置: 主档校验失败，已回退备份槽继续游戏"
+                else "处置: 主档坏值已钳制/回默认后继续游戏，未回退")
+            appendLine("存档警告:")
+            reportable.forEach { appendLine("- $it") }
+            append("复现步骤: （请补一句进游戏前做了什么，如刚更新/刚闪退）")
+        }
+        prefs.edit()
             .putString(KEY_SAVE_WARNING, text)
-            .putLong(KEY_SAVE_WARNING_TS, System.currentTimeMillis()).apply()
+            .putLong(KEY_SAVE_WARNING_TS, System.currentTimeMillis())
+            .putString(KEY_SAVE_CODE, bugCode)
+            .putString(KEY_SAVE_TEXT, report)
+            .putString(KEY_SAVE_FINGERPRINT, fingerprint)
+            .commit()
+        recorded = true
     }
-    recordBreadcrumb(context, "save-warning $text")
+    if (recorded) recordBreadcrumb(context, "save-warning $text")
+}
+
+fun pendingSave(context: Context): PendingSave? {
+    val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    val bugCode = prefs.getString(KEY_SAVE_CODE, null)
+    val text = prefs.getString(KEY_SAVE_TEXT, null)
+    if (bugCode.isNullOrBlank() || text.isNullOrBlank()) return null
+    // 已看指纹与待上报同指纹（复制后重组/旋转重进）不再弹，防弹窗重入。
+    val fingerprint = prefs.getString(KEY_SAVE_FINGERPRINT, null)
+    if (fingerprint != null &&
+        fingerprint == prefs.getString(KEY_SAVE_SEEN_FINGERPRINT, null)) return null
+    return PendingSave(bugCode, text, prefs.getLong(KEY_SAVE_WARNING_TS, 0L))
+}
+
+/** 标记已看：记指纹防同损坏重复弹，清待上报正文；重复调用不抹 seen。 */
+fun markSaveSeen(context: Context) {
+    val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    val fingerprint = prefs.getString(KEY_SAVE_FINGERPRINT, null) ?: return
+    prefs.edit()
+        .putString(KEY_SAVE_SEEN_FINGERPRINT, fingerprint)
+        .remove(KEY_SAVE_CODE).remove(KEY_SAVE_TEXT)
+        .remove(KEY_SAVE_FINGERPRINT)
+        .commit()
+}
+
+/** 一键复制存档异常报告全文，返回 WS-SAVE 码；狂点重复复制幂等。 */
+fun copyPendingSave(context: Context, pending: PendingSave): String {
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    clipboard.setPrimaryClip(ClipData.newPlainText("万世存档反馈", pending.text))
+    markSaveSeen(context)
+    return pending.code
 }
 
 fun installCrashCapture(context: Context) {

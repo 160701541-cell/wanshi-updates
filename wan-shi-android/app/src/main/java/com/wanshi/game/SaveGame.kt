@@ -390,7 +390,13 @@ object SaveCodec {
                 warnings.add("$key unreadable; using default $default")
                 return default
             }
-            return if (range == null) value else value.coerceIn(range)
+            val clamped = if (range == null) value else value.coerceIn(range)
+            if (clamped != value) {
+                // 钳制不再静默：进 warnings 由 recordSaveWarning 生成 WS-SAVE。
+                // 缺键仍直接回默认不警告（旧档兼容，不弹窗不回退）。
+                warnings.add("$key clamped from $value to $clamped")
+            }
+            return clamped
         }
         fun stringField(key: String, default: String): String {
             val text = present[key]

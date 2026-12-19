@@ -68,3 +68,48 @@ fun CrashGate() {
         }
     )
 }
+
+/**
+ * 存档异常入口（land-1542/L1-reanchor）：主档损坏（checksum/坏值钳制/
+ * 回退备份槽）后本次进游戏第一时间弹窗给 WS-SAVE 码一键复制。
+ * 与 CrashGate 同口径：IO 线程异步读、横屏限高可滚、复制按钮 ≥56dp。
+ * 旧档缺键不触发（recordSaveWarning 已 reportable 过滤）；
+ * 关闭/复制后 markSaveSeen 记指纹，旋转重组/重进同损坏不再弹。
+ */
+@Composable
+fun SaveGate() {
+    val context = LocalContext.current
+    var pending by remember { mutableStateOf<BugReport.PendingSave?>(null) }
+    var copied by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        pending = withContext(Dispatchers.IO) {
+            runCatching { BugReport.pendingSave(context) }.getOrNull()
+        }
+    }
+    val p = pending ?: return
+    AlertDialog(
+        onDismissRequest = { BugReport.markSaveSeen(context); pending = null },
+        title = { Text("存档异常 · ${p.code}") },
+        text = {
+            Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
+                Text(if (copied) "bug码已复制，粘贴发回来即可定位。"
+                    else "已按备份/钳制继续游戏。点下面按钮一键复制，粘贴发回来即可定位。")
+                SelectionContainer { Text(p.text) }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { BugReport.copyPendingSave(context, p); copied = true },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+            ) { Text(if (copied) "已复制，可再点一次" else "一键复制bug码") }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = { BugReport.markSaveSeen(context); pending = null },
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
+                Text("关闭")
+            }
+        }
+    )
+}

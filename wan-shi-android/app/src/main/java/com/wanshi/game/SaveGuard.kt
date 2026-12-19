@@ -45,4 +45,24 @@ object SaveGuard {
 
     fun settleMarker(previous: GameState): String =
         "[轮回结算:" + reincarnationSettleKey(previous) + "] "
+
+    /**
+     * 值得生成 WS-SAVE 码的存档警告（纯函数，land-1542/L1-reanchor）。
+     * 旧档缺键走安全默认、不产生 warning（SaveCodec.intField 缺键直接回默认），
+     * 故不在此列、绝不因缺键弹窗或回退备份；只有键在但值坏
+     * （checksum 不符/缺失 / unreadable / 钳制 / 未知 schema 版本）才上报。
+     */
+    fun reportableSaveWarnings(warnings: List<String>): List<String> =
+        warnings.filter { w ->
+            w.contains("checksum") || w.contains("unreadable") ||
+                w.contains("clamped") || w.contains("unknown schema")
+        }
+
+    /** WS-SAVE 指纹（纯函数）：同类损坏同码，数值抹掉防每次钳值不同换码。 */
+    fun saveIssueFingerprint(
+        warnings: List<String>, sourceVersion: Int, usedBackup: Boolean
+    ): String = reportableSaveWarnings(warnings)
+        .map { it.replace(Regex("\\d+"), "#") }
+        .sorted().joinToString(";") +
+        "|src=" + sourceVersion + "|backup=" + usedBackup
 }

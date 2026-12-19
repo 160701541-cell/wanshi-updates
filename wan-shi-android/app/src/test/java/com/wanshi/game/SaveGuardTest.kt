@@ -40,6 +40,28 @@ class SaveGuardTest {
         assertFalse(fresh.dead)
     }
 
+    @Test fun reportableWarningsExcludeLegacyMissingKeys() {
+        // 旧档缺键不产生 warning；只有坏值类才生成 WS-SAVE。
+        assertTrue(SaveGuard.reportableSaveWarnings(emptyList()).isEmpty())
+        assertEquals(
+            listOf("save checksum mismatch; save may be corrupted",
+                "age clamped from 999 to 150"),
+            SaveGuard.reportableSaveWarnings(listOf(
+                "save checksum mismatch; save may be corrupted",
+                "age clamped from 999 to 150",
+                "some informational note")))
+    }
+
+    @Test fun saveIssueFingerprintStableAcrossValues() {
+        val a = SaveGuard.saveIssueFingerprint(
+            listOf("age clamped from 999 to 150"), 2, false)
+        val b = SaveGuard.saveIssueFingerprint(
+            listOf("age clamped from 888 to 150"), 2, false)
+        assertEquals(a, b)
+        assertFalse(a == SaveGuard.saveIssueFingerprint(
+            listOf("age clamped from 999 to 150"), 2, true))
+    }
+
     @Test fun settleKeyStablePerDeath() {
         val a = GameState(age = 70).apply { lifeNumber = 2; deathSummary = "病逝" }
         val b = GameState(age = 70).apply { lifeNumber = 2; deathSummary = "病逝" }
