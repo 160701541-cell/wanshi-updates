@@ -199,7 +199,8 @@ fun Village3DScene(
         (((state.month - 1) * 30 + state.day - 1) * 365 / 360) + 1)
     val absoluteDayState = rememberUpdatedState(
         com.wanshi.game.Seasons.absoluteDay(state.year, state.month, state.day))
-    val weatherState = rememberUpdatedState(Weather.of(state).ordinal)
+    // 日内演化(天空线): 6小时块维持/好转/变坏一步, 画面天气随state.hour走
+    val weatherState = rememberUpdatedState(Weather.intraDay(state).ordinal)
     val agentsFrameState = rememberUpdatedState(agents)
     val highlightState = rememberUpdatedState(highlightSeed)
     val distCallbackState = rememberUpdatedState(onTargetDistance)
@@ -952,9 +953,7 @@ internal object NpcBubble {
         val hour = ((ctx.hour % 24) + 24) % 24
         val rain = ctx.weather.contains("雨"); val snow = ctx.weather.contains("雪")
         return when (a.routine) {
-            "打坐" -> pick(a, bucket, if (hour >= 21 || hour < 5) listOf(
-                "夜里清净，正好入定", "这一周天走完再起身", "杂念太多，慢慢收")
-                else listOf(
+            "打坐" -> pick(a, bucket, listOf(
                 "气沉丹田，心先静下来", "这一周天走完再起身", "杂念太多，慢慢收"))
             "巡街" -> pick(a, bucket, if (hour >= 20 || hour < 5) listOf(
                 "夜里更得睁大眼，别出岔子", "这条街巡完就换班", "谁家灯还亮着，过去瞧瞧")
@@ -969,9 +968,7 @@ internal object NpcBubble {
                 "今日开张还没几单", "货摆齐整些才有人看", "收摊前能卖完就好了"))
             "读书" -> pick(a, bucket, listOf(
                 "这段再读一遍就通了", "字句得嚼透，急不得", "读完这一页歇歇眼"))
-            "赶路" -> pick(a, bucket, if (hour >= 20 || hour < 5) listOf(
-                "夜里赶路，脚下得看清", "寻个亮灯的人家问问路", "摸黑走慢些，别崴了脚")
-                else listOf(
+            "赶路" -> pick(a, bucket, listOf(
                 "天黑前得赶到下个村子", "脚程再快些", "包袱里的干粮够撑到镇上"))
             "歇息" -> pick(a, bucket, listOf(
                 "歇口气，腰都酸了", "坐一会儿再接着干", "这风吹着舒坦"))
@@ -1035,25 +1032,19 @@ internal object NpcBubble {
         val night = hour >= 21 || hour < 5
         val deepNight = hour >= 23 || hour < 4
         // 作息门禁: 睡着的人不出气泡, 预置台词也一样(旧版 dialogue
-        // 无条件优先, 半夜照样冒白天台词)。夜门统一 21-5: 预置台词
-        // 夜里一律不出(普通人/商贩/醒着例外同门, 不随钟点翻转优先级),
-        // 醒着的巡街/打坐/赶路改走 thoughtLine 夜里人话池, 全时段
-        // 禁系统状态词(无深夜例外); 其余人 21-22 时夜谈/内心话照常,
-        // 深夜 23-4 非醒着例外一律静默。白天作息(玩耍/晨起/读书)
-        // 夜里出现是脏状态, 直接静默不冒白天内心话。
+        // 无条件优先, 半夜照样冒白天台词)。夜巡/打坐是醒着的例外。
         if (a.routine == "睡觉" || a.routine == "午歇") return null
         if (deepNight && a.routine !in setOf("巡街", "打坐", "赶路")) return null
-        if (night && a.routine in setOf("玩耍", "晨起", "读书")) return null
         return when {
-            a.dialogue.isNotBlank() && !night -> excerpt(a.dialogue)
+            a.dialogue.isNotBlank() -> excerpt(a.dialogue)
             a.routine == "吃饭" -> mealLine(a, bucket, hour)
-            a.routine in setOf("打坐", "巡街", "赶路", "玩耍", "回家", "晨起", "读书") ->
+            a.routine in setOf("打坐", "巡街", "玩耍", "回家", "晨起", "读书") ->
                 greetLine(a, bucket, ctx) ?: thoughtLine(a, bucket, ctx)
             a.role == Crowd.Role.VENDOR &&
                 (a.action == Crowd.CrowdAction.WALK || a.action == Crowd.CrowdAction.LABOR) ->
                 vendorLine(a, bucket, ctx)
             a.action == Crowd.CrowdAction.TALK -> when {
-                hour >= 23 || hour < 5 -> null // 21-22 夜谈人话, 23-5 静默
+                deepNight -> null
                 // 天气/夜里话题串是时辰天气真值, 语料无雪雾标签, 硬编码优先;
                 // 其余先语料 (940 条接头顶气泡), 空回落硬编码小池。
                 ctx.weather.contains("雪") || ctx.weather.contains("雨") ||
@@ -1063,7 +1054,7 @@ internal object NpcBubble {
             }
             a.eventTag.isNotBlank() && a.eventTag != "命名" &&
                 !a.eventTag.startsWith("修士可见") -> when {
-                night -> null // 事件标签夜里不出, 防状态词类标签直出泄漏
+                night && a.eventTag in setOf("赶集", "婚嫁", "送葬") -> null
                 a.eventTag == "赶集" && !isMarketPlace(ctx.place) -> null
                 else -> a.eventTag
             }

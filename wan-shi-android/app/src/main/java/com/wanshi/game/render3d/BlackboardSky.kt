@@ -63,6 +63,17 @@ object BlackboardSky {
     )
     enum class Precip { NONE, RAIN, SNOW }
 
+    /**
+     * 云漂移偏移(天空线): 三角波往返[-120,120]m, 替代旧取模回绕的
+     * 瞬间跳变240m(近云肉眼可见瞬移)。纯函数可单测连续性:
+     * |sway(t+dt)-sway(t)| <= wind*dt 恒成立。
+     */
+    fun cloudSway(tSec: Float, windMs: Float): Float {
+        val span = 240f
+        val phase = ((tSec * windMs) % (span * 2f) + span * 2f) % (span * 2f)
+        return if (phase < span) phase - 120f else 360f - phase
+    }
+
     val WEATHER_TABLE: Map<Weather.Kind, WeatherVisual> = listOf(
         WeatherVisual(Weather.Kind.SUNNY,  0.12f, 7,  0.08f, 165f, Precip.NONE, 0,    0f,   1200f, 0.05f, 0.0f,  1.2f),
         WeatherVisual(Weather.Kind.CLOUDY, 0.72f, 26, 0.38f, 145f, Precip.NONE, 0,    0f,   700f, 0.55f, 0.85f, 2.0f),

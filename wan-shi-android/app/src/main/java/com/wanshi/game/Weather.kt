@@ -69,6 +69,43 @@ object Weather {
         of(state.year, state.month, state.day, location)
 
     /**
+     * 日内天气演化(天空线): 一天分4个6小时块, 以当日天气为基线,
+     * 每块确定性掷骰决定维持/好转一步/变坏一步(晴<->阴<->雨雪雾链),
+     * 绝不晴直接跳雪、夏季不出雪、冬季降水为雪。纯函数同输入同输出,
+     * 画面层用它(Weather.of 仍管经济/采集日口径, 不动平衡)。
+     * 隐患式演化: 变坏须先经阴天块, 玩家能从云层压暗预判。
+     */
+    fun intraDay(year: Int, month: Int, day: Int, location: String, hour: Int): Kind {
+        val base = of(year, month, day, location)
+        val block = (hour.coerceIn(0, 23)) / 6
+        if (block == 0) return base
+        val season = Seasons.seasonOf(month)
+        val precip = if (season == Seasons.Season.WINTER) Kind.SNOW else Kind.RAIN
+        // 强度链: 0晴 1阴 2降水/雾(雾只作基线维持或散为阴, 不凭空起雾)
+        fun level(k: Kind) = when (k) { Kind.SUNNY -> 0; Kind.CLOUDY -> 1; else -> 2 }
+        fun at(l: Int, from: Kind) = when (l) {
+            0 -> Kind.SUNNY; 1 -> Kind.CLOUDY
+            else -> if (from == Kind.FOG) Kind.FOG else precip
+        }
+        var cur = base
+        for (b in 1..block) {
+            var h = Seasons.absoluteDay(year, month, day) * 2654435761L
+            h = h xor (location.hashCode().toLong() * 40503L) xor (b.toLong() * 97L)
+            val roll = (((h % 100) + 100) % 100).toInt()
+            val l = level(cur)
+            cur = at(when {
+                roll < 55 -> l                 // 维持
+                roll < 80 -> (l - 1).coerceAtLeast(0)  // 好转一步
+                else -> (l + 1).coerceAtMost(2)        // 变坏一步
+            }, cur)
+        }
+        return cur
+    }
+
+    fun intraDay(state: GameState, location: String = state.location): Kind =
+        intraDay(state.year, state.month, state.day, location, state.hour)
+
+    /**
      * 天气对采集的修正：雨天鱼活跃、草药难采；雪天狩猎易寻踪
      * 但伐木采矿受阻；雾天狩猎捕鱼都难。只修正已有收获的增减，
      * 调用方仍须保证不把空手变有获、收获不为负。
