@@ -93,7 +93,7 @@ class TechniquesTest {
     }
 
     @Test fun sectExchangeAndMasterTeaching() {
-        val state = GameState(location = "柳溪镇", silver = 0)
+        val state = GameState(location = "山中古观", silver = 0) // SectGate：青云宗驻地兑换
         state.sectId = "qingyun"
         state.sectContribution = 50
         val exchanged = WorldEngine.perform(state, "兑换引气诀")

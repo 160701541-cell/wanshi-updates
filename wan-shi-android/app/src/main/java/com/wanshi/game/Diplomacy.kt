@@ -93,6 +93,51 @@ object Diplomacy {
             state.diplomacyStatus[key(aId, bId)] ?: "")
 
     /**
+     * 关系档位日常后果（line-faction F1 原包形态：HEAD 已含
+     * faction-1222 传导版 adjust(propagate)，本段只读 status、
+     * 不动 adjust；测试以 propagate=false 隔离传导）：
+     * 商路两对——朝廷与北境互市、青云与散修坊市。友好通商降价、
+     * 敌对宣战商队绕道涨价；基线两对皆敌对（-35/-30），商路
+     * 不畅 +10% 是世界现状，玩家斡旋通商能真把物价压下来。
+     */
+    fun tradePercent(state: GameState): Int {
+        fun term(a: String, b: String): Int = when (status(state, a, b)) {
+            "同盟" -> -6
+            "附属" -> -4
+            "友好" -> -3
+            "敌对" -> 5
+            "宣战" -> 10
+            else -> 0
+        }
+        return (term("court", "north") + term("qingyun", "sanxiu"))
+            .coerceIn(-12, 20)
+    }
+
+    fun tradeText(state: GameState): String {
+        val p = tradePercent(state)
+        return when {
+            p > 0 -> "商路受阻（物价+" + p + "%）"
+            p < 0 -> "商路通畅（物价" + p + "%）"
+            else -> "商路如常"
+        }
+    }
+
+    /** 盟友驰援实力：同盟/附属势力 power 合计，中立友好不发兵。 */
+    fun alliedPower(state: GameState, factionId: String): Int =
+        FACTIONS.filter { it.id != factionId }
+            .filter { status(state, factionId, it.id) in listOf("同盟", "附属") }
+            .sumOf { it.power }
+
+    /**
+     * 边境战事盟军驰援人数：朝廷与北境敌对/宣战时，朝廷盟友
+     * 按实力五分之一发兵；基线朝廷无同盟为 0，不改现有平衡，
+     * 结盟（玩家动作/有机演化）后才真有援军进 War.playerUnits。
+     */
+    fun courtReinforcement(state: GameState): Int =
+        if (score(state, "court", "north") <= -25)
+            alliedPower(state, "court") / 5 else 0
+
+    /**
      * 关系变动并向第三方传导（势力外交不是孤立两两数）：
      * A 与 B 交好，A 的盟友对 B 亦趋暖、A 的仇敌对 B 趋冷，
      * 传导量为变动的五分之一（整数截断，小变动不传导防噪声）。

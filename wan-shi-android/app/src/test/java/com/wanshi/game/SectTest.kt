@@ -11,6 +11,7 @@ class SectTest {
         val master = state.people.first { it.id == "npc_cultivator" }
         Relationships.ensure(state)
         Relationships.changePerson(state, master, closenessDelta = 40, trustDelta = 30)
+        state.location = master.location // SectGate：拜师须与师父同地
         return master
     }
 
@@ -61,6 +62,7 @@ class SectTest {
 
     @Test fun joinQingyunRequiresRealmOrInvitation() {
         val state = GameState()
+        state.location = "山中古观" // SectGate：青云宗驻地
         state.cultivation = 60
         val rejected = WorldEngine.perform(state, "加入青云宗")
         assertFalse(rejected.success)
@@ -74,6 +76,7 @@ class SectTest {
 
     @Test fun joinSanxiuLowThreshold() {
         val state = GameState()
+        state.location = "修仙坊市" // SectGate：散修联盟驻地
         state.cultivation = 10
         val joined = WorldEngine.perform(state, "加入散修联盟")
         assertTrue(joined.success)
@@ -82,6 +85,7 @@ class SectTest {
 
     @Test fun sectTaskAndExchangeConservation() {
         val state = GameState()
+        state.location = "修仙坊市" // 入宗/任务/兑换同驻地办理
         state.cultivation = 10
         WorldEngine.perform(state, "加入散修联盟")
         val task = WorldEngine.perform(state, "做宗门任务")
@@ -102,6 +106,7 @@ class SectTest {
 
     @Test fun sectActivityOnlyOnMarketOrFestivalDay() {
         val state = GameState()
+        state.location = "修仙坊市"
         state.cultivation = 10
         WorldEngine.perform(state, "加入散修联盟")
         // Find a non-market, non-festival day deterministically.

@@ -46,14 +46,23 @@ object Economy {
         if (state.warUntilDay >= Relationships.absoluteDay(state)) {
             percent += 25
         }
+        // 势力关系后果：互市/坊市敌对商队绕道涨价，通商结盟降价。
+        percent += Diplomacy.tradePercent(state)
         return percent.coerceIn(50, 300)
     }
 
     fun dynamicPrice(state: GameState, itemName: String): Int {
         val base = ItemCatalog.all.firstOrNull { it.name == itemName }
             ?.basePrice ?: return 0
-        return (base * supplyDemandPercent(state, itemName) / 100)
-            .coerceIn(maxOf(1, base / 2), base * 3)
+        // Long 中间量：上品 base=10亿，base*300 的 Int 乘法回绕倒挂钳制。
+        // boundary-fix B2 同类：base<=0 时上限 base*3<=0<下限 1 空区间闪退，
+        // 上限恒不低于下限（与 PriceGuard.clampUnitPrice 同口径）。
+        val floor = maxOf(1, base / 2).toLong()
+        val ceiling = maxOf(floor,
+            (base.toLong() * 3).coerceAtMost(Int.MAX_VALUE.toLong()))
+        return (base.toLong() * supplyDemandPercent(state, itemName) / 100)
+            .coerceIn(floor, ceiling)
+            .toInt()
     }
 
     /** 商路利润：两地价差扣运输成本与损耗（每百里）。 */
@@ -71,7 +80,8 @@ object Economy {
         val dynamic = dynamicPrice(state, itemName)
         var margin = 20 - affinity / 10
         if (state.guildMember) margin -= 5
-        return (dynamic * (100 + margin.coerceIn(0, 40)) / 100).coerceAtLeast(1)
+        return (dynamic.toLong() * (100 + margin.coerceIn(0, 40)) / 100)
+            .coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
     }
 
     /** 物价指数：主要商品动态价/基础价均值，100 为平价。 */
@@ -103,7 +113,7 @@ object Economy {
         val guild = if (state.guildMember) "商会会员" else "未入商会"
         return "物价指数" + index + "（" + trend + "）· 白米动态价" +
             dynamicPrice(state, "白米") + "两 · " + loan + " · " +
-            property + " · " + guild
+            property + " · " + guild + " · " + Diplomacy.tradeText(state)
     }
 
     fun isEconomyCommand(input: String): Boolean =

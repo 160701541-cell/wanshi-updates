@@ -1,10 +1,13 @@
 package com.wanshi.game
 
 /**
- * 《万世》货币体系（用户 2026-12-16 拍板）：
+ * 《万世》货币体系（世俗 2026-12-16 拍板；灵石 2026-12-18/19 拍板，
+ * 覆盖旧 ×1000/×10000 阶梯）：
  * 世俗货币：1000文 = 1贯 = 1两银；100两银 = 1两金。
  *   贯为铜钱串单位，与一两银等值。
- * 灵石：1000下品 = 1中品；1000中品 = 1上品；10000上品 = 1极品。
+ * 灵石 ×100 阶梯：100下品 = 1中品；100中品 = 1上品；100上品 = 1极品
+ *   （即 1亿下品 = 100极品）。银价与炼化修为同按此阶梯正比，
+ *   兑换↔炼化/买卖无套利（fix-1404 验算）。
  * 引擎内部资产仍以「两银」为整数单位（state.silver），旧档天然兼容；
  * 文/贯/金为换算与显示层，灵石以物品形态持有、按品阶汇率兑换。
  */
@@ -60,16 +63,23 @@ object Money {
     /** 各品阶折合下品灵石数量。 */
     val spiritStoneValueInLow = mapOf(
         "下品灵石" to 1L,
-        "中品灵石" to 1_000L,
-        "上品灵石" to 1_000_000L,
-        "极品灵石" to 10_000_000_000L
+        "中品灵石" to 100L,
+        "上品灵石" to 10_000L,
+        "极品灵石" to 1_000_000L
     )
-    /** 相邻品阶兑换率：低->高所需数量。 */
+    /** 相邻品阶兑换率：低->高所需数量（×100 阶梯）。 */
     val spiritStoneUpgradeCost = mapOf(
-        "下品灵石" to 1_000L,   // 1000下品 = 1中品
-        "中品灵石" to 1_000L,   // 1000中品 = 1上品
-        "上品灵石" to 10_000L   // 10000上品 = 1极品
+        "下品灵石" to 100L,   // 100下品 = 1中品
+        "中品灵石" to 100L,   // 100中品 = 1上品
+        "上品灵石" to 100L    // 100上品 = 1极品
     )
+    /**
+     * 各品阶权威银价（两，Long）：下品锚点 × 折合下品数。
+     * 下10万/中1000万/上10亿/极1000亿。极品超 Int 且不可银交易，
+     * ItemCatalog.basePrice 只存 Int 上限哨兵，估值/展示须读此处。
+     */
+    fun spiritStoneSilverPrice(grade: String): Long =
+        SILVER_PER_LOW_SPIRIT_STONE * (spiritStoneValueInLow[grade] ?: 0L)
 
     /** 各品阶灵气纯度（%）与吸收效率倍率：品阶跃升，低阶不可替代高阶用途。 */
     val spiritStonePurity = mapOf("下品灵石" to 30, "中品灵石" to 60, "上品灵石" to 90, "极品灵石" to 100)
@@ -97,7 +107,9 @@ object Money {
     }
 
     fun spiritStoneTotalInLow(counts: Map<String, Int>): Long =
-        counts.entries.sumOf { (name, count) -> (spiritStoneValueInLow[name] ?: 0L) * count }
+        counts.entries.sumOf { (name, count) ->
+            (spiritStoneValueInLow[name] ?: 0L) * count.coerceAtLeast(0)
+        }
 
     /** 灵石持有自动进位显示：按下品总量折算为最高品阶组合。 */
     fun formatSpiritStones(counts: Map<String, Int>): String {

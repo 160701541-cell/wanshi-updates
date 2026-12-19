@@ -32,8 +32,8 @@ class QaMatrixTest {
 
     @Test
     fun spiritStoneExchangeConservation() {
-        // 1000下品=1中品，守恒
-        val up = Money.exchangeSpiritStone("下品灵石", 1000, upward = true)
+        // 100下品=1中品（×100 阶梯），守恒
+        val up = Money.exchangeSpiritStone("下品灵石", 100, upward = true)
         assertNotNull(up)
         val down = Money.exchangeSpiritStone("中品灵石", 1, upward = false)
         assertNotNull(down)
@@ -45,7 +45,7 @@ class QaMatrixTest {
         // 负数/零不得生成灵石
         val neg = Money.exchangeSpiritStone("下品灵石", -1000, upward = true)
         assertTrue("negative exchange: $neg", neg == null || neg.first <= 0)
-        assertEquals(1000L, Money.spiritStoneTotalInLow(mapOf("中品灵石" to 1)))
+        assertEquals(100L, Money.spiritStoneTotalInLow(mapOf("中品灵石" to 1)))
         assertEquals(0L, Money.spiritStoneTotalInLow(emptyMap()))
     }
 

@@ -169,4 +169,39 @@ class DiplomacyTest {
         assertTrue(Diplomacy.summary(state).contains("对你态度"))
         assertTrue(Diplomacy.summary(state).contains("青云宗+8"))
     }
+
+    // line-faction F6 原包形态（+2）：HEAD adjust 已含传导参数，
+    // 隔离断言须 propagate=false，否则 +100 传导第三方污染基线；
+    // 基线数值手算核：court-north=-35、qingyun-sanxiu=-30 皆敌对
+    // -> +10；各 +100 -> 65/70 同盟 -> -12（钳制下限）；
+    // court-shaolin 基线 20+60=80 同盟，少林 power 60/5=12；
+    // court-north +60 -> 25 > -25 -> 援军 0。
+    @Test fun tradePercentMovesPrices() {
+        val state = GameState()
+        Diplomacy.ensure(state)
+        // 基线互市/坊市两对皆敌对：商路受阻 +10。
+        assertEquals(10, Diplomacy.tradePercent(state))
+        val blocked = Economy.dynamicPrice(state, "木料")
+        Diplomacy.adjust(state, "court", "north", 100, propagate = false)
+        Diplomacy.adjust(state, "qingyun", "sanxiu", 100, propagate = false)
+        assertEquals(-12, Diplomacy.tradePercent(state))
+        assertTrue(Economy.dynamicPrice(state, "木料") < blocked)
+        assertTrue(Economy.summary(state).contains("商路通畅"))
+    }
+
+    @Test fun alliedReinforcementNeedsAlliance() {
+        val state = GameState()
+        Diplomacy.ensure(state)
+        // 基线朝廷无同盟：无援军，War 部队不含盟军。
+        assertEquals(0, Diplomacy.courtReinforcement(state))
+        assertTrue(War.playerUnits(state).none { it.name == "盟军驰援" })
+        Diplomacy.adjust(state, "court", "shaolin", 60, propagate = false)
+        assertEquals(12, Diplomacy.courtReinforcement(state))
+        assertTrue(War.playerUnits(state).any {
+            it.name == "盟军驰援" && it.count == 12
+        })
+        // 边境和平时盟友不发兵。
+        Diplomacy.adjust(state, "court", "north", 60, propagate = false)
+        assertEquals(0, Diplomacy.courtReinforcement(state))
+    }
 }

@@ -26,29 +26,39 @@ class MoneyTest {
     }
 
     @Test fun spiritStoneRates() {
-        assertEquals(1_000L, Money.spiritStoneValueInLow["中品灵石"])
-        assertEquals(1_000_000L, Money.spiritStoneValueInLow["上品灵石"])
-        assertEquals(10_000_000_000L, Money.spiritStoneValueInLow["极品灵石"])
-        // 目录银价与汇率一致：下品100银，中品1000倍；上/极品不以银直接交易
+        // ×100 阶梯（2026-12-18/19 拍板）：1亿下品 = 100极品
+        assertEquals(100L, Money.spiritStoneValueInLow["中品灵石"])
+        assertEquals(10_000L, Money.spiritStoneValueInLow["上品灵石"])
+        assertEquals(1_000_000L, Money.spiritStoneValueInLow["极品灵石"])
+        assertEquals(100L, 100_000_000L / Money.spiritStoneValueInLow["极品灵石"]!!)
+        // 目录银价与汇率同阶梯正比；上/极品不以银直接交易
         assertEquals(100_000L, Money.SILVER_PER_LOW_SPIRIT_STONE)
         assertEquals(1000L, Money.GOLD_PER_LOW_SPIRIT_STONE)
         assertEquals(100_000, ItemCatalog.find("下品灵石")!!.basePrice)
-        assertEquals(100_000_000, ItemCatalog.find("中品灵石")!!.basePrice)
+        assertEquals(10_000_000, ItemCatalog.find("中品灵石")!!.basePrice)
+        assertEquals(1_000_000_000, ItemCatalog.find("上品灵石")!!.basePrice)
+        assertEquals(100_000_000_000L, Money.spiritStoneSilverPrice("极品灵石"))
+        // 炼化修为同阶梯正比：拆/合兑换后炼化总修为不变，无套利
+        assertEquals(15, Cultivation.CONSUMABLES["下品灵石"])
+        assertEquals(1_500, Cultivation.CONSUMABLES["中品灵石"])
+        assertEquals(150_000, Cultivation.CONSUMABLES["上品灵石"])
+        assertEquals(15_000_000, Cultivation.CONSUMABLES["极品灵石"])
         assertTrue(!ItemCatalog.find("上品灵石")!!.tradable)
         assertTrue(!ItemCatalog.find("极品灵石")!!.tradable)
     }
 
     @Test fun spiritStoneFormatAndExchange() {
-        assertEquals("1中品灵石 500下品灵石",
+        assertEquals("15中品灵石",
             Money.formatSpiritStones(mapOf("下品灵石" to 1500)))
         assertEquals("无灵石", Money.formatSpiritStones(emptyMap()))
-        val up = Money.exchangeSpiritStone("下品灵石", 2500, upward = true)!!
-        assertEquals(Triple(2000, "中品灵石", 2), up)
+        val up = Money.exchangeSpiritStone("下品灵石", 250, upward = true)!!
+        assertEquals(Triple(200, "中品灵石", 2), up)
         val down = Money.exchangeSpiritStone("上品灵石", 1, upward = false)!!
-        assertEquals(Triple(1, "中品灵石", 1000), down)
-        val top = Money.exchangeSpiritStone("上品灵石", 10_000, upward = true)!!
-        assertEquals(Triple(10_000, "极品灵石", 1), top)
-        assertNull(Money.exchangeSpiritStone("下品灵石", 999, upward = true))
+        assertEquals(Triple(1, "中品灵石", 100), down)
+        val top = Money.exchangeSpiritStone("上品灵石", 100, upward = true)!!
+        assertEquals(Triple(100, "极品灵石", 1), top)
+        assertNull(Money.exchangeSpiritStone("下品灵石", 99, upward = true))
+        assertNull(Money.exchangeSpiritStone("下品灵石", 0, upward = true))
         assertNull(Money.exchangeSpiritStone("极品灵石", 1, upward = true))
         assertNull(Money.exchangeSpiritStone("下品灵石", 1, upward = false))
     }

@@ -205,19 +205,24 @@ object Cultivation {
      */
     fun gain(state: GameState, base: Int): Int {
         if (base <= 0) return 0
-        val scaled = base * aptitudePercent(state) / 100 *
+        // Long 中间量：极品炼化 base=1500万，Int 连乘百分比会溢出回绕。
+        val scaled = base.toLong() * aptitudePercent(state) / 100 *
             techniquePercent(state) / 100 * Paths.gainPercent(state) / 100 *
             Reincarnation.memoryGainPercent(state) / 100
-        val gained = scaled.coerceAtLeast((base + 1) / 2)
-        state.cultivation += gained
+        val gained = scaled.coerceAtLeast((base.toLong() + 1) / 2)
+            .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        state.cultivation = (state.cultivation.toLong() + gained)
+            .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         return gained
     }
 
     /** 可服用/炼化的灵物：名称 -> 基础修为。 */
     val CONSUMABLES = linkedMapOf(
         "聚气散" to 8, "养气丹" to 12, "养元丹" to 20,
-        "淬体丹" to 10, "下品灵石" to 15, "中品灵石" to 80,
-        "上品灵石" to 300, "极品灵石" to 1500
+        // 灵石炼化与 ×100 兑换阶梯严格正比（15/下品当量）：拆分或
+        // 合并后再炼化总修为不变，兑换→炼化套利闭环为零（fix-1404）。
+        "淬体丹" to 10, "下品灵石" to 15, "中品灵石" to 1_500,
+        "上品灵石" to 150_000, "极品灵石" to 15_000_000
     )
 
     fun isConsumeCommand(input: String): Boolean =
@@ -272,7 +277,10 @@ object Cultivation {
     /** 心境：怨恨缠身、重伤病痛皆损心境；亲近之人多则心安。 */
     fun mindset(state: GameState): Int {
         Relationships.ensure(state)
-        val resentment = state.relationships.values.maxOfOrNull { it.resentment } ?: 0
+        // 只看玩家条目：NPC-NPC 播种（L5）后全表含他人恩怨，不得误读为玩家被记恨。
+        val resentment = state.relationships.values
+            .filter { it.fromId == Relationships.PLAYER_ID }
+            .maxOfOrNull { it.resentment } ?: 0
         val close = state.people.count { it.affinity >= 60 }
         return (60 + close * 5 - resentment / 2 - state.injuryLevel * 10 -
             state.playerIllness * 15).coerceIn(0, 100)

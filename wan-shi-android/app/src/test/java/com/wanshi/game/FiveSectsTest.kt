@@ -28,19 +28,23 @@ class FiveSectsTest {
 
     @Test fun joinGateAndSpecialtyTransmission() {
         val weak = GameState()
+        weak.location = "临江府" // SectGate：剑宗驻地，隔离境界门槛断言
         assertFalse(WorldEngine.perform(weak, "加入剑宗").success)
         assertEquals("", weak.fiveSectId)
         val state = GameState(cultivation = 60)
+        state.location = "临江府"
         state.realmBreakthroughs = 1
         assertTrue(WorldEngine.perform(state, "加入剑宗").success)
         assertEquals("jianzong", state.fiveSectId)
         assertTrue((state.sideDoors["jianxiu"] ?: 0) > 0)
-        // 已入一派不可改投。
+        // 已入一派不可改投（先到符阁驻地，排除地点门禁干扰）。
+        state.location = "修仙坊市"
         assertFalse(WorldEngine.perform(state, "加入符阁").success)
     }
 
     @Test fun sectTaskAndExchangeConservation() {
         val state = GameState(cultivation = 60, stamina = 90)
+        state.location = "修仙坊市" // SectGate：符阁驻地，入派/任务/兑换同地
         state.realmBreakthroughs = 1
         WorldEngine.perform(state, "加入符阁")
         assertTrue(WorldEngine.perform(state, "门派任务").success)

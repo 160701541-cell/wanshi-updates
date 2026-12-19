@@ -56,7 +56,7 @@ fun BagScreen(state: GameState, animationsEnabled: Boolean = true) {
                     Text("持有物品：${goods.size} 种", style = MaterialTheme.typography.bodySmall)
                     Text("货币：1000文=1贯=1两银，100两银=1两金", style = MaterialTheme.typography.bodySmall)
                     Text("灵石：" + Money.formatSpiritStones(state.inventory.filterKeys { it in Money.spiritStoneGrades }) +
-                        "（1000下品=1中品，1000中品=1上品，10000上品=1极品；约1000金=1下品灵石，坊市浮动）",
+                        "（100下品=1中品，100中品=1上品，100上品=1极品；约1000金=1下品灵石，坊市浮动）",
                         style = MaterialTheme.typography.bodySmall)
                 }
             }

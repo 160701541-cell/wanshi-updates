@@ -326,10 +326,10 @@ CrossWorldMerchant("xinghai", "星海商队", "大世界·星海族", 4, 8,
 "星海航线商队，带来本界绝无之物")
 )
 
-/** 本界没有/极稀缺、须向大世界购买的资源。 */
+/** 本界没有/极稀缺、须向大世界购买的资源。C5：灵石价按下品计且须使最低商会成交价（HEAD 商会 markup 最低 4，成交=表价*4/4）>= Money 当量：上品成交 20000>=当量10000、极品 2000000>=1000000，拆卖倍率<=0.5。 */
 val CROSS_GOODS = listOf(
-Triple("上品灵石", 3000, "本界矿脉几乎不出"),
-Triple("极品灵石", 200000, "本界绝无，渡劫至宝"),
+Triple("上品灵石", 20000, "本界矿脉几乎不出"),
+Triple("极品灵石", 2000000, "本界绝无，渡劫至宝"),
 Triple("星纹砂", 800, "星陨地才有，本界极稀"),
 Triple("寒髓玉", 600, "极寒矿脉偶得"),
 Triple("赤阳参", 900, "秘境偶得，跨界常备"),
@@ -670,8 +670,9 @@ return ActionOutcome(
 }
 val price = goods.second * merchant.markup / 4
 val stones = state.inventory["下品灵石"]?: 0
-// 以物易物：妖丹/玄铁/星纹砂可抵价
-val barterItems = listOf("妖丹" to 240, "玄铁" to 450, "星纹砂" to 800)
+// C5 以物易物只收灵石计价材料：星纹砂跨界价 800 下品同单位可抵；
+// 妖丹240/玄铁450 是目录银价，按下品抵价放大 100000 倍，禁止入表。
+val barterItems = listOf("星纹砂" to 800)
 var barterValue = 0
 val used = mutableListOf<Pair<String, Int>>()
 if (stones < price) {
@@ -689,7 +690,7 @@ if (stones + barterValue < price) {
 return ActionOutcome(
 goods.first + "需约" + price + "下品灵石（你有" + stones +
 "，可抵价材料约" + barterValue + "）。本界没有的东西，代价就是大。" +
-"攒灵石、备妖丹玄铁再来。", 15, false)
+"攒灵石、备星纹砂再来。", 15, false)
 }
 // 跨界事件风险
 if (rng.nextInt(100) < 12) {
