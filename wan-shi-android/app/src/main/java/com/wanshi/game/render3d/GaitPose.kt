@@ -68,16 +68,20 @@ object GaitPose {
      * 停步脚落地面不滑, 替代 swing(tSec,...) 的时间相位 (滑步根源)。
      */
     fun swingPhase(phaseRad: Float, blend: Float, speedMs: Float, seed: Int): Swing {
+        // 个体档案与 swing() 共用 profile(seed): 接线后不得退回全员同幅同摆
+        // (同模僵尸根因), 步频差异改由 GaitPhase 步长积分体现, 不再乘 freqMul。
+        val p = profile(seed)
         val b = blend.coerceIn(0f, 1f)
-        val amp = (0.35f + speedMs * 0.16f).coerceAtMost(0.62f) * b
+        val amp = (0.35f + speedMs * 0.16f).coerceAtMost(0.62f) * p.ampMul * b
         val s = sin(phaseRad); val c = cos(phaseRad)
-        val br = sin(phaseRad * 0.5f + seed) * 0.03f * (1f - b)
+        val br = sin(phaseRad * 0.5f + seed) * 0.03f * p.armMul * (1f - b)
         return Swing(
             legL = s * amp, legR = -s * amp,
-            armL = -s * amp * 0.85f + br, armR = s * amp * 0.85f - br,
-            bob = abs(c) * 0.055f * b + 0.006f * (1f - b),
-            lean = 0.01f + (0.05f + speedMs * 0.02f) * b,
-            sway = c * 0.055f * b, twist = s * 0.09f * b
+            armL = -s * amp * 0.85f * p.armMul + br,
+            armR = s * amp * 0.85f * p.armMul - br,
+            bob = abs(c) * 0.055f * p.bobMul * b + 0.006f * p.bobMul * (1f - b),
+            lean = 0.01f + p.hunch + (0.05f + speedMs * 0.02f) * b,
+            sway = c * 0.055f * p.swayMul * b, twist = s * 0.09f * p.twistMul * b
         )
     }
 

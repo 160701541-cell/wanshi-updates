@@ -56,7 +56,6 @@ import com.wanshi.game.settings.GameSettings
 import com.wanshi.game.settings.SettingsSources
 import com.wanshi.game.render3d.FrameDiag
 import com.wanshi.game.audio.AudioCueCatalog
-import com.wanshi.game.audio.AudioBridge
 import com.wanshi.game.audio.AudioDirector
 import com.wanshi.game.audio.ProceduralAudioBackend
 import java.util.concurrent.Executors
@@ -76,7 +75,7 @@ class MainActivity : ComponentActivity() {
         runCatching { AssetPack.init(assets) }
             .onFailure { BugReport.recordBreadcrumb(this, "assetpack-init-failed ${it.javaClass.simpleName}") }
         audioDirector = AudioDirector(
-            cues = AudioCueCatalog.allCues,
+            cues = AudioCueCatalog.cues,
             scenes = AudioCueCatalog.scenes,
             backend = ProceduralAudioBackend(),
             audioExecutor = Executors.newSingleThreadExecutor { r ->
@@ -85,7 +84,6 @@ class MainActivity : ComponentActivity() {
         ).also { director ->
             director.attachToEvents()
             director.setScene("village_day")
-            AudioBridge.register(director) // 线14: 事件发布+场景路由接线
         }
         setContent { WanshiTheme { WanshiApp(); AutoUpdateHost(); CrashGate(); SaveGate() } } // 闪退后重进第一时间弹窗一键复制bug码 // 启动自动检测后台热更新，有新版弹窗
     }
@@ -144,7 +142,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         BugReport.recordBreadcrumb(this, "app-destroy")
-        AudioBridge.unregister()
         runCatching { audioDirector?.close() }
         audioDirector = null
         super.onDestroy()
@@ -380,6 +377,13 @@ private fun WanshiApp() {
     // v0.4.1 寻路+速度：点地 A* 路径、摇杆步态、地表系数（策划 getspeedmodel）
     var pathRoute by remember { mutableStateOf<PathSpeed.Route?>(null) }
     var pathDistM by remember { mutableFloatStateOf(0f) }
+    // RouteFollower 真接线: 前瞻/减速/卡住(STUCK)重寻路状态机, pathRoute/
+    // pathDistM 只作路径线绘制与余程显示镜像; 终点留存供 STUCK 时重规划。
+    var pathFollower by remember {
+        mutableStateOf<VillageWalk.RouteFollower?>(null) }
+    var pathDestX by remember { mutableStateOf<Float?>(null) }
+    var pathDestY by remember { mutableStateOf<Float?>(null) }
+    var pathRepaths by remember { mutableIntStateOf(0) }
     var moveSpeedMs by remember { mutableFloatStateOf(0f) }
     var moveLabel by remember { mutableStateOf("") }
     var idleRegenAccum by remember { mutableFloatStateOf(0f) } // 站立恢复计时
@@ -500,6 +504,9 @@ private fun WanshiApp() {
         var lastMs = System.currentTimeMillis()
         var velX = 0f; var velZ = 0f // 当前速度(m/s,渲染世界坐标),平滑积分
         val velocityController = VelocityController() // 黑板组4速度积分器:dt钳制+子步防瞬移
+        var prevPlayerX = Float.NaN; var prevPlayerY = Float.NaN // 真位移测速(STUCK)
+        // planWalk 无路失败冷却 1500ms (village 线唯一保留件, key 量化到 2m 格防目标抖动 churn)
+        var planFailKey = ""; var planFailUntilMs = 0L
         while (true) {
             delay(16L)
             val now = System.currentTimeMillis()
@@ -528,7 +535,9 @@ private fun WanshiApp() {
             var targetVelX = 0f; var targetVelZ = 0f
             var label = ""
             if (joyMag > 0.01f) {
-                pathRoute = null; walkTargetX = null; walkTargetY = null
+                pathRoute = null; pathFollower = null
+                pathDestX = null; pathDestY = null
+                walkTargetX = null; walkTargetY = null
                 val speed = PathSpeed.speedForStick(joyMag.toDouble(), terrain).toFloat()
                 val (vx, vz) = PlayerController.worldMoveDir(joyDx, joyDy, camAzimuth)
                 val vl = kotlin.math.sqrt(vx * vx + vz * vz)
@@ -538,11 +547,23 @@ private fun WanshiApp() {
             } else if (walkTargetX != null && walkTargetY != null) {
                 // 施工线12: 行动走位先规划 A* 路径再跟随, 不再直线穿建筑;
                 // 无路才退回直线 (终点吸附门口由 nearestFree 保证通常有路)。
-                val f = VillageWalk.planWalk(seed, winter, playerX, playerY,
-                    walkTargetX!!, walkTargetY!!)
+                val failKey = "$seed/$winter/" +
+                    "${kotlin.math.floor(walkTargetX!! * 75f).toInt()}/" +
+                    "${kotlin.math.floor(walkTargetY!! * 63f).toInt()}" // 2m 格量化
+                val cooling = now < planFailUntilMs && failKey == planFailKey
+                val f = if (cooling) null
+                    else VillageWalk.planWalk(seed, winter, playerX, playerY,
+                        walkTargetX!!, walkTargetY!!).also {
+                        if (it == null) { planFailKey = failKey; planFailUntilMs = now + 1500L }
+                    }
                 if (f != null) {
-                    pathRoute = f.route; pathDistM = 0f
+                    pathRoute = f.route; pathDistM = 0f; pathFollower = f
+                    pathDestX = walkTargetX; pathDestY = walkTargetY; pathRepaths = 0
                     walkTargetX = null; walkTargetY = null
+                } else if (cooling) {
+                    // 冷却期内仍无路: 放弃该目标停下, 不走无 follower 的直线分支
+                    // 顶墙无限蹭 (该分支无卡住检测); 玩家可重新点地。
+                    walkTargetX = null; walkTargetY = null; label = "那里走不通"
                 } else {
                     val dxM = (walkTargetX!! - playerX) * 150f
                     val dzM = (walkTargetY!! - playerY) * 126f
@@ -555,20 +576,24 @@ private fun WanshiApp() {
                 }
             } else if (pathRoute != null) {
                 val route = pathRoute!!
-                // 施工线12: 前瞻 1.2m 防转弯摆动, 余程<3m 减速到点不 overshoot
-                val remainM = (route.lengthM - pathDistM).toFloat().coerceAtLeast(0f)
-                val baseSpeed = PathSpeed.speedMs(PathSpeed.Gait.HURRY, terrain).toFloat()
-                val speed = if (remainM >= 3f) baseSpeed
-                            else maxOf(0.35f, baseSpeed * remainM / 3f)
-                val (px2, py2) = PathSpeed.pointAt(route,
-                    minOf(route.lengthM, pathDistM.toDouble() + VillageWalk.RouteFollower.LOOKAHEAD_M))
-                val tx = ((px2 - 1.4) / 33.0).toFloat()
-                val ty = (0.58 + (py2 - 3.8) / 57.0).toFloat()
+                // 前瞻 1.2m 防转弯摆动, 余程<3m 减速: 统一走 RouteFollower
+                // (旧代码只借 LOOKAHEAD_M 常量手算, STUCK 状态机从未推进)。
+                val follower = pathFollower
+                val speed = follower?.targetSpeedMs(terrain)
+                    ?: PathSpeed.speedMs(PathSpeed.Gait.HURRY, terrain).toFloat()
+                val (tx, ty) = follower?.lookaheadNorm() ?: run {
+                    val (px2, py2) = PathSpeed.pointAt(route,
+                        minOf(route.lengthM,
+                            pathDistM.toDouble() + VillageWalk.RouteFollower.LOOKAHEAD_M))
+                    ((px2 - 1.4) / 33.0).toFloat() to
+                        (0.58 + (py2 - 3.8) / 57.0).toFloat()
+                }
                 val dxM = (tx - playerX) * 150f
                 val dzM = (ty - playerY) * 126f
                 val dist = kotlin.math.sqrt(dxM * dxM + dzM * dzM)
                 if (pathDistM >= route.lengthM.toFloat() && dist < 1.2f) {
-                    pathRoute = null
+                    pathRoute = null; pathFollower = null
+                    pathDestX = null; pathDestY = null
                 } else if (dist > 0.05f) {
                     targetVelX = dxM / dist * speed; targetVelZ = dzM / dist * speed
                     label = terrain.label + " · 疾走 · 余" +
@@ -581,13 +606,72 @@ private fun WanshiApp() {
             velocityController.step(BbVec2(targetVelX, targetVelZ), dt)
             velX = velocityController.vel.x; velZ = velocityController.vel.y
             val actualSpeed = kotlin.math.sqrt(velX * velX + velZ * velZ)
+            var dispSpeedMs = 0f // 真位移速度: 步态/STUCK 共用, 顶墙不踏步
             if (actualSpeed > 0.001f) {
-                playerX = (playerX + velX * dt / 150f).coerceIn(-3f, 4f)
-                playerY = (playerY + velZ * dt / 126f).coerceIn(-1f, 2.5f)
-                if (pathRoute != null && joyMag <= 0.01f) pathDistM += actualSpeed * dt
+                // 碰撞滑动 (path 线唯一保留件) 必须在 dispSpeed 测速之前:
+                // 先滑后量, 量到的才是撞墙后的真实位移。飞行/高空放行。
+                if (flying || playerAltM > 1f) {
+                    playerX = (playerX + velX * dt / 150f).coerceIn(-3f, 4f)
+                    playerY = (playerY + velZ * dt / 126f).coerceIn(-1f, 2.5f)
+                } else {
+                    val sl = VillageWalk.slideMove(
+                        { bx, by -> PathSpeed.isBlocked(seed, bx, by, winter) },
+                        playerX, playerY, velX * dt, velZ * dt)
+                    playerX = sl.x; playerY = sl.y
+                    if (sl.hitX) velX = 0f // hit 回喂: 清该轴速度防顶墙抖/踏步
+                    if (sl.hitY) velZ = 0f
+                }
+                dispSpeedMs = if (dt > 0f && !prevPlayerX.isNaN()) {
+                    val ddx = (playerX - prevPlayerX) * 150f
+                    val ddy = (playerY - prevPlayerY) * 126f
+                    kotlin.math.sqrt(ddx * ddx + ddy * ddy) / dt
+                } else actualSpeed
+                if (pathRoute != null && joyMag <= 0.01f) {
+                    val follower = pathFollower
+                    if (follower == null) pathDistM += dispSpeedMs * dt // 无follower旧路线也不许顶墙跑进度
+                    else {
+                        // 偏离路径当前点的真实距离(m): 被推离/穿模不计进度
+                        val (cx, cy) = PathSpeed.pointAt(follower.route,
+                            minOf(follower.route.lengthM, follower.distM.toDouble()))
+                        val errXM = (VillageWalk.normX(cx) - playerX) * 150f
+                        val errYM = (VillageWalk.normY(cy) - playerY) * 126f
+                        val posErrM = kotlin.math.sqrt(errXM * errXM + errYM * errYM)
+                        // 真位移速度推进 (dispSpeedMs 已在 slideMove 后量得):
+                        // 撞墙时积分速度不为零但位置不动, 喂 actualSpeed 则
+                        // STUCK 永不触发——path/village 卡住段因此整段弃用。
+                        when (follower.advance(dispSpeedMs, dt, posErrM)) {
+                            VillageWalk.FollowState.MOVING ->
+                                pathDistM = follower.distM
+                            VillageWalk.FollowState.ARRIVED -> {
+                                pathRoute = null; pathFollower = null
+                                pathDestX = null; pathDestY = null
+                            }
+                            VillageWalk.FollowState.STUCK -> {
+                                // 卡住 2.5s: 以当前点对原终点重寻路 (上限
+                                // MAX_REPATH 由 follower 计数, 耗尽走 ARRIVED 停下)
+                                val dx = pathDestX; val dy = pathDestY
+                                // 上限在调用方计数: 新 follower 的 repathCount
+                                // 会清零, 只靠它会无限重寻路
+                                val replanned = if (dx != null && dy != null &&
+                                    pathRepaths < VillageWalk.RouteFollower.MAX_REPATH)
+                                    VillageWalk.planWalk(seed, winter,
+                                        playerX, playerY, dx, dy) else null
+                                if (replanned != null) {
+                                    pathRepaths++
+                                    pathFollower = replanned
+                                    pathRoute = replanned.route; pathDistM = 0f
+                                } else {
+                                    pathRoute = null; pathFollower = null
+                                    pathDestX = null; pathDestY = null
+                                }
+                            }
+                        }
+                    }
+                }
                 if (kotlin.math.abs(velX) > 0.2f) playerFacingState = if (velX >= 0) 1f else -1f
             }
-            moveSpeedMs = actualSpeed
+            prevPlayerX = playerX; prevPlayerY = playerY
+            moveSpeedMs = dispSpeedMs // 步态喂位移速度: 顶墙 blend 衰减不原地踏步
             moveLabel = label
             if (actualSpeed < 0.05f && joyMag <= 0.01f &&
                 walkTargetX == null && pathRoute == null) {
@@ -622,7 +706,10 @@ private fun WanshiApp() {
             revision++
             return
         }
-        AudioBridge.onAction(state, command, outcome) // 线14: SFX 事件+环境音场景
+        // 修炼被引擎拒绝 (line-cult): 不播打坐、不走位, 原位站立。
+        if (perf.kind == PlayerPerformance.Kind.CULTIVATE && outcome.minutesSpent == 0) {
+            playerPerf = null; walkTargetX = playerX; walkTargetY = playerY
+        }
         latestResult = outcome.message + if (outcome.minutesSpent > 0) "（耗时${outcome.minutesSpent}分钟）" else ""
         if (outcome.minutesSpent > 0) {
             state.journal.add(0, state.dateText() + " · " + latestResult)
@@ -640,9 +727,9 @@ private fun WanshiApp() {
         val text = playerText.trim().take(NpcApi.MAX_PLAYER_TEXT)
         if (text.isEmpty()) return
         if (!apiConfig.enabled) {
-            latestResult = person.name + "说道：「" +
-                DialogueLibrary.forTopic(person, text, state.day * 31 + state.hour) + "」"
-            revision++
+            // 离线自由交谈走引擎交谈结算（意图/意愿/记忆/厌烦/事实门禁），
+            // 不再用 day*31+hour 种子直抽语料——同一小时内连问必复读同一句。
+            runAction("询问" + person.name + "：" + text)
             return
         }
         val now = System.currentTimeMillis()
@@ -670,12 +757,11 @@ private fun WanshiApp() {
             }
             val parsed = raw?.let { NpcApi.parseReply(it) }
             latestResult = when {
-                parsed == null ->
-                    person.name + "说道：「" +
-                        DialogueLibrary.forTopic(person, text, state.day * 31 + state.hour) + "」"
-                NpcApi.conflictsWithFrame(frame, parsed) ->
-                    person.name + "说道：「" +
-                        DialogueLibrary.forTopic(person, text, state.day * 31 + state.hour) + "」"
+                parsed == null || NpcApi.conflictsWithFrame(frame, parsed) -> {
+                    // API 失败/与人设框架冲突：回落引擎交谈，不直抽语料复读。
+                    runAction("询问" + person.name + "：" + text)
+                    return@launch
+                }
                 else -> {
                     val settled = NpcApi.settleAction(state, person, parsed, text)
                     person.name + "说道：「" + parsed.speech + "」" +
@@ -776,6 +862,9 @@ private fun WanshiApp() {
             "新的人生已经开始。"
         }
         action = ""
+        // 新人生/转世清旧路线: 防上一世 follower 续走 (path 残留修复)
+        pathRoute = null; pathFollower = null; pathDestX = null; pathDestY = null
+        walkTargetX = null; walkTargetY = null; playerPerf = null
         selectedTab = AppTab.LIFE
         save()
         revision++
@@ -886,6 +975,8 @@ private fun WanshiApp() {
                         1.4 + gx * 33.0, 3.8 + (gy - 0.58) * 57.0, winter)
                     if (route != null) {
                         playerPerf = null; pathRoute = route; pathDistM = 0f
+                        pathFollower = VillageWalk.RouteFollower(route)
+                        pathDestX = gx; pathDestY = gy; pathRepaths = 0
                         latestResult = "自动寻路前往" + label + "，沿路前往（" +
                             route.lengthM.toInt() + "m，摇杆可打断）"
                     } else latestResult = "那里走不通。"
@@ -908,6 +999,10 @@ private fun WanshiApp() {
                         selectedTargetName = agent.name
                         targetHp = targetHpByName[agent.name] ?: 90
                         latestResult = Crowd.describe(agent, state.location) +
+                            // 他人境界只显示上次所知标记，不直露（SenseProbe）。
+                            (if (agent.eventTag.startsWith("修士可见"))
+                                " " + SenseProbe.knownText(state, "vis:" + agent.name) + "。"
+                            else "") +
                             "（走近后点互动搭话）"
                         if (agent.eventTag.isNotEmpty()) {
                             state.journal.add(0, state.dateText() + " · " + latestResult)
@@ -936,6 +1031,8 @@ private fun WanshiApp() {
                         if (route != null) {
                             playerPerf = null
                             pathRoute = route; pathDistM = 0f
+                            pathFollower = VillageWalk.RouteFollower(route)
+                            pathDestX = gx; pathDestY = gy; pathRepaths = 0
                             latestResult = "沿路前往（" + route.lengthM.toInt() + "m，主街占比" +
                                 (route.streetShare * 100).toInt() + "%，摇杆可打断）"
                         } else latestResult = "那里走不通。"
@@ -1402,6 +1499,7 @@ private fun WanshiApp() {
                                     joyDx = v.x; joyDy = v.y
                                     if (v.x != 0f || v.y != 0f) {
                                         playerPerf = null; pathRoute = null // 摇杆打断自动寻路
+                                        pathFollower = null; pathDestX = null; pathDestY = null
                                     }
                                 }
                             }
@@ -1527,17 +1625,20 @@ private fun WanshiApp() {
                             latestResult = "刚运功完毕，稍候。"; revision++
                             return@cultivate
                         }
-                        lastActionMs = System.currentTimeMillis()
                         val cult = ctxActions.first {
                             it.id == ContextActions.Id.CULTIVATE }
-                        // 黑板组4接线: 修炼地点门禁,大街/市集拒绝并给去处,
-                        // 不再大街打坐。速度/体力同源判定,战斗态暂无标志传false(缺陷)。
+                        // 修炼门禁 (line-cult): 战斗态读 hudPlan.showAttack,
+                        // 人群以选中目标距离<8m 计 1 人 (无全场计数数据源,
+                        // 不再静默硬编码 0 冒充; 全场计数待场景层回传)。
+                        val crowd8 = if ((selectedDistM ?: 99f) in 0f..8f) 1 else 0
                         val verdict = BlackboardWiring.cultivateVerdict(
-                            state.location, moveSpeedMs, false, 0, state.stamina)
+                            state.location, moveSpeedMs, hudPlan.showAttack,
+                            crowd8, state.stamina)
                         if (!verdict.allowed) {
                             latestResult = verdict.reason + verdict.suggestion
                             revision++
                         } else if (cult.enabled) {
+                            lastActionMs = System.currentTimeMillis() // 拒绝不吃冷却
                             val before = state.cultivation
                             runAction("修炼")
                             latestResult = VillageLoop.cultivateText(
@@ -1659,120 +1760,98 @@ private fun WanshiApp() {
                                     .padding(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                // 自由行动是核心入口, 放面板首行: 横屏412dp
-                                // 面板上限308dp, 埋第6行会被裁掉点不到。
+                                // 菜单压行(开局入口不可达根因): 412dp横屏面板限高222dp
+                                // 只装得下4行(4*48+3*4+16=220), 旧版9行把战斗/设置
+                                // 埋到第6行(y326dp>面板底280dp)被verticalScroll裁掉,
+                                // 点中心落到场景上只关菜单不导航。现: 核心2行+页签
+                                // 4列2行=4行全可见; 显示开关保留帧率/触摸(分区框
+                                // 开关在设置页), 时速固定为无操作死键移除。
                                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text("自由行动", color = Color(0xFFFFD76A),
-                                        style = MaterialTheme.typography.labelLarge,
+                                        style = MaterialTheme.typography.labelLarge, maxLines = 1,
                                         modifier = Modifier.width(86.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
                                             .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
                                             .clickable { showFreeInput = true; showMoreMenu = false }
-                                            .padding(horizontal = 12.dp, vertical = 8.dp))
+                                            .padding(horizontal = 6.dp, vertical = 8.dp))
                                     Text("人生详情", color = Color(0xFFF0E6D2),
-                                        style = MaterialTheme.typography.labelLarge,
+                                        style = MaterialTheme.typography.labelLarge, maxLines = 1,
                                         modifier = Modifier.width(86.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
                                             .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
                                             .clickable { showLifeDetail = true; showMoreMenu = false }
-                                            .padding(horizontal = 12.dp, vertical = 8.dp))
-                                }
-                                // 视角控制是核心入口, 放第二行: 横屏面板限高约222dp,
-                                // 埋第6行在折叠下方点不到(测试实锤+玩家须滚屏)。
-                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text("时速固定",
-                                        color = Color(0xFFF0E6D2),
-                                        style = MaterialTheme.typography.labelLarge,
-                                        modifier = Modifier.width(86.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
-                                            .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
-                                            .clickable { /* 流速统一固定,不可调 */ }
-                                            .padding(horizontal = 12.dp, vertical = 8.dp))
+                                            .padding(horizontal = 6.dp, vertical = 8.dp))
                                     Text("视角控制", color = Color(0xFFF0E6D2),
-                                        style = MaterialTheme.typography.labelLarge,
+                                        style = MaterialTheme.typography.labelLarge, maxLines = 1,
                                         modifier = Modifier.width(86.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
                                             .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
-                                            .clickable {
-                                                showMoreMenu = false; showControlPanel = true
-                                                lastHudToggleMs = System.currentTimeMillis()
-                                            }
-                                            .padding(horizontal = 12.dp, vertical = 8.dp))
+                                            .clickable { showMoreMenu = false; showControlPanel = true; lastHudToggleMs = System.currentTimeMillis() }
+                                            .padding(horizontal = 6.dp, vertical = 8.dp))
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text("反馈", color = Color(0xFFF0E6D2),
-                                        style = MaterialTheme.typography.labelLarge,
+                                        style = MaterialTheme.typography.labelLarge, maxLines = 1,
                                         modifier = Modifier.width(86.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
                                             .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
                                             .clickable { showMoreMenu = false; copyBugReport() }
-                                            .padding(horizontal = 12.dp, vertical = 8.dp))
+                                            .padding(horizontal = 6.dp, vertical = 8.dp))
+                                    Text(if (gameSettings.showFpsHud) "帧率：开" else "帧率：关",
+                                        color = Color(0xFF9AA79D), maxLines = 1,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        modifier = Modifier.width(86.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
+                                            .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
+                                            .semantics { contentDescription = "显示或隐藏帧率显示" }
+                                            .clickable {
+                                                SettingsSources.fpsHud = "menu"
+                                                val updated = gameSettings.copy(
+                                                    showFpsHud = !gameSettings.showFpsHud)
+                                                gameSettings = updated
+                                                val editor = context.getSharedPreferences(
+                                                    GameSettings.PREFS_NAME, 0).edit()
+                                                updated.encode().forEach { (k, v) ->
+                                                    editor.putString(k, v) }
+                                                editor.apply()
+                                                showMoreMenu = false
+                                            }
+                                            .padding(horizontal = 6.dp, vertical = 8.dp))
+                                    Text(if (gameSettings.showTouchFeedback) "触摸：开" else "触摸：关",
+                                        color = Color(0xFF9AA79D), maxLines = 1,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        modifier = Modifier.width(86.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
+                                            .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
+                                            .semantics { contentDescription = "显示或隐藏触摸数字" }
+                                            .clickable {
+                                                SettingsSources.touchFb = "menu"
+                                                val updated = gameSettings.copy(
+                                                    showTouchFeedback = !gameSettings.showTouchFeedback)
+                                                gameSettings = updated
+                                                val editor = context.getSharedPreferences(
+                                                    GameSettings.PREFS_NAME, 0).edit()
+                                                updated.encode().forEach { (k, v) ->
+                                                    editor.putString(k, v) }
+                                                editor.apply()
+                                                showMoreMenu = false
+                                            }
+                                            .padding(horizontal = 6.dp, vertical = 8.dp))
                                 }
                                 val items = listOf(
                                     "地图" to AppTab.WORLD, "关系" to AppTab.PEOPLE,
                                     "行囊" to AppTab.BAG, "纪事" to AppTab.JOURNAL,
                                     "角色档案" to AppTab.CHARACTER, "征途任务" to AppTab.QUEST,
                                     "战斗" to AppTab.COMBAT, "设置" to AppTab.SETTINGS)
-                                items.chunked(2).forEach { row ->
+                                items.chunked(4).forEach { row ->
                                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                         row.forEach { (label, tab) ->
                                             Text(label, color = Color(0xFFF0E6D2),
-                                                style = MaterialTheme.typography.labelLarge,
-                                                modifier = Modifier.width(86.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
+                                                style = MaterialTheme.typography.labelMedium,
+                                                maxLines = 1,
+                                                modifier = Modifier.width(63.dp)
+                                                    .heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
                                                     .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
                                                     .semantics { contentDescription = "tab-${tab.name}" }
                                                     .clickable { selectedTab = tab; showMoreMenu = false }
-                                                    .padding(horizontal = 12.dp, vertical = 8.dp))
+                                                    .padding(horizontal = 4.dp, vertical = 8.dp))
                                         }
                                     }
                                 }
-                                Text(if (gameSettings.showFpsHud) "隐藏帧率显示" else "显示帧率显示",
-                                    color = Color(0xFF9AA79D),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    modifier = Modifier.width(176.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
-                                        .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
-                                        .clickable {
-                                            SettingsSources.fpsHud = "menu"
-                                            val updated = gameSettings.copy(
-                                                showFpsHud = !gameSettings.showFpsHud)
-                                            gameSettings = updated
-                                            val editor = context.getSharedPreferences(
-                                                GameSettings.PREFS_NAME, 0).edit()
-                                            updated.encode().forEach { (k, v) ->
-                                                editor.putString(k, v) }
-                                            editor.apply()
-                                            showMoreMenu = false
-                                        }
-                                        .padding(horizontal = 12.dp, vertical = 8.dp))
-                                Text(if (gameSettings.showTouchFeedback) "隐藏触摸数字" else "显示触摸数字",
-                                    color = Color(0xFF9AA79D),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    modifier = Modifier.width(176.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
-                                        .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
-                                        .clickable {
-                                            SettingsSources.touchFb = "menu"
-                                            val updated = gameSettings.copy(
-                                                showTouchFeedback = !gameSettings.showTouchFeedback)
-                                            gameSettings = updated
-                                            val editor = context.getSharedPreferences(
-                                                GameSettings.PREFS_NAME, 0).edit()
-                                            updated.encode().forEach { (k, v) ->
-                                                editor.putString(k, v) }
-                                            editor.apply()
-                                            showMoreMenu = false
-                                        }
-                                        .padding(horizontal = 12.dp, vertical = 8.dp))
-                                Text(if (gameSettings.showTouchZones) "隐藏测试分区框" else "显示测试分区框",
-                                    color = Color(0xFF9AA79D),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    modifier = Modifier.width(176.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
-                                        .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
-                                        .clickable {
-                                            SettingsSources.zones = "menu"
-                                            val updated = gameSettings.copy(
-                                                showTouchZones = !gameSettings.showTouchZones)
-                                            gameSettings = updated
-                                            val editor = context.getSharedPreferences(
-                                                GameSettings.PREFS_NAME, 0).edit()
-                                            updated.encode().forEach { (k, v) ->
-                                                editor.putString(k, v) }
-                                            editor.apply()
-                                            showMoreMenu = false
-                                        }
-                                        .padding(horizontal = 12.dp, vertical = 8.dp))
                             }
                     }
                 }

@@ -89,4 +89,25 @@ class VillageWalkTest {
         assertTrue(!PathSpeed.isBlocked(seed,
             VillageWalk.isoX(lx.toDouble()), VillageWalk.isoY(ly.toDouble())))
     }
+    @Test fun slideMoveWallSlideCornerAndEscape() {
+        // 墙: iso x>=10 全阻; 起点 norm 对应 iso(8,8)
+        val wall = { x: Double, _: Double -> x >= 10.0 }
+        val sx = VillageWalk.normX(8.0); val sy = VillageWalk.normY(8.0)
+        // 斜冲墙: X 被挡停在墙前, Y 继续滑 (贴墙滑动不粘死)
+        val r = VillageWalk.slideMove(wall, sx, sy, 30f, 10f)
+        assertTrue(r.hitX && !r.hitY)
+        assertTrue(VillageWalk.isoX(r.x.toDouble()) < 10.0)
+        assertTrue(r.y > sy + 0.05f)
+        // 无墙直达: 位移与米制换算一致
+        val free = VillageWalk.slideMove({ _, _ -> false }, sx, sy, 15f, 12.6f)
+        assertEquals(sx + 0.1f, free.x, 1e-4f); assertEquals(sy + 0.1f, free.y, 1e-4f)
+        // 已在墙内: 放行走出, 不锁死
+        val inside = VillageWalk.slideMove(wall, VillageWalk.normX(11.0), sy, -30f, 0f)
+        assertTrue(VillageWalk.isoX(inside.x.toDouble()) < 10.0)
+        // 冲刺单帧 0.23m 不穿 1 格薄墙 (子步)
+        val thin = { x: Double, _: Double -> x in 10.0..10.5 }
+        var px = VillageWalk.normX(9.8)
+        repeat(20) { px = VillageWalk.slideMove(thin, px, sy, 0.23f, 0f).x }
+        assertTrue(VillageWalk.isoX(px.toDouble()) < 10.0)
+    }
 }

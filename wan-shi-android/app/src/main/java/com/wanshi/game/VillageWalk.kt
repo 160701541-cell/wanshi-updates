@@ -233,6 +233,40 @@ object VillageWalk {
         return RouteFollower(route)
     }
 
+
+    // ---------- 碰撞滑动 (线28: 玩家手动/跟随共用, 规则对称) ----------
+    data class SlideResult(val x: Float, val y: Float, val hitX: Boolean, val hitY: Boolean)
+
+    /**
+     * 轴分离碰撞滑动: 先 X 后 Y, 撞墙只停该轴、另一轴继续 = 贴墙滑,
+     * 不再摇杆穿墙/涉深水 (此前积分只钳 -3..4 大盒, isBlocked 仅飞行落点调用)。
+     * blocked 以 iso 坐标判 (PathSpeed.isBlocked 口径); 半径 0.3m 四向采样
+     * 防肩膀蹭进墙角; 子步 <=0.25m 防冲刺 4.6m/s x dt钳0.05=0.23m 穿薄墙。
+     * 当前点已在障碍内 (出生/室内/被推入) 时放行该轴, 保证能走出来不锁死。
+     */
+    fun slideMove(blocked: (Double, Double) -> Boolean,
+                  fromX: Float, fromY: Float,
+                  dxM: Float, dyM: Float): SlideResult {
+        val rU = 0.3 / PathSpeed.M_PER_UNIT // 半径 iso 单位
+        fun freeAt(nx: Float, ny: Float): Boolean {
+            val ix = isoX(nx.toDouble()); val iy = isoY(ny.toDouble())
+            return !blocked(ix, iy) && !blocked(ix + rU, iy) && !blocked(ix - rU, iy) &&
+                !blocked(ix, iy + rU) && !blocked(ix, iy - rU)
+        }
+        var x = fromX; var y = fromY; var hitX = false; var hitY = false
+        val steps = max(1, (max(abs(dxM), abs(dyM)) / 0.25f).toInt() + 1)
+        repeat(steps) {
+            val sx = dxM / steps / 150f; val sy = dyM / steps / 126f
+            if (sx != 0f) {
+                if (freeAt(x + sx, y) || !freeAt(x, y)) x += sx else hitX = true
+            }
+            if (sy != 0f) {
+                if (freeAt(x, y + sy) || !freeAt(x, y)) y += sy else hitY = true
+            }
+        }
+        return SlideResult(x.coerceIn(-3f, 4f), y.coerceIn(-1f, 2.5f), hitX, hitY)
+    }
+
     /** 驻足/交谈微动作相位 (呼吸), 与步态相位分离防串扰。 */
     fun idleBreath(tSec: Float, seed: Int): Float =
         sin(tSec * 1.6f + seed) * 0.03f

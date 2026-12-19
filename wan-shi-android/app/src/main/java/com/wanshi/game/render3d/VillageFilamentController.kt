@@ -25,6 +25,7 @@ import com.google.android.filament.gltfio.ResourceLoader
 import com.google.android.filament.gltfio.UbershaderProvider
 import com.google.android.filament.utils.Utils
 import com.wanshi.game.BugReport
+import com.wanshi.game.VillageWalk
 import com.wanshi.game.blackboard.BlackboardWiring
 import com.wanshi.game.ui.CameraSmoothing
 import com.wanshi.game.ui.Occlusion
@@ -115,6 +116,9 @@ class VillageFilamentController(private val context: Context, private val surfac
     private class PoseBlend(var action: Int, var from: GaitPose.ActionPose,
                             var startT: Float, var last: GaitPose.ActionPose)
     private val actorPose = HashMap<Int, PoseBlend>()
+    // 距离积分步态相位: 每 Actor 一份 (键=id, seed 只做错相/个体档案,
+    // 同 seed 两人共用相位会齐步僵尸); 离场随 actorPose 一并回收。
+    private val actorGait = HashMap<Int, VillageWalk.GaitPhase>()
     private var lastFrameT = -1f
     private val actorKeys = HashMap<Int, String>()
     // 序列帧特效槽 (2026-12-18 进游戏): key -> 槽, 每槽一资产 16 帧节点,
@@ -648,6 +652,7 @@ class VillageFilamentController(private val context: Context, private val surfac
                 scene?.removeEntities(old.entities); assetLoader?.destroyAsset(old)
             }
             actorKeys.remove(id); actorHeading.remove(id); actorPose.remove(id)
+            actorGait.remove(id)
         }
         val tm = e.transformManager
         for ((id, actor) in wanted) {
@@ -667,7 +672,15 @@ class VillageFilamentController(private val context: Context, private val surfac
             if (assets.size < 5) continue
             // 真步态+动作库: 行走走步态, 其余按 Actor.action 取动作姿态;
             // 动作切换 (停步/坐下/起身/倒地/开打) 0.38s 姿态混合, 不瞬跳。
-            val sw = GaitPose.swing(f.tSec, actor.speedMs, actor.seed)
+            // 步态相位由真实速度×dt 距离积分 (GaitPhase), 不再 tSec×步频:
+            // 加减速/端点驻足/停步脚不滑; blend 做站<->走交叉淡化。
+            val frameDt = if (lastFrameT < 0f) 0.016f
+                else (f.tSec - lastFrameT).coerceIn(0f, 0.1f)
+            val gait = actorGait.getOrPut(id) { VillageWalk.GaitPhase() }
+            gait.advance(actor.speedMs, frameDt)
+            val sw = GaitPose.swingPhase(
+                gait.phaseRad + actor.seed * 1.7f, gait.blend,
+                actor.speedMs, actor.seed)
             val target = if (actor.speedMs < 0.4f)
                 GaitPose.actionPose(actor.action, f.tSec, actor.seed) ?: GaitPose.swingPose(sw)
             else GaitPose.swingPose(sw)
@@ -683,7 +696,7 @@ class VillageFilamentController(private val context: Context, private val surfac
                 (f.tSec - blend.startT) / GaitPose.TRANSITION_SEC)
             actorPose[id]?.last = pose
             // 转身按真实 dt 平滑 (30/60/120Hz 同速), 端点停步时转身不侧滑
-            val dt = if (lastFrameT < 0f) 0.016f else (f.tSec - lastFrameT).coerceIn(0f, 0.1f)
+            val dt = frameDt
             val heading = GaitPose.lerpHeading(
                 actorHeading[id] ?: actor.headingRad, actor.headingRad, GaitPose.turnK(dt))
             actorHeading[id] = heading
@@ -1196,7 +1209,7 @@ class VillageFilamentController(private val context: Context, private val surfac
         for (bs in buildingStates) { destroyAsset(bs.opaque); destroyAsset(bs.faded) }
         buildingStates.clear()
         actorAssets.values.forEach { parts -> parts.forEach { destroyAsset(it) } }
-        actorAssets.clear(); actorKeys.clear(); actorHeading.clear(); actorPose.clear()
+        actorAssets.clear(); actorKeys.clear(); actorHeading.clear(); actorPose.clear(); actorGait.clear()
         beastAssets.values.forEach { parts -> parts.forEach { destroyAsset(it) } }
         beastAssets.clear(); beastKeys.clear(); beastPivots.clear(); beastHeading.clear()
         vfxSlots.values.forEach { destroyAsset(it.asset) }; vfxSlots.clear()

@@ -217,6 +217,27 @@ class DialogueCorpusTest {
     }
 
     @Test
+    fun everyEngineOccupationHasOwnLinePool() {
+        // 引擎里出现的职业不得回落旅人台词（边军说渡口、船老大说驿站一眼假）。
+        val engineOccupations = listOf(
+            "农户", "商贩", "工匠", "读书人", "医者", "修士", "渔户", "药农",
+            "猎户", "修士商贩", "县城商贩", "府城商贩", "边塞商贩", "渔港商贩",
+            "边军守卒", "药谷医者", "采药人", "船老大", "化形妖修"
+        )
+        engineOccupations.forEach { occupation ->
+            assertTrue(occupation, occupation in DialogueLibrary.occupations())
+            val lines = (0..5).map { DialogueLibrary.forOccupation(occupation, it) }
+            assertTrue(occupation, lines.all { it.isNotBlank() })
+            assertTrue(occupation, lines.toSet().size >= 4)
+        }
+    }
+
+    @Test
+    fun corpusHasNoKnownTypos() {
+        assertTrue(DialogueCorpusPack.entries.none { it.text.contains("硫确") })
+    }
+
+    @Test
     fun wealthTierGatesContradictoryLines() {
         assertEquals("贫寒", DialogueCorpusPack.wealthTier(16))
         assertEquals("富裕", DialogueCorpusPack.wealthTier(12000))
