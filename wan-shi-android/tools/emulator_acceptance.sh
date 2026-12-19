@@ -95,6 +95,37 @@ launch() {
   return 0
 }
 
+# hud C: 干净帧启动 (monkey 带不了 extra, 必须 am start --ez; 调试帧用普通 launch, 两帧分两次 launch)
+launch_clean() {
+  wait_device
+  adb shell am force-stop com.wanshi.game || true
+  sleep 1
+  adb shell am start -n com.wanshi.game/.MainActivity --ez wanshi_clean_hud true || true
+  return 0
+}
+
+# hud C: 按 contentDescription 定位真实入口 (复用 dismiss_dialogs 的 dump+bounds 先例, 禁写死坐标)
+# 找不到返回非零, 调用方拍 *-missing 帧, COUNT 门见 missing 即不过
+tap_desc() {
+  desc="$1"
+  wait_device
+  adb shell uiautomator dump /sdcard/tap_desc.xml >/dev/null 2>&1 || true
+  adb pull /sdcard/tap_desc.xml ci-artifacts/logs/tap_desc.xml >/dev/null 2>&1 || true
+  coords=$(python3 - "$desc" <<'PYEOF2'
+import re,sys
+try: data=open("ci-artifacts/logs/tap_desc.xml",encoding="utf-8",errors="ignore").read()
+except Exception: sys.exit(1)
+m=re.search(r'content-desc="'+re.escape(sys.argv[1])+r'"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',data)
+if not m: sys.exit(1)
+x1,y1,x2,y2=map(int,m.groups()); print((x1+x2)//2,(y1+y2)//2)
+PYEOF2
+)
+  if [ -z "$coords" ]; then echo "::error::tap_desc not found: $desc"; return 1; fi
+  echo "tap_desc $desc -> $coords"
+  adb shell input tap $coords || true; sleep 2
+  return 0
+}
+
 tap() { wait_device; adb shell input tap "$1" "$2" || true; sleep "${3:-2}"; return 0; }
 swipe() { wait_device; adb shell input swipe "$1" "$2" "$3" "$4" "${5:-350}" || true; sleep "${6:-1}"; return 0; }
 
@@ -168,16 +199,33 @@ tap 2250 150 2
 shot 13-top-right
 tap 150 150 2
 shot 14-top-left
-tap 600 1010 2
-shot 15-bottom-tab-1
-tap 1200 1010 2
-shot 16-bottom-tab-2
-tap 1800 1010 2
-shot 17-bottom-tab-3
+# hud C: 页签真实入口 (旧 y=1010 假坐标三帧作废, LIFE 页无底栏点空充数)
+# 菜单 8 项逐项: 开菜单 -> tap tab-<name> -> 帧; 回 LIFE 靠底栏 tab-LIFE
+for tab in WORLD PEOPLE BAG JOURNAL CHARACTER QUEST COMBAT SETTINGS; do
+  if tap_desc "打开功能菜单（地图/角色/行囊/纪事/设置）" && tap_desc "tab-$tab"; then
+    shot "15-menu-tab-$tab"
+  else
+    shot "15-menu-tab-$tab-missing"
+  fi
+  tap_desc "tab-LIFE" || true
+done
+shot 16-menu-back-life
+# 底栏九页逐项 (先经菜单进 WORLD 使底栏出现, 再逐项点底栏, 最后回 LIFE)
+tap_desc "打开功能菜单（地图/角色/行囊/纪事/设置）" || true
+tap_desc "tab-WORLD" || true
+for tab in LIFE WORLD PEOPLE BAG JOURNAL CHARACTER QUEST COMBAT SETTINGS; do
+  if tap_desc "tab-$tab"; then
+    shot "17-bottom-tab-$tab"
+  else
+    shot "17-bottom-tab-$tab-missing"
+  fi
+done
+tap_desc "tab-LIFE" || true
+shot 18-bottom-back-life
 
 wait_device
 adb shell input keyevent 4 || true; sleep 2
-shot 18-back
+shot 18b-back
 launch
 sleep 10
 dismiss_dialogs
@@ -185,6 +233,12 @@ shot 19-relaunch
 dump_ui 19-relaunch
 # diag 71 保留位: 浮层可读性特写 (frame-number-1010, diag 落仓后启用)
 shot 71-diag-overlay
+# hud C: 干净帧 (cleanHud extra 启动, 与 71 调试浮层帧对照; 帧率/触摸反馈应消失)
+launch_clean
+sleep 10
+dismiss_dialogs
+shot 23-clean-hud
+dump_ui 23-clean-hud
 
 wait_device
 adb shell dumpsys activity activities > ci-artifacts/logs/activities.txt 2>/dev/null || true
@@ -205,7 +259,14 @@ done
 if [ "$DIAG_MISSING" -ne 0 ]; then exit 1; fi
 COUNT=$(find ci-artifacts/screenshots -name '*.png' -size +5k | wc -l)
 echo "screenshot_count=$COUNT"
-if [ "$COUNT" -lt 5 ]; then
-  echo "::error::Too few screenshots captured ($COUNT)"
+# hud C COUNT 门: 启用集 EXPECTED 帧 (推导见 hud-stage-c README), 容忍 3 帧设备抖动;
+# 任一 *-missing 帧 = 页签入口点不到, 整批不过 (frame-number 规则 5/6)
+EXPECTED=40
+if ls ci-artifacts/screenshots/*-missing.png >/dev/null 2>&1; then
+  echo "::error::missing tab entry frames present"
+  exit 1
+fi
+if [ "$COUNT" -lt $((EXPECTED - 3)) ]; then
+  echo "::error::Too few screenshots captured ($COUNT < $((EXPECTED - 3)))"
   exit 1
 fi

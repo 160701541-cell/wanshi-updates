@@ -2445,53 +2445,77 @@ fun IsoProceduralScene(
                 drawRect(Color(0.88f, 0.90f, 0.90f, 0.20f), size = size)
             }
         }
-        // 命名 NPC 名牌：跟随场景小人，横向重叠时逐级上抬避让，不叠字。
+        // 命名 NPC 名牌：量宽 -> 钳位 -> 避让 -> 绘制（hud B 段，s≈183@2400x1080 复算）。
+        // 旧缺陷：避让在未钳位坐标上算、绘制钳位撤销避让、阈值固定 2.6s 非实测宽、字号封顶 46px。
         run {
             val labelAgents = agents.filter { it.eventTag == "命名" || highlightSeed == it.seed }.take(4) + // 名牌限量防满屏
                 listOfNotNull(playerAgent?.copy(name = playerAgent.name + "（你）"))
-            val labels = labelAgents
-                .map { a ->
-                    val isPlayer = playerAgent != null && a.seed == playerAgent.seed
-                    val pos = Crowd.posAt(a, tSec)
-                    val px = if (isPlayer) playerX else pos.x
-                    val py = if (isPlayer) playerY else pos.y
-                    val o = iso.p(V3(1.4f + px * 33f, 3.8f + (py - 0.58f) * 57f, 1.02f)) // 名牌随放大人物头顶
-                    Triple(o.x, o.y, a.name to isPlayer)
-                }.sortedBy { it.first }.toMutableList()
-            for (i in labels.indices) {
-                var guard = 0
-                while (guard++ < 8 && labels.take(i).any {
-                        kotlin.math.abs(it.first - labels[i].first) < iso.s * 2.6f &&
-                            kotlin.math.abs(it.second - labels[i].second) < iso.s * 0.52f
-                    }) labels[i] = labels[i].copy(second = labels[i].second - iso.s * 0.52f)
-            }
-            // v0.3.2 名牌瘦身：字号 0.40s->0.27s（玩家 0.23s，金圈已标识）、底 alpha 178->128
-            // （玩家 104）、内边距减半，不再是压画面的黑色大药丸；避让/点选语义不变。
             val paint = android.graphics.Paint().apply {
                 isAntiAlias = true; textAlign = android.graphics.Paint.Align.CENTER
                 setShadowLayer(2f, 0f, 1f, android.graphics.Color.BLACK)
             }
             val bg = android.graphics.Paint().apply { isAntiAlias = true }
+            class Plate(var cx: Float, var cy: Float, var tw: Float, val th: Float,
+                        var name: String, val isPlayer: Boolean, val textSize: Float)
+            val plates = labelAgents.map { a ->
+                val isPlayer = playerAgent != null && a.seed == playerAgent.seed
+                val pos = Crowd.posAt(a, tSec)
+                val px = if (isPlayer) playerX else pos.x
+                val py = if (isPlayer) playerY else pos.y
+                val o = iso.p(V3(1.4f + px * 33f, 3.8f + (py - 0.58f) * 57f, 1.02f)) // 名牌随放大人物头顶
+                // 字号封顶 46->34px（s≈183 时 0.24s≈44 仍封顶 34，3 字牌宽约 122px）
+                val ts = maxOf(24f, iso.s * if (isPlayer) 0.22f else 0.24f).coerceAtMost(34f)
+                paint.textSize = ts
+                val tw = paint.measureText(a.name) + ts * 0.6f
+                // 先钳位再避让：右预留 150 改为右上菜单区 cy 下限（cx>w-360 时 cy>=ts+150）
+                val cx = o.x.coerceIn(tw / 2 + 4f, maxOf(tw / 2 + 4f, w - tw / 2 - 8f))
+                val minCy = if (cx > w - 360f) ts + 150f else ts + 8f
+                Plate(cx, o.y.coerceAtLeast(minCy), tw, ts * 1.52f, a.name, isPlayer, ts)
+            }.sortedByDescending { it.isPlayer } // 玩家块优先级最高先放
+            val placed = mutableListOf<Plate>()
+            for (p in plates) {
+                val origCy = p.cy
+                var guard = 0
+                while (guard++ < 24) {
+                    val hit = placed.firstOrNull {
+                        kotlin.math.abs(it.cx - p.cx) < (it.tw + p.tw) / 2 + 4f &&
+                            kotlin.math.abs(it.cy - p.cy) < (it.th + p.th) / 2 + 4f
+                    } ?: break
+                    p.cy -= p.th + 4f // 包围盒相交则上抬一牌高
+                    val minCy = if (p.cx > w - 360f) p.textSize + 150f else p.textSize + 8f
+                    if (p.cy < minCy) { // 顶到上限改横移至已放块右侧再钳位
+                        p.cx = (hit.cx + hit.tw / 2 + p.tw / 2 + 8f)
+                            .coerceIn(p.tw / 2 + 4f, maxOf(p.tw / 2 + 4f, w - p.tw / 2 - 8f))
+                        p.cy = origCy
+                    }
+                }
+                if (placed.any {
+                        kotlin.math.abs(it.cx - p.cx) < (it.tw + p.tw) / 2 + 4f &&
+                            kotlin.math.abs(it.cy - p.cy) < (it.th + p.th) / 2 + 4f
+                    }) { // 仍相交降为首字+省略，不叠字优先于全名
+                    p.name = p.name.take(1) + "…"
+                    paint.textSize = p.textSize
+                    p.tw = paint.measureText(p.name) + p.textSize * 0.6f
+                    p.cx = p.cx.coerceIn(p.tw / 2 + 4f, maxOf(p.tw / 2 + 4f, w - p.tw / 2 - 8f))
+                }
+                placed += p
+            }
             with(drawContext.canvas.nativeCanvas) {
-                for ((lx, ly, nameAndPlayer) in labels) {
-                    val (name, isPlayer) = nameAndPlayer
-                    paint.textSize = maxOf(30f, iso.s * if (isPlayer) 0.34f else 0.36f).coerceAtMost(46f) // v0.4.2 名牌加大可读,近景封顶
-                    paint.color = if (isPlayer) android.graphics.Color.rgb(255, 224, 150)
+                for (p in plates) {
+                    paint.textSize = p.textSize
+                    paint.color = if (p.isPlayer) android.graphics.Color.rgb(255, 224, 150)
                         else android.graphics.Color.rgb(240, 230, 210)
-                    bg.color = android.graphics.Color.argb(if (isPlayer) 205 else 215, 13, 18, 15) // v0.4.2 深底高对比
-                    val tw = paint.measureText(name) + paint.textSize * 0.9f
-                    val cx = lx.coerceIn(tw / 2 + 4f, w - tw / 2 - 150f)
-                    val cy = ly.coerceAtLeast(paint.textSize + 150f)
-                    drawRoundRect(cx - tw / 2, cy - paint.textSize - paint.textSize * 0.22f,
-                        cx + tw / 2, cy + paint.textSize * 0.30f, paint.textSize * 0.4f, paint.textSize * 0.4f, bg)
-                    if (!isPlayer) { // 可交互高亮: 金边+感叹点
+                    bg.color = android.graphics.Color.argb(if (p.isPlayer) 150 else 160, 13, 18, 15)
+                    drawRoundRect(p.cx - p.tw / 2, p.cy - p.textSize - p.textSize * 0.22f,
+                        p.cx + p.tw / 2, p.cy + p.textSize * 0.30f, p.textSize * 0.4f, p.textSize * 0.4f, bg)
+                    if (!p.isPlayer) { // 可交互高亮: 金边+感叹点
                         val stroke = android.graphics.Paint().apply {
                             style = android.graphics.Paint.Style.STROKE; strokeWidth = 2.5f
                             color = android.graphics.Color.rgb(216, 184, 120); isAntiAlias = true }
-                        drawRoundRect(cx - tw / 2, cy - paint.textSize - paint.textSize * 0.22f,
-                            cx + tw / 2, cy + paint.textSize * 0.30f, paint.textSize * 0.4f, paint.textSize * 0.4f, stroke)
+                        drawRoundRect(p.cx - p.tw / 2, p.cy - p.textSize - p.textSize * 0.22f,
+                            p.cx + p.tw / 2, p.cy + p.textSize * 0.30f, p.textSize * 0.4f, p.textSize * 0.4f, stroke)
                     }
-                    drawText(name, cx, cy, paint)
+                    drawText(p.name, p.cx, p.cy, paint)
                 }
             }
         }

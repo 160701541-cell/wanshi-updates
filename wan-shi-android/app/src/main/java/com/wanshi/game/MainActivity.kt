@@ -250,6 +250,8 @@ private fun HudSlotButton(
 @Composable
 private fun WanshiApp() {
     val context = LocalContext.current
+    // hud A段 cleanHud 验收模式: 仅启动 extra 开启, 不改 GameSettings 铁律默认开。
+    val cleanHud = remember { (context as? ComponentActivity)?.intent?.getBooleanExtra("wanshi_clean_hud", false) ?: false }
     val screenWDp = LocalConfiguration.current.screenWidthDp.toFloat()
     val screenHDp = LocalConfiguration.current.screenHeightDp.toFloat()
     val prefs = remember { context.getSharedPreferences("wanshi-save-v2", 0) }
@@ -757,7 +759,9 @@ private fun WanshiApp() {
                 primaryTabs.forEach { tab ->
                     val selected = selectedTab == tab
                     Column(
-                        Modifier.weight(1f).heightIn(min = 48.dp).clickable {
+                        Modifier.weight(1f).heightIn(min = 48.dp)
+                            .semantics { contentDescription = "tab-${tab.name}" }
+                            .clickable {
                             selectedTab = tab
                             showMoreMenu = false
                         }.padding(vertical = 2.dp),
@@ -794,7 +798,7 @@ private fun WanshiApp() {
                     // 屏幕反馈检测观察器: Initial pass 只看不消费, 不抢触摸。
                     .observeTouchFeedback(
                         touchFeedbackHolder,
-                        (gameSettings.showTouchFeedback || gameSettings.showTouchZones) && !showLifeDetail
+                        (gameSettings.showTouchFeedback || gameSettings.showTouchZones) && !showLifeDetail && !cleanHud
                     )
             ) {
                 // 全程序化场景：建筑/小人群/昼夜光影/天气粒子代码渲染，
@@ -1091,7 +1095,7 @@ private fun WanshiApp() {
                     }
                     // 帧率 HUD: 小地图正下方小字(FPS/帧时间/绘耗时/batches),
                     // 默认开便于真机验收卡顿; 设置-画面或菜单可关, 选择持久化。
-                    // diag 公共段每帧更新 (关时不拼装); cleanHud 未落仓恒 off, hud 包接线。
+                    // diag 公共段每帧更新 (关时不拼装); cleanHud 由 hud A段 extra 接线。
                     if (FrameDiag.enabled) FrameDiag.common =
                         "camPitch=${"%.2f".format(camPitch)} camZoom=${"%.2f".format(camZoom)} " +
                         "camAz=${camAzimuth.toInt()} restoredPitch=${"%.2f".format(restoredPitch)} " +
@@ -1102,13 +1106,13 @@ private fun WanshiApp() {
                         "fpsHud=${if (gameSettings.showFpsHud) "on" else "off"} " +
                         "fpsHudSource=${SettingsSources.fpsHud} " +
                         "touchFb=${if (gameSettings.showTouchFeedback) "on" else "off"} " +
-                        "touchFbSource=${SettingsSources.touchFb} cleanHud=off " +
+                        "touchFbSource=${SettingsSources.touchFb} cleanHud=${if (cleanHud) \"on\" else \"off\"} " +
                         "hour=${state.hour} weather=${Weather.of(state).name}"
                     if (FrameDiag.enabled) DiagFrameOverlay(
                         modifier = Modifier.align(Alignment.BottomStart)
                             .padding(start = 8.dp, bottom = 8.dp))
                     FpsHudOverlay(
-                        enabled = gameSettings.showFpsHud,
+                        enabled = gameSettings.showFpsHud && !cleanHud,
                         modifier = Modifier.align(Alignment.TopStart)
                             .padding(start = 12.dp, top = 154.dp)
                     )
@@ -1650,6 +1654,7 @@ private fun WanshiApp() {
                                                 style = MaterialTheme.typography.labelLarge,
                                                 modifier = Modifier.width(86.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
                                                     .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
+                                                    .semantics { contentDescription = "tab-${tab.name}" }
                                                     .clickable { selectedTab = tab; showMoreMenu = false }
                                                     .padding(horizontal = 12.dp, vertical = 8.dp))
                                         }
@@ -1716,7 +1721,7 @@ private fun WanshiApp() {
                 if (selectedTab == AppTab.LIFE && !showLifeDetail) {
                     TouchFeedbackOverlay(
                         holder = touchFeedbackHolder,
-                        enabled = gameSettings.showTouchFeedback,
+                        enabled = gameSettings.showTouchFeedback && !cleanHud,
                         fpsText = if (gameSettings.showFpsHud) FpsHudState.lastText else null,
                         showZones = gameSettings.showTouchZones
                     )
