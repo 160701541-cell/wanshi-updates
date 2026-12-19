@@ -101,24 +101,8 @@ object NormalGameHudLayout {
             mapRight, safeT + HudLayoutV2.MINIMAP_DP
         )
         put(Element.MINIMAP, minimap)
-        val questW = min(300f, w * 0.34f)
-        put(
-            Element.QUEST,
-            HudLayoutV2.RectDp(
-                w - safeR - questW, minimap.bottom + MIN_GAP_DP,
-                w - safeR, minimap.bottom + MIN_GAP_DP + HudLayoutV2.QUEST_ROW_H_DP
-            )
-        )
-        val clockW = min(HudLayoutV2.CLOCK_MAX_W_DP, w * 0.20f)
-        put(
-            Element.CLOCK,
-            HudLayoutV2.RectDp(
-                minimap.left - MIN_GAP_DP - clockW, safeT + 6f,
-                minimap.left - MIN_GAP_DP, safeT + 6f + HudLayoutV2.QUEST_H_DP
-            )
-        )
-        // 目标条：横屏贴状态栏下方；窄屏排右上簇/调试框下方（202dp 既有口径），
-        // 避免压小地图与任务条（竖屏 393dp 实测重叠根因）。
+        // 目标条先算（任务条要按它让位）：横屏贴状态栏下方；窄屏排右上簇/
+        // 调试框下方（202dp 既有口径），避免压小地图与任务条。
         // 780dp 横屏目标条 520dp 右端压小地图左缘，宽度按右上簇左界封顶。
         val targetW = min(
             HudLayoutV2.targetBarMaxWidthDp(w),
@@ -127,22 +111,63 @@ object NormalGameHudLayout {
         val targetTop = if (w >= 640f)
             safeT + HudLayoutV2.STATUS_H_DP + MIN_GAP_DP
         else HudLayoutV2.targetBarTopDp(w)
+        val targetBar = HudLayoutV2.RectDp(
+            (w - targetW) / 2f, targetTop,
+            (w + targetW) / 2f, targetTop + 36f
+        )
+        put(Element.TARGET_BAR, targetBar)
+        // 任务条排小地图下方右对齐。旧版 top 固定 100..144dp、宽 0.34w：
+        // 横屏 h<600 时纵向必入中央带（144>0.24h），且 w<1155 时左缘
+        // 必越中央右界 0.73w，整类横屏侵入中央；与目标条底 96dp 只差
+        // 4dp<8。修法（机制类推全尺寸）：横向与目标条相邻时先下推到
+        // 目标条底+8；最终纵向带与中央带相交时宽度封顶到中央右界右侧
+        // （留 1dp 防浮点贴边误判），竖屏任务带在中央上方则不收窄。
+        var questW = min(300f, w * 0.34f)
+        var questTop = minimap.bottom + MIN_GAP_DP
+        if (Element.TARGET_BAR in vis &&
+            w - safeR - questW < targetBar.right + MIN_GAP_DP &&
+            targetBar.left < w - safeR + MIN_GAP_DP &&
+            questTop < targetBar.bottom + MIN_GAP_DP &&
+            questTop + HudLayoutV2.QUEST_ROW_H_DP > targetBar.top - MIN_GAP_DP
+        ) questTop = targetBar.bottom + MIN_GAP_DP
+        val center = centerSafeRect(w, h)
+        if (questTop < center.bottom &&
+            questTop + HudLayoutV2.QUEST_ROW_H_DP > center.top
+        ) questW = min(
+            questW,
+            (w - safeR - center.right - 1f).coerceAtLeast(MIN_TOUCH_DP)
+        )
+        val quest = HudLayoutV2.RectDp(
+            w - safeR - questW, questTop,
+            w - safeR, questTop + HudLayoutV2.QUEST_ROW_H_DP
+        )
+        put(Element.QUEST, quest)
+        val clockW = min(HudLayoutV2.CLOCK_MAX_W_DP, w * 0.20f)
         put(
-            Element.TARGET_BAR,
+            Element.CLOCK,
             HudLayoutV2.RectDp(
-                (w - targetW) / 2f, targetTop,
-                (w + targetW) / 2f, targetTop + 36f
+                minimap.left - MIN_GAP_DP - clockW, safeT + 6f,
+                minimap.left - MIN_GAP_DP, safeT + 6f + HudLayoutV2.QUEST_H_DP
             )
         )
         // 互动提示底部中央带，避开左摇杆(36%)与右动作簇(预留188dp)；
-        // 中带不足160dp 时抬到动作簇上方，永不压主键。
+        // 中带不足160dp（竖屏）时抬到动作簇上方，并排摇杆右侧到右安全边，
+        // 旧版居中 0.7w 必压摇杆感应区；纵向与任务条相邻时右端再让位。
         val promptLeft = w * 0.36f + MIN_GAP_DP
         val middleW = (w - 188f) - promptLeft
-        val promptW = if (middleW >= 160f) min(360f, middleW) else min(320f, w * 0.7f)
         val promptBottom = if (middleW >= 160f)
             h - HudLayoutV2.SAFE_BOTTOM_DP - 12f
         else h - HudLayoutV2.SAFE_BOTTOM_DP - 140f
-        val promptX = if (middleW >= 160f) promptLeft else (w - promptW) / 2f
+        var promptW = if (middleW >= 160f) min(360f, middleW)
+            else w - safeR - promptLeft
+        if (middleW < 160f && Element.QUEST in vis &&
+            promptBottom - 44f < quest.bottom + MIN_GAP_DP &&
+            promptBottom > quest.top - MIN_GAP_DP
+        ) promptW = min(
+            promptW,
+            (quest.left - MIN_GAP_DP - promptLeft).coerceAtLeast(MIN_TOUCH_DP)
+        )
+        val promptX = promptLeft
         put(
             Element.INTERACT_PROMPT,
             HudLayoutV2.RectDp(
