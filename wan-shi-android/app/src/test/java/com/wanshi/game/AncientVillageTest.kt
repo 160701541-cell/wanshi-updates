@@ -151,7 +151,7 @@ class AncientVillageTest {
         AncientVillage.store(s, AncientVillage.State(
             granaryStockJin = 1234, tenantArrearsSilver = 33,
             canalSiltPermille = 321))
-        val restored = SaveGame.decode(SaveGame.encode(s)).state
+        val restored = SaveCodec.decode(SaveCodec.encode(s)).state
         assertEquals(1234L, AncientVillage.load(restored).granaryStockJin)
         assertEquals(33L, AncientVillage.load(restored).tenantArrearsSilver)
         assertEquals(321, AncientVillage.load(restored).canalSiltPermille)
