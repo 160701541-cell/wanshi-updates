@@ -163,6 +163,8 @@ object SaveCodec {
         "questClues" to QuestGraph.encodeClues(state.questClues),
         "questNpcKnowledge" to QuestGraph.encodeNpcKnowledge(state.questNpcKnowledge),
         "questFailure" to state.questFailure,
+        )
+        fields.putAll(linkedMapOf(
         "investigationLog" to Investigation.encodeLog(state.investigationLog),
         "alertLevel" to state.alertLevel.toString(),
         "alertLocation" to state.alertLocation,
@@ -203,6 +205,8 @@ object SaveCodec {
         "sectContribution" to state.sectContribution.toString(),
         "sectTaskDay" to state.sectTaskDay.toString(),
         "sectActivityDay" to state.sectActivityDay.toString(),
+        )
+        fields.putAll(linkedMapOf(
         "examRank" to state.examRank.toString(),
         "examYear" to state.examYear.toString(),
         "examBanUntilYear" to state.examBanUntilYear.toString(),
@@ -244,6 +248,8 @@ object SaveCodec {
         "hireDay" to state.hireDay.toString(),
         "priceIndexHistory" to encodeFields(
             state.priceIndexHistory.map { it.toString() }),
+        )
+        fields.putAll(linkedMapOf(
         "cultivationPath" to state.cultivationPath,
         "karma" to state.karma.toString(),
         "karmicDebt" to state.karmicDebt.toString(),
@@ -284,6 +290,8 @@ object SaveCodec {
         "grainStock" to state.grainStock.toString(),
         "ancientVillage" to state.ancientVillage,
         "warLog" to encodeFields(state.warLog),
+        )
+        fields.putAll(linkedMapOf(
         "captiveUntilDay" to state.captiveUntilDay.toString(),
         "maimed" to state.maimed.toString(),
         "inheritancePoints" to state.inheritancePoints.toString(),
@@ -324,6 +332,8 @@ object SaveCodec {
         "mineStates" to encodeFields(state.mineStates),
         "plantStates" to encodeFields(state.plantStates),
         "bossStates" to encodeFields(state.bossStates),
+        )
+        fields.putAll(linkedMapOf(
         "worldCountries" to encodeFields(state.worldCountries),
         "resourceDay" to state.resourceDay.toString(),
         "medicalConditions" to encodeFields(state.medicalConditions),
@@ -381,6 +391,55 @@ object SaveCodec {
         return savedChecksum == checksum(scoped)
     }
 
+    // VerifyError 修复: decode 原为 ~700 行单方法含局部函数, ART verifier 拒绝
+    // SaveCodec 类 (invocation expected 1 argument registers)。助手提为 object 方法,
+    // 主体拆 lambda 段 (独立类), 单方法寄存器降到安全区。encode 同理分块。
+    private fun intField(
+        present: Map<String, String>, warnings: MutableList<String>,
+        key: String, default: Int, range: IntRange? = null
+    ): Int {
+        val text = present[key] ?: return default
+        val value = text.toIntOrNull()
+        if (value == null) {
+            warnings.add("$key unreadable; using default $default")
+            return default
+        }
+        val clamped = if (range == null) value else value.coerceIn(range)
+        if (clamped != value) warnings.add("$key clamped from $value to $clamped")
+        return clamped
+    }
+
+    private fun stringField(present: Map<String, String>, key: String, default: String): String {
+        val text = present[key]
+        return if (text.isNullOrBlank()) default else text
+    }
+
+    private fun restoreMarket(
+        present: Map<String, String>, warnings: MutableList<String>, sourceVersion: Int,
+        key: String, target: MutableMap<String, Int>
+    ) {
+        if (!present.containsKey(key)) return
+        val decoded = decodeIntMap(present[key])
+        if (decoded == null) {
+            warnings.add("$key unreadable; keeping default market state")
+            return
+        }
+        if (sourceVersion >= CURRENT_SCHEMA_VERSION) target.clear()
+        target.putAll(decoded)
+    }
+
+    private fun restoreEquipped(
+        present: Map<String, String>, state: GameState, key: String, slot: String
+    ): String {
+        val name = present[key] ?: ""
+        val spec = ItemUse.specFor(name)
+        return if (spec != null && spec.slot == slot &&
+            (state.inventory[name] ?: 0) > 0) name else ""
+    }
+
+    private fun hazard(present: Map<String, String>, key: String): Int =
+        (present[key]?.toIntOrNull() ?: 0).coerceIn(0, 100)
+
     fun decode(raw: Map<String, String?>): Result {
         val warnings = mutableListOf<String>()
         val present = raw.filterValues { it != null }.mapValues { it.value!! }
@@ -405,47 +464,28 @@ object SaveCodec {
             warnings.add("save checksum mismatch; save may be corrupted")
         }
 
-        fun intField(key: String, default: Int, range: IntRange? = null): Int {
-            val text = present[key] ?: return default
-            val value = text.toIntOrNull()
-            if (value == null) {
-                warnings.add("$key unreadable; using default $default")
-                return default
-            }
-            val clamped = if (range == null) value else value.coerceIn(range)
-            if (clamped != value) {
-                // 钳制不再静默：进 warnings 由 recordSaveWarning 生成 WS-SAVE。
-                // 缺键仍直接回默认不警告（旧档兼容，不弹窗不回退）。
-                warnings.add("$key clamped from $value to $clamped")
-            }
-            return clamped
-        }
-        fun stringField(key: String, default: String): String {
-            val text = present[key]
-            return if (text.isNullOrBlank()) default else text
-        }
-
         val state = GameState(
-            name = stringField("name", "沈知远"),
-            age = intField("age", 16, 0..150),
-            background = stringField("background", "柳溪镇普通人家"),
-            year = intField("year", 1286),
-            month = intField("month", 1, 1..12),
-            day = intField("day", 1, 1..31),
-            hour = intField("hour", 7, 0..23),
-            minute = intField("minute", 0, 0..59),
-            location = stringField("location", "柳溪镇"),
-            silver = intField("silver", 30),
-            health = intField("health", 90, 0..100),
-            stamina = intField("stamina", 85, 0..100),
-            hunger = intField("hunger", 15, 0..100),
-            literacy = intField("literacy", 10, 0..100000),
-            herbalism = intField("herbalism", 0, 0..100000),
-            cultivation = intField("cultivation", 0, 0..100000),
-            mainQuestStage = intField("mainQuestStage", 1, 1..100000),
+            name = stringField(present, "name", "沈知远"),
+            age = intField(present, warnings, "age", 16, 0..150),
+            background = stringField(present, "background", "柳溪镇普通人家"),
+            year = intField(present, warnings, "year", 1286),
+            month = intField(present, warnings, "month", 1, 1..12),
+            day = intField(present, warnings, "day", 1, 1..31),
+            hour = intField(present, warnings, "hour", 7, 0..23),
+            minute = intField(present, warnings, "minute", 0, 0..59),
+            location = stringField(present, "location", "柳溪镇"),
+            silver = intField(present, warnings, "silver", 30),
+            health = intField(present, warnings, "health", 90, 0..100),
+            stamina = intField(present, warnings, "stamina", 85, 0..100),
+            hunger = intField(present, warnings, "hunger", 15, 0..100),
+            literacy = intField(present, warnings, "literacy", 10, 0..100000),
+            herbalism = intField(present, warnings, "herbalism", 0, 0..100000),
+            cultivation = intField(present, warnings, "cultivation", 0, 0..100000),
+            mainQuestStage = intField(present, warnings, "mainQuestStage", 1, 1..100000),
             mainQuestChoice = present["mainQuestChoice"] ?: ""
         )
 
+        val decodePart1: () -> Unit = {
         // Family/childhood: old saves lack the keys and keep the household
         // derived from origin + name; corrupt data decodes empty, same path.
         val savedFamily = LifeBackgrounds.decodeFamily(present["family"])
@@ -492,31 +532,13 @@ object SaveCodec {
 
         // Market maps: legacy saves merge over catalogue defaults (items
         // added later still appear); v2 saves restore exactly.
-        fun restoreMarket(key: String, target: MutableMap<String, Int>) {
-            if (!present.containsKey(key)) return
-            val decoded = decodeIntMap(present[key])
-            if (decoded == null) {
-                warnings.add("$key unreadable; keeping default market state")
-                return
-            }
-            if (sourceVersion >= CURRENT_SCHEMA_VERSION) target.clear()
-            target.putAll(decoded)
-        }
-        // 装备位: 旧档无键读入为空; 校验在 SPECS 且仍持有, 否则清掉
-        // 防坏档幽灵加成 (inventory 已在上方恢复完毕)。
-        fun restoreEquipped(key: String, slot: String): String {
-            val name = present[key] ?: ""
-            val spec = ItemUse.specFor(name)
-            return if (spec != null && spec.slot == slot &&
-                (state.inventory[name] ?: 0) > 0) name else ""
-        }
-        state.equippedWeapon = restoreEquipped("equippedWeapon", "weapon")
-        state.equippedTool = restoreEquipped("equippedTool", "tool")
-        state.equippedClothing = restoreEquipped("equippedClothing", "clothing")
+        state.equippedWeapon = restoreEquipped(present, state, "equippedWeapon", "weapon")
+        state.equippedTool = restoreEquipped(present, state, "equippedTool", "tool")
+        state.equippedClothing = restoreEquipped(present, state, "equippedClothing", "clothing")
 
-        restoreMarket("marketStock", state.marketStock)
-        restoreMarket("marketPrices", state.marketPrices)
-        restoreMarket("specialtyMarketStock", state.specialtyMarketStock)
+        restoreMarket(present, warnings, sourceVersion, "marketStock", state.marketStock)
+        restoreMarket(present, warnings, sourceVersion, "marketPrices", state.marketPrices)
+        restoreMarket(present, warnings, sourceVersion, "specialtyMarketStock", state.specialtyMarketStock)
 
         if (present.containsKey("people")) {
             val people = decodePeople(present["people"])
@@ -561,6 +583,9 @@ object SaveCodec {
             }
         }
 
+        }
+        decodePart1()
+        val decodePart2: () -> Unit = {
         // P1.4 credit debts and daily favor gates: absent in old saves
         // (no debt, no favor used); corrupt blocks fall back to empty
         // without touching the rest of the save.
@@ -681,6 +706,9 @@ object SaveCodec {
         decodeIntMap(present["factionStanding"])?.let {
             state.factionStanding.putAll(it)
         }
+        }
+        decodePart2()
+        val decodePart3: () -> Unit = {
         // P4.2 travel state: absent in old saves -> no cooldown owed.
         state.travelLog.clear()
         state.travelLog.putAll(Investigation.decodeLog(present["travelLog"]))
@@ -795,14 +823,12 @@ object SaveCodec {
             (present["jianghuReputation"]?.toIntOrNull() ?: 0).coerceAtLeast(0)
         state.martialSectTaskDay =
             present["martialSectTaskDay"]?.toLongOrNull() ?: -1L
-        fun hazard(key: String): Int =
-            (present[key]?.toIntOrNull() ?: 0).coerceIn(0, 100)
-        state.hazardFamine = hazard("hazardFamine")
-        state.hazardCult = hazard("hazardCult")
-        state.hazardForest = hazard("hazardForest")
-        state.hazardWar = hazard("hazardWar")
-        state.hazardSectWar = hazard("hazardSectWar")
-        state.hazardCoup = hazard("hazardCoup")
+        state.hazardFamine = hazard(present, "hazardFamine")
+        state.hazardCult = hazard(present, "hazardCult")
+        state.hazardForest = hazard(present, "hazardForest")
+        state.hazardWar = hazard(present, "hazardWar")
+        state.hazardSectWar = hazard(present, "hazardSectWar")
+        state.hazardCoup = hazard(present, "hazardCoup")
         state.disasterMitigation =
             (present["disasterMitigation"]?.toIntOrNull() ?: 0).coerceIn(0, 80)
         state.lastDisasterDay = present["lastDisasterDay"]?.toLongOrNull() ?: -1L
@@ -835,6 +861,9 @@ object SaveCodec {
             state.priceIndexHistory.addAll(
                 list.mapNotNull { it.toIntOrNull() }.takeLast(30))
         }
+        }
+        decodePart3()
+        val decodePart4: () -> Unit = {
         // P4.17 paths: old saves walk the orthodox path.
         state.cultivationPath = present["cultivationPath"]?.takeIf { id ->
             Paths.PATHS.any { it.id == id }
@@ -1017,6 +1046,9 @@ object SaveCodec {
         state.karmaSettleDay = present["karmaSettleDay"]?.toLongOrNull() ?: -1L
         state.employeeLoyalty =
             (present["employeeLoyalty"]?.toIntOrNull() ?: 50).coerceIn(0, 100)
+        }
+        decodePart4()
+        val decodePart5: () -> Unit = {
         // 转世重生：旧档默认新开局（无前世记忆、户籍在册、言语通）。
         state.rebirthPath = present["rebirthPath"]
             ?.takeIf { id -> Reincarnation.Path.values().any { it.id == id } }
@@ -1069,6 +1101,8 @@ object SaveCodec {
         }
         Echoes.applyPending(state)
 
+        }
+        decodePart5()
         return Result(state, sourceVersion, unknownVersion, warnings, unknownFields)
     }
 
