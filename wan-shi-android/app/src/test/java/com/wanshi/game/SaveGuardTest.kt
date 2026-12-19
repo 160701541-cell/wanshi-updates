@@ -105,6 +105,63 @@ class SaveGuardTest {
             listOf("age clamped from 999 to 150"), 2, true))
     }
 
+    @Test fun loadFallbackUsesIntactThreeState() {
+        val goodBackup = SaveCodec.encode(GameState(name = "备份"))
+        // 旧档无 checksum、age unreadable：旧 load 只认 checksum 不回退，
+        // 三态判 CORRUPT + 备份 INTACT 必须真回退。
+        val legacyBad = mapOf(
+            "saveInitialized" to "1", "name" to "旧人",
+            "age" to "不是数字", "year" to "1286")
+        assertEquals(SaveGuard.Integrity.CORRUPT, SaveGuard.integrity(legacyBad))
+        assertTrue(SaveGuard.shouldFallbackToBackup(legacyBad, goodBackup))
+        // 截断主档（只剩 saveInitialized）同样回退。
+        assertTrue(SaveGuard.shouldFallbackToBackup(
+            mapOf("saveInitialized" to "1"), goodBackup))
+        // 未知 schema 无 checksum 主档回退好备份。
+        assertTrue(SaveGuard.shouldFallbackToBackup(
+            legacyBad + ("age" to "30") + ("schemaVersion" to "99"), goodBackup))
+        // 空档/已清档 ABSENT 绝不回退：防旧版清档残留备份复活。
+        assertEquals(SaveGuard.Integrity.ABSENT, SaveGuard.integrity(emptyMap()))
+        assertFalse(SaveGuard.shouldFallbackToBackup(emptyMap(), goodBackup))
+        // 双坏/截断备份不回退（旧口径无 checksum 警告会接受截断备份）。
+        assertFalse(SaveGuard.shouldFallbackToBackup(
+            legacyBad, mapOf("saveInitialized" to "1")))
+        assertFalse(SaveGuard.shouldFallbackToBackup(legacyBad, legacyBad))
+        assertFalse(SaveGuard.shouldFallbackToBackup(legacyBad, emptyMap()))
+        // 主档完整（含旧档核心可读）不回退。
+        assertEquals(SaveGuard.Integrity.INTACT, SaveGuard.integrity(goodBackup))
+        assertFalse(SaveGuard.shouldFallbackToBackup(goodBackup, goodBackup))
+        val legacyGood = mapOf(
+            "saveInitialized" to "1", "name" to "旧人",
+            "age" to "30", "year" to "1286")
+        assertFalse(SaveGuard.shouldFallbackToBackup(legacyGood, goodBackup))
+    }
+
+    @Test fun loadReportWarningsGuaranteeBugCode() {
+        // 截断档 warnings 为空：合成可上报警告，回退后必有 WS-SAVE 码。
+        val truncated = mapOf("saveInitialized" to "1")
+        val synthesized = SaveGuard.loadReportWarnings(truncated, emptyList(), true)
+        assertTrue(SaveGuard.reportableSaveWarnings(synthesized).isNotEmpty())
+        assertTrue(synthesized.any { it.contains("primary save corrupt") })
+        // 双坏无好备份同样合成（钳制继续+弹码，不静默）。
+        assertTrue(SaveGuard.reportableSaveWarnings(
+            SaveGuard.loadReportWarnings(truncated, emptyList(), false)).isNotEmpty())
+        // 已有可上报警告原样返回，不重复合成。
+        val unreadable = listOf("age unreadable; using default 16")
+        assertEquals(unreadable, SaveGuard.loadReportWarnings(
+            truncated, unreadable, true))
+        // 空档/完整档不合成：新开局与旧档缺键不弹窗。
+        assertTrue(SaveGuard.loadReportWarnings(
+            emptyMap(), emptyList(), false).isEmpty())
+        val good = SaveCodec.encode(GameState(name = "测试"))
+        assertTrue(SaveGuard.loadReportWarnings(good, emptyList(), false).isEmpty())
+        // 备份 commit 失败警告必须可上报生成 WS-SAVE。
+        assertEquals(
+            listOf(SaveGuard.BACKUP_COMMIT_FAILED_WARNING),
+            SaveGuard.reportableSaveWarnings(
+                listOf(SaveGuard.BACKUP_COMMIT_FAILED_WARNING)))
+    }
+
     @Test fun settleKeyStablePerDeath() {
         val a = GameState(age = 70).apply { lifeNumber = 2; deathSummary = "病逝" }
         val b = GameState(age = 70).apply { lifeNumber = 2; deathSummary = "病逝" }

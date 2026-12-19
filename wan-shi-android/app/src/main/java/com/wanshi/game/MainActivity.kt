@@ -293,18 +293,25 @@ private fun WanshiApp() {
         context.getSharedPreferences("wanshi-save-backup", 0)
     }
     val loadedSave = remember {
-        val primary = SaveCodec.decode(prefs.all.mapValues { it.value?.toString() })
-        // 主体存档稳定：主档校验失败时回退备份槽（MASTER_PLAN §4）。
-        // 只认 checksum 触发回退：旧档缺键走默认、不回退不弹窗。
-        val backup = if (primary.warnings.any { it.contains("checksum") } &&
-            backupPrefs.contains("saveInitialized")) {
-            SaveCodec.decode(backupPrefs.all.mapValues { it.value?.toString() })
-                .takeIf { it.warnings.none { w -> w.contains("checksum") } }
+        val primaryRaw = prefs.all.mapValues { it.value?.toString() }
+        val primary = SaveCodec.decode(primaryRaw)
+        // 主体存档稳定：主档损坏时回退备份槽（MASTER_PLAN §4）。
+        // 三态统一判据（SaveGuard.integrity/isIntactSave，与轮转同源）：
+        // 主档 CORRUPT（checksum 不符/旧档 unreadable/未知 schema/截断）
+        // 且备份 INTACT 才回退；旧口径只认 checksum，旧档坏值与截断档
+        // 主坏备好也不回退。ABSENT（空/已清）绝不回退防复活已清存档，
+        // 旧档缺键 INTACT 走默认不回退，双坏钳制继续不崩。
+        val backupRaw = backupPrefs.all.mapValues { it.value?.toString() }
+        val backup = if (SaveGuard.shouldFallbackToBackup(primaryRaw, backupRaw)) {
+            SaveCodec.decode(backupRaw)
         } else null
         // WS-SAVE 唯一生产者接线：坏档证据须在随后自动存档覆盖主档前
-        // 同步落盘（recordSaveWarning 内 commit）；缺键旧档不触发。
+        // 同步落盘（recordSaveWarning 内 commit）；截断档 warnings 为空时
+        // loadReportWarnings 合成警告，保证回退后必有 bug 码可复制。
         BugReport.recordSaveWarning(
-            context, primary.warnings, primary.sourceVersion, backup != null)
+            context,
+            SaveGuard.loadReportWarnings(primaryRaw, primary.warnings, backup != null),
+            primary.sourceVersion, backup != null)
         backup ?: primary
     }
     val state = remember { loadedSave.state }
@@ -437,7 +444,15 @@ private fun WanshiApp() {
                 }
             }
             // 备份先 commit 落盘再写主档: 进程被杀时至少一份完整。
-            backupEditor.commit()
+            // commit 失败仍继续写主档保进度、不宣称两阶段原子（归步4）；
+            // 但失败必须上报 WS-SAVE（旧版返回值被丢弃、磁盘满等备份
+            // 失效全程静默）。同指纹去重在 recordSaveWarning 内，save()
+            // 高频调用不刷屏；本次会话内失败下次进游戏才弹窗（登记）。
+            if (!backupEditor.commit()) {
+                BugReport.recordSaveWarning(
+                    context, listOf(SaveGuard.BACKUP_COMMIT_FAILED_WARNING),
+                    loadedSave.sourceVersion, false)
+            }
         }
         val editor = prefs.edit()
         for ((key, value) in preservedSaveFields) editor.putString(key, value)

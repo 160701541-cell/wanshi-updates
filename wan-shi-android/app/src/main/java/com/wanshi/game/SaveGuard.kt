@@ -50,6 +50,58 @@ object SaveGuard {
     fun shouldRotateBackup(primary: Map<String, String?>): Boolean =
         isIntactSave(primary)
 
+    /**
+     * 存档三态（load 回退与轮转共用 isIntactSave 同一判据，不再各说各话）：
+     * ABSENT=无 saveInitialized（空档/已清档/主档文件丢失，三者不可区分）；
+     * INTACT=isIntactSave 为真（含旧档无 checksum 但核心可读、仅 clamped）；
+     * CORRUPT=有存档标记但不完整（checksum 不符/旧档 unreadable/未知
+     * schema/截断缺核心键）。旧 load 只认 checksum 警告触发回退：旧档
+     * unreadable、截断档、未知 schema（无 checksum）主坏备好也不回退，
+     * 玩家被钳制/默认继续且截断档连 warning 都没有、WS-SAVE 都不弹。
+     */
+    enum class Integrity { ABSENT, INTACT, CORRUPT }
+
+    fun integrity(save: Map<String, String?>): Integrity = when {
+        save["saveInitialized"] == null -> Integrity.ABSENT
+        isIntactSave(save) -> Integrity.INTACT
+        else -> Integrity.CORRUPT
+    }
+
+    /**
+     * 是否回退备份槽：主档 CORRUPT 且备份 INTACT 才回退。ABSENT 主档
+     * 绝不回退——旧版清档只清主档、备份留存，回退会复活已清存档；
+     * 主档文件真丢失与已清档不可区分，宁可新开局不复活（登记取舍）。
+     * 备份也须 INTACT：旧口径只查备份无 checksum 警告，截断备份/
+     * 旧档 unreadable 备份会被接受、拿坏备份换坏主档。双坏不回退：
+     * 主档钳制继续+弹码不崩，单备份槽无第三份可救（登记残余）。
+     */
+    fun shouldFallbackToBackup(
+        primary: Map<String, String?>, backup: Map<String, String?>
+    ): Boolean =
+        integrity(primary) == Integrity.CORRUPT && isIntactSave(backup)
+
+    /** 备份槽同步 commit 失败的合成警告（save() 上报 WS-SAVE 用）。 */
+    const val BACKUP_COMMIT_FAILED_WARNING =
+        "backup commit failed; primary save continued without a fresh backup"
+
+    /**
+     * load 上报警告：CORRUPT 主档若 decode 没产出可上报警告（截断档
+     * 缺键走默认、warnings 为空），合成一条保证回退/钳制都有 WS-SAVE
+     * 码可复制，不静默。已有可上报警告时原样返回；ABSENT/INTACT
+     * 不合成（空档新开局、旧档缺键、仅 clamped 不新增弹窗）。
+     */
+    fun loadReportWarnings(
+        primary: Map<String, String?>,
+        warnings: List<String>, usedBackup: Boolean
+    ): List<String> {
+        if (integrity(primary) != Integrity.CORRUPT) return warnings
+        if (reportableSaveWarnings(warnings).isNotEmpty()) return warnings
+        return warnings + if (usedBackup)
+            "primary save corrupt; truncated or missing core fields, fell back to backup slot"
+        else
+            "primary save corrupt; truncated or missing core fields, no intact backup"
+    }
+
     /** SharedPreferences 可原样复制的值类型（备份轮转全类型，含 StringSet）。 */
     fun copyableValue(value: Any?): Boolean = when (value) {
         is Int, is Long, is Float, is Boolean, is String, is Set<*> -> true
@@ -78,7 +130,8 @@ object SaveGuard {
     fun reportableSaveWarnings(warnings: List<String>): List<String> =
         warnings.filter { w ->
             w.contains("checksum") || w.contains("unreadable") ||
-                w.contains("clamped") || w.contains("unknown schema")
+                w.contains("clamped") || w.contains("unknown schema") ||
+            w.contains("primary save corrupt") || w.contains("backup commit failed")
         }
 
     /** WS-SAVE 指纹（纯函数）：同类损坏同码，数值抹掉防每次钳值不同换码。 */

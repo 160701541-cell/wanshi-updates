@@ -293,8 +293,12 @@ fun recordSaveWarning(
             appendLine("系统: Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
             appendLine("时间: ${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA).format(Date())}")
             appendLine("存档来源版本: $sourceVersion")
-            appendLine(if (usedBackup) "处置: 主档校验失败，已回退备份槽继续游戏"
-                else "处置: 主档坏值已钳制/回默认后继续游戏，未回退")
+            appendLine(when {
+                usedBackup -> "处置: 主档校验失败，已回退备份槽继续游戏"
+                reportable.any { it.contains("backup commit failed") } ->
+                    "处置: 备份槽同步落盘失败，已继续写主档保进度，本次无新好备份"
+                else -> "处置: 主档坏值已钳制/回默认后继续游戏，未回退"
+            })
             appendLine("存档警告:")
             reportable.forEach { appendLine("- $it") }
             append("复现步骤: （请补一句进游戏前做了什么，如刚更新/刚闪退）")
