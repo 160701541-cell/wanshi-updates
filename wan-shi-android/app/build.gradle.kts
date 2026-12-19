@@ -273,4 +273,4 @@ val verifyAssetGate by tasks.registering(Exec::class) {
         "--scene-refs", "tools/scene-refs.json"
     )
 }
-tasks.named("assembleDebug") { finalizedBy(verifyAssetGate) }
+tasks.matching { it.name == "assembleDebug" }.configureEach { finalizedBy(verifyAssetGate) }
