@@ -352,7 +352,7 @@ if (!state.identityRegistered &&
 state.location in listOf("青河县", "临江府", "修仙坊市") &&
 today % 14L == 0L
 ) {
-val fine = minOf(state.silver, 5)
+val fine = minOf(state.silver.coerceAtLeast(0), 5).coerceAtLeast(0)
 state.silver -= fine
 entries.add("巡丁盘查路引，你无户籍在册，" +
 if (fine > 0) "被罚银" + fine + "两才脱身。"

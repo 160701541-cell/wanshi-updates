@@ -40,14 +40,14 @@ s.businessReputation = (s.businessReputation - 5).coerceAtLeast(0)
 },
 EventDef("fire", "铺面走水", 3, 90,
 { it.businessTier >= 2}) { s, _ ->
-val loss = minOf(s.silver, 80 + s.businessTier * 60)
+val loss = minOf(s.silver.coerceAtLeast(0), 80 + s.businessTier * 60).coerceAtLeast(0)
 s.silver -= loss
 s.businessReputation = (s.businessReputation - 8).coerceAtLeast(0)
 "夜里铺面走水，伙计们拼命扑救，仍损失银" + loss + "两。经营有风险，防火要趁早。"
 },
 EventDef("theft_shop", "店铺遭窃", 6, 30,
 { it.businessTier >= 1}) { s, _ ->
-val loss = minOf(s.silver, 30 + s.businessTier * 20)
+val loss = minOf(s.silver.coerceAtLeast(0), 30 + s.businessTier * 20).coerceAtLeast(0)
 s.silver -= loss
 "店铺遭窃，账房发现少了" + loss + "两。报官无果，只能加强夜巡。"
 },
@@ -57,7 +57,7 @@ if (rng.nextBoolean()) {
 s.businessReputation = (s.businessReputation + 4).coerceAtMost(100)
 "同行打价格战，你靠口碑稳住客源，声誉反而涨了。"
 } else {
-val loss = minOf(s.silver, 40)
+val loss = minOf(s.silver.coerceAtLeast(0), 40).coerceAtLeast(0)
 s.silver -= loss
 "同行恶意压价抢客，你被迫跟进，少赚了" + loss + "两。"
 }

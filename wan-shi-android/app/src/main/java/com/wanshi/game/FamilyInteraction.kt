@@ -216,7 +216,7 @@ object FamilyActions {
             FamilyAction.REPAY -> {
                 if (member.debt <= 0) return reject("你并不欠" + member.name + "的钱。")
                 if (state.silver <= 0) return reject("你身无分文，拿什么还" + member.name + "？")
-                val amount = min(state.silver, member.debt)
+                val amount = min(state.silver.coerceAtLeast(0), member.debt).coerceAtLeast(0)
                 state.silver -= amount
                 member.debt -= amount
                 Relationships.changeFamily(state, member, closenessDelta = 2, trustDelta = 3, resentmentDelta = -5)

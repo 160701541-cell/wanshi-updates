@@ -89,7 +89,7 @@ object Civics {
         state.silver -= fee
         state.examYear = state.year
         if (cheat && cheatCaught(state)) {
-            val fine = min(state.silver, 50)
+            val fine = min(state.silver.coerceAtLeast(0), 50).coerceAtLeast(0)
             state.silver -= fine
             state.examRank = 0
             state.examBanUntilYear = state.year + 3
@@ -180,7 +180,7 @@ object Civics {
     fun payTax(state: GameState): ActionOutcome {
         if (state.taxDebt <= 0) return ActionOutcome("你并不欠税，官府账上清清白白。", 0, false)
         if (state.silver <= 0) return ActionOutcome("你身无余钱，补不了欠税。", 0, false)
-        val paid = min(state.silver, state.taxDebt)
+        val paid = min(state.silver.coerceAtLeast(0), state.taxDebt).coerceAtLeast(0)
         state.silver -= paid
         state.taxDebt -= paid
         if (state.taxDebt == 0) faction(state, "官府", 5)

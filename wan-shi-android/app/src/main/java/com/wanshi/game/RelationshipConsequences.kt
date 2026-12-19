@@ -145,7 +145,7 @@ object RelationshipConsequences {
         val owed = debtTo(state, merchant.id)
         if (owed <= 0) return reject("你并不欠" + merchant.name + "的赊账。")
         if (state.silver <= 0) return reject("你身无分文，拿什么还" + merchant.name + "的账？")
-        val amount = min(state.silver, owed)
+        val amount = min(state.silver.coerceAtLeast(0), owed).coerceAtLeast(0)
         state.silver -= amount
         merchant.wealth += amount
         val remaining = owed - amount

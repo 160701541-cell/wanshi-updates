@@ -368,7 +368,7 @@ out.add("「报恩」" + person.name + "登门道谢：「当日之恩，没齿�
 "送来银" + gift + "两，往后有事尽管开口。")
 }
 score <= 8 && t.greed >= 60 -> {
-val stolen = minOf(state.silver, entry.magnitude / 2 + 5)
+val stolen = minOf(state.silver.coerceAtLeast(0), entry.magnitude / 2 + 5).coerceAtLeast(0)
 state.silver -= stolen
 person.wealth += stolen
 state.reputation = (state.reputation - 3).coerceAtLeast(0)
@@ -397,7 +397,7 @@ val person = state.people.firstOrNull { it.id == entry.targetId}?: continue
 val t = traitsOf(state, person)
 entry.settled = true; changed = true
 if (t.grudging >= 60) {
-val loss = minOf(state.silver, abs(entry.magnitude) / 2 + 5)
+val loss = minOf(state.silver.coerceAtLeast(0), abs(entry.magnitude) / 2 + 5).coerceAtLeast(0)
 state.silver -= loss
 state.reputation = (state.reputation - 4).coerceAtLeast(0)
 Relationships.changePerson(
@@ -444,7 +444,7 @@ private fun settleEmployees(state: GameState, today: Long): List<String> {
 if (state.employees <= 0) return emptyList()
 return when {
 state.employeeLoyalty <= 35 -> {
-val stolen = minOf(state.silver, 10 + state.employees * 8)
+val stolen = minOf(state.silver.coerceAtLeast(0), 10 + state.employees * 8).coerceAtLeast(0)
 state.silver -= stolen
 state.businessReputation =
 (state.businessReputation - 4).coerceAtLeast(0)

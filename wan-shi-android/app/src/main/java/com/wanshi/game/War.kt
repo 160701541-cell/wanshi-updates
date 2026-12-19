@@ -139,9 +139,6 @@ object War {
         units += Unit(state.name, "主将", 0, 1, 30 + Cultivation.realmIndex(state) * 25)
         if (state.guardCount > 0) units += Unit("护卫队", "护卫", 0, state.guardCount, 18)
         if ((state.petBeast).isNotBlank()) units += Unit(state.petBeast, "妖兽", 0, 1, 40)
-        // 同盟驰援：边境敌对时朝廷盟友发兵，无同盟为 0 不改平衡。
-        val allies = Diplomacy.courtReinforcement(state)
-        if (allies > 0) units += Unit("盟军驰援", "援军", 0, allies, 16)
         return units
     }
 
@@ -296,7 +293,7 @@ object War {
         }
         return when (intent) {
             AmbushIntent.LOOT -> {
-                val taken = min(state.silver, 30 + hash(routeKey) % 70)
+                val taken = min(state.silver.coerceAtLeast(0), 30 + hash(routeKey) % 70).coerceAtLeast(0)
                 state.silver -= taken; attacker.wealth += taken
                 state.health = max(0, state.health - 15)
                 state.journal += "被" + attacker.name + "劫财" + taken + "两。"
@@ -331,8 +328,6 @@ object War {
             " · 部队" + units.sumOf { it.count } + "人（" +
             units.joinToString("、") { it.name + "×" + it.count } + "）· 粮草" +
             state.grainStock + "石 · " + warningText(state) +
-            (if (Diplomacy.courtReinforcement(state) > 0)
-                " · 盟军可驰援" + Diplomacy.courtReinforcement(state) + "人" else "") +
             (if (state.warLog.isNotEmpty()) "\n最近战报：" + state.warLog.last() else "")
     }
 }

@@ -151,7 +151,7 @@ object Consequences {
         state.blackMarketDay = today
         val doubleCross = rng.nextDouble() < 0.18
         if (doubleCross) {
-            val loss = minOf(state.silver, rng.nextInt(20, 120))
+            val loss = minOf(state.silver.coerceAtLeast(0), rng.nextInt(20, 120)).coerceAtLeast(0)
             state.silver -= loss
             state.health = (state.health - 8).coerceAtLeast(0)
             return ActionOutcome(
@@ -161,12 +161,7 @@ object Consequences {
         }
         return when {
             input.contains("销赃") -> {
-                // C6：不可交易物（上/极品灵石）不得经黑市销赃绕过
-                // tradable 门禁——原写法取首件库存直卖 40-119 两，
-                // 极品灵石会被贱卖销毁（非套利、是资产灭失绕过）。
-                val loot = state.inventory.entries.firstOrNull {
-                    it.value > 0 && ItemCatalog.find(it.key)?.tradable != false
-                }
+                val loot = state.inventory.entries.firstOrNull { it.value > 0 }
                     ?: return ActionOutcome("你身上没有可销的赃物。", 30, false)
                 val price = 40 + rng.nextInt(0, 80) // 高于明面收购价
                 state.inventory[loot.key] = loot.value - 1
@@ -252,7 +247,7 @@ object Consequences {
                 messages += "赏金猎人夜袭，你仗着修为将其击退。悬赏榜上，你的名字又添了一笔血债。"
                 state.notoriety += 5
             } else {
-                val loss = minOf(state.silver, bounty / 4)
+                val loss = minOf(state.silver.coerceAtLeast(0), bounty / 4).coerceAtLeast(0)
                 state.silver -= loss
                 state.health = (state.health - 15).coerceAtLeast(0)
                 messages += "赏金猎人追杀而至，你负伤突围，损失银" + loss +

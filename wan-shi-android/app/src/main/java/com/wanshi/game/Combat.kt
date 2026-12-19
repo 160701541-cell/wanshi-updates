@@ -254,7 +254,7 @@ object Combat {
     private fun resolveSurrender(state: GameState, foe: Foe): Result {
         state.combatLosses++
         return if (foe == Foe.GUARD) {
-            val fine = minOf(15, maxOf(0, state.silver) / 3) // 无钱/负银罚款为0, 不倒找钱
+            val fine = minOf(15, maxOf(0, state.silver) / 3).coerceAtLeast(0) // 无钱/负银罚款为0, 不倒找钱
             state.silver -= fine
             raiseAlert(state, 15)
             state.location = "青河县"
@@ -368,7 +368,7 @@ object Combat {
             // 与本类"defeat is never a Game Over"矛盾。败退至多重伤保底1。
             state.health = maxOf(1, state.health)
             val consequence = if (foe == Foe.GUARD) {
-                val fine = minOf(10, maxOf(0, state.silver) / 4) // 无钱/负银罚款为0, 不倒找钱
+                val fine = minOf(10, maxOf(0, state.silver) / 4).coerceAtLeast(0) // 无钱/负银罚款为0, 不倒找钱
                 state.silver -= fine
                 raiseAlert(state, 25)
                 state.location = "青河县"

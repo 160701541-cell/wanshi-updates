@@ -46,23 +46,14 @@ object Economy {
         if (state.warUntilDay >= Relationships.absoluteDay(state)) {
             percent += 25
         }
-        // 势力关系后果：互市/坊市敌对商队绕道涨价，通商结盟降价。
-        percent += Diplomacy.tradePercent(state)
         return percent.coerceIn(50, 300)
     }
 
     fun dynamicPrice(state: GameState, itemName: String): Int {
         val base = ItemCatalog.all.firstOrNull { it.name == itemName }
             ?.basePrice ?: return 0
-        // Long 中间量：上品 base=10亿，base*300 的 Int 乘法回绕倒挂钳制。
-        // boundary-fix B2 同类：base<=0 时上限 base*3<=0<下限 1 空区间闪退，
-        // 上限恒不低于下限（与 PriceGuard.clampUnitPrice 同口径）。
-        val floor = maxOf(1, base / 2).toLong()
-        val ceiling = maxOf(floor,
-            (base.toLong() * 3).coerceAtMost(Int.MAX_VALUE.toLong()))
-        return (base.toLong() * supplyDemandPercent(state, itemName) / 100)
-            .coerceIn(floor, ceiling)
-            .toInt()
+        return (base * supplyDemandPercent(state, itemName) / 100)
+            .coerceIn(maxOf(1, base / 2), base * 3)
     }
 
     /** 商路利润：两地价差扣运输成本与损耗（每百里）。 */
@@ -80,8 +71,7 @@ object Economy {
         val dynamic = dynamicPrice(state, itemName)
         var margin = 20 - affinity / 10
         if (state.guildMember) margin -= 5
-        return (dynamic.toLong() * (100 + margin.coerceIn(0, 40)) / 100)
-            .coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
+        return (dynamic * (100 + margin.coerceIn(0, 40)) / 100).coerceAtLeast(1)
     }
 
     /** 物价指数：主要商品动态价/基础价均值，100 为平价。 */
@@ -113,7 +103,7 @@ object Economy {
         val guild = if (state.guildMember) "商会会员" else "未入商会"
         return "物价指数" + index + "（" + trend + "）· 白米动态价" +
             dynamicPrice(state, "白米") + "两 · " + loan + " · " +
-            property + " · " + guild + " · " + Diplomacy.tradeText(state)
+            property + " · " + guild
     }
 
     fun isEconomyCommand(input: String): Boolean =
@@ -178,7 +168,7 @@ object Economy {
 
     private fun repayLoan(state: GameState): ActionOutcome {
         if (state.loanSilver <= 0) return ActionOutcome("你无钱庄欠款。", 0, false)
-        val pay = minOf(state.silver, state.loanSilver)
+        val pay = minOf(state.silver.coerceAtLeast(0), state.loanSilver).coerceAtLeast(0)
         if (pay <= 0) return ActionOutcome("你身无分文，无力还贷。", 0, false)
         state.silver -= pay
         state.loanSilver -= pay
@@ -260,7 +250,7 @@ object Economy {
             Relationships.absoluteDay(state).toInt() * 31) % 100 + 100) % 100
         state.inventory["食盐"] = salt - 5
         return if (roll < risk) {
-            val fine = minOf(state.silver, 50)
+            val fine = minOf(state.silver.coerceAtLeast(0), 50).coerceAtLeast(0)
             state.silver -= fine
             state.factionStanding["官府"] =
                 ((state.factionStanding["官府"] ?: 0) - 10).coerceAtLeast(-50)
