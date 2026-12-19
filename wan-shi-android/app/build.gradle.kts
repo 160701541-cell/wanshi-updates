@@ -4,6 +4,7 @@ import java.net.URL
 import java.security.MessageDigest
 import java.util.Base64
 import java.util.zip.ZipFile
+import org.gradle.api.tasks.Exec
 
 // 必须定义在 android{} 之前: signingConfigs 在脚本求值期就执行解码,
 // 常量若定义在文件末尾此时尚未初始化为 null, Base64.decode 报 src null。
