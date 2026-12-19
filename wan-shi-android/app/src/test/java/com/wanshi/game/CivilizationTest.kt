@@ -25,7 +25,8 @@ class CivilizationTest {
     @Test fun immortalLawsNeedLeader() {
         val disciple = GameState(sectId = "qingyun")
         assertFalse(WorldEngine.perform(disciple, "颁布仙律禁杀令", seed = 1).success)
-        val master = GameState(sectId = "qingyun", sectRank = 4, reputation = 50)
+        val master = GameState(sectId = "qingyun", reputation = 50)
+        master.sectRank = 4
         assertTrue(WorldEngine.perform(master, "颁布仙律禁杀令", seed = 2).success)
         assertTrue("no_kill" in master.immortalLaws)
         assertTrue(master.reputation > 50)

@@ -99,7 +99,8 @@ class PowerTest {
 
     @Test fun powerFieldsRoundTripSave() {
         val s = GameState(gender = "女", powerPath = "垂帘", rebelCities = 2,
-            courtRank = 7, sectRank = 3)
+            courtRank = 7)
+        s.sectRank = 3
         s.policies += "open_sea"; s.immortalLaws += "no_kill"
         s.researchLevels["iron"] = 2; s.researchProgress["iron"] = 30
         val restored = SaveCodec.decode(SaveCodec.encode(s)).state
