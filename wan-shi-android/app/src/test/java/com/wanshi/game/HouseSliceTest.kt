@@ -41,6 +41,12 @@ class HouseSliceTest {
         assertTrue(HouseSlice.nearWindow(2.2f, -3.4f))
     }
 
+    @Test fun furnitureCollisionPushesOut() {
+        // 桌子占地中心 (0.4,0.4) 应被推出家具盒
+        val (x, z) = HouseSlice.resolveCollision(0.4f, 0.4f)
+        assertTrue(x < -0.3f || x > 1.1f || z < -0.1f || z > 0.9f)
+    }
+
     @Test fun assetPackRequirementParsing() {
         val json = """
         {"version":2,"entries":[
