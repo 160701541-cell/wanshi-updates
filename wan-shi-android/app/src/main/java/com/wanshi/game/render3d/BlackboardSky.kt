@@ -208,9 +208,11 @@ object BlackboardSky {
             if (weather == Weather.Kind.FOG) 9f else 2.5f, cloudTint)
     }
 
-    /** 几何重建量化键: 天穹色/日月位置每0.2游戏小时(≈2.5真实秒)或天气变才重建。 */
+    /** 几何重建量化键: 天穹色/日月位置每0.05游戏小时(3游戏分钟)或天气/月相日变才重建。
+     *  旧0.2h=太阳12游戏分钟跳一格, 仰望可见步进; hourFloat由存档分钟驱动,
+     *  重建频率被分钟tick封顶, 不逐帧重建GLB。 */
     fun skyStateKey(fracHour: Double, weather: Weather.Kind, absoluteDay: Long): String =
-        "${(fracHour / 0.2).toInt()}|${weather.name}|${absoluteDay % 30}"
+        "${(fracHour / 0.05).toInt()}|${weather.name}|${absoluteDay % 30}"
 
     // ---------------------------------------------------------------- 网格(真几何)
     /** 顶点色网格累加器(与 VillageMesh.Mesh 同口径, 多了逐顶点 alpha)。 */

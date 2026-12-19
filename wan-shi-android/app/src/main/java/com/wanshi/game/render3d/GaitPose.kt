@@ -12,23 +12,53 @@ object GaitPose {
                      val bob: Float, val lean: Float,
                      val sway: Float = 0f, val twist: Float = 0f)
 
-    /** phase弧度; speedMs决定步频与幅度, 静止呼吸微摆不僵死。 */
+    /** 个体步态档案: 同模僵尸根因是全员共用一套步频/幅度/摆臂, seed 只错相位。
+     *  由 seed 确定性派生每人步频/步幅/摆臂/起伏/侧摆/扭转/驼背/呼吸, 同一人恒定,
+     *  不同人可辨。范围按常人步态: 步频±12%, 步幅±20%, 摆臂 0.45~1.05 倍腿幅
+     *  (含几乎不摆臂的拘谨者与大摆臂者), 驼背前倾 0~0.10rad (老者/负重感)。 */
+    data class GaitProfile(val freqMul: Float, val ampMul: Float, val armMul: Float,
+                           val bobMul: Float, val swayMul: Float, val twistMul: Float,
+                           val hunch: Float, val breathHz: Float, val tempoMul: Float)
+
+    private fun hash01(seed: Int, k: Int): Float {
+        var h = seed * 374761393 + k * 668265263
+        h = (h xor (h ushr 13)) * 1274126177
+        return ((h xor (h ushr 16)) and 0xFFFF) / 65535f
+    }
+
+    fun profile(seed: Int): GaitProfile = GaitProfile(
+        freqMul = 0.88f + hash01(seed, 1) * 0.24f,
+        ampMul = 0.80f + hash01(seed, 2) * 0.40f,
+        armMul = 0.45f + hash01(seed, 3) * 0.60f,
+        bobMul = 0.6f + hash01(seed, 4) * 0.9f,
+        swayMul = 0.5f + hash01(seed, 5) * 1.1f,
+        twistMul = 0.4f + hash01(seed, 6) * 1.2f,
+        hunch = hash01(seed, 7) * 0.10f,
+        breathHz = 1.3f + hash01(seed, 8) * 0.7f,
+        tempoMul = 0.8f + hash01(seed, 9) * 0.45f
+    )
+
+    /** phase弧度; speedMs决定步频与幅度, 静止呼吸微摆不僵死。个体差异见 profile。 */
     fun swing(tSec: Float, speedMs: Float, seed: Int): Swing {
+        val p = profile(seed)
         if (speedMs < 0.15f) {
-            val br = sin(tSec * 1.6f + seed) * 0.03f
-            return Swing(0f, 0f, br, -br, sin(tSec * 1.6f + seed) * 0.006f, 0.01f,
-                sway = sin(tSec * 0.8f + seed) * 0.012f)
+            val br = sin(tSec * p.breathHz + seed) * 0.03f
+            return Swing(0f, 0f, br * p.armMul, -br * p.armMul,
+                sin(tSec * p.breathHz + seed) * 0.006f * p.bobMul, 0.01f + p.hunch,
+                sway = sin(tSec * p.breathHz * 0.5f + seed) * 0.012f * p.swayMul,
+                twist = sin(tSec * p.breathHz * 0.5f + seed * 2.1f) * 0.015f * p.twistMul)
         }
-        val freq = 3.2f + speedMs * 1.9f // 步频随速度, 脚不滑步漂移
+        val freq = (3.2f + speedMs * 1.9f) * p.freqMul // 步频随速度与个体, 脚不滑步
         val ph = tSec * freq + seed * 1.7f
-        val amp = (0.35f + speedMs * 0.16f).coerceAtMost(0.62f)
+        val amp = ((0.35f + speedMs * 0.16f) * p.ampMul).coerceAtMost(0.68f)
         val s = sin(ph)
-        // 僵尸感修复: 左右侧摆(重心转移)+腰胯扭转+双倍频起伏, 不再直挺滑行
+        // 僵尸感修复: 左右侧摆(重心转移)+腰胯扭转+双倍频起伏, 幅度因人而异
         return Swing(
             legL = s * amp, legR = -s * amp,
-            armL = -s * amp * 0.85f, armR = s * amp * 0.85f,
-            bob = abs(cos(ph)) * 0.055f, lean = 0.06f + speedMs * 0.02f,
-            sway = cos(ph) * 0.055f, twist = s * 0.09f
+            armL = -s * amp * p.armMul, armR = s * amp * p.armMul,
+            bob = abs(cos(ph)) * 0.055f * p.bobMul,
+            lean = 0.06f + speedMs * 0.02f + p.hunch,
+            sway = cos(ph) * 0.055f * p.swayMul, twist = s * 0.09f * p.twistMul
         )
     }
 
@@ -125,7 +155,8 @@ object GaitPose {
         if (dtSec <= 0f) 0f else 1f - kotlin.math.exp(-dtSec * 5.5f)
 
     fun actionPose(action: Int, tSec: Float, seed: Int): ActionPose? {
-        val ph = tSec * 2.2f + seed
+        // 动作节奏因人而异 (tempoMul 0.8~1.25), 交谈/劳作/呼吸不再全员同拍
+        val ph = tSec * 2.2f * profile(seed).tempoMul + seed
         return when (action) {
             1 -> { // 挥砍: 右臂高举劈下循环
                 val k = (tSec * 1.6f + seed * 0.13f) % 1f

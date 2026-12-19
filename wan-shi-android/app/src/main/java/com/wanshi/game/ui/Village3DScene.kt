@@ -175,6 +175,12 @@ fun Village3DScene(
     val speedState = rememberUpdatedState(playerSpeedMs)
     val playerActionState = rememberUpdatedState(playerAction)
     val hourState = rememberUpdatedState(state.hour)
+    // 真时辰/真日期(天空线1222): 分钟进hourFloat, 年积日(360天年缩放365)+绝对日进Frame
+    val minuteState = rememberUpdatedState(state.minute)
+    val dayOfYearState = rememberUpdatedState(
+        (((state.month - 1) * 30 + state.day - 1) * 365 / 360) + 1)
+    val absoluteDayState = rememberUpdatedState(
+        com.wanshi.game.Seasons.absoluteDay(state.year, state.month, state.day))
     val weatherState = rememberUpdatedState(Weather.of(state).ordinal)
     val agentsFrameState = rememberUpdatedState(agents)
     val highlightState = rememberUpdatedState(highlightSeed)
@@ -254,7 +260,11 @@ fun Village3DScene(
                     azimuthDeg = cam.first, pitch = cam.second, zoom = cam.third,
                     hour = hourState.value, tSec = t,
                     weather = weatherState.value,
-                    hourFloat = hourState.value + (t % 300f) / 300f
+                    // 删假推进 (t%300)/300: 旧式5真实分钟内虚增1游戏小时再回绕跳变,
+                    // 与存档时钟双真值; 现只认存档时+分, 世界时钟推进state即推进天空。
+                    hourFloat = hourState.value + minuteState.value / 60f,
+                    dayOfYear = dayOfYearState.value,
+                    absoluteDay = absoluteDayState.value
                 )
             }
         }

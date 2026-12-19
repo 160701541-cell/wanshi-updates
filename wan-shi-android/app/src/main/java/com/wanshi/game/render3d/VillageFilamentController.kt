@@ -52,6 +52,9 @@ class VillageFilamentController(private val context: Context, private val surfac
         val player: Actor, val npcs: List<Actor>,
         val azimuthDeg: Float, val pitch: Float, val zoom: Float,
         val hour: Int, val tSec: Float, val weather: Int = 0, val hourFloat: Float = hour.toFloat(),
+        // 真日期(天空线1222): 年积日1..365驱动太阳赤纬/日出方位, 绝对日驱动月相;
+        // 默认冬至附近仅兼容未喂日期的旧调用方, 主画面必须喂存档真日期。
+        val dayOfYear: Int = 352, val absoluteDay: Long = 0L,
         val vfxCues: List<VfxCue> = emptyList()
     )
 
@@ -625,16 +628,16 @@ class VillageFilamentController(private val context: Context, private val surfac
      */
     private fun updateSky(e: Engine, f: Frame) {
         val kind = BlackboardWiring.weatherKind(f.weather)
-        val key = BlackboardSky.skyStateKey(f.hourFloat.toDouble(), kind, 0L)
+        val key = BlackboardSky.skyStateKey(f.hourFloat.toDouble(), kind, f.absoluteDay)
         if (key != skyKey) {
             skyKey = key
             listOf(skyAsset, haloAsset, cloudAsset, precipAsset).forEach { a ->
                 a?.let { scene?.removeEntities(it.entities); assetLoader?.destroyAsset(it) }
             }
-            // 日期口径: Frame未带年积日/绝对日,暂用固定冬至附近(12-18)与0日,
-            // 月相不随存档日期走——缺陷如实登记,待Frame扩字段。
+            // 真日期接线(天空线1222): 太阳赤纬随年积日、月相随绝对日走存档,
+            // 不再固定冬至/0日(旧缺陷: 全年同一日出方位、月亮永远同一相位)。
             val assets = BlackboardSky.buildSky(
-                f.hourFloat.toDouble(), 352, 0L, kind,
+                f.hourFloat.toDouble(), f.dayOfYear, f.absoluteDay, kind,
                 BlackboardWiring.skyTier(profile.tier.name))
             skyAsset = loadAsset(assets.opaque, castShadow = false)
             haloAsset = assets.halo?.let { loadAsset(it, castShadow = false) }
@@ -648,7 +651,17 @@ class VillageFilamentController(private val context: Context, private val surfac
             if (inst != 0) tm.setTransform(inst,
                 GaitPose.rootMat(f.player.x + sway, y, f.player.z, 0f))
         }
-        place(skyAsset, 0f); place(haloAsset, 0f); place(cloudAsset, 0f)
+        place(skyAsset, 0f); place(haloAsset, 0f)
+        // 云漂移(天空线1222): 风速随天气(晴1.2/阴2.0/雨雪3.2/雾0.5 m/s),
+        // 根节点x平移在[-120,120]回绕; 云簇半径60..430m, 回绕跳变在远云层
+        // 且被天穹半径620包住, 近云跳变如实登记待双层云轮换。
+        val windMs = when (kind) {
+            com.wanshi.game.Weather.Kind.RAIN, com.wanshi.game.Weather.Kind.SNOW -> 3.2f
+            com.wanshi.game.Weather.Kind.CLOUDY -> 2.0f
+            com.wanshi.game.Weather.Kind.FOG -> 0.5f
+            else -> 1.2f
+        }
+        place(cloudAsset, 0f, sway = ((f.tSec * windMs) % 240f) - 120f)
         val visual = BlackboardSky.WEATHER_TABLE.getValue(kind)
         if (visual.precipSpeedMs > 0f) {
             val fall = (f.tSec * visual.precipSpeedMs) % 32f

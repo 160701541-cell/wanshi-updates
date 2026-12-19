@@ -30,6 +30,24 @@ class GaitPoseTest {
         val h = GaitPose.lerpHeading(3.0f, -3.0f, 0.5f)
         assertTrue(abs(abs(h) - Math.PI.toFloat()) < 0.2f)
     }
+    @Test fun individualsHaveDistinctGaits() {
+        // 同模僵尸回归: 20 个 seed 的步态档案不得全同, 步幅/摆臂须有可辨差异
+        val profiles = (1..20).map { GaitPose.profile(it) }
+        assertTrue(profiles.map { it.ampMul }.distinct().size >= 15)
+        assertTrue(profiles.map { it.armMul }.distinct().size >= 15)
+        val ampRange = profiles.maxOf { it.ampMul } - profiles.minOf { it.ampMul }
+        val armRange = profiles.maxOf { it.armMul } - profiles.minOf { it.armMul }
+        assertTrue("ampRange=$ampRange", ampRange > 0.2f)
+        assertTrue("armRange=$armRange", armRange > 0.3f)
+        // 同一人档案恒定 (不逐帧乱跳)
+        assertEquals(GaitPose.profile(7), GaitPose.profile(7))
+        // 参数在常人范围: 不出现夸张步幅/摆臂
+        profiles.forEach {
+            assertTrue(it.freqMul in 0.85f..1.15f)
+            assertTrue(it.armMul in 0.4f..1.1f)
+            assertTrue(it.hunch in 0f..0.11f)
+        }
+    }
     @Test fun partMatrixPivots() {
         val root = GaitPose.rootMat(10f, 0f, 20f, 0f)
         val m = GaitPose.partMat(root, 0f, 0.64f, 0f, 0f)

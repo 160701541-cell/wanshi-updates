@@ -1,10 +1,13 @@
 package com.wanshi.game
 
 /**
- * 村落切片 10 件高频物品的真使用结算：食物/药/工具/衣物/武器各 2。
+ * 物品真使用结算（黑板「物品不能用」闭环）：10 件村落高频物品为手定
+ * 覆盖值，其余目录物品按分类+参考价+稀有度派生规格（specFor），
+ * 食物/饮品/药品/丹药/灵药/药材可吃可服，兵器/法器/工具/农具/
+ * 衣物/护具可装备；材料类（木材/矿料/布料等）不假装可用，
+ * 返回明确用途原因（制作/出售），见 unusableReason。
  * 效果全部落 GameState 数值（hunger/health/injuryLevel/equipped*），
  * 装备加成由 Combat 读取 equipped 字段派生，重复装备不叠加。
- * 其余目录物品返回明确拒绝，不假装可用（扩表须逐件给数值并过门禁）。
  */
 object ItemUse {
     /** 背包种类上限（现行无容量概念，见报告断点⑤；只拦新增种类，不没收旧档）。 */
@@ -39,6 +42,72 @@ object ItemUse {
         "铁剑" to Spec("weapon", attackBonus = 8)
     )
 
+    private val EAT_CATEGORIES = setOf("食物", "肉类", "水产", "蔬菜", "水果", "干货")
+    private val MATERIAL_CATEGORIES = setOf(
+        "粮食", "食材", "调料", "木材", "建材", "布料", "原料", "材料", "金属",
+        "矿料", "灵材", "修行材料", "法器材料", "工具材料", "饰品材料", "油料",
+        "燃料", "织物", "文具", "家具", "器具", "典籍", "功法", "符箓", "灵石",
+        "货币", "票据", "香料", "妆饰", "日用品", "照明用品", "丹炉", "牲畜",
+        "蛊物", "卜算用品", "傀儡", "修行用品", "符文法器", "灵器"
+    )
+
+    private fun rarityTier(rarity: String): Int = when (rarity) {
+        "常见" -> 0; "少见" -> 1; "珍贵" -> 2; "稀有" -> 3; else -> 1
+    }
+
+    /**
+     * 全目录规格：手定覆盖优先，其余按分类派生。
+     * 数值锚点与手定 10 件同档：食物解饿 10~28（粗粮饼 35 为主食档），
+     * 药品气血 8~26（止血散 12/回春档 25），兵器攻击 5~12（铁剑 8），
+     * 工具攻击 2~4（柴刀 4），衣物防御 1~4（棉衣 2），不越档碾压。
+     */
+    fun specFor(name: String): Spec? {
+        SPECS[name]?.let { return it }
+        val def = ItemCatalog.find(name) ?: return null
+        val tier = rarityTier(def.rarity)
+        return when {
+            name.contains("辟谷") -> Spec("eat", hungerDelta = -60)
+            def.category in EAT_CATEGORIES ->
+                Spec("eat", hungerDelta = -(8 + minOf(def.basePrice, 40) / 2))
+            def.category == "饮品" ->
+                Spec("eat", hungerDelta = -5, healthDelta = if (def.basePrice >= 6) 1 else 0)
+            def.category == "食材" && def.use.contains("食用") ->
+                Spec("eat", hungerDelta = -(6 + minOf(def.basePrice, 20) / 2))
+            def.category in setOf("药品", "丹药", "灵药") -> Spec(
+                "medicine",
+                healthDelta = 6 + minOf(def.basePrice, 100) / 5,
+                injuryDelta = if (def.basePrice >= 20) -1 else 0
+            )
+            def.category == "药材" -> Spec(
+                "medicine",
+                healthDelta = 3 + minOf(def.basePrice, 60) / 10,
+                injuryDelta = if (name.contains("止血")) -1 else 0
+            )
+            def.category == "兵器" ->
+                Spec("weapon", attackBonus = 5 + tier * 2 + if (tier == 3) 1 else 0)
+            def.category == "法器" && (def.use.contains("战斗") || def.use.contains("御剑")) ->
+                Spec("weapon", attackBonus = 9 + tier)
+            def.category == "法器" ->
+                Spec("clothing", defenceBonus = 3 + tier)
+            def.category in setOf("工具", "农具") ->
+                Spec("tool", attackBonus = 2 + minOf(def.basePrice, 20) / 10)
+            def.category == "护具" ->
+                Spec("clothing", defenceBonus = 2 + tier)
+            def.category in setOf("衣物", "饰品") ->
+                Spec("clothing", defenceBonus = 1 + tier)
+            else -> null
+        }
+    }
+
+    /** 材料类不可直接使用的明确原因（UI 与拒绝文案共用，禁止静默）。 */
+    fun unusableReason(name: String): String {
+        val def = ItemCatalog.find(name) ?: return "没有这样东西。"
+        if (specFor(name) != null) return ""
+        return if (def.category in MATERIAL_CATEGORIES)
+            name + "是" + def.category + "，用途「" + def.use + "」，不能直接吃/装备，可出售或留待制作。"
+        else name + "暂时还不能直接使用，可出售。"
+    }
+
     fun isItemCommand(input: String): Boolean =
         input.startsWith("使用物品:") || input.startsWith("装备物品:") ||
             input.startsWith("卸下物品:") || input.startsWith("卖出物品:")
@@ -56,8 +125,8 @@ object ItemUse {
 
     /** 吃/服药：数量 0、已饱、满血无伤时拒绝且不消耗（防点了没效果还扣物品）。 */
     fun use(state: GameState, name: String): ActionOutcome {
-        val spec = SPECS[name]
-            ?: return ActionOutcome(name + "暂时还不能直接使用（本切片只接通 10 件村落高频物品）。", 0, false)
+        val spec = specFor(name)
+            ?: return ActionOutcome(unusableReason(name), 0, false)
         if (spec.slot !in setOf("eat", "medicine"))
             return ActionOutcome(name + "要装备在身上才起作用，点「装备」试试。", 0, false)
         if (owned(state, name) <= 0)
@@ -89,8 +158,8 @@ object ItemUse {
 
     /** 装备：同槽替换（旧件留在行囊），重复装备同一件幂等不叠加。 */
     fun equip(state: GameState, name: String): ActionOutcome {
-        val spec = SPECS[name]
-            ?: return ActionOutcome(name + "暂时还不能装备（本切片只接通 10 件村落高频物品）。", 0, false)
+        val spec = specFor(name)
+            ?: return ActionOutcome(unusableReason(name), 0, false)
         if (spec.slot in setOf("eat", "medicine"))
             return ActionOutcome(name + "是消耗品，点「使用」吃/服下。", 0, false)
         if (owned(state, name) <= 0)
@@ -114,7 +183,7 @@ object ItemUse {
     }
 
     fun unequip(state: GameState, name: String): ActionOutcome {
-        val spec = SPECS[name] ?: return ActionOutcome(name + "不在可装备清单里。", 0, false)
+        val spec = specFor(name) ?: return ActionOutcome(unusableReason(name), 0, false)
         if (equippedIn(state, spec.slot) != name)
             return ActionOutcome(name + "本来就没装备在身上。", 0, false)
         setEquipped(state, spec.slot, "")
@@ -173,9 +242,9 @@ object ItemUse {
     fun equippedAttackBonus(state: GameState): Int =
         listOf(state.equippedWeapon, state.equippedTool)
             .filter { it.isNotEmpty() && owned(state, it) > 0 }
-            .maxOfOrNull { SPECS[it]?.attackBonus ?: 0 } ?: 0
+            .maxOfOrNull { specFor(it)?.attackBonus ?: 0 } ?: 0
 
     fun equippedDefenceBonus(state: GameState): Int =
         if (state.equippedClothing.isNotEmpty() && owned(state, state.equippedClothing) > 0)
-            SPECS[state.equippedClothing]?.defenceBonus ?: 0 else 0
+            specFor(state.equippedClothing)?.defenceBonus ?: 0 else 0
 }

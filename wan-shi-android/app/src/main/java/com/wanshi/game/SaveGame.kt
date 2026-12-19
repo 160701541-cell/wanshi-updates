@@ -478,7 +478,7 @@ object SaveCodec {
         // 防坏档幽灵加成 (inventory 已在上方恢复完毕)。
         fun restoreEquipped(key: String, slot: String): String {
             val name = present[key] ?: ""
-            val spec = ItemUse.SPECS[name]
+            val spec = ItemUse.specFor(name)
             return if (spec != null && spec.slot == slot &&
                 (state.inventory[name] ?: 0) > 0) name else ""
         }

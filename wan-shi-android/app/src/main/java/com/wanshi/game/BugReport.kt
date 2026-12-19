@@ -139,6 +139,20 @@ fun trimLevelLabel(level: Int): String = when (level) {
     else -> "UNKNOWN($level)"
 }
 
+/** 低内存边界动作: 纯函数判定, MainActivity.onTrimMemory 照单执行, 禁止只记标签不释放。 */
+enum class TrimAction { NONE, RELEASE_CACHES, RELEASE_ALL }
+
+fun trimAction(level: Int): TrimAction = when {
+    level >= 60 -> TrimAction.RELEASE_ALL      // MODERATE/COMPLETE: 后台将被杀, 全释放
+    level >= 15 -> TrimAction.RELEASE_CACHES   // RUNNING_CRITICAL/UI_HIDDEN/BACKGROUND
+    level >= 10 -> TrimAction.RELEASE_CACHES   // RUNNING_LOW 提前释放防 OOM 闪退
+    else -> TrimAction.NONE
+}
+
+/** 启动循环判定: 连续 >=3 次 start 无 ready = 启动即闪退循环, 须降级启动而非反复闪退。 */
+fun isStartupLoop(breadcrumbs: String?): Boolean =
+    consecutiveStartsWithoutReady(breadcrumbs) >= 3
+
 /** 纯函数: 有界读 trace, ANR/native trace 可达 MB 级, 旧版 readText 全量进内存有 OOM 风险。 */
 fun readBounded(reader: java.io.Reader, maxChars: Int = 3000): String {
     val buf = CharArray(maxChars)

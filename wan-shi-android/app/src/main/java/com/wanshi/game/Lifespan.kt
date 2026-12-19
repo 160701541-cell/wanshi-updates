@@ -178,9 +178,13 @@ object Lifespan {
         previous: GameState, fresh: GameState,
         path: Reincarnation.Path? = null
     ) {
+        // 幂等守卫(save-land-1222): 死亡弹窗狂点/重入不得重复结算
+        // 继承点与纪事; fresh 已带本世结算标记则整段跳过。
+        if (SaveGuard.alreadySettled(fresh, previous)) return
         // P4.27: 上一世成就/境界/寿终折算继承点，跨世成就保留。
         val gained = StartPools.carryToNextLife(previous, fresh)
-        fresh.journal.add(0, "【继承点】上一世结算 +" + gained +
+        fresh.journal.add(0, SaveGuard.settleMarker(previous) +
+            "【继承点】上一世结算 +" + gained +
             "，现有 " + fresh.inheritancePoints +
             " 点，可兑换身份/天赋抽取/开局物资。")
         val chosen = path ?: if (

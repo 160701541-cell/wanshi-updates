@@ -190,7 +190,7 @@ fun BagGalleryScreen(state: GameState, onAction: (String) -> Unit) {
                     }
                     // 按钮矩阵真回调走 runAction->WorldEngine.perform->ItemUse;
                     // 按钮恒显示, 不可用禁用并给原因, 禁止静默消失。
-                    val spec = ItemUse.SPECS[name]
+                    val spec = ItemUse.specFor(name)
                     val qty = state.inventory[name] ?: 0
                     val shop = ActionRules.shops[state.location]
                     val shopOpen = shop != null && state.hour in shop.openHours
@@ -206,7 +206,7 @@ fun BagGalleryScreen(state: GameState, onAction: (String) -> Unit) {
                     }
                     val equipped = spec != null && ItemUse.equippedIn(state, spec.slot) == name
                     val useReason = when {
-                        spec == null -> "暂不能直接使用"
+                        spec == null -> ItemUse.unusableReason(name)
                         qty <= 0 -> "行囊里没有了"
                         spec.slot == "eat" && state.hunger <= 0 -> "已经吃饱了"
                         spec.slot == "medicine" && state.health >= 100 &&
@@ -248,7 +248,7 @@ fun BagGalleryScreen(state: GameState, onAction: (String) -> Unit) {
                     if (useReason.isNotEmpty() && spec?.slot in setOf("eat", "medicine"))
                         Text(useReason, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             style = MaterialTheme.typography.bodySmall)
-                    if (spec == null) Text("暂不能直接使用，可出售或留待扩表。",
+                    if (spec == null) Text(ItemUse.unusableReason(name),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall)
                     if (sellReason.isNotEmpty()) Text(sellReason,

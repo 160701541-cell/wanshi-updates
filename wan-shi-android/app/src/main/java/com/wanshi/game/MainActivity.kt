@@ -71,7 +71,9 @@ class MainActivity : ComponentActivity() {
         hideSystemBars()
         BugReport.installCrashCapture(this) // 一键反馈：崩溃堆栈落盘，下次点反馈带码
         FrameDiag.init(this) // diag 验收模式: debug包+wanshi-debug diagFrame=1 才开, 默认恒关
-        AssetPack.init(assets) // v0.4.4 真文件资产包（纹理/音频落盘，清单校验）
+        // 边界: 资产包损坏/清单校验失败不许启动即闪退, 降级无资产启动并留 breadcrumb。
+        runCatching { AssetPack.init(assets) }
+            .onFailure { BugReport.recordBreadcrumb(this, "assetpack-init-failed ${it.javaClass.simpleName}") }
         audioDirector = AudioDirector(
             cues = AudioCueCatalog.cues,
             scenes = AudioCueCatalog.scenes,
@@ -88,13 +90,40 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         super.onPause()
-        audioDirector?.onPause()
+        // 边界: 切后台留痕 + 音频暂停失败不许带崩主进程。
+        BugReport.recordBreadcrumb(this, "app-pause")
+        runCatching { audioDirector?.onPause() }
+            .onFailure { BugReport.recordBreadcrumb(this, "audio-pause-failed ${it.javaClass.simpleName}") }
     }
 
     override fun onResume() {
         super.onResume()
         hideSystemBars()
-        audioDirector?.onResume()
+        BugReport.recordBreadcrumb(this, "app-resume")
+        runCatching { audioDirector?.onResume() }
+            .onFailure { BugReport.recordBreadcrumb(this, "audio-resume-failed ${it.javaClass.simpleName}") }
+    }
+
+    /** 低内存边界: 系统回调真接线, 按 BugReport.trimAction 释放, 防 OOM 被杀闪退。 */
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        BugReport.recordBreadcrumb(this, "trim-memory ${BugReport.trimLevelLabel(level)}")
+        when (BugReport.trimAction(level)) {
+            BugReport.TrimAction.RELEASE_ALL -> {
+                runCatching { audioDirector?.onPause() }
+                // TODO(落仓合成): Filament 纹理/网格缓存全释放入口接 VillageFilamentController.releaseCaches()
+            }
+            BugReport.TrimAction.RELEASE_CACHES -> {
+                // TODO(落仓合成): 释放可重建缓存 (纹理图集/名牌量宽缓存), 保留场景状态
+            }
+            BugReport.TrimAction.NONE -> Unit
+        }
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        BugReport.recordBreadcrumb(this, "low-memory")
+        runCatching { audioDirector?.onPause() }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -112,7 +141,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        audioDirector?.close()
+        BugReport.recordBreadcrumb(this, "app-destroy")
+        runCatching { audioDirector?.close() }
         audioDirector = null
         super.onDestroy()
     }
@@ -385,15 +415,22 @@ private fun WanshiApp() {
 
     fun save() {
         // 写主档前把上一份可用存档轮转到备份槽，损坏可回退。
-        if (prefs.contains("saveInitialized")) {
+        // 守卫(save-land-1222): 当前主档 checksum 已坏时禁止轮转,
+        // 否则唯一好备份被坏档覆盖, 回退形同虚设。
+        if (SaveGuard.shouldRotateBackup(
+                prefs.all.mapValues { it.value?.toString() })) {
             val backupEditor = backupPrefs.edit().clear()
             for ((key, value) in prefs.all) {
                 when (value) {
                     is Int -> backupEditor.putInt(key, value)
+                    is Long -> backupEditor.putLong(key, value)
+                    is Float -> backupEditor.putFloat(key, value)
+                    is Boolean -> backupEditor.putBoolean(key, value)
                     is String -> backupEditor.putString(key, value)
                 }
             }
-            backupEditor.apply()
+            // 备份先 commit 落盘再写主档: 进程被杀时至少一份完整。
+            backupEditor.commit()
         }
         val editor = prefs.edit()
         for ((key, value) in preservedSaveFields) editor.putString(key, value)
@@ -404,7 +441,7 @@ private fun WanshiApp() {
             if (key == "schemaVersion") editor.putInt(key, value.toIntOrNull() ?: 0)
             else editor.putString(key, value)
         }
-        editor.apply()
+        editor.commit()
     }
 
     // 切后台/锁屏自动存档: 位置镜头任务进度不丢。
