@@ -92,12 +92,42 @@ object Diplomacy {
         statusOf(score(state, aId, bId),
             state.diplomacyStatus[key(aId, bId)] ?: "")
 
-    fun adjust(state: GameState, aId: String, bId: String, delta: Int) {
+    /**
+     * 关系变动并向第三方传导（势力外交不是孤立两两数）：
+     * A 与 B 交好，A 的盟友对 B 亦趋暖、A 的仇敌对 B 趋冷，
+     * 传导量为变动的五分之一（整数截断，小变动不传导防噪声）。
+     * propagate=false 供传导内部调用，防递归放大。
+     */
+    fun adjust(
+        state: GameState, aId: String, bId: String, delta: Int,
+        propagate: Boolean = true
+    ) {
         ensure(state)
+        if (aId == bId || delta == 0) return
         val k = key(aId, bId)
         state.diplomacyScores[k] =
             ((state.diplomacyScores[k] ?: 0) + delta).coerceIn(-100, 100)
+        if (!propagate) return
+        val spread = delta / 5
+        if (spread == 0) return
+        for (c in FACTIONS) {
+            if (c.id == aId || c.id == bId) continue
+            val ac = score(state, aId, c.id)
+            val bc = score(state, bId, c.id)
+            if (ac >= 25) adjust(state, bId, c.id, spread, false)
+            else if (ac <= -25) adjust(state, bId, c.id, -spread, false)
+            if (bc >= 25) adjust(state, aId, c.id, spread, false)
+            else if (bc <= -25) adjust(state, aId, c.id, -spread, false)
+        }
     }
+
+    /** 某势力当前头号对头：关系最低者，同分取实力强者。 */
+    fun rivalOf(state: GameState, factionId: String): FactionDef? =
+        FACTIONS.filter { it.id != factionId }
+            .minWithOrNull(
+                compareBy<FactionDef> { score(state, factionId, it.id) }
+                    .thenByDescending { it.power }
+            )
 
     /**
      * 眼界解锁（设计总纲）：凡人只知乡里势力，炼气/有门派
@@ -128,8 +158,15 @@ object Diplomacy {
                 }
             }
         }
-        return if (notable.isEmpty()) "天下势力大体相安。"
-        else notable.joinToString("；")
+        val base = if (notable.isEmpty()) "天下势力大体相安。"
+            else notable.joinToString("；")
+        // 玩家在各势力眼中的态度须可见，否则站队/纳贡无反馈闭环。
+        val standing = FACTIONS.mapNotNull { f ->
+            val v = state.factionStanding[f.name] ?: 0
+            if (v == 0) null else f.name + (if (v > 0) "+" else "") + v
+        }
+        return if (standing.isEmpty()) base
+            else base + "。对你态度：" + standing.joinToString("、")
     }
 
     /**
@@ -162,9 +199,32 @@ object Diplomacy {
                 }
                 after = after.coerceIn(-100, 100)
                 state.diplomacyScores[k] = after
-                val beforeStatus = statusOf(before)
-                val afterStatus = statusOf(after)
-                if (beforeStatus != afterStatus) {
+                // 附属条约生命周期：此前 diplomacyStatus 无任何写入方，
+                // 「附属」只是存档里的死字符串。关系极亲（>=75）且
+                // 实力悬殊（强者>=弱者1.5倍）时弱者附属强者；
+                // 关系跌破 40 则解附。条约事件优先于普通跨阈纪事。
+                val overrideBefore = state.diplomacyStatus[k] ?: ""
+                var treatyEvent: String? = null
+                if (overrideBefore == "附属" && after < 40) {
+                    state.diplomacyStatus.remove(k)
+                    treatyEvent = "外交·解附：" + a.name + "与" + b.name +
+                        "附属关系解除，各自为政。"
+                } else if (overrideBefore.isBlank() && after >= 75) {
+                    val stronger = if (a.power >= b.power) a else b
+                    val weaker = if (stronger === a) b else a
+                    if (stronger.power * 2 >= weaker.power * 3) {
+                        state.diplomacyStatus[k] = "附属"
+                        treatyEvent = "外交·纳附：" + weaker.name +
+                            "实力不济，附属" + stronger.name +
+                            "，岁贡称臣以求庇护。"
+                    }
+                }
+                val beforeStatus = statusOf(before, overrideBefore)
+                val afterStatus =
+                    statusOf(after, state.diplomacyStatus[k] ?: "")
+                if (treatyEvent != null) {
+                    entries.add(treatyEvent)
+                } else if (beforeStatus != afterStatus) {
                     entries.add(diplomaticEvent(a, b, afterStatus))
                 }
             }
@@ -203,7 +263,9 @@ object Diplomacy {
     fun isDiplomacyCommand(input: String): Boolean =
         input.contains("外交") || input.contains("斡旋") ||
             input.contains("调停") || input.contains("传话") ||
-            input.contains("站队") || input.contains("势力关系")
+            input.contains("站队") || input.contains("势力关系") ||
+            input.contains("通商") || input.contains("纳贡") ||
+            input.contains("结盟") || input.contains("停战")
 
     /**
      * 玩家使者行动：影响上限单次 ±5、每日一次；需江湖声望
@@ -214,11 +276,22 @@ object Diplomacy {
         if (input.contains("势力关系") || input == "外交") {
             return ActionOutcome(summary(state), 0, true)
         }
+        // 按输入中出现顺序解析：旧实现按 FACTIONS 表序，
+        // 「站队散修联盟与青云宗」会误站青云宗。
         val named = FACTIONS.filter { input.contains(it.name) }
-        if (named.size < 2) {
+            .sortedBy { input.indexOf(it.name) }
+        // 「站队青云宗」单势力亦可：对头取其当前头号仇敌。
+        val pair: Pair<FactionDef, FactionDef>? = when {
+            named.size >= 2 -> named[0] to named[1]
+            named.size == 1 && input.contains("站队") ->
+                rivalOf(state, named[0].id)?.let { named[0] to it }
+            else -> null
+        }
+        if (pair == null) {
             return ActionOutcome(
                 summary(state) + "\n用法：「斡旋大晟朝廷与北境部族」" +
-                    "「调停青云宗与散修联盟」「站队青云宗」。",
+                    "「调停青云宗与散修联盟」「站队青云宗」" +
+                    "「通商少林寺与武当派」「纳贡大晟朝廷与北境部族」。",
                 0, true
             )
         }
@@ -234,9 +307,61 @@ object Diplomacy {
                 0, false
             )
         }
-        val a = named[0]; val b = named[1]
+        val a = pair.first; val b = pair.second
+        // 前置校验不通过不消耗当日使者次数。
+        if (input.contains("纳贡") && state.silver < 20) {
+            return ActionOutcome(
+                "纳贡需备银 20 两打点使节，你囊中不足。", 0, false)
+        }
+        if (input.contains("结盟") && score(state, a.id, b.id) < 50) {
+            return ActionOutcome(
+                a.name + "与" + b.name + "关系未至可结盟（需 50，现" +
+                    score(state, a.id, b.id) + "），先斡旋通商再议。",
+                0, false)
+        }
+        if (input.contains("停战") && score(state, a.id, b.id) > -25) {
+            return ActionOutcome(
+                a.name + "与" + b.name + "本无战事，何须停战。", 0, false)
+        }
         state.envoyDay = today
-        return if (input.contains("站队")) {
+        return if (input.contains("纳贡")) {
+            state.silver -= 20
+            adjust(state, a.id, b.id, 5)
+            factionStanding(state, a.name, 3)
+            factionStanding(state, b.name, 3)
+            ActionOutcome(
+                "你备银 20 两促成" + a.name + "向" + b.name +
+                    "纳贡修好，关系+5（现" + score(state, a.id, b.id) +
+                    "，" + status(state, a.id, b.id) + "），两边都记你的人情。",
+                240, true, -15
+            )
+        } else if (input.contains("通商")) {
+            adjust(state, a.id, b.id, 5)
+            state.townSecurity = (state.townSecurity + 1).coerceAtMost(100)
+            state.jianghuReputation += 1
+            ActionOutcome(
+                "你牵线" + a.name + "与" + b.name + "开互市通商，关系+5（现" +
+                    score(state, a.id, b.id) + "，" +
+                    status(state, a.id, b.id) + "），商路渐通，治安微升。",
+                240, true, -15
+            )
+        } else if (input.contains("结盟")) {
+            state.diplomacyStatus[key(a.id, b.id)] = "同盟"
+            adjust(state, a.id, b.id, 5)
+            ActionOutcome(
+                "你见证" + a.name + "与" + b.name + "缔结同盟，互为奥援。",
+                240, true, -15
+            )
+        } else if (input.contains("停战")) {
+            val delta = if (score(state, a.id, b.id) <= -60) 2 else 5
+            adjust(state, a.id, b.id, delta)
+            ActionOutcome(
+                "你奔走停战，" + a.name + "与" + b.name + "暂罢干戈，关系+" +
+                    delta + "（现" + score(state, a.id, b.id) + "，" +
+                    status(state, a.id, b.id) + "）。积怨未消，和平脆弱。",
+                240, true, -20
+            )
+        } else if (input.contains("站队")) {
             adjust(state, a.id, b.id, -5)
             factionStanding(state, a.name, 8)
             factionStanding(state, b.name, -8)
@@ -270,17 +395,47 @@ object Diplomacy {
      * 势力身份对个人关系传导：玩家所属势力与 NPC 立场敌对时
      * 互相戒备。返回文案并在入派/站队时由调用方结算关系。
      */
+    /** NPC 所属势力 id：按职业归属，覆盖九势力而非旧版四类粗分。 */
+    fun npcFactionId(person: PersonState): String? {
+        val occ = person.occupation
+        return when {
+            occ.contains("血莲") -> "xuelian"
+            occ.contains("妖") -> "yaizu"
+            occ.contains("边军") || occ.contains("官差") ||
+                occ.contains("衙役") || occ.contains("捕快") -> "court"
+            occ.contains("北境") || occ.contains("牧民") -> "north"
+            occ.contains("散修") -> "sanxiu"
+            occ.contains("修士") || occ.contains("道长") -> "qingyun"
+            occ.contains("僧") || occ.contains("和尚") -> "shaolin"
+            occ.contains("道士") || occ.contains("道人") -> "wudang"
+            occ.contains("丐") || occ.contains("乞") ||
+                occ.contains("猎户") -> "gaibang"
+            else -> null
+        }
+    }
+
     fun personalStanceText(state: GameState, person: PersonState): String {
-        val npcFaction = when {
-            person.occupation.contains("边军") -> "大晟朝廷"
-            person.occupation.contains("修士") -> "修仙宗门"
-            person.occupation.contains("妖修") -> "妖族"
-            person.occupation.contains("猎户") -> "丐帮"
-            else -> "乡里百姓"
+        val npcId = npcFactionId(person)
+        val npcFaction = npcId?.let { factionOf(it)?.name } ?: "乡里百姓"
+        val playerFactionId = when {
+            state.martialSectId.isNotBlank() -> state.martialSectId
+            state.sectId.isNotBlank() -> state.sectId
+            else -> ""
         }
         val playerFaction = Jianghu.sectOf(state)?.name
             ?: Sect.sectOf(state)?.name ?: "无门无派"
-        return "势力立场：" + npcFaction + "；玩家所属：" + playerFaction
+        val relation = if (npcId != null &&
+            FACTIONS.any { it.id == playerFactionId } &&
+            npcId != playerFactionId
+        ) {
+            "；两势力" + status(state, playerFactionId, npcId) +
+                "(" + score(state, playerFactionId, npcId) + ")"
+        } else ""
+        val standing = state.factionStanding[npcFaction] ?: 0
+        val standingText =
+            if (standing != 0) "；该势力对你态度" + standing else ""
+        return "势力立场：" + npcFaction + "；玩家所属：" +
+            playerFaction + relation + standingText
     }
 
     /** 敌对传导结算：加入门派/宗门后敌对势力 NPC 怨恨上升。 */
@@ -291,13 +446,12 @@ object Diplomacy {
             state.sectId.isNotBlank() -> state.sectId
             else -> return
         }
+        if (FACTIONS.none { it.id == playerFactionId }) return
         Relationships.ensure(state)
         state.people.forEach { person ->
-            val npcFactionId = when {
-                person.occupation.contains("边军") -> "court"
-                person.occupation.contains("猎户") -> "gaibang"
-                else -> null
-            } ?: return@forEach
+            val npcFactionId = npcFactionId(person)
+                ?: return@forEach
+            if (npcFactionId == playerFactionId) return@forEach
             val s = score(state, playerFactionId, npcFactionId)
             if (s <= -25) {
                 Relationships.changePerson(

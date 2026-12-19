@@ -67,6 +67,61 @@ object Travel {
         return dist[destination]
     }
 
+    /**
+     * 舆图官道单一真值 (map-land-1222): 地图只画这里返回的直达路,
+     * 不再在 WanshiMap 里手写 roadBy 列表——旧图画了不存在的
+     * 山中古观-南疆药谷/集市-山中古观, 又漏青河县-山林/山林-南疆药谷/
+     * 修仙坊市-山中古观/柳溪镇-山林, 玩家按图走会走错路。
+     * 返回去重后的无向边 (a<b 字典序), 仅含 [only] 内的地点。
+     */
+    fun roadPairs(only: Set<String>): List<Pair<String, String>> {
+        val edges = sortedSetOf<Pair<String, String>>(
+            compareBy<Pair<String, String>> { it.first }.thenBy { it.second }
+        )
+        routes.forEach { (from, tos) ->
+            if (from !in only) return@forEach
+            tos.keys.forEach { to ->
+                if (to in only && to != from) {
+                    edges.add(if (from < to) from to to else to to from)
+                }
+            }
+        }
+        return edges.toList()
+    }
+
+    /**
+     * 最短路线途经地点 (含起点终点), 无路返回空表。
+     * 舆图用它高亮 当前->已选 的真实行进路线, 与 baseMinutes 同一 Dijkstra。
+     */
+    fun shortestPath(origin: String, destination: String): List<String> {
+        if (origin == destination) return listOf(origin)
+        val dist = mutableMapOf(origin to 0)
+        val prev = mutableMapOf<String, String>()
+        val visited = mutableSetOf<String>()
+        while (true) {
+            val current = dist.entries
+                .filter { it.key !in visited }
+                .minByOrNull { it.value } ?: break
+            if (current.key == destination) break
+            visited.add(current.key)
+            routes[current.key]?.forEach { (next, minutes) ->
+                val candidate = current.value + minutes
+                if (candidate < (dist[next] ?: Int.MAX_VALUE)) {
+                    dist[next] = candidate
+                    prev[next] = current.key
+                }
+            }
+        }
+        if (destination !in dist) return emptyList()
+        val path = mutableListOf(destination)
+        var at = destination
+        while (at != origin) {
+            at = prev[at] ?: return emptyList()
+            path.add(at)
+        }
+        return path.reversed()
+    }
+
     private fun via(origin: String, destination: String, hub: String): Int? {
         if (origin == hub || destination == hub) return null
         val first = routes[origin]?.get(hub) ?: return null

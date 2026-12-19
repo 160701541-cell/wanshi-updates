@@ -133,17 +133,18 @@ object Combat {
      * 玩家修为与护具真实抵挡。返回结算文案。
      */
     fun npcAttack(state: GameState, person: PersonState, seed: Int): String {
+        val npcMove = CombatMoves.npcMove(person.occupation)
         val npcAttackPower = when (person.occupation) {
             "猎户" -> 12
             "修士", "修士商贩" -> 14
             "工匠" -> 10
             else -> 7
-        }
+        } + npcMove.damageBonus
         var damageTaken = 0
         var rounds = 0
         for (round in 1..3) {
             rounds = round
-            val hit = roll(seed, round, 1) < hitChance(10, playerEvasion(state))
+            val hit = roll(seed, round, 1) < hitChance(10 + npcMove.hitBonus, playerEvasion(state))
             if (hit) {
                 damageTaken += damage(npcAttackPower, playerDefence(state))
             }
@@ -156,7 +157,7 @@ object Combat {
         state.stamina = (state.stamina - rounds * STAMINA_PER_ROUND).coerceAtLeast(0)
         if (damageTaken > 0) state.combatLosses++ else state.combatWins++
         state.lastCombatResult = if (damageTaken > 0) "被" + person.name + "所伤" else "逼退" + person.name
-        val text = person.name + "对你出手！" + rounds + "回合交手，你" +
+        val text = person.name + "使「" + npcMove.name + "」对你出手！" + rounds + "回合交手，你" +
             if (damageTaken > 0) {
                 "受了" + damageTaken + "点伤害（" + injuryLabel(state.injuryLevel) + "）。"
             } else {
@@ -176,7 +177,7 @@ object Combat {
 
     fun isCombatCommand(input: String): Boolean =
         listOf("搏斗", "交手", "攻击野兽", "迎战", "逃跑", "投降", "强攻", "游斗")
-            .any { input.contains(it) }
+            .any { input.contains(it) } || CombatMoves.parse(input) != null
 
     fun tacticOf(input: String): Tactic = when {
         input.contains("逃跑") || input.contains("逃走") -> Tactic.FLEE
@@ -281,6 +282,14 @@ object Combat {
         var arrowsUsed = 0
         val playerFirst = playerSpeed(state) >= foe.speed
         val aggressive = input.contains("强攻")
+        // T06: 指定招式先过门槛(武器/修为/体力/距离), 不过则降级普攻并明示;
+        // 未指定按武器选已解锁最高阶攻击招。招式体力另扣, 不免费。
+        val wanted = CombatMoves.parse(input)
+        val moveGate = wanted?.let { CombatMoves.rejection(state, it, weapon, distance) }
+        val move = if (wanted != null && moveGate == null) wanted
+            else CombatMoves.defaultFor(state, weapon)
+        val foeMove = CombatMoves.foeMove(foe)
+        var foeControlled = false
         // Medicine: one dose of herbs mid-fight if the player asked.
         var healed = 0
         if ((input.contains("用药") || input.contains("敷药")) &&
@@ -300,17 +309,25 @@ object Combat {
                         if ((state.inventory["弓箭"] ?: 0) <= arrowsUsed) continue
                         arrowsUsed++
                     }
-                    val acc = playerAccuracy(state) + if (aggressive) 5 else 0
+                    val acc = playerAccuracy(state) + move.hitBonus +
+                        if (aggressive) 5 else 0
                     if (roll(seed, rounds, 0) < hitChance(acc, foe.evasion)) {
-                        val dmg = damage(playerAttack(state) +
+                        val dmg = damage(playerAttack(state) + move.damageBonus +
                             if (aggressive) 3 else 0, foe.defence)
                         foeHp -= dmg; dealt += dmg
+                        if (move.controlChance > 0 &&
+                            roll(seed, rounds, 2) < move.controlChance) foeControlled = true
                     }
+                    if (move.heal > 0 && rounds == 1)
+                        state.health = minOf(100, state.health + move.heal)
                 } else {
+                    if (foeControlled) { foeControlled = false; continue }
                     if (distance > 1) { distance--; continue }
-                    val ev = playerEvasion(state) - if (aggressive) 4 else 0
-                    if (roll(seed, rounds, 1) < hitChance(10, ev)) {
-                        val dmg = damage(foe.attack, playerDefence(state))
+                    val ev = playerEvasion(state) + move.guardBonus -
+                        if (aggressive) 4 else 0
+                    if (roll(seed, rounds, 1) < hitChance(10 + foeMove.hitBonus, ev)) {
+                        val dmg = damage(foe.attack + foeMove.damageBonus,
+                            playerDefence(state) + move.guardBonus)
                         taken += dmg
                         state.health = maxOf(0, state.health - dmg)
                     }
@@ -322,7 +339,7 @@ object Combat {
                 maxOf(0, (state.inventory["弓箭"] ?: 0) - arrowsUsed)
         }
         state.injuryLevel = injuryFor(state.injuryLevel, taken)
-        val staminaDelta = -(rounds * STAMINA_PER_ROUND)
+        val staminaDelta = -(rounds * STAMINA_PER_ROUND + move.staminaCost)
         val healText = if (healed > 0) "，敷药恢复" + healed + "健康" else ""
         return if (foeHp <= 0) {
             state.combatWins++
@@ -335,7 +352,9 @@ object Combat {
                 "，护卫倒地不起，临江府警戒大涨"
             }
             Result("胜利", rounds, dealt, taken, playerFirst,
-                "你以" + weapon + "与" + foe.label + "缠斗" + rounds +
+                "你以" + weapon + "使「" + move.name + "」" +
+                    (if (moveGate != null) "（" + moveGate + "）" else "") +
+                    "与" + foe.label + "（" + foeMove.name + "）缠斗" + rounds +
                     "回合（" + if (playerFirst) "你先手" else "对方先手" +
                     "），造成" + dealt + "伤害、承受" + taken + "伤害" +
                     healText + "，终于将其击退" + lootText +
@@ -354,7 +373,7 @@ object Combat {
                 "野兽将你扑倒撕咬，你挣脱后退到林缘，保住性命。"
             }
             Result("败退", rounds, dealt, taken, playerFirst,
-                "你与" + foe.label + "缠斗" + rounds + "回合，造成" + dealt +
+                "你使「" + move.name + "」与" + foe.label + "缠斗" + rounds + "回合，造成" + dealt +
                     "伤害、承受" + taken + "伤害" + healText + "，终究不敌。" +
                     consequence + "伤势" + injuryLabel(state.injuryLevel) +
                     "，需静养恢复。",

@@ -94,4 +94,79 @@ class DiplomacyTest {
         val old = SaveCodec.decode(encoded).state
         assertEquals(-35, Diplomacy.score(old, "court", "north"))
     }
+
+    @Test fun sidingRespectsInputOrderAndSingleFaction() {
+        // 输入顺序决定站谁：旧实现按势力表序会误站青云宗。
+        val state = GameState()
+        state.jianghuReputation = 20
+        assertTrue(WorldEngine.perform(state, "站队散修联盟与青云宗").success)
+        assertTrue((state.factionStanding["散修联盟"] ?: 0) > 0)
+        assertTrue((state.factionStanding["青云宗"] ?: 0) < 0)
+        // 单势力站队：对头取头号仇敌（青云宗-妖族/散修同为-30，妖族实力强）。
+        val single = GameState()
+        single.jianghuReputation = 20
+        assertEquals("yaizu", Diplomacy.rivalOf(single, "qingyun")?.id)
+        assertTrue(WorldEngine.perform(single, "站队青云宗").success)
+        assertTrue((single.factionStanding["青云宗"] ?: 0) > 0)
+        assertTrue((single.factionStanding["妖族"] ?: 0) < 0)
+    }
+
+    @Test fun adjustPropagatesToThirdParties() {
+        val state = GameState()
+        Diplomacy.ensure(state)
+        // 朝廷-少林交好+25：朝廷仇敌北境对少林趋冷（传导五分之一）。
+        Diplomacy.adjust(state, "court", "shaolin", 25)
+        assertEquals(45, Diplomacy.score(state, "court", "shaolin"))
+        assertEquals(-5, Diplomacy.score(state, "shaolin", "north"))
+        // 小变动不传导防噪声。
+        val small = GameState()
+        Diplomacy.adjust(small, "court", "shaolin", 4)
+        assertEquals(0, Diplomacy.score(small, "shaolin", "north"))
+    }
+
+    @Test fun vassalTreatyFormsAndDissolves() {
+        val state = GameState()
+        Diplomacy.ensure(state)
+        // 朝廷90 vs 丐帮45 实力悬殊，关系极亲则纳附。
+        Diplomacy.adjust(state, "court", "gaibang", 70, propagate = false)
+        val formed = Diplomacy.settleDay(state)
+        assertEquals("附属", Diplomacy.status(state, "court", "gaibang"))
+        assertTrue(formed.any { it.contains("纳附") })
+        // 关系跌破40解附。
+        Diplomacy.adjust(state, "court", "gaibang", -55, propagate = false)
+        val dissolved = Diplomacy.settleDay(state)
+        assertFalse(Diplomacy.status(state, "court", "gaibang") == "附属")
+        assertTrue(dissolved.any { it.contains("解附") })
+    }
+
+    @Test fun tributeCostsSilverAndGateDoesNotConsumeDay() {
+        val state = GameState()
+        state.jianghuReputation = 20
+        state.silver = 10
+        assertFalse(
+            WorldEngine.perform(state, "纳贡大晟朝廷与北境部族").success)
+        assertEquals(-1L, state.envoyDay)
+        state.silver = 30
+        assertTrue(
+            WorldEngine.perform(state, "纳贡大晟朝廷与北境部族").success)
+        assertEquals(10, state.silver)
+        assertEquals(-30, Diplomacy.score(state, "court", "north"))
+    }
+
+    @Test fun allianceGateAndTrade() {
+        val state = GameState()
+        state.jianghuReputation = 20
+        // 少林-武当35未至结盟门槛50，失败不消耗当日次数。
+        assertFalse(WorldEngine.perform(state, "结盟少林寺与武当派").success)
+        assertTrue(WorldEngine.perform(state, "通商少林寺与武当派").success)
+        assertEquals(40, Diplomacy.score(state, "shaolin", "wudang"))
+    }
+
+    @Test fun summaryShowsPlayerStanding() {
+        val state = GameState()
+        state.jianghuReputation = 30
+        state.factionStanding["青云宗"] = 8
+        assertTrue(Diplomacy.summary(state).contains("对你态度"))
+        assertTrue(Diplomacy.summary(state).contains("青云宗+8"))
+    }
 }

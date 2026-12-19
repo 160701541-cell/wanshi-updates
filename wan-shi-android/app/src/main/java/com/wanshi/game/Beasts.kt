@@ -80,7 +80,8 @@ object Beasts {
         else "灵兽：" + state.petBeast + "（亲密度" + state.petBond + "）"
         return lines.joinToString("；") + "。" + pet +
             "。妖族态度" + (state.factionStanding["妖族"] ?: 0) +
-            "。用法：「猎妖」「御兽驯养苍狼」「炼化妖丹」。"
+            "。" + BeastEcology.omen(state) +
+            "用法：「猎妖」「御兽驯养苍狼」「炼化妖丹」。"
     }
 
     fun isBeastCommand(input: String): Boolean =
@@ -253,25 +254,25 @@ object Beasts {
         ensure(state)
         val entries = mutableListOf<String>()
         val seed = state.year * 372 + state.month * 31 + state.day
-        HERDS.forEachIndexed { index, herd ->
-            val pop = population(state, herd)
-            var next = pop
-            if (pop in 1 until herd.capacity && (seed + index * 7) % 9 == 0) {
-                next = pop + 1
+        val worldSeed = WorldGen.worldSeed(state.name + state.lifeNumber)
+        val absoluteDay = Relationships.absoluteDay(state)
+        HERDS.forEach { herd ->
+            // 真结算：食物（栖息地植被承载）+ 灵压定有效容纳量，
+            // 繁殖有季节、过盛扩散积隐患、绝迹缓慢迁回（BeastEcology）。
+            val forage = Ecology.forageIndex(herd.habitat, worldSeed)
+            val spirit = BeastEcology.spiritPressureOf(
+                herd.habitat, absoluteDay
+            )
+            val result = BeastEcology.settleHerd(
+                herd, population(state, herd), seed, state.month,
+                forage, spirit
+            )
+            state.beastHerds[herd.id] = result.nextPop
+            if (result.hazardDelta > 0) {
+                state.hazardForest = (state.hazardForest +
+                    result.hazardDelta).coerceAtMost(100)
             }
-            if (pop == 0 && (seed + index * 11) % 90 == 0) {
-                next = 2
-                entries.add(
-                    "生态·" + herd.species + "自远山迁回" + herd.habitat +
-                        "，群落初复。"
-                )
-            }
-            state.beastHerds[herd.id] = next.coerceIn(0, herd.capacity)
-            if (next > herd.capacity * 3 / 4 && herd.habitat == "山林" &&
-                seed % 12 == 0) {
-                state.hazardForest =
-                    (state.hazardForest + 1).coerceAtMost(100)
-            }
+            if (result.note.isNotBlank()) entries.add(result.note)
         }
         if (state.petBeast.isNotBlank() && state.petBond < 100 &&
             seed % 5 == 0) {

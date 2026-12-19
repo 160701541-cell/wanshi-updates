@@ -1,14 +1,17 @@
 package com.wanshi.game
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -17,27 +20,59 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 
-private data class WanshiMapNode(
-    val name: String,
-    val x: Float,
-    val y: Float
+private data class WanshiMapNode(val name: String, val x: Float, val y: Float)
+
+private val MAP_NODES = listOf(
+    WanshiMapNode("北境边塞", .50f, .06f),
+    WanshiMapNode("临江府", .14f, .15f),
+    WanshiMapNode("修仙坊市", .86f, .15f),
+    WanshiMapNode("东海渔港", .12f, .38f),
+    WanshiMapNode("青河县", .50f, .31f),
+    WanshiMapNode("集市", .86f, .38f),
+    WanshiMapNode("镇外田地", .14f, .60f),
+    WanshiMapNode("柳溪镇", .50f, .56f),
+    WanshiMapNode("山中古观", .86f, .60f),
+    WanshiMapNode("溪边", .14f, .85f),
+    WanshiMapNode("山林", .50f, .88f),
+    WanshiMapNode("南疆药谷", .86f, .85f)
+)
+
+/** 图外生活场所 -> 图上归属节点 (map-land-1222: 旧版在医馆等处打开地图无定位标记)。 */
+private val OFF_MAP_PARENT = mapOf(
+    "医馆" to "柳溪镇", "作坊" to "柳溪镇", "书斋" to "柳溪镇",
+    "静室" to "柳溪镇", "住处" to "柳溪镇"
 )
 
 /**
- * A stylized, explicitly schematic regional map. It communicates route topology,
- * nearby settlements and the player's current position without pretending to be
- * a geographically surveyed map.
+ * 精致舆图 (map-land-1222 施工, 对标大镖客2/GTA/燕云地图可读性):
+ * - 官道单一真值: 只画 Travel.roadPairs, 不再手写 roadBy
+ *   (旧图画了不存在的古观-南疆/集市-古观, 漏青河-山林等四条真路);
+ * - 已选目的地高亮 Travel.shortestPath 真实路线;
+ * - 绘图区内缩留边: 标签钳位不出界, 图例/指北/比例尺不压节点;
+ * - 双指缩放 1x-2.5x + 拖动平移 (钳位), 放大后出现「复位」;
+ * - 指北针带「北」, 比例尺按 青河县-柳溪镇 步行180分钟 标定;
+ * - 当前在图外场所时归属节点打定位环 + 顶部提示条。
+ * 程序化宣纸底图, AI 图不入游戏; 示意拓扑不冒充测绘。
  */
 @Composable
 fun WanshiRegionalMap(
@@ -46,197 +81,270 @@ fun WanshiRegionalMap(
     selectedLocation: String? = null,
     modifier: Modifier = Modifier
 ) {
-    val nodes = listOf(
-        WanshiMapNode("北境边塞", .50f, .08f),
-        WanshiMapNode("临江府", .16f, .16f),
-        WanshiMapNode("修仙坊市", .84f, .16f),
-        WanshiMapNode("东海渔港", .13f, .38f),
-        WanshiMapNode("青河县", .50f, .32f),
-        WanshiMapNode("集市", .85f, .38f),
-        WanshiMapNode("镇外田地", .16f, .60f),
-        WanshiMapNode("柳溪镇", .50f, .56f),
-        WanshiMapNode("山中古观", .84f, .60f),
-        WanshiMapNode("溪边", .16f, .84f),
-        WanshiMapNode("山林", .50f, .88f),
-        WanshiMapNode("南疆药谷", .84f, .84f)
-    )
-    val roadColor = MaterialTheme.colorScheme.outline.copy(alpha = .72f)
-    val riverColor = Color(0xFF7FA8AA).copy(alpha = .48f)
-    val markerSurface = MaterialTheme.colorScheme.surface
-    val currentMarker = MaterialTheme.colorScheme.primary
+    val nodes = MAP_NODES
+    val nodeNames = remember { nodes.map { it.name }.toSet() }
+    val roads = remember { Travel.roadPairs(nodeNames) }
+    val currentNode = currentLocation.takeIf { it in nodeNames }
+        ?: OFF_MAP_PARENT[currentLocation]
+    val routePath = remember(currentLocation, selectedLocation) {
+        if (selectedLocation == null) emptyList()
+        else Travel.shortestPath(currentLocation, selectedLocation)
+            .filter { it in nodeNames }
+    }
+    val routeEdges = remember(routePath) {
+        routePath.zipWithNext().map { (a, b) -> if (a < b) a to b else b to a }.toSet()
+    }
+
+    var scale by remember { mutableFloatStateOf(1f) }
+    var panX by remember { mutableFloatStateOf(0f) }
+    var panY by remember { mutableFloatStateOf(0f) }
+    val transformState = rememberTransformableState { zoomChange, panChange, _ ->
+        scale = (scale * zoomChange).coerceIn(1f, 2.5f)
+        val limit = 420f * (scale - 1f)
+        panX = (panX + panChange.x).coerceIn(-limit, limit)
+        panY = (panY + panChange.y).coerceIn(-limit, limit)
+        if (scale <= 1.01f) { panX = 0f; panY = 0f }
+    }
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .height(340.dp)
-            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(18.dp))
+            .background(Color(0xFFE4D6B4), RoundedCornerShape(18.dp))
+            .semantics { contentDescription = "山河舆图，双指可缩放拖动" }
     ) {
-        // 程序化古地图底图：宣纸底 + 山峦 + 河流（AI 图不入游戏）。
-        Canvas(Modifier.matchParentSize()) {
-            val w = size.width; val h = size.height
-            drawRect(Color(0xFFE4D6B4), size = size)
-            // 地形色块:平原/丘陵/林地/水乡,不再一张平纸
-            drawRect(Color(0xFFD9C69A), Offset(0f, h * 0.55f), androidx.compose.ui.geometry.Size(w, h * 0.45f))
-            drawCircle(Color(0xFFB9C49A).copy(alpha = 0.55f), w * 0.20f, Offset(w * 0.16f, h * 0.72f))
-            drawCircle(Color(0xFFA8BC96).copy(alpha = 0.5f), w * 0.17f, Offset(w * 0.86f, h * 0.78f))
-            drawCircle(Color(0xFFCDBE96).copy(alpha = 0.6f), w * 0.15f, Offset(w * 0.5f, h * 0.14f))
-            for (i in 0 until 70) { // 林地树点
-                val tx = com.wanshi.game.SceneDynamics.hash01(i * 41 + 3) * w
-                val ty = h * 0.55f + com.wanshi.game.SceneDynamics.hash01(i * 59 + 11) * h * 0.42f
-                drawCircle(Color(0xFF6E8A5E).copy(alpha = 0.65f), 4.5f, Offset(tx, ty))
-            }
-            // 指北针
-            val compass = Path().apply {
-                moveTo(w - 34f, 16f); lineTo(w - 24f, 44f); lineTo(w - 34f, 38f); lineTo(w - 44f, 44f); close()
-            }
-            drawPath(compass, Color(0xFF8C3B2E))
-            drawCircle(Color(0xFF8A744A), 17f, Offset(w - 34f, 34f), style = Stroke(width = 1.6f))
-            for (i in 0 until 26) {
-                val mx = com.wanshi.game.SceneDynamics.hash01(i * 37 + 5) * w
-                val my = com.wanshi.game.SceneDynamics.hash01(i * 53 + 9) * h
-                val ms = 14f + com.wanshi.game.SceneDynamics.hash01(i * 71) * 26f
-                val path = Path().apply {
-                    moveTo(mx - ms, my); lineTo(mx, my - ms * 0.9f); lineTo(mx + ms, my); close()
-                }
-                drawPath(path, Color(0xFF8A9A7A).copy(alpha = 0.55f))
-                drawPath(path, Color(0xFF5A6A4E).copy(alpha = 0.5f),
-                    style = Stroke(width = 1.6f))
-            }
-            val river = Path().apply {
-                moveTo(w * 0.08f, h * 0.95f)
-                cubicTo(w * 0.3f, h * 0.7f, w * 0.35f, h * 0.45f, w * 0.55f, h * 0.3f)
-                cubicTo(w * 0.72f, h * 0.18f, w * 0.85f, h * 0.12f, w * 0.98f, h * 0.05f)
-            }
-            drawPath(river, Color(0xFF7FA8AA).copy(alpha = 0.65f),
-                style = Stroke(width = 9f, cap = StrokeCap.Round))
-        }
-        Canvas(Modifier.matchParentSize()) {
-            val w = size.width
-            val h = size.height
-            val p = Path().apply {
-                moveTo(w * .06f, h * .55f)
-                cubicTo(w * .25f, h * .42f, w * .22f, h * .18f, w * .40f, h * .02f)
-                cubicTo(w * .58f, h * .18f, w * .52f, h * .54f, w * .72f, h * .98f)
-            }
-            drawPath(p, riverColor, style = Stroke(width = 8.dp.toPx(), cap = StrokeCap.Round))
+        val mapHeight: Dp = (maxWidth * 0.74f).coerceIn(300.dp, 460.dp)
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(mapHeight)
+                .transformable(transformState)
+        ) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = scale; scaleY = scale
+                        translationX = panX; translationY = panY
+                    }
+            ) {
+                val padX = 46.dp; val padTop = 30.dp; val padBottom = 46.dp
+                fun px(x: Float): Dp = padX + (maxWidth - padX * 2) * x
+                fun py(y: Float): Dp = padTop + (mapHeight - padTop - padBottom) * y
 
-            fun road(x1: Float, y1: Float, x2: Float, y2: Float) {
-                // 官道弯曲+虚线中线,不再节点直连线
-                val mx = (x1 + x2) / 2f + (y2 - y1) * 0.12f
-                val my = (y1 + y2) / 2f - (x2 - x1) * 0.10f
-                val p = Path().apply {
-                    moveTo(w * x1, h * y1)
-                    quadraticBezierTo(w * mx, h * my, w * x2, h * y2)
-                }
-                drawPath(p, Color(0xFFA68F62), style = Stroke(width = 5.dp.toPx(), cap = StrokeCap.Round))
-                drawPath(p, Color(0xFFF0E6D2).copy(alpha = .85f),
-                    style = Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round,
-                        pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(10f, 8f))))
-            }
-            fun roadBy(a: String, b: String) {
-                val na = nodes.first { it.name == a }; val nb = nodes.first { it.name == b }
-                road(na.x, na.y, nb.x, nb.y)
-            }
-            roadBy("北境边塞", "青河县"); roadBy("临江府", "青河县")
-            roadBy("青河县", "修仙坊市"); roadBy("东海渔港", "临江府")
-            roadBy("青河县", "柳溪镇"); roadBy("镇外田地", "柳溪镇")
-            roadBy("柳溪镇", "集市"); roadBy("柳溪镇", "溪边")
-            roadBy("溪边", "山林"); roadBy("山林", "山中古观")
-            roadBy("山中古观", "南疆药谷"); roadBy("集市", "山中古观")
+                Canvas(Modifier.fillMaxSize()) {
+                    val w = size.width; val h = size.height
+                    val left = padX.toPx(); val top = padTop.toPx()
+                    val plotW = w - left * 2; val plotH = h - top - padBottom.toPx()
+                    fun ox(x: Float) = left + plotW * x
+                    fun oy(y: Float) = top + plotH * y
 
-            nodes.forEach { node ->
-                val center = Offset(w * node.x, h * node.y)
-                drawCircle(
-                    color = markerSurface,
-                    radius = 7.dp.toPx(),
-                    center = center
+                    drawRect(Color(0xFFE4D6B4), size = size)
+                    drawRect(Color(0xFFD9C69A), Offset(0f, h * 0.55f), Size(w, h * 0.45f))
+                    drawCircle(Color(0xFFB9C49A).copy(alpha = 0.55f), w * 0.20f, Offset(w * 0.16f, h * 0.72f))
+                    drawCircle(Color(0xFFA8BC96).copy(alpha = 0.5f), w * 0.17f, Offset(w * 0.86f, h * 0.78f))
+                    drawCircle(Color(0xFFCDBE96).copy(alpha = 0.6f), w * 0.15f, Offset(w * 0.5f, h * 0.14f))
+                    drawRect(Color(0xFF8A744A), Offset(6f, 6f), Size(w - 12f, h - 12f), style = Stroke(2f))
+                    drawRect(Color(0xFF8A744A).copy(alpha = .55f), Offset(12f, 12f), Size(w - 24f, h - 24f), style = Stroke(1f))
+                    for (i in 0 until 70) {
+                        val tx = SceneDynamics.hash01(i * 41 + 3) * w
+                        val ty = h * 0.55f + SceneDynamics.hash01(i * 59 + 11) * h * 0.40f
+                        drawCircle(Color(0xFF6E8A5E).copy(alpha = 0.65f), 4.5f, Offset(tx, ty))
+                    }
+                    for (i in 0 until 26) {
+                        val mx = SceneDynamics.hash01(i * 37 + 5) * w
+                        val my = SceneDynamics.hash01(i * 53 + 9) * h * 0.82f
+                        val ms = 14f + SceneDynamics.hash01(i * 71) * 26f
+                        if (nodes.any { abs(ox(it.x) - mx) < 52f && abs(oy(it.y) - my) < 30f }) continue
+                        val path = Path().apply {
+                            moveTo(mx - ms, my); lineTo(mx, my - ms * 0.9f); lineTo(mx + ms, my); close()
+                        }
+                        drawPath(path, Color(0xFF8A9A7A).copy(alpha = 0.55f))
+                        drawPath(path, Color(0xFF5A6A4E).copy(alpha = 0.5f), style = Stroke(width = 1.6f))
+                    }
+                    val river = Path().apply {
+                        moveTo(ox(0.02f), oy(0.98f))
+                        cubicTo(ox(0.28f), oy(0.72f), ox(0.34f), oy(0.44f), ox(0.56f), oy(0.28f))
+                        cubicTo(ox(0.72f), oy(0.16f), ox(0.86f), oy(0.10f), ox(0.99f), oy(0.02f))
+                    }
+                    drawPath(river, Color(0xFF7FA8AA).copy(alpha = 0.65f),
+                        style = Stroke(width = 9f, cap = StrokeCap.Round))
+
+                    fun roadPath(a: WanshiMapNode, b: WanshiMapNode): Path {
+                        val mx = (a.x + b.x) / 2f + (b.y - a.y) * 0.12f
+                        val my = (a.y + b.y) / 2f - (b.x - a.x) * 0.10f
+                        return Path().apply {
+                            moveTo(ox(a.x), oy(a.y))
+                            quadraticBezierTo(ox(mx), oy(my), ox(b.x), oy(b.y))
+                        }
+                    }
+                    val byName = nodes.associateBy { it.name }
+                    roads.forEach { (a, b) ->
+                        val p = roadPath(byName.getValue(a), byName.getValue(b))
+                        if ((a to b) in routeEdges) {
+                            drawPath(p, Color(0xFF8C3B2E).copy(alpha = .9f),
+                                style = Stroke(width = 7.dp.toPx(), cap = StrokeCap.Round))
+                        }
+                        drawPath(p, Color(0xFFA68F62),
+                            style = Stroke(width = 5.dp.toPx(), cap = StrokeCap.Round))
+                        drawPath(p, Color(0xFFF0E6D2).copy(alpha = .85f),
+                            style = Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round,
+                                pathEffect = androidx.compose.ui.graphics.PathEffect
+                                    .dashPathEffect(floatArrayOf(10f, 8f))))
+                    }
+
+                    nodes.forEach { node ->
+                        val center = Offset(ox(node.x), oy(node.y))
+                        val isCurrent = node.name == currentNode
+                        val isSelected = node.name == selectedLocation
+                        drawCircle(Color(0xFFF7EFDA), 7.dp.toPx(), center)
+                        if (isSelected) drawCircle(
+                            Color(0xFFD8B878).copy(alpha = .30f), 11.dp.toPx(), center)
+                        if (isCurrent) {
+                            drawCircle(Color(0xFFD8B878).copy(alpha = .35f), 13.dp.toPx(), center)
+                            drawCircle(Color(0xFF8C3B2E), 10.dp.toPx(), center,
+                                style = Stroke(width = 2.dp.toPx()))
+                        }
+                        drawCircle(
+                            color = when {
+                                isCurrent -> Color(0xFF8C3B2E)
+                                isSelected -> Color(0xFFB8860B)
+                                else -> Color(0xFF5A6A4E)
+                            },
+                            radius = if (isCurrent) 6.dp.toPx()
+                                else if (isSelected) 5.dp.toPx() else 4.dp.toPx(),
+                            center = center
+                        )
+                    }
+
+                    // 比例尺: 青河县(.31)->柳溪镇(.56) 纵距=步行180分钟, 三分之一=一时辰
+                    val scaleLen = plotH * (0.56f - 0.31f) / 3f
+                    val sx = w - 24f - scaleLen; val sy = h - 30f
+                    drawLine(Color(0xFF5A4A2E), Offset(sx, sy), Offset(sx + scaleLen, sy), 3f)
+                    drawLine(Color(0xFF5A4A2E), Offset(sx, sy - 6f), Offset(sx, sy + 6f), 3f)
+                    drawLine(Color(0xFF5A4A2E), Offset(sx + scaleLen, sy - 6f),
+                        Offset(sx + scaleLen, sy + 6f), 3f)
+                }
+
+                Text(
+                    "北 ▲", color = Color(0xFF8C3B2E),
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 14.dp)
                 )
-                val isSelected = node.name == selectedLocation
-                if (isSelected) {
-                    drawCircle(
-                        color = Color(0xFFD8B878).copy(alpha = .24f),
-                        radius = 10.dp.toPx(),
-                        center = center
+                Text(
+                    "一时辰脚程", color = Color(0xFF5A4A2E),
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.align(Alignment.BottomEnd)
+                        .padding(bottom = 8.dp, end = 16.dp)
+                )
+
+                nodes.forEach { node ->
+                    val isCurrent = node.name == currentNode
+                    val isSelected = node.name == selectedLocation
+                    val labelW = 84.dp
+                    val labelX = (px(node.x) - labelW / 2)
+                        .coerceIn(4.dp, maxWidth - labelW - 4.dp)
+                    val labelY = (py(node.y) - 15.dp)
+                        .coerceIn(4.dp, mapHeight - 34.dp)
+                    Surface(
+                        onClick = { onSelect(node.name) },
+                        modifier = Modifier
+                            .offset(x = labelX, y = labelY)
+                            .width(labelW)
+                            .heightIn(min = 30.dp)
+                            .semantics {
+                                contentDescription = buildString {
+                                    append("目的地"); append(node.name)
+                                    if (isCurrent) append("，你在此地")
+                                    if (isSelected) append("，已选中")
+                                    Travel.baseMinutes(currentLocation, node.name)
+                                        ?.let { append("，步行约"); append(it); append("分钟") }
+                                }
+                            },
+                        shape = RoundedCornerShape(9.dp),
+                        color = when {
+                            isCurrent -> Color(0xE62E3B33)
+                            isSelected -> Color(0xF02A3C30)
+                            else -> Color(0xD9101613)
+                        },
+                        contentColor = if (isCurrent || isSelected)
+                            Color(0xFFD8B878) else Color(0xFFF0E6D2),
+                        shadowElevation = if (isCurrent || isSelected) 5.dp else 1.dp
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 2.dp, vertical = 5.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = when {
+                                    isCurrent -> "◎"
+                                    node.name.contains("府") || node.name.contains("县") -> "城"
+                                    node.name.contains("坊市") || node.name.contains("集市") -> "市"
+                                    node.name.contains("古观") -> "观"
+                                    node.name.contains("边塞") -> "塞"
+                                    node.name.contains("渔港") -> "港"
+                                    node.name.contains("药谷") -> "谷"
+                                    else -> "镇"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1, softWrap = false, textAlign = TextAlign.Center
+                            )
+                            Text(
+                                text = node.name,
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1, softWrap = false, textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (currentLocation !in nodeNames) {
+                Surface(
+                    modifier = Modifier.align(Alignment.TopStart).padding(10.dp),
+                    shape = RoundedCornerShape(7.dp),
+                    color = Color(0xE62E3B33)
+                ) {
+                    Text(
+                        "◎ 你在$currentLocation（${currentNode ?: "图外"}一带）",
+                        color = Color(0xFFD8B878),
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
                     )
                 }
-                if (node.name == currentLocation) {
-                    drawCircle(Color(0xFFD8B878).copy(alpha = .35f), 13.dp.toPx(), center)
-                    drawCircle(Color(0xFFD8B878), 10.dp.toPx(), center,
-                        style = Stroke(width = 2.dp.toPx()))
+            }
+            if (scale > 1.01f) {
+                Surface(
+                    onClick = { scale = 1f; panX = 0f; panY = 0f },
+                    modifier = Modifier.align(Alignment.TopEnd).padding(top = 34.dp, end = 10.dp)
+                        .semantics { contentDescription = "复位地图缩放" },
+                    shape = RoundedCornerShape(7.dp),
+                    color = Color(0xE62E3B33)
+                ) {
+                    Text(
+                        "复位", color = Color(0xFFF0E6D2),
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
                 }
-                drawCircle(
-                    color = when {
-                        node.name == currentLocation -> Color(0xFF8C3B2E)
-                        isSelected -> Color(0xFFD8B878)
-                        else -> Color(0xFF5A6A4E)
-                    },
-                    radius = if (node.name == currentLocation) 6.dp.toPx()
-                        else if (isSelected) 5.dp.toPx() else 4.dp.toPx(),
-                    center = center
-                )
             }
-        }
-
-        nodes.forEach { node ->
-            val isCurrent = node.name == currentLocation
-            val isSelected = node.name == selectedLocation
             Surface(
-                onClick = { onSelect(node.name) },
-                modifier = Modifier
-                    .offset(x = maxWidth * node.x - 39.dp, y = maxHeight * node.y - 13.dp)
-                    .width(78.dp)
-                    .semantics { contentDescription = "目的地" + node.name },
-                shape = RoundedCornerShape(9.dp),
-                color = when {
-                    isCurrent -> Color(0xE62E3B33)
-                    isSelected -> Color(0xF02A3C30)
-                    else -> Color(0xD9101613)
-                },
-                contentColor = if (isCurrent || isSelected) Color(0xFFD8B878) else Color(0xFFF0E6D2),
-                shadowElevation = if (isCurrent || isSelected) 5.dp else 1.dp
+                modifier = Modifier.align(Alignment.BottomStart).padding(start = 10.dp, bottom = 8.dp),
+                shape = RoundedCornerShape(7.dp),
+                color = Color(0xE6F7EFDA)
             ) {
-              Row(modifier = Modifier.padding(horizontal = 2.dp, vertical = 5.dp),
-                  horizontalArrangement = Arrangement.Center,
-                  verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = (when {
-                        isCurrent -> "◎ "
-                        node.name.contains("府") || node.name.contains("县") -> "城 "
-                        node.name.contains("坊市") || node.name.contains("集市") -> "市 "
-                        node.name.contains("古观") -> "观 "
-                        node.name.contains("边塞") -> "塞 "
-                        node.name.contains("渔港") -> "港 "
-                        node.name.contains("药谷") -> "谷 "
-                        else -> "镇 "
-                    }).trim(),
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 1, softWrap = false,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                )
-                Text(
-                    text = node.name,
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 1, softWrap = false,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                )
-              }
-            }
-        }
-
-        Surface(
-            modifier = Modifier.align(Alignment.BottomStart).padding(10.dp),
-            shape = RoundedCornerShape(7.dp),
-            color = MaterialTheme.colorScheme.surface.copy(alpha = .92f)
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("┄ 官道", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("〰 溪流", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("◎ 你在此地", style = MaterialTheme.typography.labelSmall, color = Color(0xFF8C3B2E))
-                Text("▲ 山峦 · ● 林地", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("┄ 官道", style = MaterialTheme.typography.labelSmall, color = Color(0xFF5A4A2E))
+                    if (routeEdges.isNotEmpty()) Text(
+                        "━ 已选路线", style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFF8C3B2E))
+                    Text("〰 溪流", style = MaterialTheme.typography.labelSmall, color = Color(0xFF5A4A2E))
+                    Text("◎ 你在此地", style = MaterialTheme.typography.labelSmall, color = Color(0xFF8C3B2E))
+                }
             }
         }
     }
