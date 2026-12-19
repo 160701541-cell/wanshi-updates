@@ -112,7 +112,8 @@ fun WanshiRegionalMap(
             .background(Color(0xFFE4D6B4), RoundedCornerShape(18.dp))
             .semantics { contentDescription = "山河舆图，双指可缩放拖动" }
     ) {
-        val mapHeight: Dp = (maxWidth * 0.74f).coerceIn(300.dp, 460.dp)
+        val mapWidth = maxWidth
+        val mapHeight: Dp = (mapWidth * 0.74f).coerceIn(300.dp, 460.dp)
         Box(
             Modifier
                 .fillMaxWidth()
@@ -128,7 +129,7 @@ fun WanshiRegionalMap(
                     }
             ) {
                 val padX = 46.dp; val padTop = 30.dp; val padBottom = 46.dp
-                fun px(x: Float): Dp = padX + (maxWidth - padX * 2) * x
+                fun px(x: Float): Dp = padX + (mapWidth - padX * 2) * x
                 fun py(y: Float): Dp = padTop + (mapHeight - padTop - padBottom) * y
 
                 Canvas(Modifier.fillMaxSize()) {
@@ -242,7 +243,7 @@ fun WanshiRegionalMap(
                     val isSelected = node.name == selectedLocation
                     val labelW = 84.dp
                     val labelX = (px(node.x) - labelW / 2)
-                        .coerceIn(4.dp, maxWidth - labelW - 4.dp)
+                        .coerceIn(4.dp, mapWidth - labelW - 4.dp)
                     val labelY = (py(node.y) - 15.dp)
                         .coerceIn(4.dp, mapHeight - 34.dp)
                     Surface(
