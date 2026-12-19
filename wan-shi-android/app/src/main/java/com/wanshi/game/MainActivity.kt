@@ -736,6 +736,15 @@ private fun WanshiApp() {
             fresh.rebirthPath = "fresh"
             fresh.pastLifeMemories.clear()
             fresh.memoryAwakening = 0
+            // 新开无记忆但照常结算本世继承点(save-rebirth D1): 此前整笔丢结算且 lifeNumber 回默认1。
+            val previous = GameState()
+            previous.restoreFrom(state)
+            if (!SaveGuard.alreadySettled(fresh, previous)) {
+                val gained = StartPools.carryToNextLife(previous, fresh)
+                fresh.journal.add(0, SaveGuard.settleMarker(previous) +
+                    "【继承点】上一世结算 +" + gained + "，现有 " + fresh.inheritancePoints + " 点（新开无记忆，元进度保留）。")
+            }
+            fresh.lifeNumber = state.lifeNumber + 1
         } else if (reincarnating) {
             // 转世重生：保留前世记忆，按路径入世（投胎/夺舍/身穿/承继）。
             val previous = GameState()
