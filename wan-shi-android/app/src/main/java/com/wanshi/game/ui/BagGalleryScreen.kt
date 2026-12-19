@@ -154,12 +154,24 @@ fun BagGalleryScreen(state: GameState, onAction: (String) -> Unit) {
                             Text(Business.summary(state), style = MaterialTheme.typography.bodySmall)
                             if (localStock.none { it.value > 0 }) Text("当前地点没有记录到专门库存。", style = MaterialTheme.typography.bodySmall)
                             else localStock.filterValues { it > 0 }.forEach { (name, count) ->
-                                // 黑板组5接线: 商店价走ItemHudEngine显示价=成交价同源
-                                Text("$name · 库存 $count · " + BlackboardWiring.shopPriceLine(name,
-                                    "参考价 ${state.marketPrices[name] ?: ItemCatalog.find(name)?.basePrice ?: 0} 两"),
-                                    style = MaterialTheme.typography.bodySmall)
+                                // 买×1/×5 复用 WorldEngine 买卖解析→settleTrade，零新结算；
+                                // 禁用原因读 tradeRejection 同源；新按钮一律 safeOnClick 隔离防抖
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("$name · 库存 $count · " + BlackboardWiring.shopPriceLine(name,
+                                        "参考价 ${state.marketPrices[name] ?: ItemCatalog.find(name)?.basePrice ?: 0} 两"),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        modifier = Modifier.weight(1f))
+                                    listOf(1, 5).forEach { q ->
+                                        val why = ActionRules.tradeRejection(state, true, name, q)
+                                        TextButton(enabled = why == null,
+                                            onClick = { HudTapGuard.safeOnClick("买-$name-$q", 300L) {
+                                                onAction("买" + name + q) } }) {
+                                            Text("买×" + q)
+                                        }
+                                    }
+                                }
                             }
-                            Text("行动指令：买白米3、卖木料1、看物价、钱庄借贷、还贷、买田、买房、雇工。",
+                            Text("行动指令：看物价、钱庄借贷、还贷、买田、买房、雇工。",
                                 color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                             Text("区域收购价", style = MaterialTheme.typography.titleSmall)
                             RegionalMarkets.comparisonLines(state).forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
@@ -193,8 +205,6 @@ fun BagGalleryScreen(state: GameState, onAction: (String) -> Unit) {
                     val qty = state.inventory[name] ?: 0
                     val shop = ActionRules.shops[state.location]
                     val shopOpen = shop != null && state.hour in shop.openHours
-                    val canSell = definition?.tradable == true && qty > 0 && shopOpen &&
-                        definition.category in shop!!.buybackCategories
                     val sellReason = when {
                         definition?.tradable != true -> "不可交易"
                         shop == null -> "此处无商铺，去集市等商铺才能卖"
@@ -207,10 +217,18 @@ fun BagGalleryScreen(state: GameState, onAction: (String) -> Unit) {
                     val useReason = when {
                         spec == null -> ItemUse.unusableReason(name)
                         qty <= 0 -> "行囊里没有了"
+                        spec.slot == "cultivate" && state.playerIllness >= 2 ->
+                            "病势沉重，药力难化，先去医馆诊治"
                         spec.slot == "eat" && state.hunger <= 0 -> "已经吃饱了"
                         spec.slot == "medicine" && state.health >= 100 &&
                             state.injuryLevel <= 0 -> "气血充盈、无伤无痛"
                         else -> ""
+                    }
+                    if (spec?.slot == "cultivate") {
+                        // 丹药实际修为受丹毒打折，只对灵石钉值、丹药标「约」
+                        val gain = Cultivation.CONSUMABLES[name] ?: 0
+                        Text("效果：修为+" + (if (name.contains("灵石")) "" else "约") + gain,
+                            color = Color(0xFFD8B878), style = MaterialTheme.typography.bodySmall)
                     }
                     if (spec != null) {
                         val fx = listOfNotNull(
@@ -225,26 +243,39 @@ fun BagGalleryScreen(state: GameState, onAction: (String) -> Unit) {
                     if (equipped) Text("已装备", color = Color(0xFFD8B878),
                         style = MaterialTheme.typography.bodySmall)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        // 本行按钮全走 safeOnClick（新炼化/卖×5 与既有使用/装备/卸下一并隔离）
+                        if (spec?.slot == "cultivate")
+                            TextButton(enabled = useReason.isEmpty(),
+                                onClick = { HudTapGuard.safeOnClick("炼化-$name", 300L) {
+                                    onAction("使用物品:" + name); selectedItem = null } }) {
+                                Text(if (name.contains("灵石")) "炼化" else "服用")
+                            }
                         if (spec?.slot in setOf("eat", "medicine"))
                             TextButton(enabled = useReason.isEmpty(),
-                                onClick = { onAction("使用物品:" + name); selectedItem = null }) {
+                                onClick = { HudTapGuard.safeOnClick("使用-$name", 300L) {
+                                    onAction("使用物品:" + name); selectedItem = null } }) {
                                 Text("使用")
                             }
                         if (spec?.slot in setOf("weapon", "tool", "clothing") && !equipped)
                             TextButton(enabled = qty > 0,
-                                onClick = { onAction("装备物品:" + name); selectedItem = null }) {
+                                onClick = { HudTapGuard.safeOnClick("装备-$name", 300L) {
+                                    onAction("装备物品:" + name); selectedItem = null } }) {
                                 Text("装备")
                             }
                         if (equipped)
-                            TextButton(onClick = {
-                                onAction("卸下物品:" + name); selectedItem = null
-                            }) { Text("卸下") }
-                        TextButton(enabled = canSell,
-                            onClick = { onAction("卖出物品:" + name); selectedItem = null }) {
-                            Text("卖1件")
+                            TextButton(onClick = { HudTapGuard.safeOnClick("卸下-$name", 300L) {
+                                onAction("卸下物品:" + name); selectedItem = null } }) { Text("卸下") }
+                        // 卖×1/×5 复用买卖解析（sellOne 保留兼容旧指令串）；禁用读 tradeRejection
+                        listOf(1, minOf(5, qty)).distinct().forEach { q ->
+                            val why = ActionRules.tradeRejection(state, false, name, q)
+                            TextButton(enabled = why == null,
+                                onClick = { HudTapGuard.safeOnClick("卖-$name-$q", 300L) {
+                                    onAction("卖" + name + q); selectedItem = null } }) {
+                                Text("卖×" + q)
+                            }
                         }
                     }
-                    if (useReason.isNotEmpty() && spec?.slot in setOf("eat", "medicine"))
+                    if (useReason.isNotEmpty() && spec?.slot in setOf("eat", "medicine", "cultivate"))
                         Text(useReason, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             style = MaterialTheme.typography.bodySmall)
                     if (spec == null) Text(ItemUse.unusableReason(name),

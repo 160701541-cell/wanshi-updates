@@ -63,6 +63,8 @@ object ItemUse {
      */
     fun specFor(name: String): Spec? {
         SPECS[name]?.let { return it }
+        // 炼化/服用走 Cultivation 既有表，优先于分类派生，防丹药误派生回血
+        if (name in Cultivation.CONSUMABLES) return Spec("cultivate")
         val def = ItemCatalog.find(name) ?: return null
         val tier = rarityTier(def.rarity)
         return when {
@@ -73,7 +75,7 @@ object ItemUse {
                 Spec("eat", hungerDelta = -5, healthDelta = if (def.basePrice >= 6) 1 else 0)
             def.category == "食材" && def.use.contains("食用") ->
                 Spec("eat", hungerDelta = -(6 + minOf(def.basePrice, 20) / 2))
-            def.category in setOf("药品", "丹药", "灵药") -> Spec(
+            def.category in setOf("药品", "灵药") -> Spec(
                 "medicine",
                 healthDelta = 6 + minOf(def.basePrice, 100) / 5,
                 injuryDelta = if (def.basePrice >= 20) -1 else 0
@@ -103,6 +105,9 @@ object ItemUse {
     fun unusableReason(name: String): String {
         val def = ItemCatalog.find(name) ?: return "没有这样东西。"
         if (specFor(name) != null) return ""
+        // 筑基丹等突破丹药不在 CONSUMABLES：明示用途，不回血也不硬塞炼化表
+        if (def.category == "丹药")
+            return name + "是" + def.use + "所用丹药，不可当疗伤药服用，突破时再用。"
         return if (def.category in MATERIAL_CATEGORIES)
             name + "是" + def.category + "，用途「" + def.use + "」，不能直接吃/装备，可出售或留待制作。"
         else name + "暂时还不能直接使用，可出售。"
@@ -125,6 +130,9 @@ object ItemUse {
 
     /** 吃/服药：数量 0、已饱、满血无伤时拒绝且不消耗（防点了没效果还扣物品）。 */
     fun use(state: GameState, name: String): ActionOutcome {
+        // 炼化/服用零新结算：转 Cultivation.consume（持有/病重/丹毒校验全在彼处）
+        if (specFor(name)?.slot == "cultivate")
+            return Cultivation.consume(state, "炼化" + name)
         val spec = specFor(name)
             ?: return ActionOutcome(unusableReason(name), 0, false)
         if (spec.slot !in setOf("eat", "medicine"))

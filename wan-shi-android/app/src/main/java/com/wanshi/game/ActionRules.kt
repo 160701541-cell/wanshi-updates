@@ -16,6 +16,9 @@ import kotlin.math.max
  */
 object ActionRules {
 
+    /** 银钱钳顶：与 Int 存档类型留足余量，超顶拒成交而非截断（截断=铸币/吞钱）。 */
+    const val SILVER_CAP = 999_999_999L
+
     // ---- generic gates -------------------------------------------------
 
     /**
@@ -197,6 +200,8 @@ object ActionRules {
                     merchant.name + "这里的" + item + "库存不足，现有" + stock + "份。"
                 state.silver.toLong() < total ->
                     "买下这些" + item + "需要" + total + "两，你目前只有" + state.silver + "两。"
+                merchant.wealth.toLong() + total > SILVER_CAP ->
+                    merchant.name + "钱柜已满，这笔生意做不下，换一家或少买些。"
                 else -> null
             }
         } else {
@@ -212,6 +217,8 @@ object ActionRules {
                     "你只有" + owned + "份" + item + "，无法出售" + quantity + "份。"
                 merchant.wealth.toLong() < total ->
                     merchant.name + "手头现钱不足，暂时收不起这批货。"
+                state.silver.toLong() + total > SILVER_CAP ->
+                    "你钱袋已满（上限" + SILVER_CAP + "两），先花掉或存进钱庄再卖。"
                 else -> null
             }
         }
@@ -264,6 +271,9 @@ object ActionRules {
                 return ActionOutcome("这批货总价超出可结算上限，无法成交。", 0, false)
             }
             val total = totalLong.toInt()
+            // 复检钳顶（防绕过 tradeRejection 直调）：超顶整笔不动
+            if (merchant.wealth.toLong() + total > SILVER_CAP)
+                return ActionOutcome(merchant.name + "钱柜已满，这笔生意做不下。", 0, false)
             state.silver -= total
             stock[key] = currentStock - quantity
             state.inventory[item] = (state.inventory[item] ?: 0).coerceAtLeast(0) + quantity
@@ -288,6 +298,8 @@ object ActionRules {
                 return ActionOutcome("这批货总价超出可结算上限，无法成交。", 0, false)
             }
             val total = totalLong.toInt()
+            if (state.silver.toLong() + total > SILVER_CAP)
+                return ActionOutcome("你钱袋已满（上限" + SILVER_CAP + "两），先花掉或存进钱庄再卖。", 0, false)
             state.inventory[item] = owned - quantity
             state.silver += total
             merchant.wealth -= total

@@ -1140,8 +1140,26 @@ private fun WanshiApp() {
                             .offset(x = r.left.dp, y = r.top.dp)
                             .widthIn(max = r.width.dp))
                 }
+                // 行囊快捷键：☰ 左侧同排 44dp「囊」直达 BAG，走 safeClickable 隔离防抖，
+                // 不动摇杆/技能弧/小地图坐标；MENU 矩形左侧无 48dp 空位则不挂载防硬叠
                 if (NormalGameHudLayout.Element.MENU in hudVisible)
                 hudRects[NormalGameHudLayout.Element.MENU]?.let { r ->
+                        if (r.left >= 48f) Box(
+                            Modifier.align(Alignment.TopStart)
+                                .offset(x = (r.left - 48f).dp, y = r.top.dp)
+                                .size(44.dp).clip(CircleShape)
+                                .semantics { contentDescription = "打开行囊" }
+                                .safeClickable("行囊", 300L) { selectedTab = AppTab.BAG },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(Modifier.size(HudTokens.MENU_VISUAL_DP.dp).clip(CircleShape)
+                                .background(Color(0x8C0A1016))
+                                .border(1.dp, HudC(HudTokens.BORDER_GOLD), CircleShape),
+                                contentAlignment = Alignment.Center) {
+                                Text("囊", color = HudC(HudTokens.TEXT_MAIN),
+                                    style = MaterialTheme.typography.titleSmall)
+                            }
+                        }
                         Box(
                             // 可点区域 44dp；视觉 30dp（规格的 30dp 只作视觉尺寸）。
                             Modifier.align(Alignment.TopStart)
@@ -1191,7 +1209,7 @@ private fun WanshiApp() {
                                 placeholder = { Text("自由行动…") },
                                 singleLine = true
                             )
-                            WanshiActionButton("执行", Modifier.width(64.dp)) { runAction() }
+                            WanshiActionButton("执行", Modifier.width(64.dp), debounceMs = 0L) { runAction() }
                         }
                         if (moveLabel.isNotEmpty()) Text(moveLabel,
                             color = Color(0xFFFFD76A),

@@ -145,11 +145,14 @@ fun WanshiActionButton(
     text: String,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    // 默认300ms防狂点；自由行动「执行」传0——每次都是打字后的明确指令，
+    // 吞掉会丢玩家命令且让对话防刷计数涨不起来（a602091新增红根因）。
+    debounceMs: Long = 300L,
     onClick: () -> Unit
 ) {
     androidx.compose.material3.OutlinedButton(
-        // 批1a：一处覆盖执行/回世界/回到场景全部调用方，隔离+300ms防抖+回显
-        onClick = { HudTapGuard.safeOnClick(text, 300L) { onClick() } },
+        // 批1a：一处覆盖全部调用方，隔离+防抖+回显
+        onClick = { HudTapGuard.safeOnClick(text, debounceMs) { onClick() } },
         enabled = enabled,
         modifier = modifier.height(42.dp),
         shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
