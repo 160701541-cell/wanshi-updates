@@ -57,7 +57,10 @@ val p = state.mineStates.firstOrNull { it.startsWith(def.id + "|")}
 ?.split("|")?: emptyList()
 MineState(
 def,
-(p.getOrNull(1)?.toIntOrNull()?: def.reserve).coerceAtLeast(0),
+// 守恒门禁（mine增量）：储量钳制[0,初始储量]；字段存在但损坏
+// fail-closed记0不回满，字段缺失（新矿/旧档）才用初始值。
+p.getOrNull(1)?.let { it.toIntOrNull()?.coerceIn(0, def.reserve) ?: 0 }
+?: def.reserve,
 p.getOrNull(2)?.takeIf { it.isNotBlank()}?: def.controller,
 p.getOrNull(3) == "1"
 )
@@ -71,6 +74,83 @@ mine.controller, if (mine.discovered) "1" else "0"
 ).joinToString("|")
 val idx = state.mineStates.indexOfFirst { it.startsWith(mine.def.id + "|")}
 if (idx >= 0) state.mineStates[idx] = encoded else state.mineStates.add(encoded)
+}
+
+
+/**
+ * 储量守恒的唯一结算口径（preland-1443，line-mine 增量 rebase 到
+ * line-resource 底座）：gross=min(请求量,储量)，tax 从 gross 内分，
+ * net=gross-tax，储量只按 gross 扣。
+ * 恒等式：reserveBefore-reserveAfter == gross == tax+net。
+ * 调用方分账：tax 入集市（上限60，满仓部分退开采者，见 mineCommand），
+ * 故实际恒等式为 gross == 入囊量 + 入市税量，两边都不蒸发不双记。
+ * 例：储量900请求采100、矿税50% -> gross100 tax50 net50 余800。
+ */
+data class MineExtraction(
+    val gross: Int, val tax: Int, val net: Int, val reserveAfter: Int
+)
+
+fun extractMine(reserve: Int, requestedGross: Int, taxRatePermille: Int): MineExtraction {
+    val before = reserve.coerceAtLeast(0)
+    val gross = requestedGross.coerceIn(0, before)
+    val rate = taxRatePermille.coerceIn(0, 1000)
+    var tax = gross * rate / 1000
+    // 税不得吃光整批（gross=1 时开采者至少得1），税额仍计入 gross 扣储量。
+    if (gross > 0) tax = tax.coerceAtMost(gross - 1)
+    return MineExtraction(gross, tax, gross - tax, before - gross)
+}
+
+/**
+ * 中品灵石折算成本：动态读 Money 口径，不写死数值。
+ * 快照实查 Money.spiritStoneValueInLow 中品=1000（非 line-resource
+ * README 所称已统一 x100），故此处=1000；line-resource 写死的 100
+ * 会形成采100换中品再按1000兑现的套利口，本增量予以替换。
+ * 将来全局统一 x100 时本值自动跟随，无需再改。现有灵石矿储量
+ * 260/340<1000，中品实际不产出——旧白送掩盖的数值矛盾如实暴露，
+ * 须扩储量或统一汇率后才恢复产出，不靠白送维持。
+ */
+val MID_SPIRIT_STONE_RESERVE_COST: Int =
+    Money.spiritStoneValueInLow.getValue("中品灵石").toInt()
+
+/** 灵脉再生周期（天）：仅灵石矿/灵脉涵养再生，金属矿地质储量不再生。 */
+const val SPIRIT_REGEN_PERIOD_DAYS = 30L
+
+/**
+ * 矿洞真3D入口锚点契约（line-mine 增量）：渲染层据此落矿洞实体。
+ * 坐标为地点局部米制（x东、north北、height高程，渲染 z=-north）。
+ * 本表只是锚点数据，VillageMesh/Filament 尚未消费，未进包前不算
+ * 矿洞建成，禁止拿本表或二维图冒充真3D矿洞。
+ */
+data class MineEntranceAnchor(
+    val mineId: String, val location: String,
+    val xM: Double, val northM: Double, val heightM: Double,
+    val facingDeg: Double, val tunnelDepthM: Double,
+    val portalWidthM: Double = 2.4, val portalHeightM: Double = 2.6,
+    val supportSpacingM: Double = 1.8, val interactRadiusM: Double = 3.0
+)
+
+val MINE_ENTRANCE_ANCHORS = listOf(
+    MineEntranceAnchor("iron_liuxi", "山林", -38.0, 42.0, 6.0, 135.0, 60.0),
+    MineEntranceAnchor("copper_qinghe", "青河县", -64.0, -18.0, 3.0, 90.0, 55.0),
+    MineEntranceAnchor("iron_border", "北境边塞", -70.0, 30.0, 8.0, 120.0, 80.0),
+    MineEntranceAnchor("gold_linjiang", "临江府", 58.0, -44.0, 4.0, 270.0, 70.0),
+    MineEntranceAnchor("silver_border", "北境边塞", 40.0, 85.0, 10.0, 200.0, 75.0),
+    MineEntranceAnchor("jade_mountain", "山中古观", -30.0, 66.0, 14.0, 160.0, 45.0),
+    MineEntranceAnchor("spirit_fair", "修仙坊市", 72.0, 38.0, 5.0, 240.0, 50.0),
+    MineEntranceAnchor("spirit_valley", "南疆药谷", -52.0, 58.0, 7.0, 140.0, 50.0),
+    MineEntranceAnchor("xuantie_forest", "山林", 55.0, 78.0, 9.0, 210.0, 90.0),
+    MineEntranceAnchor("hansui_border", "北境边塞", 95.0, -35.0, 6.0, 300.0, 65.0)
+)
+
+/** 锚点状态供渲染层分型：未勘探不显形、可开采显矿洞、枯竭显废洞（不消失）。 */
+fun mineAnchorState(state: GameState, anchor: MineEntranceAnchor): String {
+    val mine = mines(state).firstOrNull { it.def.id == anchor.mineId }
+        ?: return "未勘探"
+    return when {
+        !mine.discovered -> "未勘探"
+        mine.exhausted -> "枯竭废洞"
+        else -> "可开采"
+    }
 }
 
 // ---------- 灵植 ----------
@@ -288,8 +368,10 @@ c.relation.coerceIn(-100, 100).toString()
 }
 
 fun ensure(state: GameState) {
-if (state.mineStates.isEmpty()) {
-MINES.forEach { saveMine(state, MineState(it, it.reserve, it.controller, false))}
+MINES.forEach { def ->
+if (state.mineStates.none { it.startsWith(def.id + "|") }) {
+saveMine(state, MineState(def, def.reserve, def.controller, false))
+}
 }
 if (state.plantStates.isEmpty()) {
 PLANTS.forEachIndexed { i, def ->
@@ -467,27 +549,31 @@ if (mine.exhausted) {
 return ActionOutcome(mine.def.name + "储量枯竭，需等新矿眼发现或去他处。", 30, false)
 }
 if (state.stamina < 20) return ActionOutcome("体力不足，先休息再开采。", 0, false)
-// B1 空区间步内修：不用 coerceIn(1, reserve)（reserve<=0 时区间为空抛错）；
-// exhausted 守卫 + 负储量钳 0 后此处 reserve>=1，min/max 形态对任意 reserve 不抛。
-val gross = minOf(maxOf(1, mine.def.yieldPerDay + rng.nextInt(2)), mine.reserve)
-var note = ""
-var tax = 0
-if (mine.controller!= "玩家势力" && mine.controller!= "无主") {
-// 矿税入集市库存（控制方出售），不再凭空消失；集市满仓则税额留给开采者。
-tax = addToMarket(state, mine.def.item, (gross / 2).coerceAtLeast(1))
-if (tax > 0) note = "（" + mine.controller + "抽走" + tax + "份矿税入市，夺下矿脉可全得）"
+// 唯一口径 extractMine（mine增量）+ 税入市上限60（resource底座）：
+ // gross == 入囊 + 入市税；集市满仓的税额退开采者，不蒸发不双记。
+val foreign = mine.controller != "玩家势力" && mine.controller != "无主"
+val ex = extractMine(
+    mine.reserve, mine.def.yieldPerDay + rng.nextInt(2),
+    if (foreign) 500 else 0
+)
+if (ex.gross <= 0) {
+    return ActionOutcome(mine.def.name + "储量枯竭，需等新矿眼发现或去他处。", 30, false)
 }
-val yield = gross - tax
-mine.reserve -= gross
+val taxToMarket = addToMarket(state, mine.def.item, ex.tax)
+val yield = ex.net + (ex.tax - taxToMarket)
+var note = if (taxToMarket > 0) {
+    "（" + mine.controller + "抽走" + taxToMarket + "份矿税入市，夺下矿脉可全得）"
+} else ""
+mine.reserve = ex.reserveAfter
 addItem(state, mine.def.item, yield)
-// 富矿意外：中品成本动态读 Money 当量（L13 后 x100=100 份下品储量），
-// 不写死第二真值；阶梯若为 x1000 则成本 1000、储量不足时中品产出关闭，
-// 不许称正常（landing-order L20），更不许按 100 扣储量凭空放大 10 倍。
-val midCost = Money.spiritStoneValueInLow["中品灵石"] ?: 0L
-if (mine.def.item == "下品灵石" && midCost in 1..Int.MAX_VALUE.toLong() &&
-mine.reserve >= midCost && rng.nextInt(100) < 6) {
-mine.reserve -= midCost.toInt()
-addItem(state, "中品灵石", 1); note += "，采到富矿层，凝出一枚中品灵石（耗储量" + midCost + "）！"
+// 富矿意外：中品按 Money 现行口径折储量（见 MID_SPIRIT_STONE_RESERVE_COST），
+// 储量不足不产出；禁止写死100与 Money 的1000形成套利。
+if (mine.def.item == "下品灵石" &&
+    mine.reserve >= MID_SPIRIT_STONE_RESERVE_COST && rng.nextInt(100) < 6) {
+    mine.reserve -= MID_SPIRIT_STONE_RESERVE_COST
+    addItem(state, "中品灵石", 1)
+    note += "，深处采到一枚中品灵石（折耗储量" +
+        MID_SPIRIT_STONE_RESERVE_COST + "）！"
 }
 saveMine(state, mine)
 return ActionOutcome(
@@ -766,14 +852,27 @@ val rng = Random(today * 7919 + 34)
 
 // 矿脉：势力开采消耗，枯竭推高物价；无主矿偶被势力占据
 mines(state).forEach { mine ->
-if (!mine.exhausted && mine.controller!= "无主") {
-// 日产守恒：储量减少量 = 入账量。玩家势力入背包，NPC 势力入集市
-// （受库存上限约束，满仓部分留在储量里，不烧掉）。
-val wanted = minOf(mine.def.yieldPerDay, mine.reserve)
+// 灵脉再生（mine增量）：跨30天周期涵养+1封顶初始储量，再生日不开采；
+// settleOneDay 逐日补结，故以 today 周期边界判定，跳天逐日经过不漏不重。
+// 金属/玉石/玄铁/寒髓为地质储量，枯竭不再生（转废洞+涨价）。
+if (mine.def.item == "下品灵石" &&
+    today / SPIRIT_REGEN_PERIOD_DAYS > (today - 1) / SPIRIT_REGEN_PERIOD_DAYS &&
+    mine.reserve < mine.def.reserve) {
+mine.reserve = (mine.reserve + 1).coerceAtMost(mine.def.reserve)
+saveMine(state, mine)
+notes.add("" + mine.def.name + "灵脉涵养，储量回升至" + mine.reserve + "。")
+} else if (!mine.exhausted && mine.controller!= "无主") {
+// 日产守恒（resource底座语义，改走 extractMine 唯一口径）：
+// 请求量先受去向容量约束（玩家入囊不限、NPC入市上限60），
+// 故 gross==produced，满仓部分留在储量里不烧掉。
+val room = if (mine.controller == "玩家势力") mine.def.yieldPerDay
+else (MARKET_STOCK_CAP - (state.marketStock[mine.def.item] ?: 0)
+    .coerceAtLeast(0)).coerceAtLeast(0)
+val ex = extractMine(mine.reserve, minOf(mine.def.yieldPerDay, room), 0)
 val produced = if (mine.controller == "玩家势力") {
-addItem(state, mine.def.item, wanted); wanted
-} else addToMarket(state, mine.def.item, wanted)
-mine.reserve -= produced
+addItem(state, mine.def.item, ex.net); ex.net
+} else addToMarket(state, mine.def.item, ex.net)
+mine.reserve = ex.reserveAfter
 if (mine.exhausted && produced > 0) {
 notes.add("" + mine.def.name + "储量枯竭，" +
 mine.def.item + "市价上涨，势力转而争夺他矿。")

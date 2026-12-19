@@ -74,7 +74,7 @@ object SaveCodec {
         "diplomacyScores", "diplomacyStatus", "envoyDay",
         "loanSilver", "loanDay", "properties", "rentUntilDay",
         "rentCollectDay", "guildMember", "hireDay", "priceIndexHistory",
-        "cultivationPath", "karma", "lastFortuneDay",
+        "cultivationPath", "karma", "karmicDebt", "lastFortuneDay",
         "beastHerds", "petBeast", "petBond", "beastHuntDay",
         "fiveSectId", "fiveSectContribution", "fiveSectTaskDay",
         "sideDoors", "sideDoorDay",
@@ -86,7 +86,7 @@ object SaveCodec {
         "artifactTier", "artifactNurture", "nurtureDay",
         "secretRealms", "secretRealmDay",
         "formationPreset", "guardCount", "alertStance", "armyUnits",
-        "grainStock", "warLog", "captiveUntilDay", "maimed",
+        "grainStock", "ancientVillage", "warLog", "captiveUntilDay", "maimed",
         "inheritancePoints", "achievements", "talents",
         "adDrawCredits", "adRewardDay", "adRewardCount",
         "populationPool", "emergentNpcs", "populationDay",
@@ -102,7 +102,7 @@ object SaveCodec {
         "karmaSettleDay", "employeeLoyalty", "rebirthPath",
         "pastLifeMemories", "memoryAwakening", "soulRejection",
         "identityRegistered", "languageFamiliarity", "hostIdentity",
-        "rebirthSettleDay", "saveChecksum"
+        "rebirthSettleDay", "knownRealms", "probeStrikes", "saveChecksum"
     )
 
     fun encode(state: GameState): Map<String, String> {
@@ -246,6 +246,7 @@ object SaveCodec {
             state.priceIndexHistory.map { it.toString() }),
         "cultivationPath" to state.cultivationPath,
         "karma" to state.karma.toString(),
+        "karmicDebt" to state.karmicDebt.toString(),
         "lastFortuneDay" to state.lastFortuneDay.toString(),
         "beastHerds" to encodeMap(state.beastHerds),
         "petBeast" to state.petBeast,
@@ -281,6 +282,7 @@ object SaveCodec {
         "alertStance" to state.alertStance.toString(),
         "armyUnits" to encodeFields(state.armyUnits),
         "grainStock" to state.grainStock.toString(),
+        "ancientVillage" to state.ancientVillage,
         "warLog" to encodeFields(state.warLog),
         "captiveUntilDay" to state.captiveUntilDay.toString(),
         "maimed" to state.maimed.toString(),
@@ -342,6 +344,12 @@ object SaveCodec {
         "languageFamiliarity" to state.languageFamiliarity.toString(),
         "hostIdentity" to state.hostIdentity,
         "rebirthSettleDay" to state.rebirthSettleDay.toString(),
+        "knownRealms" to encodeFields(
+            state.knownRealms.entries.sortedBy { it.key }
+                .flatMap { listOf(it.key, it.value) }),
+        "probeStrikes" to encodeFields(
+            state.probeStrikes.entries.sortedBy { it.key }
+                .flatMap { listOf(it.key, it.value) }),
         "eventCooldowns" to encodeFields(
             state.eventCooldowns.entries.sortedBy { it.key }
                 .flatMap { listOf(it.key, it.value.toString()) })
@@ -350,34 +358,14 @@ object SaveCodec {
         return fields
     }
 
-    /**
-     * 存档校验和：只覆盖存档字段（knownKeys），损坏/篡改可检出
-     * （旧档无此字段不误报）。主档 prefs 与 loop 位置快照
-     * （loopPlayerX 等）、hudButtonScale/hudOpacity 等外来键混写同一
-     * SharedPreferences，encode 时不在 fields 内、decode 校验时若全量
-     * 覆盖则首次 save 写 loop 键后 checksum 恒 mismatch：回退判定与
-     * 备份轮转（SaveGuard.shouldRotateBackup）双双形同虚设。故校验
-     * 范围与 encode 范围必须同为 knownKeys，外来键不参与也不被误伤；
-     * 未知新字段（新版存档）不参与校验、仍由 unknownFields 原样保留。
-     */
+    /** 存档校验和：覆盖全部字段，损坏/篡改可检出（旧档无此字段不误报）。 */
     fun checksum(fields: Map<String, String>): String {
         var h = 2166136261L
         for ((k, v) in fields.toSortedMap()) {
-            if (k == "saveChecksum" || k !in knownKeys) continue
+            if (k == "saveChecksum") continue
             for (c in k + "=" + v + ";") { h = h xor c.code.toLong(); h *= 16777619L }
         }
         return (h and 0x7fffffffffffffffL).toString(16)
-    }
-
-    /**
-     * 仅验 checksum 的快速完整性判定（不做全量 decode）：
-     * true=有 checksum 且相符；false=有但不符（损坏/篡改/新版字段）；
-     * null=无 checksum（旧档，完整性须走 decode 警告判定）。
-     */
-    fun verifyChecksum(raw: Map<String, String?>): Boolean? {
-        val present = raw.filterValues { it != null }.mapValues { it.value!! }
-        val saved = present["saveChecksum"] ?: return null
-        return saved == checksum(present)
     }
 
     fun decode(raw: Map<String, String?>): Result {
@@ -428,14 +416,13 @@ object SaveCodec {
             name = stringField("name", "沈知远"),
             age = intField("age", 16, 0..150),
             background = stringField("background", "柳溪镇普通人家"),
-            year = intField("year", 1286, 0..100000),
+            year = intField("year", 1286),
             month = intField("month", 1, 1..12),
             day = intField("day", 1, 1..31),
             hour = intField("hour", 7, 0..23),
             minute = intField("minute", 0, 0..59),
             location = stringField("location", "柳溪镇"),
-            // 容负债(罚金可扣成负)但钳损坏极值, 防极大年份/银两进经济时钟下游
-            silver = intField("silver", 30, -1000000..(Int.MAX_VALUE / 2)),
+            silver = intField("silver", 30),
             health = intField("health", 90, 0..100),
             stamina = intField("stamina", 85, 0..100),
             hunger = intField("hunger", 15, 0..100),
@@ -840,6 +827,7 @@ object SaveCodec {
             Paths.PATHS.any { it.id == id }
         } ?: "zheng"
         state.karma = present["karma"]?.toIntOrNull() ?: 0
+        state.karmicDebt = (present["karmicDebt"]?.toIntOrNull() ?: 0).coerceIn(0, Karma.CAP)
         state.lastFortuneDay = present["lastFortuneDay"]?.toLongOrNull() ?: -1L
         // P4.18 beasts: old saves derive herds at 2/3 capacity.
         state.beastHerds.clear()
@@ -927,6 +915,7 @@ object SaveCodec {
             state.armyUnits.addAll(list.filter { War.decodeUnit(it) != null })
         }
         state.grainStock = (present["grainStock"]?.toIntOrNull() ?: 0).coerceAtLeast(0)
+        state.ancientVillage = present["ancientVillage"] ?: ""
         state.warLog.clear()
         decodeStringList(present["warLog"])?.let { state.warLog.addAll(it.takeLast(20)) }
         state.captiveUntilDay = present["captiveUntilDay"]?.toLongOrNull() ?: -1L
@@ -1034,6 +1023,23 @@ object SaveCodec {
             (present["languageFamiliarity"]?.toIntOrNull() ?: 100).coerceIn(0, 100)
         state.hostIdentity = present["hostIdentity"] ?: ""
         state.rebirthSettleDay = present["rebirthSettleDay"]?.toLongOrNull() ?: -1L
+        // 神识探查标记：旧档无此字段=境界未明，不推导、不直露。
+        state.knownRealms.clear()
+        decodeStringList(present["knownRealms"])?.let { list ->
+            list.chunked(2).forEach { pair ->
+                if (pair.size == 2 && pair[0].isNotBlank()) {
+                    state.knownRealms[pair[0]] = pair[1]
+                }
+            }
+        }
+        state.probeStrikes.clear()
+        decodeStringList(present["probeStrikes"])?.let { list ->
+            list.chunked(2).forEach { pair ->
+                if (pair.size == 2 && pair[0].isNotBlank()) {
+                    state.probeStrikes[pair[0]] = pair[1]
+                }
+            }
+        }
         if (state.rebirthPath == "body_cross") {
             // 身穿无亲无故：清掉读档早期派生的本地家人。
             state.family.clear()

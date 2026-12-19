@@ -240,6 +240,9 @@ data class GameState(
     var alertStance: Int = 0,
     val armyUnits: MutableList<String> = mutableListOf(),
     var grainStock: Int = 0,
+    // 古代村落三制（常平仓/租佃/水利，see AncientVillage.kt）。
+    // 老档空串走默认底仓；单串编码防字段膨胀。
+    var ancientVillage: String = "",
     val warLog: MutableList<String> = mutableListOf(),
     var captiveUntilDay: Long = -1,
     var maimed: Int = 0,
@@ -319,6 +322,15 @@ data class GameState(
     var languageFamiliarity: Int = 100
     var hostIdentity: String = ""
     var rebirthSettleDay: Long = -1
+    // 因果业障存量 0..100（see Karma.kt）：与功德 karma 两本账，
+    // 滥杀无辜积、到顶绝慧拦截突破、灵宝抵消。旧档默认 0。
+    var karmicDebt: Int = 0
+    // 神识探查 (see SenseProbe.kt)：他人境界上次所知标记
+    // id -> "境界|层|绝对天|来源|下限0/1"，界面只显示标记、
+    // 不直露当前境界；probeStrikes id -> "被发现次数|最近绝对天"。
+    // 旧档默认空（境界未明）。置于类体同 rebirth 字段，避构造器上限。
+    val knownRealms: MutableMap<String, String> = mutableMapOf()
+    val probeStrikes: MutableMap<String, String> = mutableMapOf()
 
     init {
         LifeBackgrounds.ensure(this)
@@ -460,6 +472,7 @@ data class GameState(
         alertStance = other.alertStance
         armyUnits.clear(); armyUnits.addAll(other.armyUnits)
         grainStock = other.grainStock
+        ancientVillage = other.ancientVillage
         warLog.clear(); warLog.addAll(other.warLog)
         captiveUntilDay = other.captiveUntilDay; maimed = other.maimed
         inheritancePoints = other.inheritancePoints
@@ -510,6 +523,9 @@ data class GameState(
         languageFamiliarity = other.languageFamiliarity
         hostIdentity = other.hostIdentity
         rebirthSettleDay = other.rebirthSettleDay
+        karmicDebt = other.karmicDebt
+        knownRealms.clear(); knownRealms.putAll(other.knownRealms)
+        probeStrikes.clear(); probeStrikes.putAll(other.probeStrikes)
     }
 
     fun dateText(): String = "大晟历" + year + "年" + month + "月" + day + "日 " +
@@ -575,6 +591,9 @@ object WorldEngine {
         }
         val rng = Random(seed)
         // P4.29 高自由度：作恶/黑市/青楼走因果后果结算。
+        if (Karma.isKarmaCommand(input)) {
+            return settleAction(state, Karma.command(state, input))
+        }
         if (Consequences.isCrimeCommand(input)) {
             return settleAction(state, Consequences.commitCrime(state, input, seed))
         }
@@ -705,20 +724,11 @@ object WorldEngine {
                 }
             }
             listOf("采矿", "挖矿").any { input.contains(it) } -> {
-                val rejection = ActionRules.gateRejection(
-                    state, setOf("山林", "北境边塞"), 25,
-                    "这里没有可确认的矿脉。请前往山林或北境边塞采矿。", "采矿"
-                )
-                if (rejection != null) ActionOutcome(rejection, 0, false)
-                else {
-                    val wantedOre = Random(seed + 83).nextInt(1, 3) + Skills.gatherBonus(state) +
-                        Weather.gatherDelta("mine", Weather.of(state))
-                    val amount = SiteCapacity.harvest(state, "mine", state.location, wantedOre.coerceAtLeast(0))
-                    if (amount > 0) state.inventory["铁矿石"] = (state.inventory["铁矿石"] ?: 0) + amount
-                    ActionOutcome((if (amount > 0) "你在山岩间寻到含铁矿脉，采得铁矿石" + amount + "份。"
-                        else "矿脉已被采得稀薄，今日无获。") +
-                        Skills.gainText(state, Skills.GATHER, 3), 150, true, -24)
-                }
+                // preland-1443（mine增量）：采矿唯一入口是 Resources 矿脉系统
+                // （储量/矿税/控制权守恒）。旧分支走 SiteCapacity 独立产能池
+                // 直给铁矿石绕过 MineDef 储量；当前路由先命中
+                // isResourceCommand 使其不可达，保留即潜伏绕守恒路径，改委托。
+                Resources.command(state, "开采矿脉", seed)
             }
             listOf("狩猎", "打猎").any { input.contains(it) } -> {
                 val rejection = ActionRules.gateRejection(
@@ -798,6 +808,9 @@ object WorldEngine {
             }
             SpiritRootNpc.isSummaryCommand(input) -> {
                 ActionOutcome(SpiritRootNpc.summary(state), 0, true)
+            }
+            SenseProbe.isProbeCommand(input) -> {
+                SenseProbe.command(state, input)
             }
             Ecology.isEcologyCommand(input) -> {
                 ActionOutcome(Ecology.summary(state), 0, true)
@@ -1244,8 +1257,9 @@ object WorldEngine {
             }
             person.location = ActionRules.scheduledLocation(person, hour)
             if (hour in 8..17 && hour != 12 && hour != 13) {
-                val income = Professions.hourlyIncome(person.occupation)
-                person.wealth += income
+                // 时薪付款方守恒（preland-1443）：雇主/商贩池真扣账，
+                // 不再 wealth+=income 凭空铸币；付款方不足则少付/不付。
+                Professions.settleHourlyIncome(state, person)
             }
             if (hour == 20) {
                 person.mood = (person.mood + if (person.fatigue > 75) -2 else 1).coerceIn(0, 100)

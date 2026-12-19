@@ -47,7 +47,7 @@ object FiveSects {
         SideDoor("yushou", "御兽", "兽肉", "灵兽血", "驯养契约，兽栏感应"),
         SideDoor("lingzhi", "灵植", "低阶灵草", "凝露花", "播种土壤灵气照料"),
         SideDoor("dandao", "丹道", "低阶灵草", "聚气散", "配方火候，丹毒自负"),
-        SideDoor("lianqi", "炼器", "铁矿石", "铁剑", "炉火锤炼，器胚成型"),
+        SideDoor("lianqi", "炼器", "钢锭", "铁剑", "炉火锤炼，器胚成型"), // mine增量：1铁矿石直出铁剑绕钢锭冶炼链，材料改钢锭
         SideDoor("zhenfa", "阵法", "下品灵石", "阵盘", "阵纹灵气，困守杀幻"),
         SideDoor("kuilei", "傀儡", "木料", "木傀儡", "机关灵纹，驱物代劳"),
         SideDoor("lianchong", "炼虫", "蛇胆", "蛊虫", "饲虫炼蛊，阴诡难防"),

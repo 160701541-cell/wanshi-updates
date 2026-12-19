@@ -293,12 +293,12 @@ object SpiritRootNpc {
             .append(String.format("%.1f", totalPerMonth(pop, dist)))
             .append("次修士痕迹（大半是天上御剑过境）。")
         if (vis.isEmpty()) sb.append("今日街上没有修士露面——村里罕见是生态，不是没有仙缘。")
+        // 境界默认看不见（2026-12-19 拍板）：只报身份与上次所知
+        // 标记，境界/灵根须神识探查或特征推断，禁止在此直露。
         else sb.append("今日在场：").append(vis.joinToString("、") {
-            // 同 Crowd.eventTag: 玩家可见文案不直写境界, 只写气息。
             it.name + "（" + it.kind.label + "·" +
-                RealmSense.combatTell(RealmSense.realmIndexOfNpcLayer(it.layer)) +
-                "·" + it.grade.name + "）"
-        }).append("，可在街上点选交谈。")
+                SenseProbe.knownText(state, "vis:" + it.name) + "）"
+        }).append("，可在街上点选交谈，或以神识探查其境界。")
         val fly = flyoverText(state)
         if (fly.isNotEmpty()) sb.append(fly)
         return sb.toString()

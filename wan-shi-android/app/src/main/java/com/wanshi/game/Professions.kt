@@ -240,15 +240,48 @@ object Professions {
                 "体力不足（打工半日需" + JOB_STAMINA + "，现有" + state.stamina +
                     "），先休息吃饭再来。", 0, false)
         }
-        // 工钱=同表时薪×4时辰，与 NPC 收入同源；雇工日价 8 两为整日，
-        // 半日农活 4 两与之对齐，不另开印钞口。
+        // 工钱=同表时薪×4时辰（雇工日价8两为整日，半日农活4两对齐）。
+        // 付款方守恒（preland-1443）：由同职业最富具名NPC作雇主真扣账，
+        // Δ玩家银 == -Δ雇主财富；雇主银钱不足则拒工不发钱、不扣体力，
+        // 禁止旧版 state.silver+=wage 无付款方铸币。
         val wage = hourlyIncome(job.occupation) * (JOB_MINUTES / 60)
+        val employer = state.people
+            .filter { it.occupation == job.occupation }
+            .maxByOrNull { it.wealth }
+        if (employer == null || employer.wealth < wage) {
+            return ActionOutcome(
+                "雇主银钱不足（需" + wage + "两），今日无人雇短工，换个营生或等雇主周转。",
+                0, false)
+        }
+        employer.wealth -= wage
         state.silver += wage
         return ActionOutcome(
             "你在" + job.workplace + "做半日" + job.keyword + "（" + job.occupation +
-                "的活计），工钱当日结清 +" + wage + "两。" +
+                "的活计），雇主" + employer.name + "付讫工钱 +" + wage + "两。" +
                 Skills.gainText(state, job.skill, 2),
             JOB_MINUTES, true, -JOB_STAMINA)
+    }
+
+    /**
+     * NPC 时薪结算（preland-1443 付款方守恒）：收入由商贩池支付——
+     * 与 ActionRules 买卖同一市场银池（买家付银入商贩财富）。
+     * 付款方=除本人外最富商贩，实付=min(应得,付款方财富)，
+     * ΣΔ财富恒为0；付款方枯竭则少付/不付，fail-closed 不铸币。
+     * 登记：商贩池回流靠玩家买卖与后续消费清仓线，未接前池子
+     * 约一年量级见底、收入自动降为0——这是守恒真相，不许改回铸币。
+     * 皇帝/王爷/尚书时薪0（俸禄走 Court 账，未核实真有俸禄结算，
+     * 现状为明示零收入，不得称守恒已闭环）。
+     */
+    fun settleHourlyIncome(state: GameState, person: PersonState): Int {
+        val due = hourlyIncome(person.occupation)
+        if (due <= 0) return 0
+        val payer = state.people
+            .filter { it !== person && it.occupation.contains("商贩") }
+            .maxByOrNull { it.wealth } ?: return 0
+        val paid = minOf(due, payer.wealth.coerceAtLeast(0))
+        payer.wealth -= paid
+        person.wealth += paid
+        return paid
     }
 
     fun summary(state: GameState): String {

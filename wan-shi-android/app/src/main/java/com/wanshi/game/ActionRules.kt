@@ -325,6 +325,13 @@ object ActionRules {
         // P4.4 产业链：铁矿石→钢锭→铁剑、木料+兽皮→猎弓，
         // 高阶加工需制作熟练度，成品在临江府有区域溢价。
         "钢锭" to Recipe(mapOf("铁矿石" to 6, "木料" to 2), "作坊", 180, minCraftLevel = 2),
+        // line-mine 冶炼补链：燃料统一木炭（接炭窑），材料价<成品价防套利：
+        // 生铁8+3<15、铜锭24+3<28、银锭110+6<120、金锭180+6<220。
+        // 青铜锭铜锭28+锡矿石15+木炭3=46>36倒挂，不设配方待价格校准。
+        "生铁" to Recipe(mapOf("铁矿石" to 1, "木炭" to 1), "作坊", 120, minCraftLevel = 1),
+        "铜锭" to Recipe(mapOf("铜矿石" to 2, "木炭" to 1), "作坊", 150, minCraftLevel = 2),
+        "银锭" to Recipe(mapOf("银矿石" to 2, "木炭" to 2), "作坊", 180, minCraftLevel = 3),
+        "金锭" to Recipe(mapOf("金矿石" to 2, "木炭" to 2), "作坊", 180, minCraftLevel = 3),
         "猎弓" to Recipe(mapOf("木料" to 4, "兽皮" to 1), "作坊", 180, minCraftLevel = 2),
         "铁剑" to Recipe(mapOf("钢锭" to 1, "木料" to 1), "作坊", 240, minCraftLevel = 3)
     )

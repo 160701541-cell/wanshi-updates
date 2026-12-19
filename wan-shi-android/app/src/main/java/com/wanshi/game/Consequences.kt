@@ -100,6 +100,10 @@ object Consequences {
             rng.nextInt(crime.baseGain / 2, crime.baseGain + 1) else 0
         state.silver += gain
         state.karma += crime.karma
+        // 抽象「杀人」无夺宝/自卫事实，按滥杀无辜积业障；
+        // 有事实的致死点走 Karma.classify 分类后结算。
+        val debtText = if (crime.id == "murder")
+            Karma.applyKill(state, Karma.KillKind.INNOCENT) else ""
         state.notoriety += crime.notoriety
         // 揭发概率：治安高、名声高（惹眼）更易暴露；境界高更难被抓现行。
         val exposeChance = (0.25 + state.townSecurity * 0.004 +
@@ -130,6 +134,7 @@ object Consequences {
             sb.append("暂时无人知晓。但天知地知，因果业力已记下这一笔——" +
                 "机缘与渡劫时，自会清算。")
         }
+        if (debtText.isNotEmpty()) sb.append(debtText)
         // 双向剧情：恶名高则魔道招揽、正道围剿预警。
         if (state.notoriety >= 80) {
             sb.append(" 魔道中人递来橄榄枝：何不入我道，共图大事？" +
@@ -161,7 +166,12 @@ object Consequences {
         }
         return when {
             input.contains("销赃") -> {
-                val loot = state.inventory.entries.firstOrNull { it.value > 0 }
+                // C6：不可交易物（上/极品灵石）不得经黑市销赃绕过
+                // tradable 门禁——原写法取首件库存直卖 40-119 两，
+                // 极品灵石会被贱卖销毁（非套利、是资产灭失绕过）。
+                val loot = state.inventory.entries.firstOrNull {
+                    it.value > 0 && ItemCatalog.find(it.key)?.tradable != false
+                }
                     ?: return ActionOutcome("你身上没有可销的赃物。", 30, false)
                 val price = 40 + rng.nextInt(0, 80) // 高于明面收购价
                 state.inventory[loot.key] = loot.value - 1
@@ -188,8 +198,9 @@ object Consequences {
                 state.silver -= price
                 state.karma -= 15
                 state.notoriety += 10
+                val debtText = Karma.applyKill(state, Karma.KillKind.TEAMMATE)
                 ActionOutcome("你付了定金，地下杀手接单而去。借刀杀人，" +
-                    "因果仍记在你头上——业力-15。", 60, true)
+                    "因果仍记在你头上——业力-15。" + debtText, 60, true)
             }
             else -> { // 买情报
                 val price = 50
@@ -272,5 +283,6 @@ object Consequences {
     fun summary(state: GameState): String =
         "名声 " + state.reputation + " · 恶名 " + state.notoriety +
             " · 悬赏 " + totalBounty(state) + "两（" + bounties(state).size +
-            "道悬赏令）· 因果：" + karmaLabel(state)
+            "道悬赏令）· 因果：" + karmaLabel(state) +
+            " · 业障 " + state.karmicDebt + "/" + Karma.CAP
 }

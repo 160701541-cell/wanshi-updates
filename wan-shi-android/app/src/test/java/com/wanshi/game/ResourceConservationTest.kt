@@ -70,8 +70,12 @@ class ResourceConservationTest {
         assertTrue("矿税应入市", (state.marketStock["铁矿石"] ?: 0) >= 1)
     }
 
-    @Test fun spiritStoneBonusConsumesHundredReserve() {
-        var sawBonus = false
+    @Test fun spiritStoneBonusFollowsMoneyRateNeverMints() {
+        // preland-1443：Money 实查中品=1000下品（非×100），折算动态读
+        // Money；储量260<折算成本时中品不产出，禁止采100换中品套利。
+        assertEquals(
+            Money.spiritStoneValueInLow.getValue("中品灵石").toInt(),
+            Resources.MID_SPIRIT_STONE_RESERVE_COST)
         for (seed in 1..200) {
             val state = GameState(location = "修仙坊市", stamina = 100)
             setMine(state, "spirit_fair", 260, "玩家势力")
@@ -79,11 +83,13 @@ class ResourceConservationTest {
             assertTrue(out.message, out.success)
             val low = state.inventory["下品灵石"] ?: 0
             val mid = state.inventory["中品灵石"] ?: 0
-            // 守恒：储量减少 = 下品 + 中品×100（L13 后 Money x100 阶梯，成本动态读 Money）
-            assertEquals(260 - mine(state, "spirit_fair").reserve, low + mid * 100)
-            if (mid > 0) sawBonus = true
+            // 守恒：储量减少 = 下品 + 中品×Money折算
+            assertEquals(260 - mine(state, "spirit_fair").reserve,
+                low + mid * Resources.MID_SPIRIT_STONE_RESERVE_COST)
+            if (260 < Resources.MID_SPIRIT_STONE_RESERVE_COST) {
+                assertEquals("储量不足折算成本不得产中品", 0, mid)
+            }
         }
-        assertTrue("200 种子内应出现富矿中品", sawBonus)
     }
 
     @Test fun negativeReserveFromCorruptSaveClamped() {
@@ -119,20 +125,17 @@ class ResourceConservationTest {
     @Test fun crossWorldBarterOverpayRefundedAsChange() {
         val state = GameState(location = "修仙坊市")
         state.realmBreakthroughs = 3
-        // C5 同批复核（L13 硬序）：barter 只收星纹砂 800（灵石计价同单位），
-        // 玄铁/妖丹银价材料已移出表、禁止单独先落找零绕过 C5 定价；
-        // 寒髓玉表价 600（markup4 成交=表价），1 星纹砂抵 800，找零 200。
         state.inventory["下品灵石"] = 0
-        state.inventory["星纹砂"] = 1
+        state.inventory["玄铁"] = 7 // 7×450=3150，上品价 3000，找零 150
         var bought = false
         for (seed in 1..30) {
-            val out = Resources.command(state, "跨界购买寒髓玉", seed)
+            val out = Resources.command(state, "跨界购买上品灵石", seed)
             if (out.success) { bought = true; break }
         }
         assertTrue(bought)
-        assertEquals(1, state.inventory["寒髓玉"] ?: 0)
-        assertEquals(0, state.inventory["星纹砂"] ?: 0)
-        assertEquals(200, state.inventory["下品灵石"] ?: 0)
+        assertEquals(1, state.inventory["上品灵石"] ?: 0)
+        assertEquals(0, state.inventory["玄铁"] ?: 0)
+        assertEquals(150, state.inventory["下品灵石"] ?: 0)
     }
 
     @Test fun npcDailySupplyDrawsSiteStockAndRespectsMarketCap() {

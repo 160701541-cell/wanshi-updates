@@ -277,10 +277,7 @@ object Cultivation {
     /** 心境：怨恨缠身、重伤病痛皆损心境；亲近之人多则心安。 */
     fun mindset(state: GameState): Int {
         Relationships.ensure(state)
-        // 只看玩家条目：NPC-NPC 播种（L5）后全表含他人恩怨，不得误读为玩家被记恨。
-        val resentment = state.relationships.values
-            .filter { it.fromId == Relationships.PLAYER_ID }
-            .maxOfOrNull { it.resentment } ?: 0
+        val resentment = state.relationships.values.maxOfOrNull { it.resentment } ?: 0
         val close = state.people.count { it.affinity >= 60 }
         return (60 + close * 5 - resentment / 2 - state.injuryLevel * 10 -
             state.playerIllness * 15).coerceIn(0, 100)
@@ -297,10 +294,13 @@ object Cultivation {
         return (45 + (aptitudePercent(state) - 100) / 2 +
             (mindset(state) - 60) / 3 + (state.health - 70) / 5 +
             Retreat.auraOf(state.location) * 6 +
-            (surplus / 20).coerceAtMost(10) - realmPenalty).coerceIn(10, 95)
+            (surplus / 20).coerceAtMost(10) - realmPenalty -
+            Karma.breakthroughPenalty(state)).coerceIn(10, 95)
     }
 
     fun breakthroughRejection(state: GameState): String? {
+        // 业障到顶绝慧：先于修为/灵物拦截，根因先说清。
+        Karma.breakthroughBlock(state)?.let { return it }
         val next = nextRealm(state)
             ?: return "你已至渡劫圆满，再进一步便是飞升——天劫之事，非人力可强求。"
         if (state.cultivation < next.minCultivation) {

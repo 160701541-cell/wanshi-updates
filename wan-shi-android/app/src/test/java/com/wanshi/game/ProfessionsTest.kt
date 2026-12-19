@@ -95,4 +95,49 @@ class ProfessionsTest {
         assertTrue(Professions.eligibleVillagePosts(s).any { it.name == "里正" })
         assertFalse(Professions.eligibleVillagePosts(s).any { it.name == "村长" }) // 功名未达
     }
+
+    @Test fun dayLaborWagePaidByEmployerNotMinted() {
+        val s = GameState(location = "镇外田地", silver = 10, stamina = 85)
+        val totalBefore = s.silver + s.people.sumOf { it.wealth }
+        val out = WorldEngine.perform(s, "打工农活", seed = 1)
+        assertTrue(out.message, out.success)
+        assertEquals(14, s.silver)
+        // 打工推进4时辰的NPC时薪亦为池内转移，全账
+        // （玩家银+ΣNPC财富）恒定，无凭空铸币。
+        assertEquals(totalBefore, s.silver + s.people.sumOf { it.wealth })
+        // 直调 command（无时间推进）：雇主精确扣4两。
+        val direct = GameState(location = "镇外田地", silver = 10, stamina = 85)
+        val directEmployer = direct.people.first { it.occupation == "农户" }
+        val directBefore = directEmployer.wealth
+        assertTrue(Professions.command(direct, "打工农活").success)
+        assertEquals(14, direct.silver)
+        assertEquals(directBefore - 4, directEmployer.wealth)
+        // 雇主银钱不足：拒工、不发钱、不扣体力（直调 command 避时间推进）。
+        val poor = GameState(location = "镇外田地", silver = 10, stamina = 85)
+        poor.people.filter { it.occupation == "农户" }
+            .forEach { it.wealth = 3 }
+        val refused = Professions.command(poor, "打工农活")
+        assertFalse(refused.success)
+        assertEquals(10, poor.silver)
+        assertEquals(85, poor.stamina)
+        assertEquals(3, poor.people.first { it.occupation == "农户" }.wealth)
+    }
+
+    @Test fun npcHourlyIncomeTransfersFromMerchantPool() {
+        val s = GameState()
+        val farmer = s.people.first { it.occupation == "农户" }
+        val totalBefore = s.people.sumOf { it.wealth }
+        val farmerBefore = farmer.wealth
+        val paid = Professions.settleHourlyIncome(s, farmer)
+        assertEquals(1, paid)
+        assertEquals(farmerBefore + 1, farmer.wealth)
+        assertEquals(totalBefore, s.people.sumOf { it.wealth })
+        // 商贩池枯竭：不付、不铸币、财富不为负。
+        s.people.filter { it.occupation.contains("商贩") }
+            .forEach { it.wealth = 0 }
+        val totalDry = s.people.sumOf { it.wealth }
+        assertEquals(0, Professions.settleHourlyIncome(s, farmer))
+        assertEquals(totalDry, s.people.sumOf { it.wealth })
+        assertTrue(s.people.all { it.wealth >= 0 })
+    }
 }

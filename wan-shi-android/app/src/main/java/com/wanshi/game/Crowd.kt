@@ -359,12 +359,9 @@ object Crowd {
                 role = Role.CULTIVATOR, stage = LifeStage.ADULT, action = vact,
                 laneY = vlane, x0 = vx, x1 = (vx + 0.45f).coerceAtMost(0.96f),
                 speed = 0.030f, phase = vi * 1.3f, bodyWidth = 0.95f,
-                // 境界默认看不见: eventTag 会进名牌/人物页, 只写气息
-                // 特征, 不直写 realmLabel (探查得知走 RealmSense 上次所知)。
-                eventTag = "修士可见·" + vis.kind.label + "·" +
-                    RealmSense.combatTell(
-                        RealmSense.realmIndexOfNpcLayer(vis.layer)) +
-                    "·" + vis.grade.name,
+                // 境界/灵根不进名牌（2026-12-19 拍板）：eventTag 会经
+                // describe/人物谱直达界面，只留身份，境界靠探查标记。
+                eventTag = "修士可见·" + vis.kind.label,
                 dialogue = vis.dialogue
             )
         }
