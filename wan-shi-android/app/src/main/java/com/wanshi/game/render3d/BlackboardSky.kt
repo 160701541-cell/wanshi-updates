@@ -132,8 +132,8 @@ object BlackboardSky {
     // ---------------------------------------------------------------- 天空渐变
     /** 按太阳高度角的关键帧: (高度角, 天顶色, 地平色)。连续插值, 无整点跳变。 */
     private data class SkyKey(val elev: Double, val zenith: FloatArray, val horizon: FloatArray)
-    private fun rgb(hex: Int) = floatArrayOf(
-        ((hex shr 16) and 0xFF) / 255f, ((hex shr 8) and 0xFF) / 255f, (hex and 0xFF) / 255f)
+    // 线25：unlit COLOR_0 为 linear，sRGB 登记色须先线性化（旧直写天发白发灰）
+    private fun rgb(hex: Int) = WanshiPalette.linear(hex)
     private val SKY_KEYS = listOf(
         SkyKey(-18.0, rgb(0x050914), rgb(0x0B1220)),  // 天文昏影终: 真夜
         SkyKey(-12.0, rgb(0x0A1428), rgb(0x1A2438)),

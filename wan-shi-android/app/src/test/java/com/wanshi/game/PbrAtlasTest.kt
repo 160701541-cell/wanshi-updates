@@ -1,6 +1,7 @@
 package com.wanshi.game
 
 import com.wanshi.game.render3d.PbrAtlas
+import com.wanshi.game.render3d.WanshiPalette
 import com.wanshi.game.render3d.VillageMesh
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -11,8 +12,18 @@ import java.nio.ByteOrder
 
 /** PBR 图集第一批：归类/图集/GLB 材质通道/三角预算门禁。 */
 class PbrAtlasTest {
-    private fun c(hex: Int) = floatArrayOf(
-        ((hex shr 16) and 255) / 255f, ((hex shr 8) and 255) / 255f, (hex and 255) / 255f)
+    // 线25：tileForColor 输入契约=linear 顶点色（与 VillageMesh.c 同源）
+    private fun c(hex: Int) = WanshiPalette.linear(hex)
+
+    @Test fun albedoTileMeanNormalized() {
+        // 灰黑乘法链门禁：每格归一后均值约 1，肌理不许整体压暗顶点色
+        for (tile in 0 until 16) {
+            val lums = PbrAtlas.tileLums(tile)
+            val mean = lums.average()
+            assertTrue("tile=$tile mean=$mean", mean in 0.94..1.02)
+            assertTrue(lums.all { it in 0.35f..1.15f })
+        }
+    }
 
     @Test fun colorClassificationMatchesPaletteSemantics() {
         assertEquals(PbrAtlas.PLASTER, PbrAtlas.tileForColor(c(0xF0E6D2)))

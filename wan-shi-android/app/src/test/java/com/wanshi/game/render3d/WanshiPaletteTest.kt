@@ -14,6 +14,15 @@ class WanshiPaletteTest {
         assertEquals(0.214f, WanshiPalette.srgbToLinear(0.5f), 0.005f)
     }
 
+    @Test fun linearSrgbRoundtrip() {
+        for (hex in WanshiPalette.ALL) {
+            val back = WanshiPalette.srgbOf(WanshiPalette.linear(hex))
+            assertEquals(((hex shr 16) and 0xFF) / 255f, back[0], 0.01f)
+            assertEquals(((hex shr 8) and 0xFF) / 255f, back[1], 0.01f)
+            assertEquals((hex and 0xFF) / 255f, back[2], 0.01f)
+        }
+    }
+
     @Test fun paletteHasEnoughColors() {
         assertTrue("色板太少: ${WanshiPalette.ALL.size}", WanshiPalette.ALL.size >= 40)
         assertEquals(WanshiPalette.ALL.size, WanshiPalette.ALL.toSet().size)

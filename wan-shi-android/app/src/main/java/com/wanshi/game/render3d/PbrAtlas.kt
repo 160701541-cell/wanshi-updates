@@ -75,7 +75,11 @@ object PbrAtlas {
      * 归类偏差只影响肌理种类，不改颜色。
      */
     fun tileForColor(color: FloatArray): Int {
-        val r = color[0]; val g = color[1]; val b = color[2]
+        // 输入契约（线25）：linear 顶点色（VillageMesh.c 已线性化）。
+        // 下方阈值按 sRGB 语义色调校，必须先逆转换，否则 16 登记色
+        // 14 色误判材料格（白灰泥->石板、青砖->瓦、雪->石板…）。
+        val s = WanshiPalette.srgbOf(color)
+        val r = s[0]; val g = s[1]; val b = s[2]
         val mx = max(r, max(g, b)); val mn = min(r, min(g, b))
         val lum = (mx + mn) / 2f
         val sat = if (mx <= 0.001f) 0f else (mx - mn) / mx
@@ -242,12 +246,27 @@ object PbrAtlas {
     val normalPng: ByteArray by lazy { buildNormal() }
     val metallicRoughnessPng: ByteArray by lazy { buildMetallicRoughness() }
 
+    /** 每格 albedo 明度均值归一（线25）：旧 lum 均值约 0.87，与顶点色
+     *  相乘再压暗约 13%（灰黑乘法链一环）；归一后肌理只留相对明暗、
+     *  不改整体明度。钳制 [0.35,1.15] 防缝线死黑/高光过曝。 */
+    internal fun tileLums(tile: Int): FloatArray {
+        val raw = FloatArray(TILE_PX * TILE_PX)
+        var sum = 0f
+        for (py in 0 until TILE_PX) for (px in 0 until TILE_PX) {
+            val v = pattern(tile, px / TILE_PX.toFloat(), py / TILE_PX.toFloat()).first
+            raw[py * TILE_PX + px] = v; sum += v
+        }
+        val mean = (sum / raw.size).coerceAtLeast(0.01f)
+        return FloatArray(raw.size) { (raw[it] / mean).coerceIn(0.35f, 1.15f) }
+    }
+
     private fun buildAlbedo(): ByteArray {
         val rgb = ByteArray(SIZE * SIZE * 3)
         for (tile in 0 until 16) {
             val col = tile % GRID; val row = tile / GRID; val t = tint(tile)
+            val lums = tileLums(tile)
             for (py in 0 until TILE_PX) for (px in 0 until TILE_PX) {
-                val lum = pattern(tile, px / TILE_PX.toFloat(), py / TILE_PX.toFloat()).first
+                val lum = lums[py * TILE_PX + px]
                 val i = ((row * TILE_PX + py) * SIZE + col * TILE_PX + px) * 3
                 rgb[i] = (lum * t[0] * 255f).coerceIn(0f, 255f).toInt().toByte()
                 rgb[i + 1] = (lum * t[1] * 255f).coerceIn(0f, 255f).toInt().toByte()

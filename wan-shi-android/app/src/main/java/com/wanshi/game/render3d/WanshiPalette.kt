@@ -20,6 +20,15 @@ object WanshiPalette {
     fun srgbToLinear(v: Float): Float =
         if (v <= 0.04045f) v / 12.92f else ((v + 0.055f) / 1.055f).pow(2.4f)
 
+    /** linear 单通道 -> sRGB（tileForColor 等 sRGB 口径阈值的逆转换）。 */
+    fun linearToSrgb(v: Float): Float =
+        if (v <= 0.0031308f) v * 12.92f
+        else 1.055f * v.coerceAtLeast(0f).pow(1f / 2.4f) - 0.055f
+
+    /** linear RGB -> sRGB RGB（仅供分类/门禁，禁止写回顶点色）。 */
+    fun srgbOf(linear: FloatArray): FloatArray = floatArrayOf(
+        linearToSrgb(linear[0]), linearToSrgb(linear[1]), linearToSrgb(linear[2]))
+
     /** sRGB hex(0xRRGGBB) -> linear RGB FloatArray，可直接写顶点色。 */
     fun linear(hex: Int): FloatArray = floatArrayOf(
         srgbToLinear(((hex shr 16) and 0xFF) / 255f),

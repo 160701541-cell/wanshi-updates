@@ -7,6 +7,14 @@ import org.junit.Test
 /** D5 植被生成器：分层散布/密度场/季节变色/风吹分桶/三角与 DrawCall 预算。 */
 class VegetationGenTest {
 
+    @Test
+    fun paletteColorsAreLinear() {
+        // 线25：植被顶点色须与建筑同为 linear，sRGB 直写会发白且与地面脱节
+        val pal = VegetationGen.paletteFor(VegetationGen.Season.SUMMER, false)
+        val expect = WanshiPalette.linear(0x5E8C46) // leaf.mid
+        for (i in 0..2) assertEquals(expect[i], pal.leafMid[i], 1e-6f)
+    }
+
     private val zones = listOf(
         VegetationGen.Zone(VegetationGen.ZoneKind.FOREST, 0f, -71f, 105f, 14f, density = 1.25f),
         VegetationGen.Zone(VegetationGen.ZoneKind.RIVERBANK, 0f, 43.5f, 105f, 3.0f),

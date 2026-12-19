@@ -56,8 +56,8 @@ object VegetationGen {
         val flowers: List<FloatArray>, val flowerRate: Float, val grassRate: Float
     )
 
-    private fun c(hex: Int): FloatArray = floatArrayOf(
-        ((hex shr 16) and 0xFF) / 255f, ((hex shr 8) and 0xFF) / 255f, (hex and 0xFF) / 255f)
+    // 线25：与 VillageMesh 同口径 sRGB 登记 -> linear 顶点色，禁 sRGB 直写
+    private fun c(hex: Int): FloatArray = WanshiPalette.linear(hex)
     private fun mix(a: FloatArray, b: FloatArray, t: Float) =
         floatArrayOf(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t)
     private fun shade(a: FloatArray, f: Float) =
