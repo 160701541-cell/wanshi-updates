@@ -63,14 +63,6 @@ class NightLightPool(private val engine: Engine, private val scene: Scene, budge
     fun destroy() { slots.forEach { scene.removeEntity(it); engine.destroyEntity(it); EntityManager.get().destroy(it) } }
 }
 
-/** 月光：游戏化 1200 lux（真实 0.1-0.3 不可玩），银蓝 #B9CBE8，唯一夜阴影光。 */
-fun buildMoon(engine: Engine, scene: Scene, dirX: Float, dirY: Float, dirZ: Float): Int {
-    val e = EntityManager.get().create()
-    LightManager.Builder(LightManager.Type.DIRECTIONAL)
-        .color(.725f, .796f, .91f).intensity(1200f)
-        .direction(dirX, dirY, dirZ).castShadows(true).build(engine, e)
-    scene.addEntity(e); return e
-}
 // 昼夜过渡：按 spec.json schedule 在 sunLux/moonLux/lanternOn/EV100 间插值，
 // 相机曝光随 EV 走（Filament Camera.setExposure），禁止只压亮度不改曝光（灰黑根源之一）。
 // 材质：albedo=sRGB，normal/ORM=Linear(Non-Color)；ORM: R=AO G=roughness B=metallic，

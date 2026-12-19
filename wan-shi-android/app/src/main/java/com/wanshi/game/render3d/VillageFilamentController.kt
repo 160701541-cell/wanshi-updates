@@ -168,6 +168,12 @@ class VillageFilamentController(private val context: Context, private val surfac
     private var cloudAsset: FilamentAsset? = null
     private var precipAsset: FilamentAsset? = null
     private var skyKey: String? = null
+    private var cloudsKey: String? = null
+    private var precipKey: String? = null
+    // 三键分键验收计数: 晴天推进时 cloud/precip 应纹丝不动 (见 README 验收)
+    private var skyRebuilds = 0
+    private var cloudRebuilds = 0
+    private var precipRebuilds = 0
     // 黑板接线: 夜光池(登记场景灯源,预算按档) + 天气1.5s渐变 + 批0告警
     private var nightLightPool: NightLightPool? = null
     // line-light: NightGlow 接线 (旧版落仓零调用, 夜里民居黑剪影/灯罩不发光)
@@ -199,6 +205,7 @@ class VillageFilamentController(private val context: Context, private val surfac
         return "backend=$backendName villageLoaded=${villageAsset != null} " +
             "villageKey=${villageKey ?: "none"} buildings=${buildingStates.size} " +
             "actors=${actorAssets.size} beasts=${beastAssets.size} vfx=${vfxSlots.size} vfxP=${particleSlots.size} skyKey=${skyKey ?: "none"} " +
+            "skyRb=$skyRebuilds cloudRb=$cloudRebuilds precipRb=$precipRebuilds " +
             "hour=${f?.hour ?: -1} weather=${f?.weather ?: -1} " +
             "batches=$lastBatches budget=${profile.batchBudget} " +
             "swapChain=${swapChain != null} swapDetach=${SwapChainGuard.processWide.totalDetaches} " +
@@ -646,7 +653,8 @@ class VillageFilamentController(private val context: Context, private val surfac
     }
 
     private fun loadAsset(bytes: ByteArray, addToScene: Boolean = true,
-                          castShadow: Boolean = true): FilamentAsset? {
+                          castShadow: Boolean = true,
+                          receiveShadows: Boolean = true): FilamentAsset? {
         val buffer = ByteBuffer.allocateDirect(bytes.size).put(bytes).apply { flip() }
         val a = assetLoader!!.createAsset(buffer) ?: return null
         resourceLoader!!.loadResources(a)
@@ -658,7 +666,7 @@ class VillageFilamentController(private val context: Context, private val surfac
                 val inst = rm.getInstance(entity)
                 if (inst != 0) {
                     rm.setCastShadows(inst, castShadow)
-                    rm.setReceiveShadows(inst, true)
+                    rm.setReceiveShadows(inst, receiveShadows)
                 }
             }
         }
@@ -999,14 +1007,7 @@ class VillageFilamentController(private val context: Context, private val surfac
             glowBucket = bucket
             glowAsset?.let { scene?.removeEntities(it.entities); assetLoader?.destroyAsset(it) }
             glowAsset = NightGlow.buildGlowGlb(glowSources, f.hourFloat)
-                ?.let { loadAsset(it, castShadow = false) }
-            glowAsset?.let { a ->
-                val rm = engine?.renderableManager ?: return@let
-                for (ent in a.entities) {
-                    val inst = rm.getInstance(ent)
-                    if (inst != 0) rm.setReceiveShadows(inst, false)
-                }
-            }
+                ?.let { loadAsset(it, castShadow = false, receiveShadows = false) }
         }
     }
 
@@ -1018,21 +1019,39 @@ class VillageFilamentController(private val context: Context, private val surfac
      */
     private fun updateSky(e: Engine, f: Frame) {
         val kind = BlackboardWiring.weatherKind(f.weather)
-        val key = BlackboardSky.skyStateKey(f.hourFloat.toDouble(), kind, f.absoluteDay)
-        if (key != skyKey) {
-            skyKey = key
-            listOf(skyAsset, haloAsset, cloudAsset, precipAsset).forEach { a ->
-                a?.let { scene?.removeEntities(it.entities); assetLoader?.destroyAsset(it) }
-            }
+        val sKey = BlackboardSky.skyStateKey(f.hourFloat.toDouble(), kind, f.absoluteDay)
+        val cKey = BlackboardSky.cloudsKey(f.hourFloat.toDouble(), kind)
+        val pKey = BlackboardSky.precipKey(kind)
+        if (sKey != skyKey || cKey != cloudsKey || pKey != precipKey) {
             // 真日期接线(天空线1222): 太阳赤纬随年积日、月相随绝对日走存档,
             // 不再固定冬至/0日(旧缺陷: 全年同一日出方位、月亮永远同一相位)。
+            // 注: buildSky 仍整算四件 (CPU 不省), 本批只省未变组的 GPU 销毁/上传;
+            // CPU 分件拆 builder 列第二批, 不在本草案冒充已省。
             val assets = BlackboardSky.buildSky(
                 f.hourFloat.toDouble(), f.dayOfYear, f.absoluteDay, kind,
                 BlackboardWiring.skyTier(profile.tier.name))
-            skyAsset = loadAsset(assets.opaque, castShadow = false)
-            haloAsset = assets.halo?.let { loadAsset(it, castShadow = false) }
-            cloudAsset = loadAsset(assets.clouds, castShadow = false)
-            precipAsset = assets.precip?.let { loadAsset(it, castShadow = false) }
+            if (sKey != skyKey) {
+                skyKey = sKey; skyRebuilds++
+                listOf(skyAsset, haloAsset).forEach { a ->
+                    a?.let { scene?.removeEntities(it.entities); assetLoader?.destroyAsset(it) }
+                }
+                skyAsset = loadAsset(assets.opaque, castShadow = false, receiveShadows = false)
+                haloAsset = assets.halo?.let {
+                    loadAsset(it, castShadow = false, receiveShadows = false) }
+            }
+            if (cKey != cloudsKey) {
+                cloudsKey = cKey; cloudRebuilds++
+                cloudAsset?.let { scene?.removeEntities(it.entities)
+                    assetLoader?.destroyAsset(it) }
+                cloudAsset = loadAsset(assets.clouds, castShadow = false, receiveShadows = false)
+            }
+            if (pKey != precipKey) {
+                precipKey = pKey; precipRebuilds++
+                precipAsset?.let { scene?.removeEntities(it.entities)
+                    assetLoader?.destroyAsset(it) }
+                precipAsset = assets.precip?.let {
+                    loadAsset(it, castShadow = false, receiveShadows = false) }
+            }
         }
         val tm = e.transformManager
         fun place(asset: FilamentAsset?, y: Float, sway: Float = 0f) {
@@ -1264,7 +1283,9 @@ class VillageFilamentController(private val context: Context, private val surfac
         glowSources = emptyList(); prevGlowIds = emptySet()
         nightLightPool?.destroy(); nightLightPool = null
         weatherBlend = null; batchZeroAlarmed = false
-        skyKey = null; villageKey = null; pendingVillage = null; frame = null
+        skyKey = null; cloudsKey = null; precipKey = null
+        skyRebuilds = 0; cloudRebuilds = 0; precipRebuilds = 0
+        villageKey = null; pendingVillage = null; frame = null
         for (ent in listOf(sunEntity, ambientEntity, moonEntity) + lanternEntities) {
             if (ent != 0) {
                 scene?.removeEntity(ent)
