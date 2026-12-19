@@ -47,8 +47,8 @@ object RealmSense {
         0 -> "气息平平，与常人无异"
         1 -> "袖中偶有千纸鹤/低阶法器微光"
         2 -> "可御剑而行，剑光护体"
-        3 -> "出手有金丹异象，灵压成形"
-        4 -> "元婴可出窍，神识化形初显"
+        3 -> "出手灵压成形，异象环绕"
+        4 -> "神识化形初显，灵压如渊"
         5 -> "法天象地，举手投足引动天地灵气"
         6 -> "神识化形如实质，虚空生莲"
         7 -> "气息与天地相合，返璞归真"
@@ -126,15 +126,21 @@ object RealmSense {
         observerRealm: Int, targetRealm: Int, targetLayer: Int,
         known: KnownRealm?
     ): String {
-        if (targetRealm <= observerRealm) {
-            return Lifespan.REALMS[targetRealm].label +
-                if (targetRealm > 0) "${targetLayer}层" else ""
+        // 越界钳制: 脏数据/旧存档下标不许崩, 也不许借越界绕过遮蔽。
+        val obs = observerRealm.coerceIn(0, Lifespan.REALMS.lastIndex)
+        val tgt = targetRealm.coerceIn(0, Lifespan.REALMS.lastIndex)
+        val layer = targetLayer.coerceIn(1, 12)
+        if (tgt <= obs) {
+            return Lifespan.REALMS[tgt].label +
+                if (tgt > 0) "${layer}层" else ""
         }
         if (known != null) {
-            return "上次所知：" + Lifespan.REALMS[known.realmIndex].label +
-                if (known.realmIndex > 0) "${known.layer}层" else ""
+            val kr = known.realmIndex.coerceIn(0, Lifespan.REALMS.lastIndex)
+            return "上次所知：" + Lifespan.REALMS[kr].label +
+                if (kr > 0) "${known.layer.coerceIn(1, 12)}层" else ""
         }
-        return "境界不明 · " + combatTell(targetRealm)
+        // 高境界无上次所知: 只给气息特征, combatTell 不含境界名。
+        return "境界不明 · " + combatTell(tgt)
     }
 
     /**

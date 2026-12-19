@@ -294,7 +294,10 @@ object SpiritRootNpc {
             .append("次修士痕迹（大半是天上御剑过境）。")
         if (vis.isEmpty()) sb.append("今日街上没有修士露面——村里罕见是生态，不是没有仙缘。")
         else sb.append("今日在场：").append(vis.joinToString("、") {
-            it.name + "（" + it.kind.label + "·" + realmLabel(it.layer) + "·" + it.grade.name + "）"
+            // 同 Crowd.eventTag: 玩家可见文案不直写境界, 只写气息。
+            it.name + "（" + it.kind.label + "·" +
+                RealmSense.combatTell(RealmSense.realmIndexOfNpcLayer(it.layer)) +
+                "·" + it.grade.name + "）"
         }).append("，可在街上点选交谈。")
         val fly = flyoverText(state)
         if (fly.isNotEmpty()) sb.append(fly)
