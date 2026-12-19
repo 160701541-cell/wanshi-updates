@@ -57,12 +57,13 @@ object VfxSequence {
 
     /**
      * 动作 -> 特效映射 (人物动作同场景合演的唯一口径):
-     * 打坐修炼 = 引气入体灵气涡旋 (+玩家脚下阵法符纹环), 攻击挥砍 = 飞剑环绕护体.
-     * 雷法/阵法显式触发走控制器 Frame.vfxCues (技能系统喂入), 不在此臆造.
+     * 打坐修炼 = 引气入体灵气涡旋, 攻击挥砍 = 飞剑环绕护体.
+     * 阵法只留粒子 FORMATION (VfxParticles), 序列帧禁再喂: 本映射
+     * 不再产出 FORMATION, 控制器对显式 FORMATION cue 亦硬过滤.
+     * 雷法显式触发走控制器 Frame.vfxCues (技能系统喂入), 不在此臆造.
      */
     fun kindsForAction(action: Int, isPlayer: Boolean): List<Kind> = when (action) {
-        GaitPose.ACTION_CULTIVATE ->
-            if (isPlayer) listOf(Kind.QI_ABSORB, Kind.FORMATION) else listOf(Kind.QI_ABSORB)
+        GaitPose.ACTION_CULTIVATE -> listOf(Kind.QI_ABSORB)
         GaitPose.ACTION_ATTACK -> listOf(Kind.FLYING_SWORD)
         else -> emptyList()
     }

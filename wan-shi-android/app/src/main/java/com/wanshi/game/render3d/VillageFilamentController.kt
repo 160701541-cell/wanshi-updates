@@ -45,10 +45,21 @@ class VillageFilamentController(private val context: Context, private val surfac
     @Volatile var backendName: String = "?"
 
     data class Actor(val id: Int, val x: Float, val z: Float, val altM: Float,
-                     val headingRad: Float, val speedMs: Float, val seed: Int, val action: Int = 0)
-    /** 显式特效触发 (雷法劈落/阵法展开等技能系统喂入): 世界米制坐标 + 起始场景时钟. */
+                     val headingRad: Float, val speedMs: Float, val seed: Int, val action: Int = 0,
+                     /** 灵根属性 (Cultivation.ROOT_ELEMENTS 之一); 空=无灵根粒子。 */
+                     val element: String = "",
+                     /** 真受伤标记 (血液粒子): 与 ACTION_HURT 分开, 病卧不喷血。 */
+                     val hurt: Boolean = false)
+    /** 显式序列帧触发 (雷法劈落等技能系统喂入): 世界米制坐标 + 起始场景时钟.
+     *  阵法禁止走序列帧 (只留粒子 FORMATION), syncVfx 内硬过滤。 */
     data class VfxCue(val kind: VfxSequence.Kind, val x: Float, val z: Float,
                       val altM: Float, val startT: Float)
+    /** 显式粒子触发 (妖兽化/法则禁术/阵法/血液): 战斗/突破系统喂入,
+     *  startT 为场景时钟秒, 一次性套播完自动回收。命名 particleCues
+     *  与序列帧线 vfxCues 区分, 两线合并时不撞名。 */
+    data class ParticleCue(val kind: VfxParticles.Kind, val element: String = "",
+                           val x: Float, val z: Float, val altM: Float = 0f,
+                           val startT: Float, val seed: Int = 0)
     data class Frame(
         val player: Actor, val npcs: List<Actor>,
         val azimuthDeg: Float, val pitch: Float, val zoom: Float,
@@ -56,7 +67,8 @@ class VillageFilamentController(private val context: Context, private val surfac
         // 真日期(天空线1222): 年积日1..365驱动太阳赤纬/日出方位, 绝对日驱动月相;
         // 默认冬至附近仅兼容未喂日期的旧调用方, 主画面必须喂存档真日期。
         val dayOfYear: Int = 352, val absoluteDay: Long = 0L,
-        val vfxCues: List<VfxCue> = emptyList()
+        val vfxCues: List<VfxCue> = emptyList(),
+        val particleCues: List<ParticleCue> = emptyList()
     )
 
     @Volatile var frame: Frame? = null
@@ -99,6 +111,14 @@ class VillageFilamentController(private val context: Context, private val surfac
         var shownFrame: Int = -1
     }
     private val vfxSlots = HashMap<String, VfxSlot>()
+    // 真3D粒子槽 (line-vfx): key -> 槽; 每槽 1 资产 12 相位节点,
+    // 任一时刻 1 相位可见 = 1 draw, 与序列帧合并限额 profile.vfxCap。
+    private class ParticleSlot(val kind: VfxParticles.Kind, val startT: Float) {
+        var asset: FilamentAsset? = null
+        var phaseEntities: IntArray = IntArray(0)
+        var shownPhase: Int = -1
+    }
+    private val particleSlots = HashMap<String, ParticleSlot>()
     private val uiHelper = UiHelper(UiHelper.ContextErrorPolicy.DONT_CHECK)
     private var sunEntity = 0
     private var ambientEntity = 0
@@ -150,7 +170,7 @@ class VillageFilamentController(private val context: Context, private val surfac
         val f = frame
         return "backend=$backendName villageLoaded=${villageAsset != null} " +
             "villageKey=${villageKey ?: "none"} buildings=${buildingStates.size} " +
-            "actors=${actorAssets.size} vfx=${vfxSlots.size} skyKey=${skyKey ?: "none"} " +
+            "actors=${actorAssets.size} vfx=${vfxSlots.size} vfxP=${particleSlots.size} skyKey=${skyKey ?: "none"} " +
             "hour=${f?.hour ?: -1} weather=${f?.weather ?: -1} " +
             "batches=$lastBatches budget=${profile.batchBudget} " +
             "swapChain=${swapChain != null} swapDetach=${SwapChainGuard.processWide.totalDetaches} " +
@@ -283,9 +303,12 @@ class VillageFilamentController(private val context: Context, private val surfac
                     }
                     syncActors(e, f)
                     updateCamera(f)
-                    // 序列帧特效同场景合演: 打坐引气+阵法/攻击飞剑/显式雷法阵法,
+                    // 真3D粒子先占合并限额 (玩家灵根/阵法优先), 序列帧用剩余额度;
+                    // 阵法只留粒子 FORMATION, 序列帧禁再喂 (syncVfx 硬过滤).
+                    syncVfxParticles(e, f)
+                    // 序列帧特效同场景合演: 打坐引气/攻击飞剑/显式雷法,
                     // 须在 updateCamera 后 (公告板朝向读 smoothCam).
-                    syncVfx(e, f)
+                    syncVfx(e, f, (profile.vfxCap - particleSlots.size).coerceAtLeast(0))
                     // 光照线: 昼夜连续渐变, 每帧按 hourFloat 推进 (节流见 updateLighting),
                     // 不再整点跳档 (旧 updateSun 整点一帧切换 = 天突然黑)。
                     updateLighting(f)
@@ -302,7 +325,9 @@ class VillageFilamentController(private val context: Context, private val surfac
                 val bBuildings = buildingStates.count {
                     (if (it.isFaded) it.faded else it.opaque) != null }
                 val bActorsParts = actorAssets.values.sumOf { it.size }
-                val bVfx = vfxSlots.values.count { it.asset != null && it.shownFrame >= 0 }
+                val bVfxSeq = vfxSlots.values.count { it.asset != null && it.shownFrame >= 0 }
+                val bVfxP = particleSlots.values.count { it.asset != null && it.shownPhase >= 0 }
+                val bVfx = bVfxSeq + bVfxP // 合并限额口径, beastCap 公式另扣 vfxCap 不双扣
                 val bSky = listOf(skyAsset, haloAsset, cloudAsset, precipAsset)
                     .count { it != null }
                 // 发光层 2 primitive 单列 (cult口径), 不混 sky 计 1 少计;
@@ -336,6 +361,7 @@ class VillageFilamentController(private val context: Context, private val surfac
                     "actorsParts=${if (villageAsset == null) 0 else bActorsParts} " +
                     "actorsPeople=${actorAssets.size} " +
                     "vfx=${if (villageAsset == null) 0 else bVfx} " +
+                    "vfxP=${if (villageAsset == null) 0 else bVfxP} " +
                     "sky=${if (villageAsset == null) 0 else bSky} " +
                     "glow=${if (villageAsset == null) 0 else bGlow} " +
                     "glowSrc=${glowSources.size} reserved=${if (villageAsset == null) -1 else bReserved} " +
@@ -368,11 +394,111 @@ class VillageFilamentController(private val context: Context, private val surfac
 
 
     /**
+     * 真3D粒子同步 (line-vfx): 期望集 = 玩家 (优先) / NPC 动作映射
+     * (VfxParticles.kindsForActor: 攻击/修炼=灵根粒子, 玩家修炼+阵法,
+     * 受伤=血液) + Frame.particleCues 显式触发 (妖兽化/法则禁术等)。
+     * 并发上限按档 (流畅2..满配8), 每槽 1 draw; 逐帧只切相位可见层
+     * + 根变换 (阵法/法则慢转), 不逐帧 create/destroy native 资产;
+     * 槽位消失/一次性套播完才销毁。移动中 (speed>=0.4) 不放修炼/
+     * 攻击粒子 (与姿态口径一致), 血液例外 (跑动受伤照样流血)。
+     */
+    private fun syncVfxParticles(e: Engine, f: Frame) {
+        data class Want(val key: String, val kind: VfxParticles.Kind,
+                        val element: String, val x: Float, val y: Float,
+                        val z: Float, val seed: Int, val cueStartT: Float?)
+        val cap = profile.vfxCap // 与序列帧合并限额 (QualityProfile.vfxCap 2/4/6/8), 粒子先占玩家槽
+        val wants = ArrayList<Want>()
+        fun addActor(a: Actor, isPlayer: Boolean) {
+            for (kind in VfxParticles.kindsForActor(a.action, a.hurt, isPlayer)) {
+                if (wants.size >= cap) return
+                if (kind != VfxParticles.Kind.BLOOD && a.speedMs >= 0.4f) continue
+                if (kind == VfxParticles.Kind.ELEMENTAL && a.element.isEmpty()) continue
+                wants.add(Want("actor-${a.id}-$kind-${a.element}", kind, a.element,
+                    a.x, a.altM + kind.anchorYM, a.z, a.seed, null))
+            }
+        }
+        addActor(f.player, true)
+        for (npc in f.npcs) addActor(npc, false)
+        for (cue in f.particleCues) {
+            if (wants.size >= cap) break
+            if (VfxParticles.phaseAt(cue.kind, f.tSec - cue.startT) < 0) continue
+            wants.add(Want("cue-${cue.kind}-${cue.startT}-${cue.seed}", cue.kind,
+                cue.element, cue.x, cue.altM + cue.kind.anchorYM, cue.z,
+                cue.seed, cue.startT))
+        }
+        val wantedKeys = wants.map { it.key }.toSet()
+        for (key in particleSlots.keys.filter { it !in wantedKeys }) {
+            particleSlots.remove(key)?.asset?.let { old ->
+                scene?.removeEntities(old.entities); assetLoader?.destroyAsset(old)
+            }
+        }
+        val tm = e.transformManager
+        val rm = e.renderableManager
+        for (want in wants) {
+            val slot = particleSlots.getOrPut(want.key) {
+                ParticleSlot(want.kind, want.cueStartT ?: f.tSec)
+            }
+            if (slot.asset == null) {
+                val count = VfxParticles.particleCount(want.kind, profile.tier)
+                val loaded = loadAsset(
+                    VfxParticles.buildGlb(want.kind, want.element, count, want.seed),
+                    castShadow = false) ?: continue
+                // 粒子不投/不接影: 自发光碎片吃阴影会脏且浪费阴影图
+                for (ent in loaded.entities) {
+                    val inst = rm.getInstance(ent)
+                    if (inst != 0) {
+                        rm.setCastShadows(inst, false)
+                        rm.setReceiveShadows(inst, false)
+                        rm.setLayerMask(inst, 0xFF, 0)
+                    }
+                }
+                slot.asset = loaded
+                slot.phaseEntities = IntArray(VfxParticles.PHASES) { i ->
+                    loaded.getFirstEntityByName("phase-$i")
+                }
+                if (slot.phaseEntities.any { it == 0 }) {
+                    // 名字未保留的兜底: renderable 实体按节点序即相位序
+                    val rend = loaded.renderableEntities
+                    if (rend.size >= VfxParticles.PHASES)
+                        slot.phaseEntities = rend.copyOf(VfxParticles.PHASES)
+                }
+                slot.shownPhase = -1
+            }
+            val asset = slot.asset ?: continue
+            // 循环套相位带 seed 偏移防同屏同相; 一次性套严格按 startT
+            val elapsed = f.tSec - slot.startT +
+                if (want.kind.loop) (want.seed and 7) * 0.09f else 0f
+            val phase = VfxParticles.phaseAt(want.kind, elapsed)
+            if (phase != slot.shownPhase) {
+                slot.shownPhase = phase
+                for ((i, ent) in slot.phaseEntities.withIndex()) {
+                    if (ent == 0) continue
+                    val inst = rm.getInstance(ent)
+                    if (inst != 0)
+                        rm.setLayerMask(inst, 0xFF, if (i == phase) 0xFF else 0)
+                }
+            }
+            val yaw = when (want.kind) {
+                VfxParticles.Kind.FORMATION -> f.tSec * 0.25f + want.seed
+                VfxParticles.Kind.LAW_FORBIDDEN -> -f.tSec * 0.15f
+                VfxParticles.Kind.ELEMENTAL -> f.tSec * 0.5f + want.seed
+                else -> 0f
+            }
+            val rootInst = tm.getInstance(asset.root)
+            if (rootInst != 0) tm.setTransform(rootInst,
+                GaitPose.rootMat(want.x, want.y, want.z, yaw))
+        }
+    }
+
+    /**
      * 序列帧特效同步: 期望集 = 玩家/NPC 动作映射 (VfxSequence.kindsForAction,
-     * 玩家优先, 并发上限守 batches) + Frame.vfxCues 显式触发 (雷法/阵法).
+     * 玩家优先) + Frame.vfxCues 显式触发 (雷法). cap = 合并限额剩余额度
+     * (profile.vfxCap - 粒子槽), 且不超 MAX_CONCURRENT.
+     * 阵法只留粒子 FORMATION: 显式 cue 喂 FORMATION 在此硬过滤, 禁再喂.
      * 图集未预热完的套先不画 (后台线程生成, 不堵渲染帧), 就绪后自动出现.
      */
-    private fun syncVfx(e: Engine, f: Frame) {
+    private fun syncVfx(e: Engine, f: Frame, capIn: Int) {
+        val cap = minOf(capIn, VfxSequence.MAX_CONCURRENT)
         data class Want(val key: String, val kind: VfxSequence.Kind,
                         val x: Float, val y: Float, val z: Float,
                         val seed: Int, val cueStartT: Float?)
@@ -380,7 +506,7 @@ class VillageFilamentController(private val context: Context, private val surfac
         fun addActor(a: Actor, isPlayer: Boolean) {
             if (a.speedMs >= 0.4f) return // 移动中不打坐/不挥砍, 与姿态口径一致
             for (kind in VfxSequence.kindsForAction(a.action, isPlayer)) {
-                if (wants.size >= VfxSequence.MAX_CONCURRENT) return
+                if (wants.size >= cap) return
                 wants.add(Want("actor-${a.id}-$kind", kind, a.x,
                     a.altM + kind.anchorYM, a.z, a.seed, null))
             }
@@ -388,7 +514,8 @@ class VillageFilamentController(private val context: Context, private val surfac
         addActor(f.player, true)
         for (npc in f.npcs) addActor(npc, false)
         for (cue in f.vfxCues) {
-            if (wants.size >= VfxSequence.MAX_CONCURRENT) break
+            if (cue.kind == VfxSequence.Kind.FORMATION) continue // 阵法只留粒子, 序列帧禁再喂
+            if (wants.size >= cap) break
             if (VfxSequence.frameAt(cue.kind, f.tSec - cue.startT) < 0) continue
             wants.add(Want("cue-${cue.kind}-${cue.startT}", cue.kind, cue.x,
                 cue.altM + cue.kind.anchorYM, cue.z, 0, cue.startT))
@@ -920,8 +1047,10 @@ class VillageFilamentController(private val context: Context, private val surfac
         uiHelper.attachTo(surfaceView)
         // 特效图集后台预热 (每套约百万像素生成): 不堵首帧, 就绪后 syncVfx 自动上画
         Thread {
+            // FORMATION 序列帧已禁喂, 不预热其图集省百万像素生成
             for (kind in VfxSequence.Kind.values())
-                runCatching { VfxSequence.atlasPng(kind) }
+                if (kind != VfxSequence.Kind.FORMATION)
+                    runCatching { VfxSequence.atlasPng(kind) }
         }.apply { isDaemon = true; name = "vfx-atlas-prewarm" }.start()
         running = true
         Choreographer.getInstance().postFrameCallback(frameCallback)
@@ -952,6 +1081,7 @@ class VillageFilamentController(private val context: Context, private val surfac
         actorAssets.values.forEach { parts -> parts.forEach { destroyAsset(it) } }
         actorAssets.clear(); actorKeys.clear(); actorHeading.clear(); actorPose.clear()
         vfxSlots.values.forEach { destroyAsset(it.asset) }; vfxSlots.clear()
+        particleSlots.values.forEach { destroyAsset(it.asset) }; particleSlots.clear()
         destroyAsset(skyAsset); skyAsset = null
         destroyAsset(haloAsset); haloAsset = null
         destroyAsset(cloudAsset); cloudAsset = null

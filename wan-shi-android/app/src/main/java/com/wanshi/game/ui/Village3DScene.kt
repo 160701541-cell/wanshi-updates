@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.graphics.nativeCanvas
 import com.wanshi.game.Crowd
+import com.wanshi.game.Cultivation
 import com.wanshi.game.DialogueCorpusPack
 import com.wanshi.game.DialogueLibrary
 import com.wanshi.game.MainScenePlan
@@ -37,6 +38,7 @@ import com.wanshi.game.render3d.QualityDetector
 import com.wanshi.game.render3d.FrameDiag
 import com.wanshi.game.render3d.RenderEnv
 import com.wanshi.game.render3d.VillageFilamentController
+import com.wanshi.game.render3d.VfxParticles
 import com.wanshi.game.render3d.VegetationGen
 import com.wanshi.game.render3d.VillageMesh
 import kotlin.math.cos
@@ -192,6 +194,8 @@ fun Village3DScene(
     val altState = rememberUpdatedState(playerAltM)
     val speedState = rememberUpdatedState(playerSpeedMs)
     val playerActionState = rememberUpdatedState(playerAction)
+    // 玩家灵根属性 (招式粒子颜色/运动族): 确定性推导, 同名恒定
+    val playerElement = remember(state.name) { Cultivation.spiritRoot(state).element }
     val hourState = rememberUpdatedState(state.hour)
     // 真时辰/真日期(天空线1222): 分钟进hourFloat, 年积日(360天年缩放365)+绝对日进Frame
     val minuteState = rememberUpdatedState(state.minute)
@@ -241,7 +245,8 @@ fun Village3DScene(
                     player = VillageFilamentController.Actor(
                         PLAYER_ID, pwx, pwz,
                         altState.value, playerHeading, speedState.value, 0,
-                        action = playerActionState.value),
+                        action = playerActionState.value,
+                        element = playerElement),
                     // NPC可见上限按档(满配24/高16/均衡10/流畅5), batches预算随档
                     // (满配160, 低端50)。只渲染最近者(选中优先), 远处NPC仍在
                     // 世界模拟/点选, 走近即出现, 不砍内容。
@@ -278,7 +283,14 @@ fun Village3DScene(
                         Triple(if (a.seed == highlightState.value) -1f else dx * dx + dz * dz,
                             a, VillageFilamentController.Actor(
                                 a.seed, ax, az, 0f, heading, spd, a.seed,
-                                action = anim.gaitAction))
+                                action = anim.gaitAction,
+                                // 修士/僧人给确定性五行灵根粒子; 凡人不放
+                                element = if (a.role == Crowd.Role.CULTIVATOR ||
+                                    a.role == Crowd.Role.MONK)
+                                    VfxParticles.elementForSeed(a.seed) else "",
+                                // 真受伤才流血; 病卧(LIE->HURT)不喷血
+                                hurt = a.eventTag.contains("受伤") ||
+                                    a.eventTag.contains("重伤")))
                     }.sortedBy { it.first }.take(profileState.value.npcCap).map { it.third },
                     azimuthDeg = cam.first, pitch = cam.second, zoom = cam.third,
                     hour = hourState.value, tSec = t,

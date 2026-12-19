@@ -18,7 +18,7 @@ class VfxSequenceTest {
 
     @Test fun actionMappingCultivateAndAttack() {
         assertEquals(
-            listOf(VfxSequence.Kind.QI_ABSORB, VfxSequence.Kind.FORMATION),
+            listOf(VfxSequence.Kind.QI_ABSORB), // 阵法只留粒子 FORMATION, 序列帧禁再喂
             VfxSequence.kindsForAction(GaitPose.ACTION_CULTIVATE, isPlayer = true))
         assertEquals(
             listOf(VfxSequence.Kind.QI_ABSORB),
