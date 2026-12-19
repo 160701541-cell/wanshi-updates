@@ -75,17 +75,24 @@ class MainActivity : ComponentActivity() {
         // 边界: 资产包损坏/清单校验失败不许启动即闪退, 降级无资产启动并留 breadcrumb。
         runCatching { AssetPack.init(assets) }
             .onFailure { BugReport.recordBreadcrumb(this, "assetpack-init-failed ${it.javaClass.simpleName}") }
-        audioDirector = AudioDirector(
-            cues = AudioCueCatalog.cues,
-            scenes = AudioCueCatalog.scenes,
-            backend = ProceduralAudioBackend(),
-            audioExecutor = Executors.newSingleThreadExecutor { r ->
-                Thread(r, "wanshi-audio").apply { isDaemon = true }
+        // 闪退修复 code56: scenes 含 village_night(night_ambience) 等路由层场景,
+        // cues 必须传合并后的 allCues, 传 cues(15) 会在 AudioDirector init 崩 onCreate。
+        // 音频是非关键子系统: 初始化失败降级无声启动, 绝不带崩主进程。
+        audioDirector = runCatching {
+            AudioDirector(
+                cues = AudioCueCatalog.allCues,
+                scenes = AudioCueCatalog.scenes,
+                backend = ProceduralAudioBackend(),
+                audioExecutor = Executors.newSingleThreadExecutor { r ->
+                    Thread(r, "wanshi-audio").apply { isDaemon = true }
+                }
+            ).also { director ->
+                director.attachToEvents()
+                director.setScene("village_day")
             }
-        ).also { director ->
-            director.attachToEvents()
-            director.setScene("village_day")
-        }
+        }.onFailure {
+            BugReport.recordBreadcrumb(this, "audio-init-failed ${it.javaClass.simpleName}")
+        }.getOrNull()
         setContent { WanshiTheme { WanshiApp(); AutoUpdateHost(); CrashGate(); SaveGate() } } // 闪退后重进第一时间弹窗一键复制bug码 // 启动自动检测后台热更新，有新版弹窗
     }
 

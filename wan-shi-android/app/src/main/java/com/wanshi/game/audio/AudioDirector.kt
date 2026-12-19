@@ -110,7 +110,20 @@ class AudioDirector(
 ) : AutoCloseable {
     private val audioQueue = SerialExecutor(audioExecutor)
     private val cueById = cues.associateBy { it.id }
-    private val sceneById = scenes.associateBy { it.id }
+    // 闪退修复 code56: 场景引用缺失/错类 cue 时降级丢弃该引用, 不再 init 抛
+    // IllegalArgumentException 带崩 MainActivity.onCreate (village_night 引
+    // night_ambience 而调用方传未合并 cues 实证)。音频缺一层环境音可接受,
+    // 启动即闪退不可接受; 目录完整性由单测守卫 (AudioCrashGuardTest)。
+    private val sceneById = scenes.associate { scene ->
+        scene.id to scene.copy(
+            ambienceCueIds = scene.ambienceCueIds.filter {
+                cueById[it]?.category == AudioCategory.AMBIENCE
+            },
+            musicCueId = scene.musicCueId?.takeIf {
+                cueById[it]?.category == AudioCategory.MUSIC
+            }
+        )
+    }
     private val seenEvents = LinkedHashMap<String, Unit>()
     @Volatile private var mix = AudioMix()
     @Volatile private var currentSceneId: String? = null
@@ -122,14 +135,7 @@ class AudioDirector(
         require(cueById.size == cues.size) { "Duplicate audio cue id" }
         require(sceneById.size == scenes.size) { "Duplicate audio scene id" }
         require(maxRememberedEvents > 0)
-        scenes.forEach { scene ->
-            require(scene.ambienceCueIds.all { cueById[it]?.category == AudioCategory.AMBIENCE }) {
-                "Scene ${scene.id} references a missing or non-ambience cue"
-            }
-            require(scene.musicCueId == null || cueById[scene.musicCueId]?.category == AudioCategory.MUSIC) {
-                "Scene ${scene.id} references a missing or non-music cue"
-            }
-        }
+        // 场景 cue 引用已在 sceneById 构造时降级过滤, 此处不再 require 崩启动。
     }
 
     @Synchronized

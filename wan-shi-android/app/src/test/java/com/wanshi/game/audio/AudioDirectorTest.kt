@@ -130,7 +130,7 @@ class AudioDirectorTest {
         assertEquals(7, AudioCueCatalog.scenes.size)
         assertEquals(AudioCueCatalog.cues.map { it.resourceName }.distinct(),
             AudioCueCatalog.cues.map { it.resourceName })
-        assertEquals(AudioCueCatalog.cues.map { it.resourceName }.distinct(),
+        assertEquals(AudioCueCatalog.allCues.map { it.resourceName }.distinct(),
             AudioCueCatalog.missingRawResources(emptySet()))
     }
 
