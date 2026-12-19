@@ -471,6 +471,7 @@ data class GameState(
         populationDay = other.populationDay
         notoriety = other.notoriety; reputation = other.reputation
         bountyOrders.clear(); bountyOrders.addAll(other.bountyOrders)
+        sideQuests.clear(); sideQuests.addAll(other.sideQuests)
         bountyHunterDay = other.bountyHunterDay
         blackMarketDay = other.blackMarketDay
         businessTier = other.businessTier; businessType = other.businessType
