@@ -261,7 +261,11 @@ class AudioDirector(
             "tool_use" to "tool",
             "combat_hit" to "combat_hit",
             "animal_call" to "animal_call",
-            "npc_greeting" to "npc_greeting"
+            "npc_greeting" to "npc_greeting",
+            "level_up" to "level_up",
+            "quest_done" to "quest_done",
+            "ui_click" to "ui_click",
+            "thunder" to "thunder"
         )
 
         fun villageScenes(): List<AudioScene> = listOf(

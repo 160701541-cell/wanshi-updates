@@ -20,7 +20,9 @@ object AudioCueCatalog {
         AudioCue("rain_theme", "rain_theme", AudioCategory.MUSIC, priority = 1, loop = true)
     )
 
-    val scenes = AudioDirector.villageScenes()
+    // 线14: 合并路由层新增 cue/场景，否则 village_night 等场景引用缺失 cue 致 init 崩。
+    val allCues: List<AudioCue> = cues + AudioSceneRouter.extraCues()
+    val scenes = AudioDirector.villageScenes() + AudioSceneRouter.extraScenes()
 
     fun missingRawResources(availableNames: Set<String>): List<String> =
         cues.map { it.resourceName }.filterNot { it in availableNames }.distinct()

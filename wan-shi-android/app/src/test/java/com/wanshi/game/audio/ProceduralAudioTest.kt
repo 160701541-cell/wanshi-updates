@@ -12,8 +12,8 @@ import kotlin.math.abs
 class ProceduralAudioTest {
     @Test
     fun everyCatalogCueIsSynthesizableWithoutRawResources() {
-        assertEquals(15, AudioCueCatalog.cues.size)
-        AudioCueCatalog.cues.forEach { cue ->
+        assertEquals(20, AudioCueCatalog.allCues.size)
+        AudioCueCatalog.allCues.forEach { cue ->
             assertTrue("missing synth for ${cue.id}", ProceduralAudio.supports(cue.id))
             assertNotNull("null render for ${cue.id}", ProceduralAudio.render(cue.id))
         }

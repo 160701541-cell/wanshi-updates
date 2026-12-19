@@ -127,7 +127,7 @@ class AudioDirectorTest {
     @Test
     fun cueManifestHasUniqueIdsAndDeclaresMissingResourcesExplicitly() {
         assertEquals(AudioCueCatalog.cues.size, AudioCueCatalog.cues.map { it.id }.toSet().size)
-        assertEquals(4, AudioCueCatalog.scenes.size)
+        assertEquals(7, AudioCueCatalog.scenes.size)
         assertEquals(AudioCueCatalog.cues.map { it.resourceName }.distinct(),
             AudioCueCatalog.cues.map { it.resourceName })
         assertEquals(AudioCueCatalog.cues.map { it.resourceName }.distinct(),

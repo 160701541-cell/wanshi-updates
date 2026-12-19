@@ -38,7 +38,12 @@ object ProceduralAudio {
         "village_theme" to Spec(12000, true, Kind.MUSIC),
         "woodland_theme" to Spec(12000, true, Kind.MUSIC),
         "interior_theme" to Spec(12000, true, Kind.MUSIC),
-        "rain_theme" to Spec(12000, true, Kind.MUSIC)
+        "rain_theme" to Spec(12000, true, Kind.MUSIC),
+        "night_ambience" to Spec(6000, true, Kind.AMBIENCE),
+        "thunder" to Spec(1400, false, Kind.SFX),
+        "ui_click" to Spec(90, false, Kind.SFX),
+        "quest_done" to Spec(520, false, Kind.SFX),
+        "level_up" to Spec(760, false, Kind.SFX)
     )
 
     private val cache = ConcurrentHashMap<String, ShortArray>()
@@ -106,6 +111,11 @@ object ProceduralAudio {
             "woodland_theme" -> melody(out, WOODLAND_NOTES, 110.0f, 0.12f, 0.32f)
             "interior_theme" -> melody(out, INTERIOR_NOTES, 130.81f, 0.10f, 0.28f)
             "rain_theme" -> melody(out, RAIN_NOTES, 98.0f, 0.12f, 0.30f)
+            "night_ambience" -> { noiseBed(out, seed, 180f, 2); chirps(out, seed + 11, 9, 4200f) }
+            "thunder" -> noiseBed(out, seed, 90f, 1)
+            "ui_click" -> interaction(out)
+            "quest_done" -> greeting(out)
+            "level_up" -> greeting(out)
         }
         if (spec.loop) fadeEdges(out, frames(18))
         val target = when (spec.kind) {

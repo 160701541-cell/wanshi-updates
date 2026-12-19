@@ -56,6 +56,7 @@ import com.wanshi.game.settings.GameSettings
 import com.wanshi.game.settings.SettingsSources
 import com.wanshi.game.render3d.FrameDiag
 import com.wanshi.game.audio.AudioCueCatalog
+import com.wanshi.game.audio.AudioBridge
 import com.wanshi.game.audio.AudioDirector
 import com.wanshi.game.audio.ProceduralAudioBackend
 import java.util.concurrent.Executors
@@ -75,7 +76,7 @@ class MainActivity : ComponentActivity() {
         runCatching { AssetPack.init(assets) }
             .onFailure { BugReport.recordBreadcrumb(this, "assetpack-init-failed ${it.javaClass.simpleName}") }
         audioDirector = AudioDirector(
-            cues = AudioCueCatalog.cues,
+            cues = AudioCueCatalog.allCues,
             scenes = AudioCueCatalog.scenes,
             backend = ProceduralAudioBackend(),
             audioExecutor = Executors.newSingleThreadExecutor { r ->
@@ -84,6 +85,7 @@ class MainActivity : ComponentActivity() {
         ).also { director ->
             director.attachToEvents()
             director.setScene("village_day")
+            AudioBridge.register(director) // 线14: 事件发布+场景路由接线
         }
         setContent { WanshiTheme { WanshiApp(); AutoUpdateHost(); CrashGate(); SaveGate() } } // 闪退后重进第一时间弹窗一键复制bug码 // 启动自动检测后台热更新，有新版弹窗
     }
@@ -142,6 +144,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         BugReport.recordBreadcrumb(this, "app-destroy")
+        AudioBridge.unregister()
         runCatching { audioDirector?.close() }
         audioDirector = null
         super.onDestroy()
@@ -619,10 +622,7 @@ private fun WanshiApp() {
             revision++
             return
         }
-        // 修炼被引擎拒绝 (line-cult): 不播打坐、不走位, 原位站立。
-        if (perf.kind == PlayerPerformance.Kind.CULTIVATE && outcome.minutesSpent == 0) {
-            playerPerf = null; walkTargetX = playerX; walkTargetY = playerY
-        }
+        AudioBridge.onAction(state, command, outcome) // 线14: SFX 事件+环境音场景
         latestResult = outcome.message + if (outcome.minutesSpent > 0) "（耗时${outcome.minutesSpent}分钟）" else ""
         if (outcome.minutesSpent > 0) {
             state.journal.add(0, state.dateText() + " · " + latestResult)
@@ -1527,20 +1527,17 @@ private fun WanshiApp() {
                             latestResult = "刚运功完毕，稍候。"; revision++
                             return@cultivate
                         }
+                        lastActionMs = System.currentTimeMillis()
                         val cult = ctxActions.first {
                             it.id == ContextActions.Id.CULTIVATE }
-                        // 修炼门禁 (line-cult): 战斗态读 hudPlan.showAttack,
-                        // 人群以选中目标距离<8m 计 1 人 (无全场计数数据源,
-                        // 不再静默硬编码 0 冒充; 全场计数待场景层回传)。
-                        val crowd8 = if ((selectedDistM ?: 99f) in 0f..8f) 1 else 0
+                        // 黑板组4接线: 修炼地点门禁,大街/市集拒绝并给去处,
+                        // 不再大街打坐。速度/体力同源判定,战斗态暂无标志传false(缺陷)。
                         val verdict = BlackboardWiring.cultivateVerdict(
-                            state.location, moveSpeedMs, hudPlan.showAttack,
-                            crowd8, state.stamina)
+                            state.location, moveSpeedMs, false, 0, state.stamina)
                         if (!verdict.allowed) {
                             latestResult = verdict.reason + verdict.suggestion
                             revision++
                         } else if (cult.enabled) {
-                            lastActionMs = System.currentTimeMillis() // 拒绝不吃冷却
                             val before = state.cultivation
                             runAction("修炼")
                             latestResult = VillageLoop.cultivateText(
