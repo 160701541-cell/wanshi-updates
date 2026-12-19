@@ -56,20 +56,19 @@ object VillageMesh {
         val vegReeds: Int = 0, val vegShrubs: Int = 0
     )
 
-    // 色板 (圣经 §2)
-    private fun c(hex: Int): FloatArray = floatArrayOf(
-        ((hex shr 16) and 0xFF) / 255f, ((hex shr 8) and 0xFF) / 255f, (hex and 0xFF) / 255f)
-    private val PLASTER = c(0xF0E6D2); private val RAMMED = c(0xC8A878)
-    private val BRICK = c(0x6B7280); private val TILE = c(0x3E4A56)
-    private val THATCH = c(0xB09A68); private val WOOD = c(0x8A6844)
-    private val DARKWOOD = c(0x5C4430); private val VERMILION = c(0xB03A2E)
-    private val STONE = c(0x9A968C); private val ROAD = c(0xB08D57)
-    private val GRASS = c(0x6FA843); private val LEAF = c(0x4E9A3E)
-    private val TRUNK = c(0x6E5540); private val RIVER = c(0x4E96A8)
-    private val SNOW = c(0xC9D4DE) // 雪反照压暗防过曝(旧0xE9EDF0≈0.91, 雪天整片死白)
-    private val FIELD_A = c(0x8FB84E)
-    private val FIELD_B = c(0xC2B280); private val DARK = c(0x2E2A26)
-    private val SKIN = c(0xE0B898); private val GOLD = c(0xD8B878)
+    // 色板单一真值 WanshiPalette（sRGB 登记，输出 linear 顶点色）
+    private fun c(hex: Int): FloatArray = WanshiPalette.linear(hex)
+    private val PLASTER = c(WanshiPalette.PLASTER); private val RAMMED = c(WanshiPalette.RAMMED)
+    private val BRICK = c(WanshiPalette.BRICK); private val TILE = c(WanshiPalette.TILE)
+    private val THATCH = c(WanshiPalette.THATCH); private val WOOD = c(WanshiPalette.WOOD)
+    private val DARKWOOD = c(WanshiPalette.DARKWOOD); private val VERMILION = c(WanshiPalette.CINNABAR)
+    private val STONE = c(WanshiPalette.STONE); private val ROAD = c(WanshiPalette.ROAD)
+    private val GRASS = c(WanshiPalette.GRASS_SUMMER); private val LEAF = c(WanshiPalette.LEAF)
+    private val TRUNK = c(WanshiPalette.TRUNK); private val RIVER = c(WanshiPalette.RIVER)
+    private val SNOW = c(WanshiPalette.SNOW)
+    private val FIELD_A = c(WanshiPalette.FIELD_A)
+    private val FIELD_B = c(WanshiPalette.FIELD_B); private val DARK = c(WanshiPalette.INK)
+    private val SKIN = c(WanshiPalette.SKIN); private val GOLD = c(WanshiPalette.GOLD)
 
     private fun mix(a: FloatArray, b: FloatArray, t: Float) =
         floatArrayOf(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t)
@@ -501,6 +500,34 @@ object VillageMesh {
                 bx(wx, dy, d / 2 + 0.1f, 1.3f, 0.045f, 0.04f, DARKWOOD)
             bx(wx, 1.16f, d / 2 + 0.1f, 1.42f, 0.09f, 0.2f, STONE) // 窗台
         }
+        // 侧/背面细节 (building-land-1222: 旧版只有南面有门窗, 绕到侧背是光墙,
+        // 第三人称镜头绕行必穿帮): 东西侧窗+北面窗+转角石+檐下阴影+墙脚风化
+        if (wealth >= 1) for (sx in listOf(-1f, 1f)) {
+            bx(sx * (w / 2 + 0.04f), 1.78f, 0f, 0.08f, 1.0f, 0.95f, c(0xD9C9A8))
+            for (dz in listOf(-0.24f, 0f, 0.24f))
+                bx(sx * (w / 2 + 0.1f), 1.78f, dz, 0.04f, 1.04f, 0.045f, DARKWOOD)
+            for (dy in listOf(1.52f, 1.78f, 2.04f))
+                bx(sx * (w / 2 + 0.1f), dy, 0f, 0.04f, 0.045f, 1.0f, DARKWOOD)
+            bx(sx * (w / 2 + 0.1f), 1.24f, 0f, 0.2f, 0.09f, 1.12f, STONE) // 侧窗台
+        }
+        val backWins = if (wealth >= 2) listOf(-w * 0.3f, w * 0.3f) else listOf(0f)
+        for (wx in backWins) {
+            bx(wx, 1.82f, -d / 2 - 0.04f, 0.9f, 0.9f, 0.08f, c(0xD9C9A8))
+            for (dx in listOf(-0.22f, 0f, 0.22f))
+                bx(wx + dx, 1.82f, -d / 2 - 0.1f, 0.045f, 0.94f, 0.04f, DARKWOOD)
+            bx(wx, 1.82f, -d / 2 - 0.1f, 0.94f, 0.045f, 0.04f, DARKWOOD)
+            bx(wx, 1.32f, -d / 2 - 0.1f, 1.06f, 0.09f, 0.2f, STONE)
+        }
+        if (wealth >= 2) for (sx in listOf(-1f, 1f)) for (sz in listOf(-1f, 1f))
+            for (qi in 0 until 3) // 转角石: 三层错缝石块, 墙角不再是刀切直角
+                bx(sx * (w / 2 - 0.02f), 0.62f + qi * 0.52f, sz * (d / 2 - 0.02f),
+                    if (qi % 2 == 0) 0.52f else 0.36f, 0.46f,
+                    if (qi % 2 == 0) 0.36f else 0.52f, shade(STONE, 0.92f + qi * 0.05f))
+        // 檐下阴影带 (南/北): 墙顶压暗一圈, 屋檐与墙面分界读得出来
+        bx(0f, 0.36f + wallH - 0.09f, d / 2 + 0.02f, w, 0.18f, 0.05f, shade(wall, 0.8f))
+        bx(0f, 0.36f + wallH - 0.09f, -d / 2 - 0.02f, w, 0.18f, 0.05f, shade(wall, 0.8f))
+        // 墙脚风化/溅泥带: 近地 0.3m 压暗, 雨水溅痕不靠贴图猜
+        bx(0f, 0.51f, 0f, w + 0.04f, 0.3f, d + 0.04f, shade(wall, 0.86f))
         // 屋前灌木 (第一张图标准: 茂密层叠叶团, 不挡门)
         if (wealth >= 1) {
             val (b1x, b1z) = L(-w / 2 - 0.5f, d / 2 + 0.9f)
@@ -750,6 +777,42 @@ object VillageMesh {
     // 不是美术质量上限 (2026-12-18 分层几何原则, docs/LOD_GEOMETRY_POLICY.md):
     // 超线先查重复几何/不可见面/远景冗余/overdraw 与 LOD 分层, 禁止削平近景模型。
     // 一条街密度靠小物件数量与实例化, 近景物件结构细节保留。
+    /**
+     * 街道细节层 (building-land-1222): 旧版主街是整条色带平面+两条车辙带,
+     * 俯视读成奶黄条纹 (模拟器判读)。本层加: 横向石板拼缝(2.7m)/路缘分段缝/
+     * 两侧排水明沟+盖板石(避南北大道口)/种子磨损斑。全部贴地平面与矮盒,
+     * 不挡通行不改路网; 三角增量约 2k/条街, 守 120k 警戒线。
+     */
+    private fun streetDetail(m: Mesh, x0: Float, x1: Float, streetZ: Float,
+                             roadCol: FloatArray, winter: Boolean, seed: Int) {
+        val joint = shade(roadCol, 0.76f)
+        var jx = x0 + 1.35f
+        while (jx < x1) { // 横向拼缝
+            m.plane(jx, 0.068f, streetZ, 0.09f, 9.4f, joint)
+            for (sz in listOf(-5.85f, 5.85f)) // 路缘分段缝
+                m.plane(jx, 0.072f, streetZ + sz, 0.07f, 0.55f, shade(STONE, 0.72f))
+            jx += 2.7f
+        }
+        for (sz in listOf(-6.45f, 6.45f)) { // 排水明沟: 暗沟底 + 盖板石分段
+            m.plane((x0 + x1) / 2, 0.058f, streetZ + sz, x1 - x0, 0.5f, shade(STONE, 0.55f))
+            var cx = x0 + 1.5f; var ci = 0
+            while (cx < x1 - 0.7f) {
+                if (kotlin.math.abs(cx) > 6.5f) // 大道口留空不断路
+                    m.box(cx, 0.075f, streetZ + sz, 1.45f, 0.07f, 0.62f,
+                        shade(STONE, if (ci % 2 == 0) 0.96f else 0.88f))
+                cx += 3.0f; ci++
+            }
+        }
+        for (i in 0 until 24) { // 磨损/修补斑: 种子定点, 同种子同街面
+            val px = x0 + hash(seed, 7100 + i) * (x1 - x0)
+            val pz = streetZ + (hash(seed, 7200 + i) - 0.5f) * 8.4f
+            if (kotlin.math.abs(px) < 5.5f) continue
+            m.plane(px, 0.064f, pz, 1.6f + hash(seed, 7300 + i) * 2.2f,
+                1.1f + hash(seed, 7400 + i) * 1.4f,
+                shade(roadCol, if (winter) 1.02f else 0.9f + hash(seed, 7500 + i) * 0.14f))
+        }
+    }
+
     /** 街边花坛绿植带: 石缘+土+灌木+花点, 沿街重复实例化式摆布。 */
     private fun planterStrip(m: Mesh, cx: Float, cz: Float, seed: Int, winter: Boolean): Int {
         m.box(cx, 0.22f, cz, 3.4f, 0.44f, 0.95f, STONE)
@@ -841,6 +904,7 @@ object VillageMesh {
         m.plane(0f, 0.065f, 5.85f, 196f, 0.55f, shade(STONE, 0.94f))
         m.plane(0f, 0.06f, -1.9f, 196f, 0.7f, shade(roadCol, 0.88f))
         m.plane(0f, 0.06f, 1.9f, 196f, 0.7f, shade(roadCol, 0.88f))
+        streetDetail(m, -98f, 98f, 0f, roadCol, winter, seed)
         // 河流 (村南) + 石拱桥
         m.plane(0f, 0.0f, 54f, 320f, 13f, if (winter) mix(RIVER, SNOW, 0.4f) else RIVER)
         m.plane(0f, 0.04f, 46.9f, 320f, 1.2f, STONE)
@@ -1134,6 +1198,7 @@ object VillageMesh {
                 m.plane((x0 + x1) / 2, 0.065f, streetZ + 5.85f, x1 - x0, 0.55f, shade(STONE, 0.94f))
                 m.plane((x0 + x1) / 2, 0.06f, streetZ - 1.9f, x1 - x0, 0.7f, shade(roadCol, 0.88f))
                 m.plane((x0 + x1) / 2, 0.06f, streetZ + 1.9f, x1 - x0, 0.7f, shade(roadCol, 0.88f))
+                streetDetail(m, x0, x1, streetZ, roadCol, winter, seed)
                 val shopKinds = listOf(0, 1, 2, 3, 4, 5, 6, 7)
                 for (i in 0 until 4) {
                     densityProps += shopfront(m, -64f + i * 15f, streetZ - 10.5f, 0f,

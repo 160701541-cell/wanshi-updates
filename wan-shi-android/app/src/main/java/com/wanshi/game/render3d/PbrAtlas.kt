@@ -53,7 +53,7 @@ object PbrAtlas {
 
     /** 每格纹理在世界中的重复尺寸（米），与 materials.json scale_m 同量级。 */
     private val REPEAT_M = floatArrayOf(
-        2.4f, 1.2f, 1.8f, 1.8f, 1.6f, 2.7f, 3.0f, 3.0f,
+        3.2f, 1.2f, 1.8f, 1.8f, 1.6f, 2.2f, 2.4f, 3.0f,
         1.5f, 2.0f, 0.6f, 4.0f, 3.0f, 3.6f, 1.2f, 2.0f
     )
     /** 每格基础粗糙度（materials.json rough 口径；水面低粗糙出镜面）。 */
@@ -146,12 +146,14 @@ object PbrAtlas {
     private fun pattern(tile: Int, x: Float, y: Float): Pair<Float, Float> {
         val n = fbm(x, y, tile * 31 + 3)
         return when (tile) {
-            PLASTER -> (0.90f + 0.10f * n) to n * 0.35f
+            PLASTER -> { // 灰泥: 雨痕竖 streak + 斑驳, 不再是均匀奶白
+                val streak = vnoise(x * 36f, y * 3f, 36, 53)
+                (0.84f + 0.10f * n + 0.06f * streak) to (n * 0.35f + streak * 0.15f) }
             BRICK -> {
                 val row = floor(y * 8f).toInt()
                 val fy = fract(y * 8f); val fx = fract(x * 4f + (row % 2) * 0.5f)
                 val mortar = fy < 0.14f || fx < 0.07f
-                val tone = 0.80f + 0.20f * hash(row, floor(x * 4f + (row % 2) * 0.5f).toInt(), 5)
+                val tone = 0.72f + 0.28f * hash(row, floor(x * 4f + (row % 2) * 0.5f).toInt(), 5)
                 if (mortar) 0.52f to 0f else (tone * (0.92f + 0.08f * n)) to 0.85f
             }
             ROOF_TILE -> {
@@ -175,12 +177,12 @@ object PbrAtlas {
                 val row = floor(y * 3f).toInt()
                 val fy = fract(y * 3f); val fx = fract(x * 3f + (row % 2) * 0.5f)
                 val seam = fy < 0.07f || fx < 0.05f
-                val tone = 0.82f + 0.18f * hash(row, floor(x * 3f).toInt(), 17)
+                val tone = 0.74f + 0.26f * hash(row, floor(x * 3f).toInt(), 17)
                 if (seam) 0.48f to 0f else (tone * (0.90f + 0.10f * n)) to 0.8f
             }
             DIRT_ROAD -> {
                 val peb = vnoise(x * 32f, y * 32f, 32, 23)
-                val lum = 0.78f + 0.22f * n + if (peb > 0.82f) 0.10f else 0f
+                val lum = 0.68f + 0.26f * n + if (peb > 0.82f) 0.16f else if (peb < 0.18f) -0.10f else 0f
                 lum.coerceAtMost(1f) to n
             }
             GRASS -> {
@@ -193,7 +195,8 @@ object PbrAtlas {
             }
             RAMMED -> {
                 val band = 0.5f + 0.5f * sin(y * 7f * 6.28318f)
-                (0.82f + 0.10f * band + 0.08f * n) to (0.3f + 0.4f * band)
+                val layerLine = if (fract(y * 7f) < 0.08f) 0.78f else 1f // 夯层线
+                ((0.78f + 0.14f * band + 0.08f * n) * layerLine) to (0.3f + 0.4f * band)
             }
             CLOTH -> {
                 val w = 0.5f + 0.5f * sin(x * 18f * 3.14159f) * sin(y * 18f * 3.14159f)
