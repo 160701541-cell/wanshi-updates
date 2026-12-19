@@ -117,12 +117,12 @@ class FilamentSceneController(private val context: Context, private val surfaceV
 
         uiHelper.renderCallback = object : UiHelper.RendererCallback {
             override fun onNativeWindowChanged(surface: Surface) {
-                swapChain?.let { engine?.destroySwapChain(it) }
+                destroySwapChainSafely()
                 swapChain = engine?.createSwapChain(surface)
             }
             override fun onDetachedFromSurface() {
-                swapChain?.let { engine?.destroySwapChain(it) }
-                swapChain = null
+                SwapChainGuard.processWide.onDetach(System.currentTimeMillis())
+                destroySwapChainSafely()
             }
             override fun onResized(width: Int, height: Int) {
                 view?.viewport = Viewport(0, 0, width, height)
@@ -187,21 +187,33 @@ class FilamentSceneController(private val context: Context, private val surfaceV
         camera?.lookAt(x, y, z, 0.0, 1.8, 0.0, 0.0, 1.0, 0.0)
     }
 
+    // WS-CRASH-61040E66 同类修复: 1.65 destroySwapChain 不等驱动线程,
+    // 裸销毁与在飞帧竞态 native abort。摘引用->flushAndWait->销毁。
+    private fun destroySwapChainSafely() {
+        val sc = swapChain ?: return
+        swapChain = null
+        val e = engine ?: return
+        runCatching { e.flushAndWait() }
+        e.destroySwapChain(sc)
+    }
+
     fun stop() {
         running = false
         Choreographer.getInstance().removeFrameCallback(frameCallback)
         uiHelper.detach()
         val e = engine ?: return
+        runCatching { e.flushAndWait() }
         asset?.let { assetLoader?.destroyAsset(it) }
         materialProvider?.destroyMaterials()
         materialProvider?.destroy()
         assetLoader?.destroy()
         resourceLoader?.destroy()
-        swapChain?.let { e.destroySwapChain(it) }
+        destroySwapChainSafely()
         renderer?.let { e.destroyRenderer(it) }
         view?.let { e.destroyView(it) }
         scene?.let { e.destroyScene(it) }
         camera?.let { e.destroyCameraComponent(it.entity) }
+        runCatching { e.flushAndWait() }
         e.destroy()
         engine = null
     }

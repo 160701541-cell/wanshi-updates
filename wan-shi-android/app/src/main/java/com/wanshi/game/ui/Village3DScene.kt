@@ -52,6 +52,24 @@ import kotlin.math.atan2
  * 短点选 NPC (射线投地面找最近者) 或点地寻路。Filament 初始化失败时回退手绘场景,
  * 不黑屏 (failed 状态由控制器记录)。
  */
+// 施工线12: NPC 沿 A* 路径行走缓存 (键含 winter), 渲染/点选/距离/气泡
+// 共用同一位置真值; 此前主场景 Crowd.posAt 直线往返穿墙, 与 IsoScene 两套真值。
+private val npcWalkerCache = HashMap<Triple<Int, Int, Boolean>, com.wanshi.game.VillageWalk.NpcWalker?>()
+private fun npcWalkSample(a: Crowd.Agent, villageSeed: Int, winter: Boolean, t: Float):
+    com.wanshi.game.VillageWalk.Sample? {
+    if (a.action != Crowd.CrowdAction.WALK) return null
+    val w = npcWalkerCache.getOrPut(Triple(a.seed, villageSeed, winter)) {
+        com.wanshi.game.VillageWalk.npcWalker(a.seed, villageSeed, winter,
+            a.x0, a.x1, a.laneY, a.phase)
+    } ?: return null
+    return w.sample(t)
+}
+private fun npcNormPos(a: Crowd.Agent, villageSeed: Int, winter: Boolean, t: Float): Crowd.Pos {
+    val sm = npcWalkSample(a, villageSeed, winter, t)
+    return if (sm != null) Crowd.Pos(sm.x, sm.y, if (sm.headingRad >= 0) 1f else -1f, sm.walking)
+           else Crowd.posAt(a, t)
+}
+
 @Composable
 fun Village3DScene(
     state: GameState, tSec: Float, modifier: Modifier = Modifier,
@@ -203,7 +221,7 @@ fun Village3DScene(
                 if (target == null) {
                     if (lastDistReported != null) { lastDistReported = null; distCallbackState.value?.invoke(null) }
                 } else {
-                    val tp = Crowd.posAt(target, t)
+                    val tp = npcNormPos(target, villageSeed, winter, t) // 施工线12 同渲染真值
                     val d = VillageLoop.distanceM(
                         VillageMesh.worldX(p.first), VillageMesh.worldZ(p.second),
                         VillageMesh.worldX(tp.x), VillageMesh.worldZ(tp.y))
@@ -227,18 +245,22 @@ fun Village3DScene(
                     // (满配160, 低端50)。只渲染最近者(选中优先), 远处NPC仍在
                     // 世界模拟/点选, 走近即出现, 不砍内容。
                     npcs = agentsFrameState.value.map { a ->
-                        val pos = Crowd.posAt(a, t)
+                        // 施工线12: 行走 NPC 沿 A* 路径 (驻足/缓入缓出/真速度朝向),
+                        // 无路或非行走退回 Crowd.posAt 差分。
+                        val sm = npcWalkSample(a, villageSeed, winter, t)
+                        val pos = if (sm != null) Crowd.Pos(sm.x, sm.y, 1f, sm.walking)
+                                  else Crowd.posAt(a, t)
                         val ax = VillageMesh.worldX(pos.x); val az = VillageMesh.worldZ(pos.y)
                         val dx = ax - pwx; val dz = az - pwz
-                        // 真速度方向: 前后采样差分 -> 朝向+步速, 不再左右两档漂移
                         val ahead = Crowd.posAt(a, t + 0.12f)
                         val vx = (VillageMesh.worldX(ahead.x) - ax) / 0.12f
                         val vz = (VillageMesh.worldZ(ahead.y) - az) / 0.12f
-                        val spd = sqrt(vx * vx + vz * vz)
+                        val spd = sm?.speedMs ?: sqrt(vx * vx + vz * vz)
                         // NPC 动作接线: 行为状态->动作库 id 必须传进 Actor,
                         // 此前不传恒默认 0, 劳作/交谈/歇息/病卧全站着不动。
                         val anim = NpcAnimState.of(a, spd)
                         val heading = when {
+                            sm != null && sm.walking -> sm.headingRad
                             spd > 0.05f -> atan2(vx, vz)
                             // 交谈面对面: 朝最近同伴, 无同伴朝玩家, 不再东西两档
                             anim == NpcAnimState.TALK -> NpcAnimState.talkHeading(
@@ -347,7 +369,7 @@ fun Village3DScene(
                     val tNow = sceneClockState.value
                     var best: Crowd.Agent? = null; var bestD = 2.6f
                     for (a in agentsState.value) {
-                        val pos = Crowd.posAt(a, tNow)
+                        val pos = npcNormPos(a, villageSeed, winter, tNow) // 施工线12 点选同渲染真值
                         val dx = VillageMesh.worldX(pos.x) - ground.first
                         val dz = VillageMesh.worldZ(pos.y) - ground.second
                         val dist = sqrt(dx * dx + dz * dz)
@@ -417,7 +439,7 @@ fun Village3DScene(
                 VillageMesh.worldX(playerX), VillageMesh.worldZ(playerY), playerAltM,
                 camAzimuthDeg, camPitch, camZoom)
             val aspect = (size.width / size.height.coerceAtLeast(1f)).toDouble()
-            val near = agents.map { a -> a to Crowd.posAt(a, tSec) }
+            val near = agents.map { a -> a to npcNormPos(a, villageSeed, winter, tSec) }
                 .map { (a, pos) ->
                     val dx = VillageMesh.worldX(pos.x) - VillageMesh.worldX(playerX)
                     val dz = VillageMesh.worldZ(pos.y) - VillageMesh.worldZ(playerY)
@@ -438,10 +460,11 @@ fun Village3DScene(
                                   val cx: Float, val cy: Float, val w: Float, val h: Float)
             val cands = ArrayList<BubbleCand>()
             val shownLabels = HashSet<String>()
-            for ((a, pos, _) in near) {
+            for ((a, pos, distSq) in near) {
                 val ctx = NpcBubble.Context(
                     hour = state.hour, weather = Weather.of(state).label,
                     place = state.location,
+                    playerDistM = kotlin.math.sqrt(distSq),
                     // 关系口径与点选对话统一: affinityTier 六档, 不再三档另算
                     relationship = DialogueLibrary.affinityTier(a.affinity))
                 var label = NpcBubble.label(a, tSec, ctx) ?: continue
@@ -621,7 +644,9 @@ internal object NpcBubble {
         val hour: Int = 11,
         val weather: String = "晴",
         val place: String = "柳溪镇",
-        val relationship: String = "陌生"
+        val relationship: String = "陌生",
+        /** 与玩家距离(米): 近身才打招呼, 远处自言自语想自己的事。 */
+        val playerDistM: Float = 99f
     )
 
     private fun excerpt(line: String): String {
@@ -903,11 +928,97 @@ internal object NpcBubble {
             }
         }
 
+    /** 话题由作息/角色/天气真值决定, 不再空串全池乱抽。 */
+    private fun topicOf(a: Crowd.Agent, ctx: Context): String = when {
+        a.routine == "摆摊" || a.role == Crowd.Role.VENDOR -> "买卖"
+        a.routine == "巡街" || a.role == Crowd.Role.OFFICIAL -> "官府"
+        a.routine == "打坐" || a.role == Crowd.Role.MONK -> "祈愿"
+        a.role == Crowd.Role.JIANGHU -> "江湖"
+        a.role == Crowd.Role.SCHOLAR -> "手艺"
+        familiar(ctx, a) -> "邻里"
+        else -> "问候"
+    }
+
+    private fun pick(a: Crowd.Agent, bucket: Int, lines: List<String>): String =
+        lines[Math.floorMod(a.seed + bucket, lines.size)]
+
+    /**
+     * 内心话气泡: 状态词(劳作中/巡街中/歇息)是系统标签不是人话,
+     * 玩家一眼假。改第一人称想自己的事: 手上活计/身体感受/家里
+     * 惦记/下一步打算, 按作息×角色×天气×时辰选, seed+bucket 轮换
+     * 不复读同一句。睡觉/午歇仍由 label 门禁不出声。
+     */
+    private fun thoughtLine(a: Crowd.Agent, bucket: Int, ctx: Context): String {
+        val hour = ((ctx.hour % 24) + 24) % 24
+        val rain = ctx.weather.contains("雨"); val snow = ctx.weather.contains("雪")
+        return when (a.routine) {
+            "打坐" -> pick(a, bucket, listOf(
+                "气沉丹田，心先静下来", "这一周天走完再起身", "杂念太多，慢慢收"))
+            "巡街" -> pick(a, bucket, if (hour >= 20 || hour < 5) listOf(
+                "夜里更得睁大眼，别出岔子", "这条街巡完就换班", "谁家灯还亮着，过去瞧瞧")
+                else listOf("街面太平最好，省得生事", "摊子别占道，待会儿再提醒", "巡完这圈去衙门交差"))
+            "玩耍" -> pick(a, bucket, listOf(
+                "再玩一会儿就回家", "看谁跑得快", "娘喊我之前多玩一会儿"))
+            "回家" -> pick(a, bucket, listOf(
+                "回家先把鞋上的泥刮了", "家里人该等急了", "顺路带把葱回去"))
+            "晨起" -> pick(a, bucket, listOf(
+                "刚起身，脑子还迷糊", "先洗把脸再干活", "今日的活计得排一排"))
+            "摆摊" -> pick(a, bucket, listOf(
+                "今日开张还没几单", "货摆齐整些才有人看", "收摊前能卖完就好了"))
+            "读书" -> pick(a, bucket, listOf(
+                "这段再读一遍就通了", "字句得嚼透，急不得", "读完这一页歇歇眼"))
+            "赶路" -> pick(a, bucket, listOf(
+                "天黑前得赶到下个村子", "脚程再快些", "包袱里的干粮够撑到镇上"))
+            "歇息" -> pick(a, bucket, listOf(
+                "歇口气，腰都酸了", "坐一会儿再接着干", "这风吹着舒坦"))
+            else -> when (a.action) {
+                Crowd.CrowdAction.LABOR -> pick(a, bucket, when {
+                    snow -> listOf("雪地里干活，手都冻僵了", "先把雪清了再说", "干完这阵回去烤火")
+                    rain -> listOf("雨里干活，衣裳都湿透了", "冒雨也得把活赶完", "等雨小些再接着干")
+                    a.role == Crowd.Role.FARMER || a.role == Crowd.Role.WOMAN -> listOf(
+                        "这块地锄完就歇晌", "苗长得不错，心里踏实", "汗出透了，喝口水再干", "家里还等着我带菜回去")
+                    a.role == Crowd.Role.SCHOLAR -> listOf("案头活计堆着，先理一理", "写完这一篇再歇")
+                    else -> listOf("手上这活得赶在天黑前", "干完这一阵歇口气", "腰酸背痛，撑着干完")
+                })
+                Crowd.CrowdAction.REST -> pick(a, bucket, listOf(
+                    "歇一会儿，腿都站麻了", "想想家里还有什么事没办", "这会儿清净，眯一会儿"))
+                Crowd.CrowdAction.LIE -> pick(a, bucket, listOf(
+                    "身上没劲，躺着养养", "药喝了，盼着早点好", "连累家里人照顾我"))
+                Crowd.CrowdAction.HELD -> pick(a, bucket, listOf(
+                    "娘抱着最安心", "外头真热闹", "困了，想睡一会儿"))
+                else -> pick(a, bucket, listOf("心里惦记着家里的事", "今日总算没白忙"))
+            }
+        }
+    }
+
+    /**
+     * 近身招呼: 玩家走到跟前(4米内)才对玩家说话, 称呼随亲密度;
+     * 每 4 个 bucket(24秒)至多一次, 其余时间想自己的事, 不刷屏
+     * 不隔空喊话。商贩吆喝/预置台词优先, 不走这里。
+     */
+    private fun greetLine(a: Crowd.Agent, bucket: Int, ctx: Context): String? {
+        if (ctx.playerDistM > 4f) return null
+        if (Math.floorMod(bucket + a.seed, 4) != 0) return null
+        val hour = ((ctx.hour % 24) + 24) % 24
+        if (hour >= 21 || hour < 5) return null
+        return when {
+            a.affinity >= 60 -> pick(a, bucket, listOf(
+                "你来了，正念叨你呢", "来得正好，坐下说说话", "家里都好吧"))
+            a.affinity >= 25 -> pick(a, bucket, listOf(
+                "又见面了，近来可好", "忙你的，不用管我", "有空来家里坐坐"))
+            a.affinity > 0 -> pick(a, bucket, listOf(
+                "客官面熟，来过吧", "这位看着眼熟", "路过歇歇脚吧"))
+            else -> pick(a, bucket, listOf(
+                "这位客官，头回见", "借过借过", "面生得很，是外乡来的吧"))
+        }
+    }
+
     /** 交谈气泡语料接线: 加权抽样+关系硬过滤+占位符剔除+冷却; 空回落硬编码。 */
     private fun corpusLine(a: Crowd.Agent, bucket: Int, ctx: Context): String? {
         val hour = ((ctx.hour % 24) + 24) % 24
         val hit = DialogueCorpusPack.bubbleSelect(
-            occupationOf(a), ctx.relationship, situationOf(hour), "",
+            occupationOf(a), ctx.relationship, situationOf(hour),
+            DialogueCorpusPack.normalizeTopic(topicOf(a, ctx)),
             a.personality, a.wealthTier, a.seed, bucket, recentOf(a.seed, bucket),
             goods = "", price = "", place = ctx.place) ?: return null
         remember(a.seed, bucket, hit.first)
@@ -926,11 +1037,8 @@ internal object NpcBubble {
         return when {
             a.dialogue.isNotBlank() -> excerpt(a.dialogue)
             a.routine == "吃饭" -> mealLine(a, bucket, hour)
-            a.routine == "打坐" -> "打坐调息"
-            a.routine == "巡街" -> if (night) "夜巡中" else "巡街中"
-            a.routine == "玩耍" -> "玩耍中"
-            a.routine == "回家" -> "回家路上"
-            a.routine == "晨起" -> "刚起身"
+            a.routine in setOf("打坐", "巡街", "玩耍", "回家", "晨起", "读书") ->
+                greetLine(a, bucket, ctx) ?: thoughtLine(a, bucket, ctx)
             a.role == Crowd.Role.VENDOR &&
                 (a.action == Crowd.CrowdAction.WALK || a.action == Crowd.CrowdAction.LABOR) ->
                 vendorLine(a, bucket, ctx)
@@ -949,16 +1057,12 @@ internal object NpcBubble {
                 a.eventTag == "赶集" && !isMarketPlace(ctx.place) -> null
                 else -> a.eventTag
             }
-            a.action == Crowd.CrowdAction.LABOR -> when {
-                ctx.weather.contains("雪") -> "扫雪中"
-                ctx.weather.contains("雨") -> "冒雨劳作"
-                a.routine == "摆摊" -> "摆摊中"
-                else -> "劳作中"
-            }
+            a.action == Crowd.CrowdAction.LABOR ->
+                greetLine(a, bucket, ctx) ?: thoughtLine(a, bucket, ctx)
             a.action == Crowd.CrowdAction.REST ->
-                if (a.routine.isNotBlank()) a.routine else "歇息"
-            a.action == Crowd.CrowdAction.LIE -> "病卧"
-            a.action == Crowd.CrowdAction.HELD -> "被抱着"
+                greetLine(a, bucket, ctx) ?: thoughtLine(a, bucket, ctx)
+            a.action == Crowd.CrowdAction.LIE -> thoughtLine(a, bucket, ctx)
+            a.action == Crowd.CrowdAction.HELD -> thoughtLine(a, bucket, ctx)
             else -> null
         }
     }

@@ -754,6 +754,12 @@ object WorldEngine {
             SecretRealms.isRealmCommand(input) -> {
                 SecretRealms.command(state, input)
             }
+            ArtifactUse.isArtifactCommand(input) -> {
+                ArtifactUse.command(state, input)
+            }
+            MarketTrade.isMarketTradeCommand(input) -> {
+                MarketTrade.command(state, input)
+            }
             Alchemy.isAlchemyCommand(input) -> {
                 Alchemy.command(state, input)
             }

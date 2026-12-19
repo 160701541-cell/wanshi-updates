@@ -293,7 +293,8 @@ enum class PlaceKind(val label: String, val qiDensity: Float, val noise: Float, 
     HOME_ROOM("家中静室", 1f, .1f, true), INN_ROOM("客栈客房", .9f, .25f, true),
     TEMPLE("道观佛寺", 1.2f, .15f, true), FOREST("山林空地", 1.3f, .1f, true),
     MOUNTAIN("山巅", 1.5f, .05f, true),   CAVE("洞府", 1.6f, .02f, true),
-    SECT_HALL("宗门静室", 1.8f, .05f, true)
+    SECT_HALL("宗门静室", 1.8f, .05f, true),
+    WORKSHOP("作坊", .6f, .8f, false)
 }
 
 data class CultivateVerdict(val allowed: Boolean, val reason: String,

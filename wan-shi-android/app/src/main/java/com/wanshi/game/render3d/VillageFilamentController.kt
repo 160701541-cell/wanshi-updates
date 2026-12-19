@@ -142,7 +142,8 @@ class VillageFilamentController(private val context: Context, private val surfac
             "actors=${actorAssets.size} vfx=${vfxSlots.size} skyKey=${skyKey ?: "none"} " +
             "hour=${f?.hour ?: -1} weather=${f?.weather ?: -1} " +
             "batches=$lastBatches budget=${profile.batchBudget} " +
-            "swapChain=${swapChain != null} surface=${surfaceW}x$surfaceH " +
+            "swapChain=${swapChain != null} swapDetach=${SwapChainGuard.processWide.totalDetaches} " +
+            "surface=${surfaceW}x$surfaceH " +
             "batchZeroAlarm=$batchZeroAlarmed failed=${failed ?: "none"}"
     }
 
@@ -151,6 +152,25 @@ class VillageFilamentController(private val context: Context, private val surfac
         if (!commit && now - lastDiagPersistMs < 5_000L) return
         lastDiagPersistMs = now
         runCatching { BugReport.saveRenderDiag(context, diagString(), commit) }
+    }
+
+    /**
+     * WS-CRASH-61040E66: 销毁交换链前必须等驱动线程排空。
+     * Filament 1.65 destroySwapChain 不等 pending commands(上游 v1.81
+     * 才改等待), 裸销毁时上一帧 Vulkan 提交还在队列里, ColorOS 回收
+     * Surface 即 native SIGABRT(oplus.view.bg)。先摘引用让帧回调看到
+     * null, 再 flushAndWait, 最后销毁。flush 失败不吞: 落诊断续销毁,
+     * 泄漏比崩溃可接受, 但 failed 字段如实记录。
+     */
+    private fun destroySwapChainSafely() {
+        val sc = swapChain ?: return
+        swapChain = null
+        val e = engine ?: return
+        runCatching { e.flushAndWait() }.onFailure {
+            failed = "flushAndWait before destroySwapChain: ${it.message ?: it.javaClass.simpleName}"
+            persistDiag(commit = true)
+        }
+        e.destroySwapChain(sc)
     }
 
     /** 由 Compose 层在地点/季节变化时调用, 重建静态村落。 */
@@ -676,7 +696,17 @@ class VillageFilamentController(private val context: Context, private val surfac
         Filament.init(); Gltfio.init(); Utils.init()
         // Vulkan 优先（满配/高画质档）：旗舰机低开销多线程提交；创建失败回退
         // OpenGL 再回退默认后端，绝不因 Vulkan 黑屏。
-        val e = (if (profile.preferVulkan) {
+        // WS-CRASH-61040E66 熔断: 10 分钟内 Surface detach >=4 次说明
+        // 本机 Vulkan swapchain churn 不稳(ColorOS 后台回收形态),
+        // 本次启动强制 OpenGL, 不再拿用户真机赌下一次 abort。
+        val churnForceOpenGl =
+            SwapChainGuard.processWide.shouldForceOpenGl(System.currentTimeMillis())
+        if (churnForceOpenGl) {
+            android.util.Log.w("Wanshi3D",
+                "swapchain churn circuit-breaker: force OpenGL detaches=" +
+                    SwapChainGuard.processWide.totalDetaches)
+        }
+        val e = (if (profile.preferVulkan && !churnForceOpenGl) {
             try { Engine.create(Engine.Backend.VULKAN) } catch (t: Throwable) {
                 android.util.Log.w("Wanshi3D", "Vulkan create failed, fallback OpenGL", t); null
             }
@@ -795,12 +825,12 @@ class VillageFilamentController(private val context: Context, private val surfac
         resourceLoader = ResourceLoader(e)
         uiHelper.renderCallback = object : UiHelper.RendererCallback {
             override fun onNativeWindowChanged(surface: Surface) {
-                swapChain?.let { engine?.destroySwapChain(it) }
+                destroySwapChainSafely()
                 swapChain = engine?.createSwapChain(surface)
             }
             override fun onDetachedFromSurface() {
-                swapChain?.let { engine?.destroySwapChain(it) }
-                swapChain = null
+                SwapChainGuard.processWide.onDetach(System.currentTimeMillis())
+                destroySwapChainSafely()
                 persistDiag(commit = true)
             }
             override fun onResized(width: Int, height: Int) {
@@ -826,6 +856,9 @@ class VillageFilamentController(private val context: Context, private val surfac
         Choreographer.getInstance().removeFrameCallback(frameCallback)
         uiHelper.detach()
         val e = engine ?: return
+        // WS-CRASH-61040E66: 资产/材质/engine 销毁同理不等驱动线程,
+        // teardown 前排空在飞帧, 防切页 stop 与 GPU 提交竞态 abort。
+        runCatching { e.flushAndWait() }
         // 完整 teardown (F6/F7 根因候选): 旧版只销毁村落/建筑/演员, 植被/
         // 天空/降水/雾资产与太阳/月亮/环境/灯笼实体、Skybox 全漏, 且先销毁
         // materialProvider 再销毁 assetLoader, 残留资产引用已销毁材质;
@@ -865,7 +898,7 @@ class VillageFilamentController(private val context: Context, private val surfac
         resourceLoader?.destroy(); resourceLoader = null
         materialProvider?.destroyMaterials()
         materialProvider?.destroy(); materialProvider = null
-        swapChain?.let { e.destroySwapChain(it) }; swapChain = null
+        destroySwapChainSafely()
         renderer?.let { e.destroyRenderer(it) }; renderer = null
         view?.let { e.destroyView(it) }; view = null
         scene?.let { e.destroyScene(it) }; scene = null
@@ -873,6 +906,7 @@ class VillageFilamentController(private val context: Context, private val surfac
             e.destroyCameraComponent(it.entity)
             EntityManager.get().destroy(it.entity)
         }; camera = null
+        runCatching { e.flushAndWait() }
         e.destroy()
         engine = null
         lastBatches = 0

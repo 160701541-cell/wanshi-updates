@@ -528,19 +528,32 @@ private fun WanshiApp() {
                 label = terrain.label + " · " + PathSpeed.gaitForStick(joyMag.toDouble()).label +
                     " " + String.format("%.1f", speed) + "m/s"
             } else if (walkTargetX != null && walkTargetY != null) {
-                val dxM = (walkTargetX!! - playerX) * 150f
-                val dzM = (walkTargetY!! - playerY) * 126f
-                val dist = kotlin.math.sqrt(dxM * dxM + dzM * dzM)
-                if (dist < 0.35f) {
+                // 施工线12: 行动走位先规划 A* 路径再跟随, 不再直线穿建筑;
+                // 无路才退回直线 (终点吸附门口由 nearestFree 保证通常有路)。
+                val f = VillageWalk.planWalk(seed, winter, playerX, playerY,
+                    walkTargetX!!, walkTargetY!!)
+                if (f != null) {
+                    pathRoute = f.route; pathDistM = 0f
                     walkTargetX = null; walkTargetY = null
                 } else {
-                    val speed = minOf(3.4f, dist * 1.8f).coerceAtLeast(0.4f)
-                    targetVelX = dxM / dist * speed; targetVelZ = dzM / dist * speed
+                    val dxM = (walkTargetX!! - playerX) * 150f
+                    val dzM = (walkTargetY!! - playerY) * 126f
+                    val dist = kotlin.math.sqrt(dxM * dxM + dzM * dzM)
+                    if (dist < 0.35f) { walkTargetX = null; walkTargetY = null }
+                    else {
+                        val speed = minOf(3.4f, dist * 1.8f).coerceAtLeast(0.4f)
+                        targetVelX = dxM / dist * speed; targetVelZ = dzM / dist * speed
+                    }
                 }
             } else if (pathRoute != null) {
                 val route = pathRoute!!
-                val speed = PathSpeed.speedMs(PathSpeed.Gait.HURRY, terrain).toFloat()
-                val (px2, py2) = PathSpeed.pointAt(route, pathDistM.toDouble())
+                // 施工线12: 前瞻 1.2m 防转弯摆动, 余程<3m 减速到点不 overshoot
+                val remainM = (route.lengthM - pathDistM).toFloat().coerceAtLeast(0f)
+                val baseSpeed = PathSpeed.speedMs(PathSpeed.Gait.HURRY, terrain).toFloat()
+                val speed = if (remainM >= 3f) baseSpeed
+                            else maxOf(0.35f, baseSpeed * remainM / 3f)
+                val (px2, py2) = PathSpeed.pointAt(route,
+                    minOf(route.lengthM, pathDistM.toDouble() + VillageWalk.RouteFollower.LOOKAHEAD_M))
                 val tx = ((px2 - 1.4) / 33.0).toFloat()
                 val ty = (0.58 + (py2 - 3.8) / 57.0).toFloat()
                 val dxM = (tx - playerX) * 150f

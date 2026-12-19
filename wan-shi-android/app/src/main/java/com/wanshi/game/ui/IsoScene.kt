@@ -83,7 +83,7 @@ private sealed class Prim {
 private class Item(val layer: Int, val depth: Float, val prim: Prim)
 
 /** v0.4.1 静态层/建筑精灵缓存（不砍内容：同一批图元预渲染贴图回放）。 */
-private val npcRouteCache = HashMap<Pair<Int, Int>, com.wanshi.game.PathSpeed.Route?>()
+private val npcRouteCache = HashMap<Triple<Int, Int, Boolean>, com.wanshi.game.PathSpeed.Route?>() // 施工线12: 键含winter
 
 private object IsoCache {
     var staticKey: String? = null
@@ -2322,7 +2322,7 @@ fun IsoProceduralScene(
             var npcSpeed = com.wanshi.game.PathSpeed.WALK_BASE_MS.toFloat()
             if (agent.action == Crowd.CrowdAction.WALK) {
                 // NPC 日程同套 A* 寻路+地表速度（与玩家同规则，路线缓存）
-                val route = npcRouteCache.getOrPut(agent.seed to l1Seed) {
+                val route = npcRouteCache.getOrPut(Triple(agent.seed, l1Seed, winter)) {
                     com.wanshi.game.PathSpeed.route(l1Seed,
                         1.4 + agent.x0 * 33.0, 3.8 + (agent.laneY - 0.58) * 57.0,
                         1.4 + agent.x1 * 33.0, 3.8 + (agent.laneY - 0.58) * 57.0, winter)
@@ -2342,8 +2342,8 @@ fun IsoProceduralScene(
             val must = agent.eventTag == "命名" || highlightSeed == agent.seed
             // v0.3.6 人群照空间版摊开: 普通路人按种子确定性抖动 +-0.22 破除
             // 同点叠团(命名/选中不抖, 点选/名牌语义不变), 间距门槛 0.55->0.78。
-            val jx = if (must) 0f else (SceneDynamics.hash01(agent.seed * 37 + 5) - 0.5f) * 0.44f
-            val jy = if (must) 0f else (SceneDynamics.hash01(agent.seed * 53 + 9) - 0.5f) * 0.44f
+            val jx = if (must || agent.action == Crowd.CrowdAction.WALK) 0f else // 施工线12: 路由NPC不抖动离径穿墙 (SceneDynamics.hash01(agent.seed * 37 + 5) - 0.5f) * 0.44f
+            val jy = if (must || agent.action == Crowd.CrowdAction.WALK) 0f else (SceneDynamics.hash01(agent.seed * 53 + 9) - 0.5f) * 0.44f
             val wx = 1.4f + pos.x * 33f + jx
             val wy = 3.8f + (pos.y - 0.58f) * 57f + jy
             if (!must && drawnAt.any { (ox, oy) -> val ddx = wx - ox; val ddy = wy - oy; ddx * ddx + ddy * ddy < 0.61f }) continue

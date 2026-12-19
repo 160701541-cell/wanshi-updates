@@ -16,7 +16,9 @@ class NpcBubbleTest {
     @Test fun bubbleLabels() {
         val talk = NpcBubble.label(agent(Crowd.CrowdAction.TALK))!!
         assertTrue("真台词非状态词: $talk", talk != "交谈中" && talk.length >= 4)
-        assertEquals("劳作中", NpcBubble.label(agent(Crowd.CrowdAction.LABOR)))
+        val labor = NpcBubble.label(agent(Crowd.CrowdAction.LABOR))!!
+        assertTrue("内心话非状态词: $labor",
+            labor !in setOf("劳作中", "扫雪中", "冒雨劳作", "摆摊中") && labor.length >= 5)
         val cry = NpcBubble.label(agent(Crowd.CrowdAction.WALK, Crowd.Role.VENDOR))!!
         assertTrue("吆喝显货品价格: $cry", cry != "吆喝中" && cry.contains("文"))
         assertEquals("赶集", NpcBubble.label(agent(Crowd.CrowdAction.WALK, event = "赶集")))
@@ -243,5 +245,61 @@ class RoutineScheduleTest {
             routine = "摆摊", affinity = 80)
         val cry = NpcBubble.label(vendor, 0f, NpcBubble.Context(11))!!
         assertTrue("亲密称老主顾: $cry", cry.contains("老主顾"))
+    }
+}
+
+class NpcThoughtGreetTest {
+    private fun agent(action: Crowd.CrowdAction, routine: String = "",
+                      affinity: Int = 0, seed: Int = 1) = Crowd.Agent(
+        seed = seed, name = "沈小满", role = Crowd.Role.FARMER,
+        stage = Crowd.LifeStage.ADULT, action = action, laneY = 0.8f,
+        x0 = 0.4f, x1 = 0.6f, speed = 0.01f, phase = 0f, bodyWidth = 1f,
+        routine = routine, affinity = affinity)
+
+    @Test fun statusLabelsGoneEverywhere() {
+        val banned = setOf("打坐调息", "夜巡中", "巡街中", "玩耍中", "回家路上",
+            "刚起身", "劳作中", "扫雪中", "冒雨劳作", "摆摊中", "歇息", "病卧", "被抱着")
+        for (r in listOf("打坐", "巡街", "玩耍", "回家", "晨起", "读书", "歇息", "赶路"))
+            for (t in listOf(0f, 6f, 12f, 18f)) {
+                val s = NpcBubble.label(agent(Crowd.CrowdAction.REST, r), t,
+                    NpcBubble.Context(hour = 11)) ?: continue
+                assertTrue("状态词泄漏 $r: $s", s !in banned && s.length >= 5)
+            }
+        for (act in listOf(Crowd.CrowdAction.LABOR, Crowd.CrowdAction.REST,
+                           Crowd.CrowdAction.LIE, Crowd.CrowdAction.HELD)) {
+            val s = NpcBubble.label(agent(act), 0f, NpcBubble.Context(hour = 11))!!
+            assertTrue("状态词泄漏 $act: $s", s !in banned)
+        }
+    }
+
+    @Test fun thoughtRotatesNotRepeats() {
+        val lines = (0..5).map {
+            NpcBubble.label(agent(Crowd.CrowdAction.LABOR), it * 6f,
+                NpcBubble.Context(hour = 11))!!
+        }
+        assertTrue("轮换不复读: $lines", lines.toSet().size >= 3)
+    }
+
+    @Test fun greetOnlyWhenPlayerNearAndThrottled() {
+        val a = agent(Crowd.CrowdAction.LABOR, affinity = 80, seed = 0)
+        val near = NpcBubble.Context(hour = 11, playerDistM = 2f)
+        val far = NpcBubble.Context(hour = 11, playerDistM = 20f)
+        val nearLines = (0..7).map { NpcBubble.label(a, it * 6f, near)!! }
+        val farLines = (0..7).map { NpcBubble.label(a, it * 6f, far)!! }
+        // 近身 8 个 bucket 至多 2 次招呼(每4个1次), 其余内心话与远处同源
+        assertTrue("近身有招呼", nearLines.any { it in setOf(
+            "你来了，正念叨你呢", "来得正好，坐下说说话", "家里都好吧") })
+        assertTrue("远处不隔空喊话", farLines.none { it.contains("你来了") })
+        assertTrue("招呼不刷屏", nearLines.count { it.contains("你") } <= 3)
+        // 夜里近身也不招呼
+        val night = (0..7).map {
+            NpcBubble.label(a, it * 6f, NpcBubble.Context(hour = 22, playerDistM = 2f))!!
+        }
+        assertTrue("夜里不招呼", night.none { it.contains("你来了") })
+    }
+
+    @Test fun sleepStillSilent() {
+        assertNull(NpcBubble.label(agent(Crowd.CrowdAction.REST, "睡觉"), 0f,
+            NpcBubble.Context(hour = 23, playerDistM = 1f)))
     }
 }

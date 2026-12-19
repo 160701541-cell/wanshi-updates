@@ -81,7 +81,7 @@ object Combat {
 
     fun playerDefence(state: GameState): Int =
         armourValue(state) + ItemUse.equippedDefenceBonus(state) +
-            Martial.defenceBonus(state)
+            Martial.defenceBonus(state) + ArtifactUse.guardBonus(state)
 
     fun playerSpeed(state: GameState): Int =
         10 + state.cultivation / 30 - state.injuryLevel * 2 +

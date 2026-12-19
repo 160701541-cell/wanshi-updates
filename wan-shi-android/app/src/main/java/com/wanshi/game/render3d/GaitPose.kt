@@ -62,6 +62,25 @@ object GaitPose {
         )
     }
 
+    /**
+     * 距离积分相位版摆动 (施工线12): phaseRad 由 VillageWalk.GaitPhase
+     * 按走过距离/步长积分, blend=站走交叉淡化 0..1。速度变化不跳相、
+     * 停步脚落地面不滑, 替代 swing(tSec,...) 的时间相位 (滑步根源)。
+     */
+    fun swingPhase(phaseRad: Float, blend: Float, speedMs: Float, seed: Int): Swing {
+        val b = blend.coerceIn(0f, 1f)
+        val amp = (0.35f + speedMs * 0.16f).coerceAtMost(0.62f) * b
+        val s = sin(phaseRad); val c = cos(phaseRad)
+        val br = sin(phaseRad * 0.5f + seed) * 0.03f * (1f - b)
+        return Swing(
+            legL = s * amp, legR = -s * amp,
+            armL = -s * amp * 0.85f + br, armR = s * amp * 0.85f - br,
+            bob = abs(c) * 0.055f * b + 0.006f * (1f - b),
+            lean = 0.01f + (0.05f + speedMs * 0.02f) * b,
+            sway = c * 0.055f * b, twist = s * 0.09f * b
+        )
+    }
+
     /** 朝向最短弧平滑, 转身不瞬跳。 */
     fun lerpHeading(cur: Float, target: Float, k: Float): Float {
         var d = (target - cur) % (2f * PI.toFloat())
