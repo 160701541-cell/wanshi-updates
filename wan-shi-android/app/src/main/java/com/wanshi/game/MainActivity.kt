@@ -1588,23 +1588,8 @@ private fun WanshiApp() {
                                             .clickable { showLifeDetail = true; showMoreMenu = false }
                                             .padding(horizontal = 12.dp, vertical = 8.dp))
                                 }
-                                val items = listOf(
-                                    "地图" to AppTab.WORLD, "关系" to AppTab.PEOPLE,
-                                    "行囊" to AppTab.BAG, "纪事" to AppTab.JOURNAL,
-                                    "角色档案" to AppTab.CHARACTER, "征途任务" to AppTab.QUEST,
-                                    "战斗" to AppTab.COMBAT, "设置" to AppTab.SETTINGS)
-                                items.chunked(2).forEach { row ->
-                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        row.forEach { (label, tab) ->
-                                            Text(label, color = Color(0xFFF0E6D2),
-                                                style = MaterialTheme.typography.labelLarge,
-                                                modifier = Modifier.width(86.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
-                                                    .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
-                                                    .clickable { selectedTab = tab; showMoreMenu = false }
-                                                    .padding(horizontal = 12.dp, vertical = 8.dp))
-                                        }
-                                    }
-                                }
+                                // 视角控制是核心入口, 放第二行: 横屏面板限高约222dp,
+                                // 埋第6行在折叠下方点不到(测试实锤+玩家须滚屏)。
                                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text("时速固定",
                                         color = Color(0xFFF0E6D2),
@@ -1628,6 +1613,23 @@ private fun WanshiApp() {
                                             .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
                                             .clickable { showMoreMenu = false; copyBugReport() }
                                             .padding(horizontal = 12.dp, vertical = 8.dp))
+                                }
+                                val items = listOf(
+                                    "地图" to AppTab.WORLD, "关系" to AppTab.PEOPLE,
+                                    "行囊" to AppTab.BAG, "纪事" to AppTab.JOURNAL,
+                                    "角色档案" to AppTab.CHARACTER, "征途任务" to AppTab.QUEST,
+                                    "战斗" to AppTab.COMBAT, "设置" to AppTab.SETTINGS)
+                                items.chunked(2).forEach { row ->
+                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        row.forEach { (label, tab) ->
+                                            Text(label, color = Color(0xFFF0E6D2),
+                                                style = MaterialTheme.typography.labelLarge,
+                                                modifier = Modifier.width(86.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
+                                                    .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
+                                                    .clickable { selectedTab = tab; showMoreMenu = false }
+                                                    .padding(horizontal = 12.dp, vertical = 8.dp))
+                                        }
+                                    }
                                 }
                                 Text(if (gameSettings.showFpsHud) "隐藏帧率显示" else "显示帧率显示",
                                     color = Color(0xFF9AA79D),
