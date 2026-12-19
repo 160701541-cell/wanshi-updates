@@ -51,6 +51,7 @@ class FilamentSceneController(private val context: Context, private val surfaceV
     private val uiHelper = UiHelper(UiHelper.ContextErrorPolicy.DONT_CHECK)
     private var sunEntity = 0
     private var running = false
+    private val frameGuard = FramePairGuard()
 
     /** 最近一次加载的结论，供界面直接显示；启动成功也是可判读的文案。 */
     var statusText: String = "初始化中"
@@ -68,10 +69,13 @@ class FilamentSceneController(private val context: Context, private val surfaceV
             val sc = swapChain ?: return
             val v = view ?: return
             updateCamera()
-            if (r.beginFrame(sc, frameTimeNanos)) {
-                r.render(v)
-                r.endFrame()
-            }
+            // 线8闪退边界: 与 Village 同守卫, 配对+重入+连败熔断。
+            // 旧帧体无 catch, render 异常跳过 endFrame 后下一帧 native panic。
+            frameGuard.runFrame(
+                begin = { r.beginFrame(sc, frameTimeNanos) },
+                render = { r.render(v) },
+                end = { r.endFrame() },
+            )
         }
     }
 
@@ -85,6 +89,10 @@ class FilamentSceneController(private val context: Context, private val surfaceV
     }
 
     fun start() {
+        // 线8: start 重入守卫 (Village 已有, 本切片漏): 狂点切页重复 start
+        // 会建第二个 Engine + 双 postFrameCallback 同 Renderer 双 beginFrame panic。
+        if (running) return
+        frameGuard.reset()
         Filament.init()
         Gltfio.init()
         Utils.init()

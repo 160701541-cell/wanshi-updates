@@ -107,6 +107,7 @@ class VillageFilamentController(private val context: Context, private val surfac
     private var lastSkyboxColor = floatArrayOf(-1f, -1f, -1f)
     private var lastIblIntensity = -1f
     private var running = false
+    private val frameGuard = FramePairGuard()
     private var villageKey: String? = null
     private var lastHour = -1
     private var lastWeather = -1
@@ -320,10 +321,19 @@ class VillageFilamentController(private val context: Context, private val surfac
                     "villageSource=$villageSourceStr rebuildSeq=$rebuildSeq " +
                     "rebuildReason=$rebuildReasonStr")
                 persistDiag()
-                if (r.beginFrame(sc, frameTimeNanos)) {
-                    r.render(v)
-                    r.endFrame()
+                // 线8闪退边界: begin/end 配对守卫。旧代码 render 抛异常时
+                // endFrame 被外层 catch 跳过, 下一帧 beginFrame native
+                // PostconditionPanic (dsh 真机 FEngine::loop 24次狂点必崩)。
+                val presented = frameGuard.runFrame(
+                    begin = { r.beginFrame(sc, frameTimeNanos) },
+                    render = { r.render(v) },
+                    end = { r.endFrame() },
+                )
+                if (presented) {
                     lastPresentedMs = System.currentTimeMillis()
+                } else if (frameGuard.tripped && failed == null) {
+                    failed = "frame guard tripped: ${frameGuard.lastError}"
+                    persistDiag(commit = true)
                 }
             } catch (t: Throwable) {
                 failed = "${t.javaClass.simpleName}: ${t.message ?: ""}"
@@ -693,6 +703,7 @@ class VillageFilamentController(private val context: Context, private val surfac
 
     fun start() {
         if (running) return
+        frameGuard.reset()
         Filament.init(); Gltfio.init(); Utils.init()
         // Vulkan 优先（满配/高画质档）：旗舰机低开销多线程提交；创建失败回退
         // OpenGL 再回退默认后端，绝不因 Vulkan 黑屏。
