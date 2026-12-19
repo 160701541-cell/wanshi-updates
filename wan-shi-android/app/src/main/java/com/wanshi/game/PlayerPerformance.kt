@@ -1,6 +1,7 @@
 package com.wanshi.game
 
 import kotlin.math.abs
+import com.wanshi.game.blackboard.CultivateSite
 
 /**
  * 玩家小人实体化演出（用户核心愿景）：文字游戏但有一块屏幕是
@@ -65,7 +66,9 @@ object PlayerPerformance {
 
     fun plan(command: String, fromX: Float, fromY: Float, seed: Int): Performance {
         val kind = classify(command)
-        val (tx, ty) = targetFor(kind, seed)
+        // 修炼原位进行 (line-cult): 不走去固定角落打坐。
+        val (tx, ty) = if (kind == Kind.CULTIVATE) CultivateSite.perfTarget(fromX, fromY)
+            else targetFor(kind, seed)
         val dist = abs(tx - fromX) + abs(ty - fromY)
         return Performance(kind, fromX, fromY, tx, ty,
             durationSec = (0.7f + dist * 2.2f).coerceIn(0.7f, 2.6f))

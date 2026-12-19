@@ -3,6 +3,7 @@ package com.wanshi.game
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.random.Random
+import com.wanshi.game.blackboard.CultivateSite
 
 data class PersonState(
     val id: String, val name: String, val occupation: String,
@@ -259,8 +260,6 @@ data class GameState(
     var notoriety: Int = 0,
     var reputation: Int = 50,
     val bountyOrders: MutableList<String> = mutableListOf(),
-    // 支线委托已接单（编码见 SideQuests.Active）。
-    val sideQuests: MutableList<String> = mutableListOf(),
     var bountyHunterDay: Long = -1,
     var blackMarketDay: Long = -1,
     // P4.30 事件池与经营产业 (see FreeWorld.kt).
@@ -471,7 +470,6 @@ data class GameState(
         populationDay = other.populationDay
         notoriety = other.notoriety; reputation = other.reputation
         bountyOrders.clear(); bountyOrders.addAll(other.bountyOrders)
-        sideQuests.clear(); sideQuests.addAll(other.sideQuests)
         bountyHunterDay = other.bountyHunterDay
         blackMarketDay = other.blackMarketDay
         businessTier = other.businessTier; businessType = other.businessType
@@ -613,9 +611,6 @@ object WorldEngine {
         }
         if (Reincarnation.isReincarnationCommand(input)) {
             return settleAction(state, Reincarnation.command(state, input))
-        }
-        if (SideQuests.isSideQuestCommand(input)) {
-            return settleAction(state, SideQuests.command(state, input))
         }
         val storyOutcome = MainQuestEngine.perform(state, input, seed)
         if (storyOutcome != null) {
@@ -819,20 +814,14 @@ object WorldEngine {
             }
             listOf("修炼", "吐纳", "打坐").any { input.contains(it) } -> {
                 val rejection = ActionRules.gateRejection(state, setOf(state.location), 15, "", "修炼")
+                // 修炼门禁单一真值 (line-cult): 文字指令与 HUD 共用 CultivateSite,
+                // 大街/集市/作坊拒绝不耗时不扣体力, 不再 1/3 概率闹市入定。
+                val verdict = CultivateSite.verdictFor(state.location, 0f, false, 0, state.stamina)
                 if (rejection != null) ActionOutcome(rejection, 0, false)
+                else if (!verdict.allowed) ActionOutcome(verdict.reason + verdict.suggestion, 0, false)
                 else {
-                    // 修炼地点逻辑: 闹市人声鼎沸打折易被打断, 静室/山林灵脉加成
-                    val site = when (state.location) {
-                        "集市", "柳溪镇" -> -1   // 闹市
-                        "静室" -> 2              // 静室灵脉
-                        "山林", "溪边", "南疆药谷" -> 1 // 清静之地
-                        else -> 0
-                    }
-                    val interrupted = site < 0 && rng.nextInt(0, 3) == 0
-                    if (interrupted) {
-                        ActionOutcome("闹市人声鼎沸，刚入定便被叫卖声惊扰，修炼被打断。去静室或山林清静处效果更好。",
-                            30, false, -4)
-                    } else {
+                    val site = CultivateSite.siteBonusFor(state.location)
+                    run {
                         val baseGained = (rng.nextInt(0, 3) + site).coerceAtLeast(0)
                         val gained = if (baseGained > 0) Cultivation.gain(
                             state, baseGained + Skills.cultivateBonus(state)

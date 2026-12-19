@@ -86,20 +86,7 @@ object BlackboardWiring {
         batches <= 0 && villageLoaded && presentedOnce
 
     // ---- 按键/修炼接线：地点名 -> 修炼场所门禁 ----
-    fun placeKind(location: String): PlaceKind = when {
-        location.contains("集市") || location.contains("市集") -> PlaceKind.MARKET
-        location.contains("宗门") -> PlaceKind.SECT_HALL
-        location.contains("洞府") || location.contains("洞") -> PlaceKind.CAVE
-        location.contains("道观") || location.contains("寺") || location.contains("庙") -> PlaceKind.TEMPLE
-        location.contains("客栈") -> PlaceKind.INN_ROOM
-        location.contains("山巅") || location.contains("山顶") -> PlaceKind.MOUNTAIN
-        location.contains("山") || location.contains("林") || location.contains("野外") -> PlaceKind.FOREST
-        location.contains("田") || location.contains("村外") -> PlaceKind.FIELD
-        location.contains("静室") || location.contains("家中") || location.contains("屋") ||
-            location.contains("房") -> PlaceKind.HOME_ROOM
-        location.contains("官道") || location.contains("路") -> PlaceKind.ROAD
-        else -> PlaceKind.STREET // 村镇街道默认大街：修炼门禁拒绝并给去处
-    }
+    fun placeKind(location: String): PlaceKind = CultivateSite.placeKindFor(location)
 
     fun cultivateVerdict(location: String, speedMs: Float, inCombat: Boolean,
                          crowdWithin8m: Int, stamina: Int): CultivateVerdict =

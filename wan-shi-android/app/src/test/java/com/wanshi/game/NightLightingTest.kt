@@ -70,6 +70,26 @@ class NightLightingTest {
     }
 
     @Test
+    fun glowSourcesRegisteredWithVillageGeometry() {
+        // L18: 民居窗光/灶火 + 摊/店/街灯全部随几何登记进 glowSources
+        // (L17 已删硬编码三表并登记公共 34 盏, 本测守登记不回退)。
+        // L17 种子村仿真 82 源 (LANTERN 56/WINDOW 15/HEARTH 11), 守下限与同位点。
+        val parts = com.wanshi.game.render3d.VillageMesh.buildVillageParts(42, winter = false)
+        val src = parts.glowSources
+        assertTrue("sources=${src.size}", src.size >= 60)
+        assertTrue(src.any { it.kind == com.wanshi.game.render3d.NightGlow.GlowKind.WINDOW })
+        assertTrue(src.any { it.kind == com.wanshi.game.render3d.NightGlow.GlowKind.HEARTH })
+        assertEquals(src.size, src.map { it.id }.toSet().size)
+        // 街灯球心与几何同位 (i*17, 3.02, -5.98), 种子版 8 杆全登
+        assertTrue(src.any { it.x == 17f && it.y == 3.02f && it.z == -5.98f })
+        assertEquals(8, src.count { it.y == 3.02f && it.z == -5.98f })
+        // 集市摊灯棚角球心 + 店面双灯球心 (旧硬编码表错位 1.45-3.7m)
+        assertTrue(src.any { it.x == 29.3f && it.y == 2.18f && it.z == -8.2f })
+        assertTrue(src.any {
+            kotlin.math.abs(it.x + 66.35f) < 0.01f && it.y == 2.36f && it.z == -9.65f })
+    }
+
+    @Test
     fun lanternIntensityOnAtNightOffAtNoon() {
         // L17: 灯位登记改 VillageMesh 同源生成, 三表已删, 此处只守强度口径。
         assertTrue(NightLighting.params(20).lanternIntensity > 0f)

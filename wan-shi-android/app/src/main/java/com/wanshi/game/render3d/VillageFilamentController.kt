@@ -303,10 +303,14 @@ class VillageFilamentController(private val context: Context, private val surfac
                     (if (it.isFaded) it.faded else it.opaque) != null }
                 val bActorsParts = actorAssets.values.sumOf { it.size }
                 val bVfx = vfxSlots.values.count { it.asset != null && it.shownFrame >= 0 }
-                val bSky = listOf(skyAsset, haloAsset, cloudAsset, precipAsset, glowAsset)
+                val bSky = listOf(skyAsset, haloAsset, cloudAsset, precipAsset)
                     .count { it != null }
+                // 发光层 2 primitive 单列 (cult口径), 不混 sky 计 1 少计;
+                // bReserved=兽/特效/发光之外的 diag 实测基线, 喂 beastCap 动态封顶。
+                val bGlow = if (glowAsset != null) QualityProfile.GLOW_BATCHES else 0
+                val bReserved = bBase + bVeg + bBuildings + bActorsParts + bSky
                 lastBatches = if (villageAsset == null) 0 else
-                    bBase + bVeg + bBuildings + bActorsParts + bVfx + bSky
+                    bReserved + bVfx + bGlow
                 // 批0告警: 村落已加载且呈现过却批0=场景消失嫌疑,落诊断不静默(边界A2/D4)
                 val alarm = BlackboardWiring.batchZeroAlarm(
                     lastBatches, villageAsset != null, lastPresentedMs > 0L)
@@ -319,7 +323,8 @@ class VillageFilamentController(private val context: Context, private val surfac
                 RenderDrawStats.publish(
                     batches = lastBatches,
                     budget = profile.batchBudget,
-                    nowMs = System.currentTimeMillis()
+                    nowMs = System.currentTimeMillis(),
+                    reservedBatches = if (villageAsset == null) -1 else bReserved
                 )
                 if (FrameDiag.enabled) FrameDiag.publish(
                     "renderPath=Filament renderReason=${FrameDiag.renderReason} " +
@@ -332,6 +337,9 @@ class VillageFilamentController(private val context: Context, private val surfac
                     "actorsPeople=${actorAssets.size} " +
                     "vfx=${if (villageAsset == null) 0 else bVfx} " +
                     "sky=${if (villageAsset == null) 0 else bSky} " +
+                    "glow=${if (villageAsset == null) 0 else bGlow} " +
+                    "glowSrc=${glowSources.size} reserved=${if (villageAsset == null) -1 else bReserved} " +
+                    "beastCap=${if (villageAsset == null) 0 else profile.beastCap(bReserved)} " +
                     "villageKey=${villageKey ?: "none"} prevVillageKey=${prevVillageKey ?: "none"} " +
                     "villageSource=$villageSourceStr rebuildSeq=$rebuildSeq " +
                     "rebuildReason=$rebuildReasonStr")
@@ -736,15 +744,11 @@ class VillageFilamentController(private val context: Context, private val surfac
         }
         place(skyAsset, 0f); place(haloAsset, 0f)
         // 云漂移(天空线1222): 风速随天气(晴1.2/阴2.0/雨雪3.2/雾0.5 m/s),
-        // 根节点x平移在[-120,120]回绕; 云簇半径60..430m, 回绕跳变在远云层
-        // 且被天穹半径620包住, 近云跳变如实登记待双层云轮换。
-        val windMs = when (kind) {
-            com.wanshi.game.Weather.Kind.RAIN, com.wanshi.game.Weather.Kind.SNOW -> 3.2f
-            com.wanshi.game.Weather.Kind.CLOUDY -> 2.0f
-            com.wanshi.game.Weather.Kind.FOG -> 0.5f
-            else -> 1.2f
-        }
-        place(cloudAsset, 0f, sway = ((f.tSec * windMs) % 240f) - 120f)
+        // 根节点x三角波往返[-120,120]; 云簇半径60..430m, 被天穹半径620包住。
+        // 风速单真值取 WEATHER_TABLE(旧手写when与表雨3.4/雪1.6不一致已删);
+        // 三角波往返无回绕跳变(天空线)。
+        val windMs = BlackboardSky.WEATHER_TABLE.getValue(kind).windMs
+        place(cloudAsset, 0f, sway = BlackboardSky.cloudSway(f.tSec, windMs))
         val visual = BlackboardSky.WEATHER_TABLE.getValue(kind)
         if (visual.precipSpeedMs > 0f) {
             val fall = (f.tSec * visual.precipSpeedMs) % 32f

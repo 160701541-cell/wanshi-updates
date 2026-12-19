@@ -293,25 +293,18 @@ private fun WanshiApp() {
         context.getSharedPreferences("wanshi-save-backup", 0)
     }
     val loadedSave = remember {
-        val primaryRaw = prefs.all.mapValues { it.value?.toString() }
-        val primary = SaveCodec.decode(primaryRaw)
-        // 主体存档稳定：主档损坏时回退备份槽（MASTER_PLAN §4）。
-        // 三态统一判据（SaveGuard.integrity/isIntactSave，与轮转同源）：
-        // 主档 CORRUPT（checksum 不符/旧档 unreadable/未知 schema/截断）
-        // 且备份 INTACT 才回退；旧口径只认 checksum，旧档坏值与截断档
-        // 主坏备好也不回退。ABSENT（空/已清）绝不回退防复活已清存档，
-        // 旧档缺键 INTACT 走默认不回退，双坏钳制继续不崩。
-        val backupRaw = backupPrefs.all.mapValues { it.value?.toString() }
-        val backup = if (SaveGuard.shouldFallbackToBackup(primaryRaw, backupRaw)) {
-            SaveCodec.decode(backupRaw)
+        val primary = SaveCodec.decode(prefs.all.mapValues { it.value?.toString() })
+        // 主体存档稳定：主档校验失败时回退备份槽（MASTER_PLAN §4）。
+        // 只认 checksum 触发回退：旧档缺键走默认、不回退不弹窗。
+        val backup = if (primary.warnings.any { it.contains("checksum") } &&
+            backupPrefs.contains("saveInitialized")) {
+            SaveCodec.decode(backupPrefs.all.mapValues { it.value?.toString() })
+                .takeIf { it.warnings.none { w -> w.contains("checksum") } }
         } else null
         // WS-SAVE 唯一生产者接线：坏档证据须在随后自动存档覆盖主档前
-        // 同步落盘（recordSaveWarning 内 commit）；截断档 warnings 为空时
-        // loadReportWarnings 合成警告，保证回退后必有 bug 码可复制。
+        // 同步落盘（recordSaveWarning 内 commit）；缺键旧档不触发。
         BugReport.recordSaveWarning(
-            context,
-            SaveGuard.loadReportWarnings(primaryRaw, primary.warnings, backup != null),
-            primary.sourceVersion, backup != null)
+            context, primary.warnings, primary.sourceVersion, backup != null)
         backup ?: primary
     }
     val state = remember { loadedSave.state }
@@ -439,20 +432,10 @@ private fun WanshiApp() {
                     is Float -> backupEditor.putFloat(key, value)
                     is Boolean -> backupEditor.putBoolean(key, value)
                     is String -> backupEditor.putString(key, value)
-                    is Set<*> -> backupEditor.putStringSet(
-                        key, value.filterIsInstance<String>().toSet())
                 }
             }
             // 备份先 commit 落盘再写主档: 进程被杀时至少一份完整。
-            // commit 失败仍继续写主档保进度、不宣称两阶段原子（归步4）；
-            // 但失败必须上报 WS-SAVE（旧版返回值被丢弃、磁盘满等备份
-            // 失效全程静默）。同指纹去重在 recordSaveWarning 内，save()
-            // 高频调用不刷屏；本次会话内失败下次进游戏才弹窗（登记）。
-            if (!backupEditor.commit()) {
-                BugReport.recordSaveWarning(
-                    context, listOf(SaveGuard.BACKUP_COMMIT_FAILED_WARNING),
-                    loadedSave.sourceVersion, false)
-            }
+            backupEditor.commit()
         }
         val editor = prefs.edit()
         for ((key, value) in preservedSaveFields) editor.putString(key, value)
@@ -636,6 +619,10 @@ private fun WanshiApp() {
             revision++
             return
         }
+        // 修炼被引擎拒绝 (line-cult): 不播打坐、不走位, 原位站立。
+        if (perf.kind == PlayerPerformance.Kind.CULTIVATE && outcome.minutesSpent == 0) {
+            playerPerf = null; walkTargetX = playerX; walkTargetY = playerY
+        }
         latestResult = outcome.message + if (outcome.minutesSpent > 0) "（耗时${outcome.minutesSpent}分钟）" else ""
         if (outcome.minutesSpent > 0) {
             state.journal.add(0, state.dateText() + " · " + latestResult)
@@ -736,15 +723,6 @@ private fun WanshiApp() {
             fresh.rebirthPath = "fresh"
             fresh.pastLifeMemories.clear()
             fresh.memoryAwakening = 0
-            // 新开无记忆但照常结算本世继承点(save-rebirth D1): 此前整笔丢结算且 lifeNumber 回默认1。
-            val previous = GameState()
-            previous.restoreFrom(state)
-            if (!SaveGuard.alreadySettled(fresh, previous)) {
-                val gained = StartPools.carryToNextLife(previous, fresh)
-                fresh.journal.add(0, SaveGuard.settleMarker(previous) +
-                    "【继承点】上一世结算 +" + gained + "，现有 " + fresh.inheritancePoints + " 点（新开无记忆，元进度保留）。")
-            }
-            fresh.lifeNumber = state.lifeNumber + 1
         } else if (reincarnating) {
             // 转世重生：保留前世记忆，按路径入世（投胎/夺舍/身穿/承继）。
             val previous = GameState()
@@ -1549,17 +1527,20 @@ private fun WanshiApp() {
                             latestResult = "刚运功完毕，稍候。"; revision++
                             return@cultivate
                         }
-                        lastActionMs = System.currentTimeMillis()
                         val cult = ctxActions.first {
                             it.id == ContextActions.Id.CULTIVATE }
-                        // 黑板组4接线: 修炼地点门禁,大街/市集拒绝并给去处,
-                        // 不再大街打坐。速度/体力同源判定,战斗态暂无标志传false(缺陷)。
+                        // 修炼门禁 (line-cult): 战斗态读 hudPlan.showAttack,
+                        // 人群以选中目标距离<8m 计 1 人 (无全场计数数据源,
+                        // 不再静默硬编码 0 冒充; 全场计数待场景层回传)。
+                        val crowd8 = if ((selectedDistM ?: 99f) in 0f..8f) 1 else 0
                         val verdict = BlackboardWiring.cultivateVerdict(
-                            state.location, moveSpeedMs, false, 0, state.stamina)
+                            state.location, moveSpeedMs, hudPlan.showAttack,
+                            crowd8, state.stamina)
                         if (!verdict.allowed) {
                             latestResult = verdict.reason + verdict.suggestion
                             revision++
                         } else if (cult.enabled) {
+                            lastActionMs = System.currentTimeMillis() // 拒绝不吃冷却
                             val before = state.cultivation
                             runAction("修炼")
                             latestResult = VillageLoop.cultivateText(
@@ -1681,98 +1662,120 @@ private fun WanshiApp() {
                                     .padding(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                // 菜单压行(开局入口不可达根因): 412dp横屏面板限高222dp
-                                // 只装得下4行(4*48+3*4+16=220), 旧版9行把战斗/设置
-                                // 埋到第6行(y326dp>面板底280dp)被verticalScroll裁掉,
-                                // 点中心落到场景上只关菜单不导航。现: 核心2行+页签
-                                // 4列2行=4行全可见; 显示开关保留帧率/触摸(分区框
-                                // 开关在设置页), 时速固定为无操作死键移除。
+                                // 自由行动是核心入口, 放面板首行: 横屏412dp
+                                // 面板上限308dp, 埋第6行会被裁掉点不到。
                                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text("自由行动", color = Color(0xFFFFD76A),
-                                        style = MaterialTheme.typography.labelLarge, maxLines = 1,
+                                        style = MaterialTheme.typography.labelLarge,
                                         modifier = Modifier.width(86.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
                                             .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
                                             .clickable { showFreeInput = true; showMoreMenu = false }
-                                            .padding(horizontal = 6.dp, vertical = 8.dp))
+                                            .padding(horizontal = 12.dp, vertical = 8.dp))
                                     Text("人生详情", color = Color(0xFFF0E6D2),
-                                        style = MaterialTheme.typography.labelLarge, maxLines = 1,
+                                        style = MaterialTheme.typography.labelLarge,
                                         modifier = Modifier.width(86.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
                                             .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
                                             .clickable { showLifeDetail = true; showMoreMenu = false }
-                                            .padding(horizontal = 6.dp, vertical = 8.dp))
-                                    Text("视角控制", color = Color(0xFFF0E6D2),
-                                        style = MaterialTheme.typography.labelLarge, maxLines = 1,
+                                            .padding(horizontal = 12.dp, vertical = 8.dp))
+                                }
+                                // 视角控制是核心入口, 放第二行: 横屏面板限高约222dp,
+                                // 埋第6行在折叠下方点不到(测试实锤+玩家须滚屏)。
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text("时速固定",
+                                        color = Color(0xFFF0E6D2),
+                                        style = MaterialTheme.typography.labelLarge,
                                         modifier = Modifier.width(86.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
                                             .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
-                                            .clickable { showMoreMenu = false; showControlPanel = true; lastHudToggleMs = System.currentTimeMillis() }
-                                            .padding(horizontal = 6.dp, vertical = 8.dp))
-                                }
-                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            .clickable { /* 流速统一固定,不可调 */ }
+                                            .padding(horizontal = 12.dp, vertical = 8.dp))
+                                    Text("视角控制", color = Color(0xFFF0E6D2),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        modifier = Modifier.width(86.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
+                                            .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
+                                            .clickable {
+                                                showMoreMenu = false; showControlPanel = true
+                                                lastHudToggleMs = System.currentTimeMillis()
+                                            }
+                                            .padding(horizontal = 12.dp, vertical = 8.dp))
                                     Text("反馈", color = Color(0xFFF0E6D2),
-                                        style = MaterialTheme.typography.labelLarge, maxLines = 1,
+                                        style = MaterialTheme.typography.labelLarge,
                                         modifier = Modifier.width(86.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
                                             .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
                                             .clickable { showMoreMenu = false; copyBugReport() }
-                                            .padding(horizontal = 6.dp, vertical = 8.dp))
-                                    Text(if (gameSettings.showFpsHud) "帧率：开" else "帧率：关",
-                                        color = Color(0xFF9AA79D), maxLines = 1,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        modifier = Modifier.width(86.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
-                                            .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
-                                            .semantics { contentDescription = "显示或隐藏帧率显示" }
-                                            .clickable {
-                                                SettingsSources.fpsHud = "menu"
-                                                val updated = gameSettings.copy(
-                                                    showFpsHud = !gameSettings.showFpsHud)
-                                                gameSettings = updated
-                                                val editor = context.getSharedPreferences(
-                                                    GameSettings.PREFS_NAME, 0).edit()
-                                                updated.encode().forEach { (k, v) ->
-                                                    editor.putString(k, v) }
-                                                editor.apply()
-                                                showMoreMenu = false
-                                            }
-                                            .padding(horizontal = 6.dp, vertical = 8.dp))
-                                    Text(if (gameSettings.showTouchFeedback) "触摸：开" else "触摸：关",
-                                        color = Color(0xFF9AA79D), maxLines = 1,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        modifier = Modifier.width(86.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
-                                            .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
-                                            .semantics { contentDescription = "显示或隐藏触摸数字" }
-                                            .clickable {
-                                                SettingsSources.touchFb = "menu"
-                                                val updated = gameSettings.copy(
-                                                    showTouchFeedback = !gameSettings.showTouchFeedback)
-                                                gameSettings = updated
-                                                val editor = context.getSharedPreferences(
-                                                    GameSettings.PREFS_NAME, 0).edit()
-                                                updated.encode().forEach { (k, v) ->
-                                                    editor.putString(k, v) }
-                                                editor.apply()
-                                                showMoreMenu = false
-                                            }
-                                            .padding(horizontal = 6.dp, vertical = 8.dp))
+                                            .padding(horizontal = 12.dp, vertical = 8.dp))
                                 }
                                 val items = listOf(
                                     "地图" to AppTab.WORLD, "关系" to AppTab.PEOPLE,
                                     "行囊" to AppTab.BAG, "纪事" to AppTab.JOURNAL,
                                     "角色档案" to AppTab.CHARACTER, "征途任务" to AppTab.QUEST,
                                     "战斗" to AppTab.COMBAT, "设置" to AppTab.SETTINGS)
-                                items.chunked(4).forEach { row ->
+                                items.chunked(2).forEach { row ->
                                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                         row.forEach { (label, tab) ->
                                             Text(label, color = Color(0xFFF0E6D2),
-                                                style = MaterialTheme.typography.labelMedium,
-                                                maxLines = 1,
-                                                modifier = Modifier.width(63.dp)
-                                                    .heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
+                                                style = MaterialTheme.typography.labelLarge,
+                                                modifier = Modifier.width(86.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
                                                     .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
                                                     .semantics { contentDescription = "tab-${tab.name}" }
                                                     .clickable { selectedTab = tab; showMoreMenu = false }
-                                                    .padding(horizontal = 4.dp, vertical = 8.dp))
+                                                    .padding(horizontal = 12.dp, vertical = 8.dp))
                                         }
                                     }
                                 }
+                                Text(if (gameSettings.showFpsHud) "隐藏帧率显示" else "显示帧率显示",
+                                    color = Color(0xFF9AA79D),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    modifier = Modifier.width(176.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
+                                        .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
+                                        .clickable {
+                                            SettingsSources.fpsHud = "menu"
+                                            val updated = gameSettings.copy(
+                                                showFpsHud = !gameSettings.showFpsHud)
+                                            gameSettings = updated
+                                            val editor = context.getSharedPreferences(
+                                                GameSettings.PREFS_NAME, 0).edit()
+                                            updated.encode().forEach { (k, v) ->
+                                                editor.putString(k, v) }
+                                            editor.apply()
+                                            showMoreMenu = false
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 8.dp))
+                                Text(if (gameSettings.showTouchFeedback) "隐藏触摸数字" else "显示触摸数字",
+                                    color = Color(0xFF9AA79D),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    modifier = Modifier.width(176.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
+                                        .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
+                                        .clickable {
+                                            SettingsSources.touchFb = "menu"
+                                            val updated = gameSettings.copy(
+                                                showTouchFeedback = !gameSettings.showTouchFeedback)
+                                            gameSettings = updated
+                                            val editor = context.getSharedPreferences(
+                                                GameSettings.PREFS_NAME, 0).edit()
+                                            updated.encode().forEach { (k, v) ->
+                                                editor.putString(k, v) }
+                                            editor.apply()
+                                            showMoreMenu = false
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 8.dp))
+                                Text(if (gameSettings.showTouchZones) "隐藏测试分区框" else "显示测试分区框",
+                                    color = Color(0xFF9AA79D),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    modifier = Modifier.width(176.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
+                                        .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
+                                        .clickable {
+                                            SettingsSources.zones = "menu"
+                                            val updated = gameSettings.copy(
+                                                showTouchZones = !gameSettings.showTouchZones)
+                                            gameSettings = updated
+                                            val editor = context.getSharedPreferences(
+                                                GameSettings.PREFS_NAME, 0).edit()
+                                            updated.encode().forEach { (k, v) ->
+                                                editor.putString(k, v) }
+                                            editor.apply()
+                                            showMoreMenu = false
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 8.dp))
                             }
                     }
                 }
@@ -1907,10 +1910,7 @@ private fun WanshiApp() {
                     revision = currentRevision,
                     onNewLife = { showNewLifeDialog = true },
                     onClearSave = {
-                        // 清档必须同清备份槽：只清主档则备份旧档会在
-                        // 主档再损坏时被回退复活，违背玩家清档意图。
                         prefs.edit().clear().apply()
-                        backupPrefs.edit().clear().apply()
                         latestResult = "存档已清除，重启游戏后从新人生开始。"
                         revision++
                     }

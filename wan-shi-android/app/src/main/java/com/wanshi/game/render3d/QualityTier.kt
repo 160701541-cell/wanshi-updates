@@ -44,10 +44,50 @@ data class QualityProfile(
     /** 是否优先 Vulkan 后端（失败自动回退 OpenGL，不黑屏）。 */
     val preferVulkan: Boolean
 ) {
-    /** 估算 batches：1 基础 + 16 建筑 + (玩家+NPC)×5 部件。 */
+    /** 旧估算 batches：1 基础 + 16 建筑 + (玩家+NPC)×5 部件。
+     *  不含植被层/天空/发光层/特效/妖兽, 只作历史口径, 封顶勿用它。 */
     fun estimatedBatches(): Int = 1 + 16 + (1 + npcCap) * 5
 
+    /** 特效并发发射器上限 (粒子+序列帧合并限额, 玩家优先占槽)。 */
+    val vfxCap: Int get() = when (tier) {
+        QualityTier.LOW -> 2; QualityTier.MEDIUM -> 4
+        QualityTier.HIGH -> 6; QualityTier.ULTRA -> 8
+    }
+
+    /** 妖兽渲染只数档位天花板 (生态模拟不降, 只降可见渲染)。 */
+    val beastTierCeiling: Int get() = when (tier) {
+        QualityTier.LOW -> 3; QualityTier.MEDIUM -> 5
+        QualityTier.HIGH -> 8; QualityTier.ULTRA -> 8
+    }
+
+    /** 满配保留基线估算: 基础1+植被≤4+建筑16+(玩家+NPC)×部件+天空≤4。
+     *  diag 实测 reserved (RenderDrawStats.freshReserved) 优先, 无实测才用它;
+     *  人物改 7 部件时传 personParts=7, 公式随之过期失效须同步。 */
+    fun reservedEstimate(personParts: Int = 5): Int =
+        1 + 4 + 16 + (1 + npcCap) * personParts + 4
+
+    /**
+     * 妖兽动态封顶 (preland-1443): 先降兽数不降 NPC。
+     * beastCap = min(档位天花板,
+     *   floor((batchBudget - reserved - 发光层2 - vfxCap - 灵兽预留) / 每兽部件上限))
+     * reserved 须为 diag 实测基线 (base+veg+buildings+actorsParts+sky,
+     * 不含 glow/vfx/beast); 每兽 4-7 部件按最坏 7 计保证不爆预算,
+     * 实测部件数更低时可传 maxPartsPerBeast 放宽。结果可为 0:
+     * 满配估算下四档均为 0 (预算本身不够, 见施工单预算表), 不许
+     * 靠抬预算或少计批数硬凑兽数, 须先降 reserved (合批) 或改预算口径。
+     */
+    fun beastCap(reservedBatches: Int, petReserved: Boolean = true,
+                 maxPartsPerBeast: Int = 7): Int {
+        val parts = maxPartsPerBeast.coerceAtLeast(1)
+        val head = batchBudget - reservedBatches - GLOW_BATCHES - vfxCap -
+            (if (petReserved) parts else 0)
+        return minOf(beastTierCeiling, (head / parts).coerceAtLeast(0))
+    }
+
     companion object {
+        /** 夜晚发光层批数: 2 primitive (灯芯/窗纸), 白天无资产计 0。 */
+        const val GLOW_BATCHES = 2
+
         val LOW = QualityProfile(
             QualityTier.LOW, targetFps = 30, npcCap = 5, farPlaneM = 700.0,
             shadowMapSize = 1024, shadowCascades = 2, shadowDistanceM = 60f,
