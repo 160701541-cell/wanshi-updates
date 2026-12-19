@@ -1,5 +1,8 @@
 package com.wanshi.game.ui
 
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.Modifier
+
 /**
  * HUD 点按交接点守卫（2026-12-18 点按闪退专线）。
  *
@@ -18,6 +21,14 @@ object HudTapGuard {
     @Volatile var errorCount: Int = 0
         private set
 
+    /** 隔离回显 sink：MainActivity 注册，捕获即中文回显+落面包屑；未注册时仅记 lastError。 */
+    @Volatile private var errorSink: ((label: String, error: String) -> Unit)? = null
+
+    fun registerErrorSink(sink: ((label: String, error: String) -> Unit)?) { errorSink = sink }
+
+    /** 按窗口缓存 Debouncer（现用 300ms 一档），把已有 Debouncer 接通到真实点击。 */
+    private val debouncers = HashMap<Long, Debouncer>()
+
     /**
      * 安全执行一次 HUD 点击。成功返回 true；抛异常返回 false 并记录，
      * 不向外抛。Error（如 OOM）不吞——那是系统级问题，吞了更危险。
@@ -28,9 +39,24 @@ object HudTapGuard {
             true
         } catch (e: Exception) {
             errorCount++
-            lastError = label + ":" + e.javaClass.simpleName + ":" + (e.message ?: "")
+            val err = e.javaClass.simpleName + ":" + (e.message ?: "")
+            lastError = label + ":" + err
+            // 隔离必须回显+面包屑（内存 lastError 进程死即丢）；sink 自己抛错不许二次带崩
+            runCatching { errorSink?.invoke(label, err) }
             false
         }
+    }
+
+    /**
+     * 带防抖的安全点击：debounceMs>0 时同 label 窗口内只放行第一次（狂点页签/菜单），
+     * 开关类传 0 不防抖。被防抖忽略返回 false 且不回显（不是失败，是重复点击）。
+     */
+    fun safeOnClick(label: String, debounceMs: Long = 0L, block: () -> Unit): Boolean {
+        if (debounceMs > 0L) {
+            val d = synchronized(debouncers) { debouncers.getOrPut(debounceMs) { Debouncer(debounceMs) } }
+            if (!synchronized(d) { d.tryAcquire(label, System.currentTimeMillis()) }) return false
+        }
+        return safeTap(label, block)
     }
 
     /**
@@ -60,3 +86,7 @@ object HudTapGuard {
         fun reset() = lastMs.clear()
     }
 }
+
+/** 裸 clickable 的统一替代：隔离+防抖+回显全走 HudTapGuard，禁止再散写 .clickable {}。 */
+fun Modifier.safeClickable(label: String, debounceMs: Long = 0L, onClick: () -> Unit): Modifier =
+    clickable { HudTapGuard.safeOnClick(label, debounceMs, onClick) }

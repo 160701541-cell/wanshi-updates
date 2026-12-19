@@ -331,6 +331,15 @@ private fun WanshiApp() {
             latestResult = ""
         }
     }
+    // 批1a 点击隔离回显：捕获即中文回显+面包屑（bug码已含面包屑，BugReport 组装处），隔离不回显禁止
+    DisposableEffect(Unit) {
+        HudTapGuard.registerErrorSink { label, err ->
+            BugReport.recordBreadcrumb(context, "tap-isolated:$label:$err")
+            latestResult = "「$label」这一下没做成，已记录，可复制bug码"
+            revision++
+        }
+        onDispose { HudTapGuard.registerErrorSink(null) }
+    }
     var showNewLifeDialog by remember { mutableStateOf(false) }
     var showLifeDetail by remember { mutableStateOf(false) }
     var showFreeInput by remember { mutableStateOf(false) }
@@ -707,7 +716,13 @@ private fun WanshiApp() {
         }
     }
 
+    // 批1a 入口隔离：plan+perform+save 全包（原仅 perform 被 catch，plan/save 裸奔）；
+    // 防抖在按钮层（WanshiActionButton 300ms），入口不防抖免误杀程序化连招
     fun runAction(command: String = action) {
+        HudTapGuard.safeOnClick("执行-" + command.take(12), 0L) { runActionInner(command) }
+    }
+
+    fun runActionInner(command: String) {
         // 玩家小人先动起来：移动到目标点做对应动作，世界同步生活。
         val perf = PlayerPerformance.plan(command, playerX, playerY,
             (System.currentTimeMillis() % 100000).toInt())
@@ -848,7 +863,7 @@ private fun WanshiApp() {
                     Column(
                         Modifier.weight(1f).heightIn(min = 48.dp)
                             .semantics { contentDescription = "tab-${tab.name}" }
-                            .clickable {
+                            .safeClickable("页签-${tab.title}", 300L) {
                             selectedTab = tab
                             showMoreMenu = false
                         }.padding(vertical = 2.dp),
@@ -1052,7 +1067,7 @@ private fun WanshiApp() {
                             // 无硬边框：左实右渐隐的深色底衬 + 文字阴影，亮暗场景都可读。
                             .background(Brush.horizontalGradient(listOf(
                                 HudC(HudTokens.PANEL), HudC(HudTokens.PANEL_FADE), Color.Transparent)))
-                            .clickable {
+                            .safeClickable("状态胶囊", 300L) {
                                 showMoreMenu = false; showControlPanel = false
                                 selectedTab = AppTab.CHARACTER
                             }
@@ -1133,7 +1148,7 @@ private fun WanshiApp() {
                                 .offset(x = r.left.dp, y = r.top.dp)
                                 .size(width = r.width.dp, height = r.height.dp).clip(CircleShape)
                                 .semantics { contentDescription = "打开功能菜单（地图/角色/行囊/纪事/设置）" }
-                                .clickable {
+                                .safeClickable("菜单", 300L) {
                                     showMoreMenu = !showMoreMenu
                                     lastHudToggleMs = System.currentTimeMillis()
                                     if (showMoreMenu) showControlPanel = false
@@ -1261,7 +1276,7 @@ private fun WanshiApp() {
                                 .background(HudC(HudTokens.MINIMAP_BG))
                                 .border(1.dp, HudC(HudTokens.BORDER_GOLD_HI), CircleShape)
                                 .semantics { contentDescription = "打开大地图" }
-                                .clickable {
+                                .safeClickable("小地图", 300L) {
                                     showMoreMenu = false; showControlPanel = false
                                     selectedTab = AppTab.WORLD
                                 }
@@ -1335,7 +1350,7 @@ private fun WanshiApp() {
                                     Brush.horizontalGradient(listOf(
                                         HudC(HudTokens.PANEL), HudC(HudTokens.PANEL), Color.Transparent)),
                                     RoundedCornerShape(4.dp))
-                                .clickable { startRoute(0.70f, 0.70f, "目标地点") }
+                                .safeClickable("任务条", 300L) { startRoute(0.70f, 0.70f, "目标地点") }
                                 .padding(horizontal = 10.dp, vertical = 12.dp))
                     }
                     // 选中条: 名字+距离+可及判定, 互动攻击门控一眼可见。
@@ -1727,7 +1742,7 @@ private fun WanshiApp() {
                                     .background(Color(if (showActionTray) 0xE6D8B878 else 0xB30D1A14))
                                     .border(1.dp, Color(0x88D8B878), RoundedCornerShape(12.dp))
                                     .semantics { contentDescription = "行止展开修炼休息" }
-                                    .clickable { showActionTray = !showActionTray },
+                                    .safeClickable("行止", 300L) { showActionTray = !showActionTray },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(if (showActionTray) "收起" else "行止",
@@ -1780,19 +1795,19 @@ private fun WanshiApp() {
                                         style = MaterialTheme.typography.labelLarge, maxLines = 1,
                                         modifier = Modifier.width(86.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
                                             .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
-                                            .clickable { showFreeInput = true; showMoreMenu = false }
+                                            .safeClickable("自由行动", 300L) { showFreeInput = true; showMoreMenu = false }
                                             .padding(horizontal = 6.dp, vertical = 8.dp))
                                     Text("人生详情", color = Color(0xFFF0E6D2),
                                         style = MaterialTheme.typography.labelLarge, maxLines = 1,
                                         modifier = Modifier.width(86.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
                                             .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
-                                            .clickable { showLifeDetail = true; showMoreMenu = false }
+                                            .safeClickable("人生详情", 300L) { showLifeDetail = true; showMoreMenu = false }
                                             .padding(horizontal = 6.dp, vertical = 8.dp))
                                     Text("视角控制", color = Color(0xFFF0E6D2),
                                         style = MaterialTheme.typography.labelLarge, maxLines = 1,
                                         modifier = Modifier.width(86.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
                                             .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
-                                            .clickable { showMoreMenu = false; showControlPanel = true; lastHudToggleMs = System.currentTimeMillis() }
+                                            .safeClickable("视角", 300L) { showMoreMenu = false; showControlPanel = true; lastHudToggleMs = System.currentTimeMillis() }
                                             .padding(horizontal = 6.dp, vertical = 8.dp))
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1800,7 +1815,7 @@ private fun WanshiApp() {
                                         style = MaterialTheme.typography.labelLarge, maxLines = 1,
                                         modifier = Modifier.width(86.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
                                             .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
-                                            .clickable { showMoreMenu = false; copyBugReport() }
+                                            .safeClickable("反馈", 300L) { showMoreMenu = false; copyBugReport() }
                                             .padding(horizontal = 6.dp, vertical = 8.dp))
                                     Text(if (gameSettings.showFpsHud) "帧率：开" else "帧率：关",
                                         color = Color(0xFF9AA79D), maxLines = 1,
@@ -1808,7 +1823,7 @@ private fun WanshiApp() {
                                         modifier = Modifier.width(86.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
                                             .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
                                             .semantics { contentDescription = "显示或隐藏帧率显示" }
-                                            .clickable {
+                                            .safeClickable("帧率", 0L) {
                                                 SettingsSources.fpsHud = "menu"
                                                 val updated = gameSettings.copy(
                                                     showFpsHud = !gameSettings.showFpsHud)
@@ -1827,7 +1842,7 @@ private fun WanshiApp() {
                                         modifier = Modifier.width(86.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
                                             .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
                                             .semantics { contentDescription = "显示或隐藏触摸数字" }
-                                            .clickable {
+                                            .safeClickable("触摸", 0L) {
                                                 SettingsSources.touchFb = "menu"
                                                 val updated = gameSettings.copy(
                                                     showTouchFeedback = !gameSettings.showTouchFeedback)
@@ -1856,7 +1871,7 @@ private fun WanshiApp() {
                                                     .heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
                                                     .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
                                                     .semantics { contentDescription = "tab-${tab.name}" }
-                                                    .clickable { selectedTab = tab; showMoreMenu = false }
+                                                    .safeClickable("菜单页签-$label", 300L) { selectedTab = tab; showMoreMenu = false }
                                                     .padding(horizontal = 4.dp, vertical = 8.dp))
                                         }
                                     }
@@ -1880,7 +1895,7 @@ private fun WanshiApp() {
             if (selectedTab != AppTab.LIFE && selectedTab != AppTab.WORLD) Row(
                 Modifier.fillMaxWidth().background(Color(0xFF101613))
                     .border(1.dp, Color(0xFF3A453E))
-                    .clickable { selectedTab = AppTab.WORLD }
+                    .safeClickable("世界动态", 300L) { selectedTab = AppTab.WORLD }
                     .padding(horizontal = 12.dp, vertical = 7.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -2096,7 +2111,7 @@ private fun WanshiApp() {
                 Card(
                     Modifier.fillMaxWidth()
                         .border(1.dp, Color(rarity.colorArgb), RoundedCornerShape(10.dp))
-                        .clickable {
+                        .safeClickable("选身份-${def.name}", 300L) {
                             showNewLifeDialog = false
                             startNewLife(def.name,
                                 if (reincarnating) state.gameMode else newLifeMode,

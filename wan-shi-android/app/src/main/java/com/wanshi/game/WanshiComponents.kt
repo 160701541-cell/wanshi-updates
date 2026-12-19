@@ -1,5 +1,7 @@
 package com.wanshi.game
 
+import com.wanshi.game.ui.HudTapGuard
+
 import androidx.compose.ui.text.font.FontFamily
 
 import androidx.compose.ui.graphics.Color
@@ -146,7 +148,8 @@ fun WanshiActionButton(
     onClick: () -> Unit
 ) {
     androidx.compose.material3.OutlinedButton(
-        onClick = onClick,
+        // 批1a：一处覆盖执行/回世界/回到场景全部调用方，隔离+300ms防抖+回显
+        onClick = { HudTapGuard.safeOnClick(text, 300L) { onClick() } },
         enabled = enabled,
         modifier = modifier.height(42.dp),
         shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),

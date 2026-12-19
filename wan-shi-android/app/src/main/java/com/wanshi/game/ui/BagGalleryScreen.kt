@@ -3,7 +3,6 @@ package com.wanshi.game.ui
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -110,7 +109,7 @@ fun BagGalleryScreen(state: GameState, onAction: (String) -> Unit) {
                     rowItems.forEach { entry ->
                         val definition = ItemCatalog.find(entry.key)
                         Card(
-                            modifier = Modifier.weight(1f).clickable { selectedItem = entry.key },
+                            modifier = Modifier.weight(1f).safeClickable("选物-${entry.key}", 300L) { selectedItem = entry.key },
                             shape = RoundedCornerShape(14.dp),
                             colors = CardDefaults.cardColors(containerColor = Color(0xFF192720))
                         ) {
@@ -140,7 +139,7 @@ fun BagGalleryScreen(state: GameState, onAction: (String) -> Unit) {
         item {
             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFF17231F))) {
                 Column {
-                    Row(Modifier.fillMaxWidth().clickable { showMarket = !showMarket }.padding(14.dp),
+                    Row(Modifier.fillMaxWidth().safeClickable("集市", 300L) { showMarket = !showMarket }.padding(14.dp),
                         horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text("本地交易与市场", style = MaterialTheme.typography.titleMedium)

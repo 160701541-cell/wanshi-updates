@@ -41,4 +41,23 @@ class HudTapGuardTest {
         assertTrue(d.tryAcquire("互动", 1100L))
         assertTrue(d.tryAcquire("攻击", 1400L))
     }
+
+    @Test fun safeOnClickDebouncesRapidRepeat() {
+        var runs = 0
+        assertTrue(HudTapGuard.safeOnClick("页签-测试", 300L) { runs++ })
+        assertFalse(HudTapGuard.safeOnClick("页签-测试", 300L) { runs++ })
+        assertTrue(HudTapGuard.safeOnClick("页签-另一", 300L) { runs++ })
+        assertEquals(2, runs)
+    }
+
+    @Test fun safeOnClickIsolatesAndEchoesViaSink() {
+        var echoed: String? = null
+        HudTapGuard.registerErrorSink { label, err -> echoed = label + "|" + err }
+        try {
+            assertFalse(HudTapGuard.safeOnClick("注入异常") { throw IllegalStateException("boom") })
+            assertTrue(echoed!!.startsWith("注入异常|IllegalStateException"))
+        } finally {
+            HudTapGuard.registerErrorSink(null)
+        }
+    }
 }
