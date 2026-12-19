@@ -349,10 +349,11 @@ object VillageMesh {
             }
         }
 
-        fun sphere(cx: Float, cy: Float, cz: Float, r: Float, color: FloatArray, seg: Int = 8, rings: Int = 5, scaleY: Float = 1f) {
+        fun sphere(cx: Float, cy: Float, cz: Float, r: Float, color: FloatArray, seg: Int = 8, rings: Int = 5, scaleY: Float = 1f, scaleX: Float = 1f) {
             fun sp(phi: Float, a: Float): Int {
                 val nx = sin(phi) * sin(a); val ny = cos(phi); val nz = sin(phi) * cos(a)
-                return v(cx + nx * r, cy + ny * r * scaleY, cz + nz * r, floatArrayOf(nx, ny, nz), color)
+                // 法线不随 scaleX 修正 (faceWidth 0.85-1.20 偏差小, 验收看光影)
+                return v(cx + nx * r * scaleX, cy + ny * r * scaleY, cz + nz * r, floatArrayOf(nx, ny, nz), color)
             }
             for (j in 0 until rings) {
                 val phi0 = (j.toFloat() / rings) * 3.14159f; val phi1 = ((j + 1).toFloat() / rings) * 3.14159f
@@ -1568,11 +1569,19 @@ object VillageMesh {
                          isPlayer: Boolean, highlighted: Boolean = false,
                          bodyWidth: Float = 1f, stoop: Float = 0f,
                          hairArgb: Long = 0xFF1E1E24, female: Boolean = false,
-                         variantSeed: Int = 0, weapon: Boolean = false): List<ByteArray> {
+                         variantSeed: Int = 0, weapon: Boolean = false,
+                         skinArgb: Long = 0xFFE8C39A, faceWidth: Float = 1f,
+                         eyeSpacing: Float = 1f, noseSize: Float = 1f,
+                         hairStyle: Int = 0, robeShade: Float = 1f,
+                         beard: Boolean = false): List<ByteArray> {
         // 人物多样性 (真机判定一个模子): 体宽/佝偻/发色/男女/发型/衣纹按身份
-        val robe = c((robeArgb and 0xFFFFFF).toInt()); val trim = c((trimArgb and 0xFFFFFF).toInt())
+        // char-genes: 袍明暗线性乘 robeShade (trim 不乘保身份色), 肤色走现有 c()
+        val robe = shade(c((robeArgb and 0xFFFFFF).toInt()), robeShade.coerceIn(0.82f, 1.18f))
+        val trim = c((trimArgb and 0xFFFFFF).toInt())
         val hair = c((hairArgb and 0xFFFFFF).toInt())
+        val skin = c((skinArgb and 0xFFFFFF).toInt())
         val s = heightScale; val w = bodyWidth.coerceIn(0.75f, 1.45f)
+        val fw = faceWidth.coerceIn(0.85f, 1.20f)
         val leanZ = stoop * 0.34f * s // 佝偻前倾 (老人)
         val torso = Mesh(); torso.forceTile = PbrAtlas.CLOTH // 枢轴腰(0,0.95s,0)
         // 袍身: 女裙摆/书生长衫拖地/农夫短打, 宽窄随体型
@@ -1592,31 +1601,61 @@ object VillageMesh {
         if (hat == "道髻") torso.box(0.16f * s * w, 0.05f * s, 0.2f * s, 0.08f * s, 0.42f * s, 0.04f, trim) // 修士飘带
         // 头 + 发型 (男女老少分明)
         val hy = 0.63f * s; val hz = leanZ
-        torso.sphere(0f, hy, hz, 0.165f * s, SKIN, 9, 6)
+        torso.sphere(0f, hy, hz, 0.165f * s, skin, 9, 6, scaleX = fw)
+        // 五官并入 torso 网格不加 draw; 坐标按头球 r=0.165s 推算, 未渲染验证
+        val eyeX = 0.059f * s * eyeSpacing.coerceIn(0.8f, 1.3f) * fw
+        for (sd in floatArrayOf(-1f, 1f)) {
+            torso.sphere(sd * eyeX, hy + 0.02f * s, hz + 0.145f * s, 0.016f * s, DARK, 6, 4)
+            torso.box(sd * eyeX, hy + 0.055f * s, hz + 0.148f * s,
+                0.045f * s, 0.010f * s, 0.012f * s, hair)
+        }
+        torso.box(0f, hy - 0.035f * s, hz + 0.155f * s,
+            0.030f * s * noseSize, 0.055f * s * noseSize, 0.035f * s, shade(skin, 0.9f))
+        if (beard && !female && hat != "白发" && hat != "光头")
+            torso.box(0f, hy - 0.17f * s, hz + 0.10f * s, 0.15f * s * fw, 0.20f * s, 0.07f * s, hair)
         when {
             hat == "光头" -> { /* 僧人光头 */ }
             female || hat == "发髻" -> {
-                torso.sphere(0f, hy + 0.05f * s, hz - 0.04f, 0.175f * s, hair, 9, 6, scaleY = 0.92f)
+                torso.sphere(0f, hy + 0.05f * s, hz - 0.04f, 0.175f * s, hair, 9, 6, scaleY = 0.92f, scaleX = fw)
                 torso.sphere(0f, hy + 0.20f * s, hz - 0.08f, 0.10f * s, hair, 8, 6) // 发髻
                 torso.box(0.14f * s, hy + 0.22f * s, hz - 0.08f, 0.22f * s, 0.03f * s, 0.03f * s, GOLD) // 簪
                 torso.box(-0.17f * s, hy - 0.12f * s, hz - 0.05f, 0.07f * s, 0.34f * s, 0.09f * s, hair) // 垂发
                 torso.box(0.17f * s, hy - 0.12f * s, hz - 0.05f, 0.07f * s, 0.34f * s, 0.09f * s, hair)
             }
             hat == "总角" -> {
-                torso.sphere(0f, hy + 0.06f * s, hz - 0.03f, 0.17f * s, hair, 9, 5)
+                torso.sphere(0f, hy + 0.06f * s, hz - 0.03f, 0.17f * s, hair, 9, 5, scaleX = fw)
                 torso.sphere(-0.14f * s, hy + 0.18f * s, hz, 0.075f * s, hair, 7, 5) // 双总角
                 torso.sphere(0.14f * s, hy + 0.18f * s, hz, 0.075f * s, hair, 7, 5)
             }
             hat == "白发" -> {
-                torso.sphere(0f, hy + 0.06f * s, hz - 0.03f, 0.175f * s, hair, 9, 6)
+                torso.sphere(0f, hy + 0.06f * s, hz - 0.03f, 0.175f * s, hair, 9, 6, scaleX = fw)
                 torso.sphere(0f, hy + 0.20f * s, hz - 0.05f, 0.085f * s, hair, 7, 5)
                 torso.box(0f, hy - 0.24f * s, hz + 0.13f * s, 0.16f * s, 0.34f * s, 0.07f * s, hair) // 白须
             }
-            else -> {
-                torso.sphere(0f, hy + 0.08f * s, hz - 0.03f, 0.17f * s, hair, 9, 5)
-                torso.sphere(0f, hy + 0.22f * s, hz - 0.05f, 0.085f * s, hair, 7, 5) // 发髻/道髻
-                if (hat == "道髻") torso.box(0f, hy + 0.24f * s, hz - 0.05f, 0.26f * s, 0.03f * s, 0.03f * s, DARKWOOD)
-                if (hat == "束发") torso.box(0f, hy - 0.05f * s, hz - 0.19f * s, 0.09f * s, 0.5f * s, 0.07f * s, hair) // 马尾
+            else -> when (hairStyle) {
+                // hat 强制项 (光头/总角/白发/女性发髻) 已在上层优先, 此处为帽下底发
+                3 -> { /* genes 光头: 无底发 */ }
+                4 -> {
+                    torso.sphere(0f, hy + 0.06f * s, hz - 0.03f, 0.17f * s, hair, 9, 5, scaleX = fw)
+                    torso.sphere(-0.14f * s, hy + 0.18f * s, hz, 0.075f * s, hair, 7, 5)
+                    torso.sphere(0.14f * s, hy + 0.18f * s, hz, 0.075f * s, hair, 7, 5)
+                }
+                2 -> {
+                    torso.sphere(0f, hy + 0.05f * s, hz - 0.04f, 0.175f * s, hair, 9, 6, scaleY = 0.92f, scaleX = fw)
+                    torso.box(-0.17f * s, hy - 0.12f * s, hz - 0.05f, 0.07f * s, 0.34f * s, 0.09f * s, hair)
+                    torso.box(0.17f * s, hy - 0.12f * s, hz - 0.05f, 0.07f * s, 0.34f * s, 0.09f * s, hair)
+                }
+                1 -> {
+                    torso.sphere(0f, hy + 0.08f * s, hz - 0.03f, 0.17f * s, hair, 9, 5, scaleX = fw)
+                    torso.sphere(0f, hy + 0.22f * s, hz - 0.05f, 0.085f * s, hair, 7, 5)
+                    torso.box(0f, hy - 0.05f * s, hz - 0.19f * s, 0.09f * s, 0.5f * s, 0.07f * s, hair)
+                }
+                else -> {
+                    torso.sphere(0f, hy + 0.08f * s, hz - 0.03f, 0.17f * s, hair, 9, 5, scaleX = fw)
+                    torso.sphere(0f, hy + 0.22f * s, hz - 0.05f, 0.085f * s, hair, 7, 5)
+                    if (hat == "道髻") torso.box(0f, hy + 0.24f * s, hz - 0.05f, 0.26f * s, 0.03f * s, 0.03f * s, DARKWOOD)
+                    if (hat == "束发") torso.box(0f, hy - 0.05f * s, hz - 0.19f * s, 0.09f * s, 0.5f * s, 0.07f * s, hair)
+                }
             }
         }
         when (hat) {
@@ -1645,7 +1684,7 @@ object VillageMesh {
             val sleeve = when (hat) { "道髻", "儒巾" -> 0.21f; "斗笠" -> 0.12f; else -> 0.15f } * s * w
             m.box(0f, -0.30f * s, 0f, sleeve, 0.62f * s, sleeve + 0.02f * s, shade(robe, 0.94f))
             m.cylinder(0f, -0.58f * s, 0f, sleeve * 0.62f, sleeve * 0.62f, 0.09f * s, trim, 8) // 袖口边
-            m.sphere(0f, -0.68f * s, 0f, 0.085f * s, SKIN, 6, 4)
+            m.sphere(0f, -0.68f * s, 0f, 0.085f * s, skin, 6, 4)
             if (withWeapon) { // 武器在手: 剑柄+护手+剑身随右臂挥砍
                 m.box(0f, -0.78f * s, 0.05f, 0.05f * s, 0.22f * s, 0.05f * s, DARKWOOD)
                 m.box(0f, -0.90f * s, 0.05f, 0.20f * s, 0.04f * s, 0.07f * s, GOLD)

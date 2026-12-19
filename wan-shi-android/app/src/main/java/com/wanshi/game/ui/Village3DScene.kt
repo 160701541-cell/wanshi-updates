@@ -180,19 +180,33 @@ fun Village3DScene(
                 ?: a.role.robeArgb
             val trim = com.wanshi.game.cloth.CeremonyColors.trimArgb(a.eventTag)
                 ?: a.role.trimArgb
+            // char-genes: genes 单源体宽覆盖 Crowd.bodyWidth (禁双算乘积),
+            // 有效高 = 阶段基数 x 个体扰动; OLD 白发 genes 内已强制。
+            val g = WorldGen.genes(a.seed, a.stage)
             map[a.seed] = VillageFilamentController.Appearance(
-                robe, trim, a.role.hat, a.stage.heightScale, false,
+                robe, trim, a.role.hat,
+                (a.stage.heightScale * g.heightScale).coerceIn(0.30f, 1.12f), false,
                 highlighted = a.seed == highlightSeed,
-                bodyWidth = a.bodyWidth, stoop = a.stage.stoop,
-                hairArgb = a.stage.hairArgb,
-                female = a.role == Crowd.Role.WOMAN, variantSeed = a.seed)
+                bodyWidth = g.bodyWidth, stoop = a.stage.stoop,
+                hairArgb = g.hairArgb,
+                female = a.role == Crowd.Role.WOMAN, variantSeed = a.seed,
+                skinArgb = g.skinArgb, faceWidth = g.faceWidth,
+                eyeSpacing = g.eyeSpacing, noseSize = g.noseSize,
+                hairStyle = g.hairStyle, robeShade = g.robeShade,
+                robePattern = g.robePattern, beard = g.beard)
         }
         playerAgent?.let { p ->
+            val g = WorldGen.genes(p.seed, p.stage)
             map[PLAYER_ID] = VillageFilamentController.Appearance(
-                p.role.robeArgb, 0xFFD8B878, p.role.hat, p.stage.heightScale, true,
-                bodyWidth = p.bodyWidth, stoop = p.stage.stoop,
-                hairArgb = p.stage.hairArgb,
-                female = p.role == Crowd.Role.WOMAN, variantSeed = p.seed)
+                p.role.robeArgb, 0xFFD8B878, p.role.hat,
+                (p.stage.heightScale * g.heightScale).coerceIn(0.30f, 1.12f), true,
+                bodyWidth = g.bodyWidth, stoop = p.stage.stoop,
+                hairArgb = g.hairArgb,
+                female = p.role == Crowd.Role.WOMAN, variantSeed = p.seed,
+                skinArgb = g.skinArgb, faceWidth = g.faceWidth,
+                eyeSpacing = g.eyeSpacing, noseSize = g.noseSize,
+                hairStyle = g.hairStyle, robeShade = g.robeShade,
+                robePattern = g.robePattern, beard = g.beard)
         }
         appearancesState.value = map
         controller[0]?.appearances = map

@@ -14,7 +14,7 @@ class ItemUseClosureTest {
             if (spec == null) {
                 assertTrue(def.name, ItemUse.unusableReason(def.name).contains("不能直接"))
             } else {
-                assertTrue(def.name, spec.slot in setOf("eat", "medicine", "weapon", "tool", "clothing"))
+                assertTrue(def.name, spec.slot in setOf("eat", "medicine", "weapon", "tool", "clothing", "cultivate"))
             }
         }
     }

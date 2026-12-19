@@ -248,7 +248,25 @@ class VillageFilamentController(private val context: Context, private val surfac
                           val highlighted: Boolean = false,
                           val bodyWidth: Float = 1f, val stoop: Float = 0f,
                           val hairArgb: Long = 0xFF1E1E24, val female: Boolean = false,
-                          val variantSeed: Int = 0, val weapon: Boolean = false)
+                          val variantSeed: Int = 0, val weapon: Boolean = false,
+                          // char-genes 接线: robePattern 只透传, 图集消费前不入缓存键
+                          val skinArgb: Long = 0xFFE8C39A, val faceWidth: Float = 1f,
+                          val eyeSpacing: Float = 1f, val noseSize: Float = 1f,
+                          val hairStyle: Int = 0, val robeShade: Float = 1f,
+                          val robePattern: Int = 0, val beard: Boolean = false)
+
+    companion object {
+        /** 资产缓存键: 含 variantSeed 与已消费 genes 字段 (量化 0.01 防浮点抖动),
+         *  同职业同段不再共网格吞差异; robePattern 未消费故意不入键。 */
+        internal fun appearanceKey(app: Appearance): String {
+            fun q(f: Float) = (f * 100).toInt()
+            return listOf(app.robe, app.trim, app.hat, q(app.heightScale), app.isPlayer,
+                app.highlighted, q(app.bodyWidth), q(app.stoop), app.hairArgb, app.female,
+                app.weapon, app.variantSeed, app.skinArgb, q(app.faceWidth),
+                q(app.eyeSpacing), q(app.noseSize), app.hairStyle, q(app.robeShade),
+                app.beard).joinToString("/")
+        }
+    }
 
     private val frameCallback = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
@@ -707,14 +725,16 @@ class VillageFilamentController(private val context: Context, private val surfac
         val tm = e.transformManager
         for ((id, actor) in wanted) {
             val app = appearances[id] ?: continue
-            val key = "${app.robe}/${app.trim}/${app.hat}/${app.heightScale}/${app.isPlayer}/${app.highlighted}/${app.bodyWidth}/${app.stoop}/${app.hairArgb}/${app.female}/${app.weapon}"
+            val key = appearanceKey(app)
             if (actorKeys[id] != key) {
                 actorAssets.remove(id)?.forEach { old ->
                     scene?.removeEntities(old.entities); assetLoader?.destroyAsset(old)
                 }
                 val parts = VillageMesh.buildPersonParts(app.robe, app.trim, app.hat,
                     app.heightScale, app.isPlayer, app.highlighted,
-                    app.bodyWidth, app.stoop, app.hairArgb, app.female, app.variantSeed, app.weapon)
+                    app.bodyWidth, app.stoop, app.hairArgb, app.female, app.variantSeed, app.weapon,
+                    app.skinArgb, app.faceWidth, app.eyeSpacing, app.noseSize,
+                    app.hairStyle, app.robeShade, app.beard)
                 actorAssets[id] = parts.mapNotNull { loadAsset(it) }
                 actorKeys[id] = key
             }
