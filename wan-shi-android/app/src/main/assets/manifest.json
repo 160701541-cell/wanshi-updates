@@ -1,386 +1,515 @@
 {
- "version": 1,
+ "version": 2,
  "generator": "tools/asset_pipeline/generate_assets.py",
- "fileCount": 54,
- "totalBytes": 17791891,
+ "semantics": {
+  "required": "missing blocks build/start",
+  "optional": "procedural fallback in code; missing=warn, never counted present",
+  "external": "hot-update/CDN, url+sha256 required, not in APK"
+ },
  "entries": [
   {
    "name": "building_white_wall",
    "path": "textures/building_white_wall.png",
    "category": "building",
    "bytes": 328208,
-   "sha256": "9ac819dd069784bb"
+   "sha256": "9ac819dd069784bb",
+   "requirement": "optional",
+   "fallback": "procedural (IsoScene/ProceduralAudioBackend)"
   },
   {
    "name": "building_rammed_earth",
    "path": "textures/building_rammed_earth.png",
    "category": "building",
    "bytes": 338960,
-   "sha256": "6739f962363fe6e1"
+   "sha256": "6739f962363fe6e1",
+   "requirement": "optional",
+   "fallback": "procedural (IsoScene/ProceduralAudioBackend)"
   },
   {
    "name": "building_blue_brick",
    "path": "textures/building_blue_brick.png",
    "category": "building",
    "bytes": 342996,
-   "sha256": "77e0ad0aff8cb920"
+   "sha256": "77e0ad0aff8cb920",
+   "requirement": "optional",
+   "fallback": "procedural (IsoScene/ProceduralAudioBackend)"
   },
   {
    "name": "building_grey_tile_roof",
    "path": "textures/building_grey_tile_roof.png",
    "category": "building",
    "bytes": 338622,
-   "sha256": "07817cb09ed2d5f0"
+   "sha256": "07817cb09ed2d5f0",
+   "requirement": "optional",
+   "fallback": "procedural (IsoScene/ProceduralAudioBackend)"
   },
   {
    "name": "building_thatch_roof",
    "path": "textures/building_thatch_roof.png",
    "category": "building",
    "bytes": 487065,
-   "sha256": "e2ec2d5ef3d4cb3e"
+   "sha256": "e2ec2d5ef3d4cb3e",
+   "requirement": "optional",
+   "fallback": "procedural (IsoScene/ProceduralAudioBackend)"
   },
   {
    "name": "building_wood_plank",
    "path": "textures/building_wood_plank.png",
    "category": "building",
    "bytes": 423013,
-   "sha256": "e5ae53d3177ed265"
+   "sha256": "e5ae53d3177ed265",
+   "requirement": "optional",
+   "fallback": "procedural (IsoScene/ProceduralAudioBackend)"
   },
   {
    "name": "building_wood_beam",
    "path": "textures/building_wood_beam.png",
    "category": "building",
    "bytes": 393552,
-   "sha256": "16d0aa1933b046ef"
+   "sha256": "16d0aa1933b046ef",
+   "requirement": "optional",
+   "fallback": "procedural (IsoScene/ProceduralAudioBackend)"
   },
   {
    "name": "building_lattice_window",
    "path": "textures/building_lattice_window.png",
    "category": "building",
    "bytes": 350838,
-   "sha256": "0c34a3d181e9962a"
+   "sha256": "0c34a3d181e9962a",
+   "requirement": "optional",
+   "fallback": "procedural (IsoScene/ProceduralAudioBackend)"
   },
   {
    "name": "building_stone_platform",
    "path": "textures/building_stone_platform.png",
    "category": "building",
    "bytes": 324366,
-   "sha256": "91606394c01fcd97"
+   "sha256": "91606394c01fcd97",
+   "requirement": "optional",
+   "fallback": "procedural (IsoScene/ProceduralAudioBackend)"
   },
   {
    "name": "building_red_lacquer",
    "path": "textures/building_red_lacquer.png",
    "category": "building",
    "bytes": 441194,
-   "sha256": "b8c7fd323dbafb6c"
+   "sha256": "b8c7fd323dbafb6c",
+   "requirement": "optional",
+   "fallback": "procedural (IsoScene/ProceduralAudioBackend)"
   },
   {
    "name": "building_courtyard_paving",
    "path": "textures/building_courtyard_paving.png",
    "category": "building",
    "bytes": 345205,
-   "sha256": "ba2e54db23807f82"
+   "sha256": "ba2e54db23807f82",
+   "requirement": "optional",
+   "fallback": "procedural (IsoScene/ProceduralAudioBackend)"
   },
   {
    "name": "building_paper_screen",
    "path": "textures/building_paper_screen.png",
    "category": "building",
    "bytes": 341514,
-   "sha256": "832617f1aa7e12f6"
+   "sha256": "832617f1aa7e12f6",
+   "requirement": "optional",
+   "fallback": "procedural (IsoScene/ProceduralAudioBackend)"
   },
   {
    "name": "ground_grass",
    "path": "textures/ground_grass.png",
    "category": "ground",
    "bytes": 417817,
-   "sha256": "6e5d37fa09a93678"
+   "sha256": "6e5d37fa09a93678",
+   "requirement": "optional",
+   "fallback": "procedural (IsoScene/ProceduralAudioBackend)"
   },
   {
    "name": "ground_dirt_road",
    "path": "textures/ground_dirt_road.png",
    "category": "ground",
    "bytes": 412683,
-   "sha256": "208fa7f3046efec5"
+   "sha256": "208fa7f3046efec5",
+   "requirement": "optional",
+   "fallback": "procedural (IsoScene/ProceduralAudioBackend)"
   },
   {
    "name": "ground_stone_road",
    "path": "textures/ground_stone_road.png",
    "category": "ground",
    "bytes": 324555,
-   "sha256": "b3e8b20490972ffb"
+   "sha256": "b3e8b20490972ffb",
+   "requirement": "optional",
+   "fallback": "procedural (IsoScene/ProceduralAudioBackend)"
   },
   {
    "name": "ground_farmland",
    "path": "textures/ground_farmland.png",
    "category": "ground",
    "bytes": 362506,
-   "sha256": "9a4f7258b7964c78"
+   "sha256": "9a4f7258b7964c78",
+   "requirement": "optional",
+   "fallback": "procedural (IsoScene/ProceduralAudioBackend)"
   },
   {
    "name": "ground_snow",
    "path": "textures/ground_snow.png",
    "category": "ground",
    "bytes": 377438,
-   "sha256": "1bd87611456b5de4"
+   "sha256": "1bd87611456b5de4",
+   "requirement": "optional",
+   "fallback": "procedural (IsoScene/ProceduralAudioBackend)"
   },
   {
    "name": "ground_sand_bank",
    "path": "textures/ground_sand_bank.png",
    "category": "ground",
    "bytes": 392671,
-   "sha256": "f85af1ad0de6ebac"
+   "sha256": "f85af1ad0de6ebac",
+   "requirement": "optional",
+   "fallback": "procedural (IsoScene/ProceduralAudioBackend)"
   },
   {
    "name": "ground_mud",
    "path": "textures/ground_mud.png",
    "category": "ground",
    "bytes": 402753,
-   "sha256": "e777e88cac8dfccd"
+   "sha256": "e777e88cac8dfccd",
+   "requirement": "optional",
+   "fallback": "procedural (IsoScene/ProceduralAudioBackend)"
   },
   {
    "name": "ground_forest_floor",
    "path": "textures/ground_forest_floor.png",
    "category": "ground",
    "bytes": 416999,
-   "sha256": "82e727eedbc94e84"
+   "sha256": "82e727eedbc94e84",
+   "requirement": "optional",
+   "fallback": "procedural (IsoScene/ProceduralAudioBackend)"
   },
   {
    "name": "nature_tree_bark",
    "path": "textures/nature_tree_bark.png",
    "category": "nature",
    "bytes": 437628,
-   "sha256": "867f22db6cc9190f"
+   "sha256": "867f22db6cc9190f",
+   "requirement": "optional",
+   "fallback": "procedural (IsoScene/ProceduralAudioBackend)"
   },
   {
    "name": "nature_leaves",
    "path": "textures/nature_leaves.png",
    "category": "nature",
    "bytes": 439656,
-   "sha256": "9140435ff72df539"
+   "sha256": "9140435ff72df539",
+   "requirement": "optional",
+   "fallback": "procedural (IsoScene/ProceduralAudioBackend)"
   },
   {
    "name": "nature_pine_needles",
    "path": "textures/nature_pine_needles.png",
    "category": "nature",
    "bytes": 422399,
-   "sha256": "ecc0610a006803ca"
+   "sha256": "ecc0610a006803ca",
+   "requirement": "optional",
+   "fallback": "procedural (IsoScene/ProceduralAudioBackend)"
   },
   {
    "name": "nature_bamboo",
    "path": "textures/nature_bamboo.png",
    "category": "nature",
    "bytes": 425341,
-   "sha256": "a5b214649321e9cd"
+   "sha256": "a5b214649321e9cd",
+   "requirement": "optional",
+   "fallback": "procedural (IsoScene/ProceduralAudioBackend)"
   },
   {
    "name": "nature_reed",
    "path": "textures/nature_reed.png",
    "category": "nature",
    "bytes": 493180,
-   "sha256": "abe197268f36d814"
+   "sha256": "abe197268f36d814",
+   "requirement": "optional",
+   "fallback": "procedural (IsoScene/ProceduralAudioBackend)"
   },
   {
    "name": "nature_rock",
    "path": "textures/nature_rock.png",
    "category": "nature",
    "bytes": 290460,
-   "sha256": "d0a789ec1b08e6c8"
+   "sha256": "d0a789ec1b08e6c8",
+   "requirement": "optional",
+   "fallback": "procedural (IsoScene/ProceduralAudioBackend)"
   },
   {
    "name": "nature_water",
    "path": "textures/nature_water.png",
    "category": "nature",
    "bytes": 383840,
-   "sha256": "95af9c13d753bc15"
+   "sha256": "95af9c13d753bc15",
+   "requirement": "optional",
+   "fallback": "procedural (IsoScene/ProceduralAudioBackend)"
   },
   {
    "name": "nature_ice",
    "path": "textures/nature_ice.png",
    "category": "nature",
    "bytes": 386690,
-   "sha256": "360558373e7a3918"
+   "sha256": "360558373e7a3918",
+   "requirement": "optional",
+   "fallback": "procedural (IsoScene/ProceduralAudioBackend)"
   },
   {
    "name": "cloth_blue",
    "path": "textures/cloth_blue.png",
    "category": "cloth",
    "bytes": 407023,
-   "sha256": "571ca2960d31584d"
+   "sha256": "571ca2960d31584d",
+   "requirement": "optional",
+   "fallback": "procedural (IsoScene/ProceduralAudioBackend)"
   },
   {
    "name": "cloth_brown",
    "path": "textures/cloth_brown.png",
    "category": "cloth",
    "bytes": 402729,
-   "sha256": "763d5dc671ef6dc2"
+   "sha256": "763d5dc671ef6dc2",
+   "requirement": "optional",
+   "fallback": "procedural (IsoScene/ProceduralAudioBackend)"
   },
   {
    "name": "cloth_white",
    "path": "textures/cloth_white.png",
    "category": "cloth",
    "bytes": 396763,
-   "sha256": "0203a2405efb995d"
+   "sha256": "0203a2405efb995d",
+   "requirement": "optional",
+   "fallback": "procedural (IsoScene/ProceduralAudioBackend)"
   },
   {
    "name": "cloth_silk_red",
    "path": "textures/cloth_silk_red.png",
    "category": "cloth",
    "bytes": 398328,
-   "sha256": "e1be3e6fe35667a5"
+   "sha256": "e1be3e6fe35667a5",
+   "requirement": "optional",
+   "fallback": "procedural (IsoScene/ProceduralAudioBackend)"
   },
   {
    "name": "cloth_skin_tone",
    "path": "textures/cloth_skin_tone.png",
    "category": "cloth",
    "bytes": 329794,
-   "sha256": "9d7df4c03854ca71"
+   "sha256": "9d7df4c03854ca71",
+   "requirement": "optional",
+   "fallback": "procedural (IsoScene/ProceduralAudioBackend)"
   },
   {
    "name": "cloth_straw_hat",
    "path": "textures/cloth_straw_hat.png",
    "category": "cloth",
    "bytes": 508397,
-   "sha256": "9543603f8168463e"
+   "sha256": "9543603f8168463e",
+   "requirement": "optional",
+   "fallback": "procedural (IsoScene/ProceduralAudioBackend)"
   },
   {
    "name": "sky_dawn",
    "path": "textures/sky_dawn.png",
    "category": "sky",
    "bytes": 20070,
-   "sha256": "5239748718b3bc20"
+   "sha256": "5239748718b3bc20",
+   "requirement": "optional",
+   "fallback": "procedural (IsoScene/ProceduralAudioBackend)"
   },
   {
    "name": "sky_noon",
    "path": "textures/sky_noon.png",
    "category": "sky",
    "bytes": 4877,
-   "sha256": "b9c95d7457c6e85e"
+   "sha256": "b9c95d7457c6e85e",
+   "requirement": "optional",
+   "fallback": "procedural (IsoScene/ProceduralAudioBackend)"
   },
   {
    "name": "sky_dusk",
    "path": "textures/sky_dusk.png",
    "category": "sky",
    "bytes": 46561,
-   "sha256": "c840cc838a85c3fb"
+   "sha256": "c840cc838a85c3fb",
+   "requirement": "optional",
+   "fallback": "procedural (IsoScene/ProceduralAudioBackend)"
   },
   {
    "name": "sky_night",
    "path": "textures/sky_night.png",
    "category": "sky",
    "bytes": 6113,
-   "sha256": "d48768181afb2e5a"
+   "sha256": "d48768181afb2e5a",
+   "requirement": "optional",
+   "fallback": "procedural (IsoScene/ProceduralAudioBackend)"
   },
   {
    "name": "atlas_building",
    "path": "textures/atlas_building.png",
    "category": "atlas",
    "bytes": 993479,
-   "sha256": "f996828a0c7c52de"
+   "sha256": "f996828a0c7c52de",
+   "requirement": "optional",
+   "fallback": "procedural (IsoScene/ProceduralAudioBackend)"
   },
   {
    "name": "village_ambience",
    "path": "audio/village_ambience.wav",
    "category": "audio",
    "bytes": 264644,
-   "sha256": "738cb1c4a7ecce11"
+   "sha256": "738cb1c4a7ecce11",
+   "requirement": "optional",
+   "fallback": "procedural (IsoScene/ProceduralAudioBackend)"
   },
   {
    "name": "wind_soft",
    "path": "audio/wind_soft.wav",
    "category": "audio",
    "bytes": 220544,
-   "sha256": "f9a03f95ea57aa3d"
+   "sha256": "f9a03f95ea57aa3d",
+   "requirement": "optional",
+   "fallback": "procedural (IsoScene/ProceduralAudioBackend)"
   },
   {
    "name": "forest_ambience",
    "path": "audio/forest_ambience.wav",
    "category": "audio",
    "bytes": 264644,
-   "sha256": "0ae25bbfff6b8db8"
+   "sha256": "0ae25bbfff6b8db8",
+   "requirement": "optional",
+   "fallback": "procedural (IsoScene/ProceduralAudioBackend)"
   },
   {
    "name": "interior_ambience",
    "path": "audio/interior_ambience.wav",
    "category": "audio",
    "bytes": 220544,
-   "sha256": "b20676debb7eae5e"
+   "sha256": "b20676debb7eae5e",
+   "requirement": "optional",
+   "fallback": "procedural (IsoScene/ProceduralAudioBackend)"
   },
   {
    "name": "rain_ambience",
    "path": "audio/rain_ambience.wav",
    "category": "audio",
    "bytes": 264644,
-   "sha256": "65ffdb44ccf62581"
+   "sha256": "65ffdb44ccf62581",
+   "requirement": "optional",
+   "fallback": "procedural (IsoScene/ProceduralAudioBackend)"
   },
   {
    "name": "footstep",
    "path": "audio/footstep.wav",
    "category": "audio",
    "bytes": 7540,
-   "sha256": "ebffd094d8bb76ae"
+   "sha256": "ebffd094d8bb76ae",
+   "requirement": "optional",
+   "fallback": "procedural (IsoScene/ProceduralAudioBackend)"
   },
   {
    "name": "interaction",
    "path": "audio/interaction.wav",
    "category": "audio",
    "bytes": 7100,
-   "sha256": "1ee1e71c0ab3c786"
+   "sha256": "1ee1e71c0ab3c786",
+   "requirement": "optional",
+   "fallback": "procedural (IsoScene/ProceduralAudioBackend)"
   },
   {
    "name": "tool",
    "path": "audio/tool.wav",
    "category": "audio",
    "bytes": 13274,
-   "sha256": "c58a182bd559fac7"
+   "sha256": "c58a182bd559fac7",
+   "requirement": "optional",
+   "fallback": "procedural (IsoScene/ProceduralAudioBackend)"
   },
   {
    "name": "combat_hit",
    "path": "audio/combat_hit.wav",
    "category": "audio",
    "bytes": 11510,
-   "sha256": "be8b66cf98bc2702"
+   "sha256": "be8b66cf98bc2702",
+   "requirement": "optional",
+   "fallback": "procedural (IsoScene/ProceduralAudioBackend)"
   },
   {
    "name": "animal_call",
    "path": "audio/animal_call.wav",
    "category": "audio",
    "bytes": 27386,
-   "sha256": "37dbeefe1608fa34"
+   "sha256": "37dbeefe1608fa34",
+   "requirement": "optional",
+   "fallback": "procedural (IsoScene/ProceduralAudioBackend)"
   },
   {
    "name": "npc_greeting",
    "path": "audio/npc_greeting.wav",
    "category": "audio",
    "bytes": 16802,
-   "sha256": "f579c65a4acf6d16"
+   "sha256": "f579c65a4acf6d16",
+   "requirement": "optional",
+   "fallback": "procedural (IsoScene/ProceduralAudioBackend)"
   },
   {
    "name": "village_theme",
    "path": "audio/village_theme.wav",
    "category": "audio",
    "bytes": 529244,
-   "sha256": "dc8a6f491ab8f386"
+   "sha256": "dc8a6f491ab8f386",
+   "requirement": "optional",
+   "fallback": "procedural (IsoScene/ProceduralAudioBackend)"
   },
   {
    "name": "woodland_theme",
    "path": "audio/woodland_theme.wav",
    "category": "audio",
    "bytes": 529244,
-   "sha256": "4d18abfc6b986b1e"
+   "sha256": "4d18abfc6b986b1e",
+   "requirement": "optional",
+   "fallback": "procedural (IsoScene/ProceduralAudioBackend)"
   },
   {
    "name": "interior_theme",
    "path": "audio/interior_theme.wav",
    "category": "audio",
    "bytes": 529244,
-   "sha256": "17e5c3d663e3c75c"
+   "sha256": "17e5c3d663e3c75c",
+   "requirement": "optional",
+   "fallback": "procedural (IsoScene/ProceduralAudioBackend)"
   },
   {
    "name": "rain_theme",
    "path": "audio/rain_theme.wav",
    "category": "audio",
    "bytes": 529244,
-   "sha256": "5ac738b3427f0a75"
+   "sha256": "5ac738b3427f0a75",
+   "requirement": "optional",
+   "fallback": "procedural (IsoScene/ProceduralAudioBackend)"
+  },
+  {
+   "name": "house",
+   "path": "models/house.glb",
+   "category": "model",
+   "bytes": 533584,
+   "sha256": "4013539e9fe9c0d2494d271f072b07212786c09183dfcd557e18e8bdda382676",
+   "requirement": "required",
+   "asset_id": "house_minju_slice_lod0"
   }
- ]
+ ],
+ "requiredAssets": [
+  {
+   "name": "manifest",
+   "path": "manifest.json",
+   "category": "meta"
+  }
+ ],
+ "externalAssets": [],
+ "fileCount": 55
 }

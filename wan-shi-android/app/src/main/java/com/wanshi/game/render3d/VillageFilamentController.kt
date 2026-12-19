@@ -106,6 +106,9 @@ class VillageFilamentController(private val context: Context, private val surfac
     private class BuildingState(val opaque: FilamentAsset?, val faded: FilamentAsset?,
                                 val aabb: Occlusion.Aabb, var isFaded: Boolean = false)
     private val buildingStates = ArrayList<BuildingState>()
+    /** 民居垂直切片资产加载状态 (诊断/HUD 可读): none/loaded entities=N/failed:... */
+    @Volatile var houseLoadState: String = "none"
+        private set
     private var smoothCam: DoubleArray? = null
     // 线27: 平滑的是相机相对注视点的偏移(非绝对机位), 跑动平移不吃距离
     private var smoothOffset: CameraSmoothing.State? = null
@@ -299,7 +302,29 @@ class VillageFilamentController(private val context: Context, private val surfac
                         // 风吹层不投阴影（草叶细碎，阴影图浪费且闪烁），只接影
                         for (layer in parts.vegetationLayers)
                             vegetationAssets.add(loadAsset(layer, castShadow = false))
-                        for (part in parts.buildings) {
+                        for ((idx, part) in parts.buildings.withIndex()) {
+                            // 民居垂直切片: 首栋用正式资产仓 GLB (assets/models/house.glb,
+                            // CI 由 assets-archive 解码入包) 替换程序几何, 同位摆放;
+                            // 加载失败明确报错并回退程序栋, 不静默空场景冒充真资产。
+                            if (idx == 0) {
+                                val house = loadAssetFile("models/house.glb")
+                                if (house != null) {
+                                    val tm = e.transformManager
+                                    val inst = tm.getInstance(house.root)
+                                    if (inst != 0) tm.setTransform(inst, floatArrayOf(
+                                        1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f,
+                                        0f, 0f, 1f, 0f, part.cx, 0f, part.cz, 1f))
+                                    houseLoadState = "loaded entities=${house.entities.size}"
+                                    buildingStates.add(BuildingState(house, null,
+                                        Occlusion.Aabb(part.id, part.cx, part.cz,
+                                            maxOf(part.halfW, 3.6f), maxOf(part.halfD, 2.7f),
+                                            5.25f)))
+                                    continue
+                                }
+                                houseLoadState = "failed: models/house.glb (fallback procedural)"
+                                android.util.Log.e("Wanshi3D",
+                                    "house slice GLB load failed, procedural fallback building id=${part.id}")
+                            }
                             val opaque = loadAsset(part.opaque)
                             val faded = loadAsset(part.faded, addToScene = false, castShadow = false)
                             buildingStates.add(BuildingState(opaque, faded,
@@ -638,6 +663,23 @@ class VillageFilamentController(private val context: Context, private val surfac
             }
         }
         if (addToScene) scene?.addEntities(a.entities)
+        return a
+    }
+
+    /** 加载 assets/ 内正式资产 GLB。缺失/解析失败=明确错误日志+null,
+     *  调用方回退并记录降级, 永不静默空场景。成功打字节+实体数日志,
+     *  作为 Filament 真加载证据 (logcat Wanshi3D loaded assets/...)。 */
+    private fun loadAssetFile(path: String): FilamentAsset? {
+        val bytes = try {
+            context.assets.open(path).use { it.readBytes() }
+        } catch (ex: java.io.IOException) {
+            android.util.Log.e("Wanshi3D", "REQUIRED model missing: assets/$path", ex)
+            return null
+        }
+        val a = loadAsset(bytes)
+        if (a == null) android.util.Log.e("Wanshi3D", "Filament parse failed: assets/$path")
+        else android.util.Log.i("Wanshi3D",
+            "loaded assets/$path ${bytes.size}B entities=${a.entities.size}")
         return a
     }
 

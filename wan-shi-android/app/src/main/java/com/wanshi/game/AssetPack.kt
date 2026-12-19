@@ -16,9 +16,16 @@ import java.nio.ByteOrder
  * 程序化参数组合数不算资产；这里只认落盘文件。
  */
 object AssetPack {
-    data class Entry(val name: String, val path: String, val category: String, val bytes: Long)
+    enum class Requirement { REQUIRED, OPTIONAL, EXTERNAL }
+    data class Entry(val name: String, val path: String, val category: String,
+                     val bytes: Long, val requirement: Requirement = Requirement.OPTIONAL)
 
     @Volatile var entries: List<Entry> = emptyList()
+        private set
+    /** APK 内实际可打开的条目; summary 只数这些, 不数 manifest 行数(假绿根因)。 */
+    @Volatile var present: List<Entry> = emptyList()
+        private set
+    @Volatile var missingRequired: List<Entry> = emptyList()
         private set
     @Volatile var totalBytes: Long = 0
         private set
@@ -33,8 +40,18 @@ object AssetPack {
                 "\\s*\"category\":\\s*\"([^\"]+)\",\\s*\"bytes\":\\s*(\\d+)"
         )
         for (m in re.findAll(json)) {
+            // requirement 在同一条目对象内 (bytes/sha256 之后); 向后窗口内找,
+            // 找不到默认 OPTIONAL (旧54件有程序回退, 缺失只警告不阻断)。
+            val tail = json.substring(m.range.last, minOf(json.length, m.range.last + 220))
+            val req = Regex("\"requirement\":\\s*\"(required|optional|external)\"")
+                .find(tail)?.groupValues?.get(1)
             out.add(Entry(m.groupValues[1], m.groupValues[2], m.groupValues[3],
-                m.groupValues[4].toLong()))
+                m.groupValues[4].toLong(),
+                when (req) {
+                    "required" -> Requirement.REQUIRED
+                    "external" -> Requirement.EXTERNAL
+                    else -> Requirement.OPTIONAL
+                }))
         }
         return out
     }
@@ -45,16 +62,35 @@ object AssetPack {
         try {
             val json = assetManager.open("manifest.json").bufferedReader().use { it.readText() }
             entries = parseManifest(json)
-            totalBytes = entries.sumOf { it.bytes }
+            // 逐件验存在: manifest 一行不是资产。必需缺失明确报错+状态,
+            // 永不静默报 present (54件全缺报"真资产54文件"假绿修复)。
+            val (ok, missing) = entries.partition { e ->
+                e.requirement == Requirement.EXTERNAL ||
+                    runCatching { assetManager.open(e.path).use { it.read() >= 0 } }
+                        .getOrDefault(false)
+            }
+            present = ok.filter { it.requirement != Requirement.EXTERNAL }
+            missingRequired = missing.filter { it.requirement == Requirement.REQUIRED }
+            totalBytes = present.sumOf { it.bytes }
+            if (missingRequired.isNotEmpty())
+                android.util.Log.e("AssetPack",
+                    "REQUIRED assets missing in APK: " +
+                        missingRequired.joinToString { it.path })
+            val missingOptional = missing.count { it.requirement == Requirement.OPTIONAL }
+            if (missingOptional > 0)
+                android.util.Log.w("AssetPack",
+                    "$missingOptional optional assets absent, procedural fallback active")
         } catch (_: Exception) {
-            entries = emptyList(); totalBytes = 0
+            entries = emptyList(); present = emptyList(); totalBytes = 0
+            android.util.Log.e("AssetPack", "manifest.json unreadable")
         }
     }
 
     fun summary(): String =
         if (entries.isEmpty()) "资产包未加载"
-        else "真资产 ${entries.size} 文件 · ${totalBytes / 1024 / 1024}MB" +
-            "（纹理 ${entries.count { it.path.endsWith(".png") }} · 音频 ${entries.count { it.path.endsWith(".wav") }}）"
+        else "真资产 ${present.size}/${entries.size} 文件 · ${totalBytes / 1024 / 1024}MB" +
+            "（纹理 ${present.count { it.path.endsWith(".png") }} · 音频 ${present.count { it.path.endsWith(".wav") }}）" +
+            if (missingRequired.isNotEmpty()) " · 缺必需 ${missingRequired.size} 件!" else ""
 
     /** 解码纹理（缓存）；缺失返回 null，调用方回退程序化绘制。 */
     fun texture(name: String): ImageBitmap? {

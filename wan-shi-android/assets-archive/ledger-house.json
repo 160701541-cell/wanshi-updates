@@ -1,0 +1,26 @@
+{
+ "asset_id": "house_minju_slice_lod0",
+ "archive_path": "assets-archive/models/house.glb.b64",
+ "apk_path": "models/house.glb",
+ "bytes": 533584,
+ "sha256": "4013539e9fe9c0d2494d271f072b07212786c09183dfcd557e18e8bdda382676",
+ "triangles": 5742,
+ "meshes": 221,
+ "materials": 30,
+ "textures": 6,
+ "dims_m": {
+  "w": 7.2,
+  "d": 5.4,
+  "wall_h": 3.0,
+  "ridge_h": 5.25,
+  "door": [
+   1.2,
+   2.1
+  ]
+ },
+ "origin": "Blender build_house.py procedural (house-slice-c) + Kenney Furniture Kit CC0 interior",
+ "license": "self-produced procedural + Kenney CC0 furniture; textures procedural",
+ "lod1_bytes": 344860,
+ "lod2_bytes": 9592,
+ "status": "待验收 - not visually approved, game screenshot pending"
+}

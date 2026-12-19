@@ -96,8 +96,8 @@ android {
         applicationId = "com.wanshi.game"
         minSdk = 26
         targetSdk = 36 // Android 16: 边到边强制/预测返回默认开/大屏方向限制忽略
-        versionCode = 56
-        versionName = "0.4.34"
+        versionCode = 57
+        versionName = "0.4.35"
         // P0.5 构建发布标识：CI 注入提交与 run，本地构建显示 local。
         // Debug APK 只是测试构建，不是正式 Release。
         val gitCommit = System.getenv("GITHUB_SHA")?.trim().orEmpty().ifEmpty { "local" }
@@ -144,6 +144,14 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+    // 民居资产交付链: assets-archive/models/house.glb.b64 (文本仓存二进制资产,
+    // 连接器只能推UTF-8) 由 decodeHouseAsset 解码到 generated/houseAssets/models/
+    // 并作为 assets 源目录合入 APK; 缺失/损坏直接构建失败, 不静默假绿。
+    sourceSets {
+        getByName("main") {
+            assets.srcDir(layout.buildDirectory.dir("generated/houseAssets").get().asFile)
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -225,3 +233,42 @@ tasks.configureEach {
         }
     }
 }
+
+
+// ---- 资产交付链 (民居垂直切片落仓) ----
+val houseArchiveB64 = layout.projectDirectory.file("../assets-archive/models/house.glb.b64")
+val houseGeneratedDir = layout.buildDirectory.dir("generated/houseAssets")
+val decodeHouseAsset by tasks.registering {
+    inputs.file(houseArchiveB64)
+    outputs.dir(houseGeneratedDir)
+    doLast {
+        val src = houseArchiveB64.asFile
+        check(src.isFile) { "民居资产归档缺失: $src (必需资产, 阻断构建)" }
+        val bytes = Base64.getMimeDecoder().decode(src.readText())
+        check(bytes.size > 100_000) { "house.glb 过小 ${bytes.size}B, 疑占位/损坏" }
+        check(String(bytes, 0, 4) == "glTF") { "house.glb magic 不是 glTF" }
+        val out = houseGeneratedDir.get().file("models/house.glb").asFile
+        out.parentFile.mkdirs()
+        out.writeBytes(bytes)
+        val sha = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(bytes).joinToString("") { "%02x".format(it) }
+        logger.lifecycle("decodeHouseAsset: models/house.glb ${bytes.size}B sha256=$sha")
+    }
+}
+tasks.configureEach {
+    if (name.startsWith("merge") && name.contains("Assets")) dependsOn(decodeHouseAsset)
+    if (name == "preBuild") dependsOn(decodeHouseAsset)
+}
+// APK 资产完整性门禁: assembleDebug 后对真实 APK 跑 asset_gate.py,
+// 必需资产 (models/house.glb) 缺失/损坏直接构建失败。
+val verifyAssetGate by tasks.registering(Exec::class) {
+    dependsOn(decodeHouseAsset)
+    workingDir = layout.projectDirectory.dir("..").asFile
+    commandLine(
+        "python3", "tools/asset_gate.py",
+        "--manifest", "app/src/main/assets/manifest.json",
+        "--apk", "app/build/outputs/apk/debug/app-debug.apk",
+        "--scene-refs", "tools/scene-refs.json"
+    )
+}
+tasks.named("assembleDebug") { finalizedBy(verifyAssetGate) }
