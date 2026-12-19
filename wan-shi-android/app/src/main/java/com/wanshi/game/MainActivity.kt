@@ -1106,7 +1106,7 @@ private fun WanshiApp() {
                         "fpsHud=${if (gameSettings.showFpsHud) "on" else "off"} " +
                         "fpsHudSource=${SettingsSources.fpsHud} " +
                         "touchFb=${if (gameSettings.showTouchFeedback) "on" else "off"} " +
-                        "touchFbSource=${SettingsSources.touchFb} cleanHud=${if (cleanHud) \"on\" else \"off\"} " +
+                        "touchFbSource=${SettingsSources.touchFb} cleanHud=${if (cleanHud) "on" else "off"} " +
                         "hour=${state.hour} weather=${Weather.of(state).name}"
                     if (FrameDiag.enabled) DiagFrameOverlay(
                         modifier = Modifier.align(Alignment.BottomStart)
