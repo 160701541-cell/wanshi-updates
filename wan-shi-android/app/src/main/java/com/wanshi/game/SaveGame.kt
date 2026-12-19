@@ -371,7 +371,7 @@ object SaveCodec {
     /**
      * 校验存档 checksum（SaveGuard 快速路径）：
      * 无 checksum（旧档）返回 null 交调用方走核心键/decode 判据；
-     * 有则只对 knownKeys 范围复算（外来键 loop*/hud* 不污染），
+     * 有则只对 knownKeys 范围复算（外来键 loop/hud 前缀不污染），
      * 相符 true、不符 false。
      */
     fun verifyChecksum(save: Map<String, String?>): Boolean? {
