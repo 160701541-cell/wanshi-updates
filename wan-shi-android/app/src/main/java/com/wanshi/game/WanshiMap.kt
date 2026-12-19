@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -252,13 +253,15 @@ fun WanshiRegionalMap(
                             .offset(x = labelX, y = labelY)
                             .width(labelW)
                             .heightIn(min = 30.dp)
-                            .semantics {
-                                contentDescription = buildString {
-                                    append("目的地"); append(node.name)
-                                    if (isCurrent) append("，你在此地")
-                                    if (isSelected) append("，已选中")
+                            .semantics(mergeDescendants = true) {
+                                // cd 须与消费者精确匹配("目的地"+地名); 状态/步行分钟
+                                // 移 stateDescription, 拼进 cd 会让精确查找恒失败。
+                                contentDescription = "目的地" + node.name
+                                stateDescription = buildString {
+                                    if (isCurrent) append("你在此地")
+                                    if (isSelected) append("已选中")
                                     Travel.baseMinutes(currentLocation, node.name)
-                                        ?.let { append("，步行约"); append(it); append("分钟") }
+                                        ?.let { append("步行约"); append(it); append("分钟") }
                                 }
                             },
                         shape = RoundedCornerShape(9.dp),
