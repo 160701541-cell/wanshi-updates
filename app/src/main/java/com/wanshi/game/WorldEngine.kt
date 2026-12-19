@@ -325,6 +325,12 @@ data class GameState(
     // 因果业障存量 0..100（see Karma.kt）：与功德 karma 两本账，
     // 滥杀无辜积、到顶绝慧拦截突破、灵宝抵消。旧档默认 0。
     var karmicDebt: Int = 0
+    // 神识探查 (see SenseProbe.kt)：他人境界上次所知标记
+    // id -> "境界|层|绝对天|来源|下限0/1"，界面只显示标记、
+    // 不直露当前境界；probeStrikes id -> "被发现次数|最近绝对天"。
+    // 旧档默认空（境界未明）。置于类体同 rebirth 字段，避构造器上限。
+    val knownRealms: MutableMap<String, String> = mutableMapOf()
+    val probeStrikes: MutableMap<String, String> = mutableMapOf()
 
     init {
         LifeBackgrounds.ensure(this)
@@ -518,6 +524,8 @@ data class GameState(
         hostIdentity = other.hostIdentity
         rebirthSettleDay = other.rebirthSettleDay
         karmicDebt = other.karmicDebt
+        knownRealms.clear(); knownRealms.putAll(other.knownRealms)
+        probeStrikes.clear(); probeStrikes.putAll(other.probeStrikes)
     }
 
     fun dateText(): String = "大晟历" + year + "年" + month + "月" + day + "日 " +
@@ -800,6 +808,9 @@ object WorldEngine {
             }
             SpiritRootNpc.isSummaryCommand(input) -> {
                 ActionOutcome(SpiritRootNpc.summary(state), 0, true)
+            }
+            SenseProbe.isProbeCommand(input) -> {
+                SenseProbe.command(state, input)
             }
             Ecology.isEcologyCommand(input) -> {
                 ActionOutcome(Ecology.summary(state), 0, true)

@@ -1,0 +1,2145 @@
+package com.wanshi.game
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import com.wanshi.game.settings.GameSettings
+import com.wanshi.game.settings.SettingsSources
+import com.wanshi.game.render3d.FrameDiag
+import com.wanshi.game.audio.AudioCueCatalog
+import com.wanshi.game.audio.AudioDirector
+import com.wanshi.game.audio.ProceduralAudioBackend
+import java.util.concurrent.Executors
+import com.wanshi.game.ui.*
+import com.wanshi.game.blackboard.*
+
+class MainActivity : ComponentActivity() {
+    // T03 音频：程序化合成后端（无 res/raw 素材也能出声），生命周期随 Activity。
+    private var audioDirector: AudioDirector? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        hideSystemBars()
+        BugReport.installCrashCapture(this) // 一键反馈：崩溃堆栈落盘，下次点反馈带码
+        FrameDiag.init(this) // diag 验收模式: debug包+wanshi-debug diagFrame=1 才开, 默认恒关
+        // 边界: 资产包损坏/清单校验失败不许启动即闪退, 降级无资产启动并留 breadcrumb。
+        runCatching { AssetPack.init(assets) }
+            .onFailure { BugReport.recordBreadcrumb(this, "assetpack-init-failed ${it.javaClass.simpleName}") }
+        audioDirector = AudioDirector(
+            cues = AudioCueCatalog.cues,
+            scenes = AudioCueCatalog.scenes,
+            backend = ProceduralAudioBackend(),
+            audioExecutor = Executors.newSingleThreadExecutor { r ->
+                Thread(r, "wanshi-audio").apply { isDaemon = true }
+            }
+        ).also { director ->
+            director.attachToEvents()
+            director.setScene("village_day")
+        }
+        setContent { WanshiTheme { WanshiApp(); AutoUpdateHost(); CrashGate(); SaveGate() } } // 闪退后重进第一时间弹窗一键复制bug码 // 启动自动检测后台热更新，有新版弹窗
+    }
+
+    override fun onPause() {
+        super.onPause()
+        // 边界: 切后台留痕 + 音频暂停失败不许带崩主进程。
+        BugReport.recordBreadcrumb(this, "app-pause")
+        runCatching { audioDirector?.onPause() }
+            .onFailure { BugReport.recordBreadcrumb(this, "audio-pause-failed ${it.javaClass.simpleName}") }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        hideSystemBars()
+        BugReport.recordBreadcrumb(this, "app-resume")
+        runCatching { audioDirector?.onResume() }
+            .onFailure { BugReport.recordBreadcrumb(this, "audio-resume-failed ${it.javaClass.simpleName}") }
+    }
+
+    /** 低内存边界: 系统回调真接线, 按 BugReport.trimAction 释放, 防 OOM 被杀闪退。 */
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        BugReport.recordBreadcrumb(this, "trim-memory ${BugReport.trimLevelLabel(level)}")
+        when (BugReport.trimAction(level)) {
+            BugReport.TrimAction.RELEASE_ALL -> {
+                runCatching { audioDirector?.onPause() }
+                // TODO(落仓合成): Filament 纹理/网格缓存全释放入口接 VillageFilamentController.releaseCaches()
+            }
+            BugReport.TrimAction.RELEASE_CACHES -> {
+                // TODO(落仓合成): 释放可重建缓存 (纹理图集/名牌量宽缓存), 保留场景状态
+            }
+            BugReport.TrimAction.NONE -> Unit
+        }
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        BugReport.recordBreadcrumb(this, "low-memory")
+        runCatching { audioDirector?.onPause() }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideSystemBars()
+    }
+
+    /** 沉浸全屏: 状态栏不再压游戏画面(真机截图判定), 边缘滑动临时唤出。 */
+    private fun hideSystemBars() {
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+        val controller = androidx.core.view.WindowInsetsControllerCompat(window, window.decorView)
+        controller.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        controller.systemBarsBehavior =
+            androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+    }
+
+    override fun onDestroy() {
+        BugReport.recordBreadcrumb(this, "app-destroy")
+        runCatching { audioDirector?.close() }
+        audioDirector = null
+        super.onDestroy()
+    }
+}
+
+private enum class AppTab(val title: String, val symbol: String) {
+    LIFE("世界", "◎"),
+    WORLD("地图", "▦"),
+    PEOPLE("关系", "♙"),
+    BAG("行囊", "▣"),
+    JOURNAL("纪事", "▤"),
+    CHARACTER("角色", "◈"),
+    QUEST("征途", "⚑"),
+    COMBAT("战斗", "⚔"),
+    SETTINGS("设置", "⚙")
+}
+
+/**
+ * 紧急整改C(触摸误触): HUD 触摸屏障。挂在 HUD 容器上, 在 Main pass 消费
+ * 落入容器 bounds 的全部触摸事件。子按钮/摇杆/输入框在 Main pass 先于
+ * 容器收到事件, 功能不受影响; 容器消费后, 下层场景 IsoScene 看到
+ * isConsumed 即整段忽略该手势 —— 点按钮/摇杆/面板不再穿透触发点地移动。
+ * 容器内按钮间隙也一并屏蔽。须放在容器 padding 之内侧链上靠外的位置,
+ * 使屏障覆盖容器含内边距的完整 bounds。
+ */
+private fun Modifier.consumeHudTouches(): Modifier = pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) {
+            awaitPointerEvent().changes.forEach { it.consume() }
+        }
+    }
+}
+
+/** 紧急整改B: HUD 紧凑小芯片(右侧竖排/展开面板/右下按钮共用)。 */
+@Composable
+private fun HudChip(
+    label: String,
+    modifier: Modifier = Modifier,
+    selected: Boolean = false,
+    warn: Boolean = false,
+    big: Boolean = false,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier
+            .defaultMinSize(minWidth = HUDLayout.MIN_TOUCH_DP.dp, minHeight = HUDLayout.MIN_TOUCH_DP.dp)
+            .background(
+                if (selected) (if (warn) Color(0xFFE07B39) else Color(0xFFD8B878))
+                else Color(0xB30D1210),
+                RoundedCornerShape(9.dp)
+            )
+            .border(1.dp, Color(0x88D8B878), RoundedCornerShape(9.dp))
+            .clickable { HudTapGuard.safeTap(label) { onClick() } }
+            .semantics { contentDescription = label }
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            label,
+            color = if (selected) Color(0xFF101613) else Color(0xFFF0E6D2),
+            style = if (big) MaterialTheme.typography.titleSmall
+            else MaterialTheme.typography.labelSmall,
+            maxLines = 1, softWrap = false
+        )
+    }
+}
+
+/** Token 的 ARGB Long 转 Compose Color；页面里不再散写 0xFFxxxxxx。 */
+private fun HudC(argb: Long): Color = Color(argb)
+
+/** 文字阴影：雪地/正午等亮场景下暖白字不糊进背景。 */
+private val HudTextShadow = Shadow(Color.Black, blurRadius = 4f)
+
+/**
+ * 分层状态条（HUD V3）：暗槽 → 缓冲层（浅色尾段）→ 渐变填充 → 顶部高光 → 分段刻度。
+ * 受击时填充立即扣减，缓冲层延迟 350ms 再收拢，一眼看出"刚掉了多少"。
+ */
+@Composable
+private fun HudBar(
+    frac: Float, bufferFrac: Float, colorA: Color, colorB: Color,
+    widthDp: Int, fillAlpha: Float = 1f
+) {
+    val f = HudTapGuard.sanitizeFraction(frac)
+    Box(Modifier.width(widthDp.dp).height(6.dp)
+        .clip(RoundedCornerShape(2.dp))
+        .background(HudC(HudTokens.INK_SLOT))) {
+        Box(Modifier.fillMaxWidth(HudTapGuard.sanitizeFraction(bufferFrac)).height(6.dp)
+            .background(HudC(HudTokens.HP_BUFFER)))
+        Box(Modifier.fillMaxWidth(f).height(6.dp).alpha(fillAlpha)
+            .background(Brush.horizontalGradient(listOf(colorA, colorB))))
+        Box(Modifier.fillMaxWidth(f).height(1.5.dp).alpha(fillAlpha)
+            .background(HudC(HudTokens.HIGHLIGHT_GOLD)))
+        for (i in 1 until HudTokens.HP_SEGMENTS) Box(Modifier
+            .offset(x = (widthDp * i / HudTokens.HP_SEGMENTS.toFloat()).dp - 0.5f.dp)
+            .width(1.dp).height(6.dp)
+            .background(HudC(HudTokens.INK_SLOT)))
+    }
+}
+
+/**
+ * HUD V2 固定槽位按钮：位置/尺寸由 HudLayoutV2.layout() 的矩形决定，
+ * 这里只负责按下缩放 + 金边 + 震动 + 无障碍描述，禁止页面再散写 offset。
+ * dim=true（如半空中的跃）时整体降透明，表示"现在点了也没用"。
+ */
+@Composable
+private fun HudSlotButton(
+    label: String, modifier: Modifier, color: Color, description: String,
+    large: Boolean, dim: Boolean = false, onClick: () -> Unit
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val haptic = LocalHapticFeedback.current
+    Box(
+        modifier
+            .scale(if (pressed) HudTokens.PRESS_SCALE else 1f)
+            .alpha(if (dim) 0.6f else 1f)
+            .clip(CircleShape)
+            .semantics { contentDescription = description }
+            .background(if (pressed) HudC(HudTokens.PRESSED_FILL) else color)
+            .border(if (pressed) 2.dp else 1.dp,
+                if (pressed) HudC(HudTokens.TEXT_MAIN) else HudC(HudTokens.BORDER_GOLD),
+                CircleShape)
+            .clickable(interactionSource = interaction, indication = null) {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                HudTapGuard.safeTap(description) { onClick() }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(label, color = if (pressed) HudC(HudTokens.PRESSED_TEXT) else HudC(HudTokens.TEXT_MAIN),
+            style = if (large) MaterialTheme.typography.titleMedium
+            else MaterialTheme.typography.titleSmall)
+    }
+}
+
+@Composable
+private fun WanshiApp() {
+    val context = LocalContext.current
+    // hud A段 cleanHud 验收模式: 仅启动 extra 开启, 不改 GameSettings 铁律默认开。
+    val cleanHud = remember { (context as? ComponentActivity)?.intent?.getBooleanExtra("wanshi_clean_hud", false) ?: false }
+    val screenWDp = LocalConfiguration.current.screenWidthDp.toFloat()
+    val screenHDp = LocalConfiguration.current.screenHeightDp.toFloat()
+    val prefs = remember { context.getSharedPreferences("wanshi-save-v2", 0) }
+    // Save format, migration and corruption handling live in SaveCodec
+    // (pure Kotlin, JVM-tested). This UI layer only moves strings between
+    // SharedPreferences and the codec, and preserves unknown fields from
+    // newer save versions so they are not dropped on the next save.
+    val backupPrefs = remember {
+        context.getSharedPreferences("wanshi-save-backup", 0)
+    }
+    val loadedSave = remember {
+        val primary = SaveCodec.decode(prefs.all.mapValues { it.value?.toString() })
+        // 主体存档稳定：主档校验失败时回退备份槽（MASTER_PLAN §4）。
+        // 只认 checksum 触发回退：旧档缺键走默认、不回退不弹窗。
+        val backup = if (primary.warnings.any { it.contains("checksum") } &&
+            backupPrefs.contains("saveInitialized")) {
+            SaveCodec.decode(backupPrefs.all.mapValues { it.value?.toString() })
+                .takeIf { it.warnings.none { w -> w.contains("checksum") } }
+        } else null
+        // WS-SAVE 唯一生产者接线：坏档证据须在随后自动存档覆盖主档前
+        // 同步落盘（recordSaveWarning 内 commit）；缺键旧档不触发。
+        BugReport.recordSaveWarning(
+            context, primary.warnings, primary.sourceVersion, backup != null)
+        backup ?: primary
+    }
+    val state = remember { loadedSave.state }
+    val preservedSaveFields = remember { loadedSave.unknownFields }
+
+    var revision by remember { mutableIntStateOf(0) }
+    var selectedTab by remember { mutableStateOf(AppTab.LIFE) }
+    var action by remember { mutableStateOf("") }
+    var latestResult by remember { mutableStateOf("左摇杆走动，右拖转镜头，双指缩放，点目标自动寻路，点人交谈。") } // v0.4.2 开局引导
+    // HUD V3: 半空/冷却/起落这类短提示 1.8 秒自动淡出；战斗结算、对话、
+    // 任务等需要读完的结果文字常驻，直到被下一条替换。
+    LaunchedEffect(latestResult) {
+        if (HudTokens.isTransientHint(latestResult)) {
+            delay(HudTokens.TRANSIENT_HINT_MS)
+            latestResult = ""
+        }
+    }
+    var showNewLifeDialog by remember { mutableStateOf(false) }
+    var showLifeDetail by remember { mutableStateOf(false) }
+    var showFreeInput by remember { mutableStateOf(false) }
+    var showMoreMenu by remember { mutableStateOf(false) }
+    var showControlPanel by remember { mutableStateOf(false) } // 紧急整改B: 视角/旋转/起飞默认折叠
+    var showActionTray by remember { mutableStateOf(false) } // UI重构: 修炼/休息收进行止展开, 探索不常驻
+    // Android 16 预测返回: targetSdk36 起 onBackPressed/KEYCODE_BACK 不再派发,
+    // 必须经 OnBackPressedDispatcher(Compose BackHandler)接管, 系统给预测动画。
+    // 优先级: 关面板/菜单/详情 -> 回世界页 -> 不拦截(系统预测返回退出)。
+    BackHandler(enabled = showControlPanel || showMoreMenu || showFreeInput ||
+        showLifeDetail || showNewLifeDialog || selectedTab != AppTab.LIFE) {
+        when {
+            showControlPanel -> showControlPanel = false
+            showMoreMenu -> showMoreMenu = false
+            showFreeInput -> showFreeInput = false
+            showNewLifeDialog -> showNewLifeDialog = false
+            showLifeDetail -> showLifeDetail = false
+            selectedTab != AppTab.LIFE -> selectedTab = AppTab.LIFE
+        }
+    }
+    var lastHudToggleMs by remember { mutableLongStateOf(0L) } // 面板/菜单刚打开时场景 tap 不许误关
+    var highlightCrowdSeed by remember { mutableStateOf<Int?>(null) }
+    // GPT审查整改: 上下文动作系统状态——选中目标/跳跃物理/冷却/沉浸/按键缩放。
+    val loopSnapshot = remember {
+        VillageLoop.decode(prefs.all.mapValues { it.value?.toString() })
+    }
+    var selectedTargetName by remember { mutableStateOf(loopSnapshot?.selectedTarget) }
+    var selectedDistM by remember { mutableStateOf<Float?>(null) }
+    var targetHp by remember { mutableIntStateOf(90) }
+    var targetHpByName by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
+    var jumpState by remember { mutableStateOf(PlayerController.JumpState()) }
+    var lastAttackMs by remember { mutableLongStateOf(0L) }
+    var lastInteractMs by remember { mutableLongStateOf(0L) }
+    var lastJumpMs by remember { mutableLongStateOf(0L) }
+    var lastActionMs by remember { mutableLongStateOf(0L) } // 修炼/休息防狂点刷冷却
+    var immersiveHud by remember { mutableStateOf(false) }
+    var hudButtonScale by remember { mutableFloatStateOf(
+        HUDLayout.clampButtonScale(prefs.getFloat("hudButtonScale", 1f))) }
+    var hudOpacity by remember { mutableFloatStateOf(
+        HUDLayout.clampOpacity(prefs.getFloat("hudOpacity", 1f))) }
+    // 玩家小人实体化：指令驱动移动/劳作/交谈/战斗演出。
+    var playerPerf by remember { mutableStateOf<PlayerPerformance.Performance?>(null) }
+    var playerPerfStartMs by remember { mutableStateOf(0L) }
+    var playerX by remember { mutableFloatStateOf(loopSnapshot?.playerX ?: 0.46f) }
+    var walkTargetX by remember { mutableStateOf<Float?>(null) }
+    var walkTargetY by remember { mutableStateOf<Float?>(null) }
+    var playerY by remember { mutableFloatStateOf(loopSnapshot?.playerY ?: 0.86f) }
+    var joyDx by remember { mutableFloatStateOf(0f) } // 归一化-1..1(浮动摇杆)
+    var joyDy by remember { mutableFloatStateOf(0f) }
+    var joyActive by remember { mutableStateOf(false) }
+    var joyOriginX by remember { mutableFloatStateOf(76f) } // dp,相对摇杆区左下
+    var joyOriginY by remember { mutableFloatStateOf(76f) }
+    // v0.4.1 寻路+速度：点地 A* 路径、摇杆步态、地表系数（策划 getspeedmodel）
+    var pathRoute by remember { mutableStateOf<PathSpeed.Route?>(null) }
+    var pathDistM by remember { mutableFloatStateOf(0f) }
+    var moveSpeedMs by remember { mutableFloatStateOf(0f) }
+    var moveLabel by remember { mutableStateOf("") }
+    var idleRegenAccum by remember { mutableFloatStateOf(0f) } // 站立恢复计时
+    var playerFacingState by remember { mutableFloatStateOf(1f) }
+    // 相机/飞行。时间流速统一固定(2026-12-18用户拍板):无倍速档,
+    // 世界时钟现实5分钟=游戏1天(WorldClock唯一常量),场景动画真实时间。
+    var sceneTimeSec by remember { mutableFloatStateOf(0f) }
+    var camZoom by remember { mutableFloatStateOf(loopSnapshot?.camZoom ?: 1f) }
+    var camPanX by remember { mutableFloatStateOf(0f) }
+    var camPanY by remember { mutableFloatStateOf(0f) }
+    var camAzimuth by remember { mutableFloatStateOf(loopSnapshot?.camAzimuth ?: 0f) }
+    var camPitch by remember { mutableFloatStateOf(loopSnapshot?.camPitch ?: 0.38f) }
+    // diag 恢复值定格 (整局不变, 与 19-relaunch 对照验俯瞰档带回)
+    val restoredPitch = loopSnapshot?.camPitch ?: 0.38f
+    val restoredZoom = loopSnapshot?.camZoom ?: 1f
+    val restoredAz = loopSnapshot?.camAzimuth ?: 0f
+    val restoreSource = if (loopSnapshot != null) "snapshot" else "default"
+    var playerAltM by remember { mutableFloatStateOf(0f) }
+    var flying by remember { mutableStateOf(false) }
+    // 紧急整改C: 起飞二次确认(首点武装3秒, 再点才起飞)+切换防抖, 防面板误触起飞。
+    var flightArmed by remember { mutableStateOf(false) }
+    var lastFlightToggleMs by remember { mutableStateOf(0L) }
+    var newLifeMode by remember { mutableStateOf("single") }
+    // 转世入世路径选择（死亡弹窗）：投胎/夺舍/身穿/新开局。
+    var rebirthPathChoice by remember { mutableStateOf("soul_rebirth") }
+    var drawnTalents by remember { mutableStateOf<List<String>>(emptyList()) }
+    var selectedPacks by remember { mutableStateOf<List<String>>(emptyList()) }
+    var apiConfig by remember { mutableStateOf(NpcApiSettings.loadConfig(context)) }
+    var gameSettings by remember {
+        mutableStateOf(
+            GameSettings.decode(
+                context.getSharedPreferences(GameSettings.PREFS_NAME, 0)
+                    .all.mapValues { it.value?.toString() }
+            )
+        )
+    }
+    // 屏幕反馈检测状态（触摸点/分区/触→帧延迟），观察器与覆盖层共用。
+    val touchFeedbackHolder = remember { TouchFeedbackHolder() }
+    var lastApiRequestMs by remember { mutableStateOf(0L) }
+    val appScope = rememberCoroutineScope()
+
+    fun save() {
+        // 写主档前把上一份可用存档轮转到备份槽，损坏可回退。
+        // 守卫(save-land-1222): 当前主档 checksum 已坏时禁止轮转,
+        // 否则唯一好备份被坏档覆盖, 回退形同虚设。
+        if (SaveGuard.shouldRotateBackup(
+                prefs.all.mapValues { it.value?.toString() })) {
+            val backupEditor = backupPrefs.edit().clear()
+            for ((key, value) in prefs.all) {
+                when (value) {
+                    is Int -> backupEditor.putInt(key, value)
+                    is Long -> backupEditor.putLong(key, value)
+                    is Float -> backupEditor.putFloat(key, value)
+                    is Boolean -> backupEditor.putBoolean(key, value)
+                    is String -> backupEditor.putString(key, value)
+                }
+            }
+            // 备份先 commit 落盘再写主档: 进程被杀时至少一份完整。
+            backupEditor.commit()
+        }
+        val editor = prefs.edit()
+        for ((key, value) in preservedSaveFields) editor.putString(key, value)
+        for ((key, value) in VillageLoop.Snapshot(
+            playerX, playerY, camZoom, camAzimuth, camPitch, selectedTargetName).encode())
+            editor.putString(key, value)
+        for ((key, value) in SaveCodec.encode(state)) {
+            if (key == "schemaVersion") editor.putInt(key, value.toIntOrNull() ?: 0)
+            else editor.putString(key, value)
+        }
+        editor.commit()
+    }
+
+    // 切后台/锁屏自动存档: 位置镜头任务进度不丢。
+    val lifecycleOwner = remember { context as? androidx.activity.ComponentActivity }
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_PAUSE) save()
+        }
+        lifecycleOwner?.lifecycle?.addObserver(observer)
+        onDispose { lifecycleOwner?.lifecycle?.removeObserver(observer) }
+    }
+
+    // P5.1 world clock: sync offline elapsed time once on entry, then
+    // keep the world moving while foregrounded (real 5 min = 1 game day).
+    LaunchedEffect(Unit) {
+        val result = WorldClock.sync(state, System.currentTimeMillis())
+        if (result.message.isNotEmpty()) latestResult = result.message
+        // 入口结算：旧档体力0/气血0进游戏即晕倒或死亡，不挂状态。
+        WorldEngine.entrySettlement(state)?.let { latestResult = it }
+        save()
+        revision++
+        while (true) {
+            // 固定流速小步同步:1秒约4.8游戏分钟,时辰连续走,
+            // 禁止旧版30秒一跳(一次跳2.4游戏小时,昼夜/气泡全错位)。
+            delay(WorldClock.SYNC_INTERVAL_MS)
+            val minuteBefore = WorldClock.currentGameMinutes(state)
+            val tick = WorldClock.sync(state, System.currentTimeMillis())
+            val entry = WorldEngine.entrySettlement(state)
+            if (entry != null) latestResult = entry
+            if (entry != null || tick.message.isNotEmpty() ||
+                WorldClock.currentGameMinutes(state) != minuteBefore) {
+                if (entry != null || tick.advancedDays > 0) save()
+                revision++
+            }
+        }
+    }
+
+    // 紧急整改C: 起飞武装超时自动解除; 收起控制面板也解除武装。
+    LaunchedEffect(flightArmed) {
+        if (flightArmed) { delay(3_000L); flightArmed = false }
+    }
+    LaunchedEffect(showControlPanel) {
+        if (!showControlPanel) flightArmed = false
+    }
+
+    // 移动循环：摇杆（步态×地表系数）优先打断寻路；点地沿 A* 路径走。
+    LaunchedEffect(Unit) {
+        var lastMs = System.currentTimeMillis()
+        var velX = 0f; var velZ = 0f // 当前速度(m/s,渲染世界坐标),平滑积分
+        val velocityController = VelocityController() // 黑板组4速度积分器:dt钳制+子步防瞬移
+        while (true) {
+            delay(16L)
+            val now = System.currentTimeMillis()
+            val rawDt = ((now - lastMs) / 1000f).coerceIn(0f, 0.05f); lastMs = now
+            sceneTimeSec += rawDt // 固定流速:场景/NPC动画只认真实时间,无倍速档
+            val dt = rawDt // 摇杆移动用真实时间, 世界倍速不放大步速(防瞬移感)
+            // 飞行高度渐变（起飞-巡航-降落）
+            val targetAlt = if (flying) 18f else 0f
+            if (playerAltM != targetAlt) {
+                val step = 6f * rawDt
+                playerAltM = if (targetAlt > playerAltM)
+                    minOf(targetAlt, playerAltM + step) else maxOf(targetAlt, playerAltM - step)
+            }
+            if (!jumpState.grounded) jumpState = PlayerController.stepJump(jumpState, rawDt)
+            if (selectedTab != AppTab.LIFE || showLifeDetail) { moveSpeedMs = 0f; continue }
+            val seed = (WorldGen.worldSeed(state.name + state.lifeNumber) xor
+                state.location.hashCode()).let { ((it % 100000) + 100000) % 100000 + 1 }
+            val winter = Seasons.of(state).season == Seasons.Season.WINTER ||
+                Weather.of(state) == Weather.Kind.SNOW
+            val wx = 1.4 + playerX * 33.0; val wy = 3.8 + (playerY - 0.58) * 57.0
+            val terrain = PathSpeed.terrainAt(seed, wx, wy, winter)
+            val joyMag = kotlin.math.sqrt(joyDx * joyDx + joyDy * joyDy)
+            // 统一速度模型:摇杆/走位/寻路只给目标速度,实际速度经
+            // Controls.smoothVelocity 按真实时间加减速后连续积分。
+            // 禁止直赋坐标、离散步态跳速、寻路时间压缩——按键瞬移三根源。
+            var targetVelX = 0f; var targetVelZ = 0f
+            var label = ""
+            if (joyMag > 0.01f) {
+                pathRoute = null; walkTargetX = null; walkTargetY = null
+                val speed = PathSpeed.speedForStick(joyMag.toDouble(), terrain).toFloat()
+                val (vx, vz) = PlayerController.worldMoveDir(joyDx, joyDy, camAzimuth)
+                val vl = kotlin.math.sqrt(vx * vx + vz * vz)
+                if (vl > 0.001f) { targetVelX = vx / vl * speed; targetVelZ = vz / vl * speed }
+                label = terrain.label + " · " + PathSpeed.gaitForStick(joyMag.toDouble()).label +
+                    " " + String.format("%.1f", speed) + "m/s"
+            } else if (walkTargetX != null && walkTargetY != null) {
+                // 施工线12: 行动走位先规划 A* 路径再跟随, 不再直线穿建筑;
+                // 无路才退回直线 (终点吸附门口由 nearestFree 保证通常有路)。
+                val f = VillageWalk.planWalk(seed, winter, playerX, playerY,
+                    walkTargetX!!, walkTargetY!!)
+                if (f != null) {
+                    pathRoute = f.route; pathDistM = 0f
+                    walkTargetX = null; walkTargetY = null
+                } else {
+                    val dxM = (walkTargetX!! - playerX) * 150f
+                    val dzM = (walkTargetY!! - playerY) * 126f
+                    val dist = kotlin.math.sqrt(dxM * dxM + dzM * dzM)
+                    if (dist < 0.35f) { walkTargetX = null; walkTargetY = null }
+                    else {
+                        val speed = minOf(3.4f, dist * 1.8f).coerceAtLeast(0.4f)
+                        targetVelX = dxM / dist * speed; targetVelZ = dzM / dist * speed
+                    }
+                }
+            } else if (pathRoute != null) {
+                val route = pathRoute!!
+                // 施工线12: 前瞻 1.2m 防转弯摆动, 余程<3m 减速到点不 overshoot
+                val remainM = (route.lengthM - pathDistM).toFloat().coerceAtLeast(0f)
+                val baseSpeed = PathSpeed.speedMs(PathSpeed.Gait.HURRY, terrain).toFloat()
+                val speed = if (remainM >= 3f) baseSpeed
+                            else maxOf(0.35f, baseSpeed * remainM / 3f)
+                val (px2, py2) = PathSpeed.pointAt(route,
+                    minOf(route.lengthM, pathDistM.toDouble() + VillageWalk.RouteFollower.LOOKAHEAD_M))
+                val tx = ((px2 - 1.4) / 33.0).toFloat()
+                val ty = (0.58 + (py2 - 3.8) / 57.0).toFloat()
+                val dxM = (tx - playerX) * 150f
+                val dzM = (ty - playerY) * 126f
+                val dist = kotlin.math.sqrt(dxM * dxM + dzM * dzM)
+                if (pathDistM >= route.lengthM.toFloat() && dist < 1.2f) {
+                    pathRoute = null
+                } else if (dist > 0.05f) {
+                    targetVelX = dxM / dist * speed; targetVelZ = dzM / dist * speed
+                    label = terrain.label + " · 疾走 · 余" +
+                        (route.lengthM - pathDistM).toInt().coerceAtLeast(0) + "m"
+                }
+            }
+            // 黑板组4接线: 目标速度经 VelocityController 限加速度积分,
+            // 卡帧dt钳0.05s+120Hz子步,按键不瞬移/不漂移。
+            velocityController.vel = BbVec2(velX, velZ)
+            velocityController.step(BbVec2(targetVelX, targetVelZ), dt)
+            velX = velocityController.vel.x; velZ = velocityController.vel.y
+            val actualSpeed = kotlin.math.sqrt(velX * velX + velZ * velZ)
+            if (actualSpeed > 0.001f) {
+                playerX = (playerX + velX * dt / 150f).coerceIn(-3f, 4f)
+                playerY = (playerY + velZ * dt / 126f).coerceIn(-1f, 2.5f)
+                if (pathRoute != null && joyMag <= 0.01f) pathDistM += actualSpeed * dt
+                if (kotlin.math.abs(velX) > 0.2f) playerFacingState = if (velX >= 0) 1f else -1f
+            }
+            moveSpeedMs = actualSpeed
+            moveLabel = label
+            if (actualSpeed < 0.05f && joyMag <= 0.01f &&
+                walkTargetX == null && pathRoute == null) {
+                idleRegenAccum += rawDt
+                if (idleRegenAccum >= 8f) {
+                    idleRegenAccum = 0f
+                    val cap = LifeCycle.staminaCap(state)
+                    if (state.stamina < cap && !state.dead) {
+                        state.stamina = minOf(cap, state.stamina + 1)
+                        revision++
+                    }
+                }
+            }
+        }
+    }
+
+    fun runAction(command: String = action) {
+        // 玩家小人先动起来：移动到目标点做对应动作，世界同步生活。
+        val perf = PlayerPerformance.plan(command, playerX, playerY,
+            (System.currentTimeMillis() % 100000).toInt())
+        playerPerf = perf
+        playerPerfStartMs = System.currentTimeMillis()
+        // 不瞬移: 记下走位目标, 移动循环以疾走速度走过去
+        walkTargetX = perf.toX; walkTargetY = perf.toY
+        val outcome = try {
+            WorldEngine.perform(state, command)
+        } catch (e: Exception) {
+            // 点按交接点隔离: 引擎结算异常只废这一次行动, 不闪退; 记录供bug码定位
+            BugReport.recordBreadcrumb(context, "runAction-crash:" + command.take(20) +
+                ":" + e.javaClass.simpleName)
+            latestResult = "这一下没做成（已记录，可复制bug码反馈）。"
+            revision++
+            return
+        }
+        // 修炼被引擎拒绝 (line-cult): 不播打坐、不走位, 原位站立。
+        if (perf.kind == PlayerPerformance.Kind.CULTIVATE && outcome.minutesSpent == 0) {
+            playerPerf = null; walkTargetX = playerX; walkTargetY = playerY
+        }
+        latestResult = outcome.message + if (outcome.minutesSpent > 0) "（耗时${outcome.minutesSpent}分钟）" else ""
+        if (outcome.minutesSpent > 0) {
+            state.journal.add(0, state.dateText() + " · " + latestResult)
+            while (state.journal.size > 200) state.journal.removeAt(state.journal.lastIndex)
+        }
+        action = ""
+        save()
+        revision++
+    }
+
+    // P5.3 free NPC talk/command via the player's own API. The model
+    // only speaks inside the engine-built persona frame and proposes
+    // an action intent; NpcApi.settleAction validates and settles.
+    fun runNpcApi(person: PersonState, playerText: String) {
+        val text = playerText.trim().take(NpcApi.MAX_PLAYER_TEXT)
+        if (text.isEmpty()) return
+        if (!apiConfig.enabled) {
+            latestResult = person.name + "说道：「" +
+                DialogueLibrary.forTopic(person, text, state.day * 31 + state.hour) + "」"
+            revision++
+            return
+        }
+        val now = System.currentTimeMillis()
+        if (NpcApi.rateLimited(lastApiRequestMs, now)) {
+            latestResult = "请求太频繁，请稍等几秒再与" + person.name + "交谈。"
+            revision++
+            return
+        }
+        lastApiRequestMs = now
+        latestResult = person.name + "正在思量……"
+        revision++
+        appScope.launch {
+            val frame = NpcApi.personaFrame(state, person)
+            val raw = try {
+                val key = NpcApiSettings.loadKey(context)
+                    ?: throw IllegalStateException("Key 读取失败")
+                withContext(Dispatchers.IO) {
+                    OpenAiCompatibleTransport.chat(
+                        apiConfig, key,
+                        NpcApi.systemPrompt(frame), NpcApi.userPrompt(text)
+                    )
+                }
+            } catch (e: Exception) {
+                null
+            }
+            val parsed = raw?.let { NpcApi.parseReply(it) }
+            latestResult = when {
+                parsed == null ->
+                    person.name + "说道：「" +
+                        DialogueLibrary.forTopic(person, text, state.day * 31 + state.hour) + "」"
+                NpcApi.conflictsWithFrame(frame, parsed) ->
+                    person.name + "说道：「" +
+                        DialogueLibrary.forTopic(person, text, state.day * 31 + state.hour) + "」"
+                else -> {
+                    val settled = NpcApi.settleAction(state, person, parsed, text)
+                    person.name + "说道：「" + parsed.speech + "」" +
+                        if (settled.isNotEmpty()) "\n" + settled else ""
+                }
+            }
+            state.journal.add(0, state.dateText() + " · " + latestResult)
+            while (state.journal.size > 200) state.journal.removeAt(state.journal.lastIndex)
+            save()
+            revision++
+        }
+    }
+
+    fun startNewLife(
+        origin: String, mode: String = "single",
+        talentIds: List<String> = emptyList(),
+        packIds: List<String> = emptyList(),
+        rebirthPath: Reincarnation.Path? = null
+    ) {
+        // P4.27 身份池：指定稀有身份花继承点；点数不足则随机开局。
+        var chosenOrigin = origin
+        if (StartPools.chooseCost(origin) > 0 &&
+            !StartPools.payChooseIdentity(state, origin)
+        ) {
+            chosenOrigin = StartPools.drawIdentity(System.currentTimeMillis())
+        }
+        val fresh = GameState(
+            name = listOf("沈知远", "顾清和", "林照野", "苏晚棠", "陆行舟").random(),
+            age = 16,
+            background = chosenOrigin
+        )
+        // 身份决定初始地点/资源/关系/已接触系统。
+        Origins.applyTo(fresh)
+        // 天赋池：正负搭配落到真实状态。
+        if (talentIds.isNotEmpty()) StartPools.applyTalents(fresh, talentIds)
+        // 跨世携带：继承点/成就/抽取次数（新档为 0）。
+        fresh.inheritancePoints = state.inheritancePoints
+        fresh.achievements.clear(); fresh.achievements.addAll(state.achievements)
+        fresh.adDrawCredits = state.adDrawCredits
+        fresh.gameMode = if (mode == "online") "online" else "single"
+        val reincarnating = state.dead && rebirthPath != Reincarnation.Path.FRESH
+        if (state.dead && rebirthPath == Reincarnation.Path.FRESH) {
+            // 彻底新开局：全新角色无前世记忆，世界亦新，
+            // 只保留继承点/成就等元进度。
+            fresh.rebirthPath = "fresh"
+            fresh.pastLifeMemories.clear()
+            fresh.memoryAwakening = 0
+        } else if (reincarnating) {
+            // 转世重生：保留前世记忆，按路径入世（投胎/夺舍/身穿/承继）。
+            val previous = GameState()
+            previous.restoreFrom(state)
+            val hasHeir = Succession.livingChildren(previous).isNotEmpty()
+            val chosenPath = rebirthPath ?: if (hasHeir) {
+                Reincarnation.Path.HEIR
+            } else {
+                Reincarnation.Path.SOUL_REBIRTH
+            }
+            Lifespan.applyReincarnation(previous, fresh, chosenPath)
+            if (chosenPath == Reincarnation.Path.SOUL_REBIRTH &&
+                StartPools.chooseCost(chosenOrigin) > 0
+            ) {
+                // 投胎花继承点选的出身优先于随机落位（记忆保留）。
+                val memories = fresh.pastLifeMemories.toList()
+                val awakening = fresh.memoryAwakening
+                fresh.background = chosenOrigin
+                Origins.applyTo(fresh)
+                fresh.age = 12
+                fresh.rebirthPath = "soul_rebirth"
+                fresh.pastLifeMemories.clear()
+                fresh.pastLifeMemories.addAll(memories)
+                fresh.memoryAwakening = awakening
+                fresh.family.clear(); fresh.childhood.clear()
+                LifeBackgrounds.ensure(fresh)
+                if (talentIds.isNotEmpty()) StartPools.applyTalents(fresh, talentIds)
+            }
+        }
+        // 开局物资包兑换（继承点校验在 redeemPack 内，轮回结算后扣点）。
+        packIds.forEach { StartPools.redeemPack(fresh, it) }
+        val carriedJournal = fresh.journal.toList()
+        state.restoreFrom(fresh)
+        state.journal.clear()
+        // P4.23 继承/绝代结算纪事保留。
+        state.journal.addAll(carriedJournal)
+        state.journal.add(
+            "新的人生开始了。出身：" + fresh.background + "，" +
+                WorldClock.modeLabel(state) + "（" + WorldClock.connectionLabel(state) +
+                "）。第一卷主线：溪山失踪案。"
+        )
+        if (fresh.family.isNotEmpty()) {
+            state.journal.add(
+                "你的家人：" + fresh.family.joinToString("、") { it.relation + it.name } +
+                    "。" + LifeBackgrounds.forOrigin(fresh.background, fresh.name).homeNote
+            )
+        }
+        latestResult = if (reincarnating) {
+            "轮回转世：第" + state.lifeNumber + "世开始。前世如梦，故人似曾相识。"
+        } else {
+            "新的人生已经开始。"
+        }
+        action = ""
+        selectedTab = AppTab.LIFE
+        save()
+        revision++
+    }
+
+        // 一键反馈 bug 码已从主画面收进 ☰ 菜单：生成精确错误码+状态快照复制到剪贴板。
+        val copyBugReport: () -> Unit = {
+            val screenState = "tab=${selectedTab.name} loc=${state.location} " +
+                "pos=${"%.2f".format(playerX)},${"%.2f".format(playerY)} " +
+                "zoom=${"%.2f".format(camZoom)} az=${camAzimuth.toInt()} " +
+                "pitch=${"%.2f".format(camPitch)} scale=fixed " +
+                "fly=$flying rev=$revision fps=[${FpsHudState.lastText}] " +
+                "touch=[${TouchFeedbackState.lastText}] " +
+                "last=${latestResult.take(60)} ${InputDiagnostics.snapshot()}"
+            val bugCode = BugReport.copyToClipboard(context, screenState)
+            latestResult = "bug码 $bugCode 已复制，粘贴发仓库即可定位。"
+            revision++
+        }
+
+    val currentRevision = revision
+    Scaffold(
+        // 紧急整改C(安全区): targetSdk36 强制 edge-to-edge(无退出开关), 状态栏/导航栏/
+        // 横屏刘海都会压住 HUD。关掉 Scaffold 自带 insets 防双重 padding,
+        // 改由根布局与底栏显式 windowInsetsPadding(safeDrawing) 分工。
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        bottomBar = {
+            // 空间版首屏：无底栏，世界全屏；其他页保留底栏导航。
+            if (selectedTab == AppTab.LIFE && !showLifeDetail) return@Scaffold
+            // 游戏式底部导航：字牌+标签，选中金圈（UI_DESIGN §2），不用 Material 胶囊。
+            Row(
+                Modifier.fillMaxWidth().background(Color(0xFF101613))
+                    .border(1.dp, Color(0xFF3A453E))
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(
+                        WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+                    .padding(vertical = 3.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly
+            ) {
+                // v0.4.2 横屏为主: 九页底栏直达,不再折叠「更多」
+                val primaryTabs = AppTab.values().toList()
+                primaryTabs.forEach { tab ->
+                    val selected = selectedTab == tab
+                    Column(
+                        Modifier.weight(1f).heightIn(min = 48.dp)
+                            .semantics { contentDescription = "tab-${tab.name}" }
+                            .clickable {
+                            selectedTab = tab
+                            showMoreMenu = false
+                        }.padding(vertical = 2.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        WanshiNavGlyph(tab.name, selected)
+                        Text(tab.title, style = MaterialTheme.typography.labelSmall,
+                            color = if (selected) Color(0xFFD8B878) else Color(0xFF9AA79D))
+                    }
+                }
+            }
+        }
+    ) { padding ->
+        Column(
+            modifier = Modifier.fillMaxSize().padding(padding)
+                // 有底栏时底部 insets 已由底栏承担, 根布局只补上/左右(刘海侧);
+                // 全屏场景无底栏时四边全补, 摇杆/右下按钮不进手势导航区。
+                .windowInsetsPadding(
+                    if (selectedTab != AppTab.LIFE || showLifeDetail)
+                        WindowInsets.safeDrawing.only(
+                            WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
+                    else WindowInsets.safeDrawing
+                )
+        ) {
+            // 主场景区+HUD浮层（UI_DESIGN §2/§6超越篇）：画面为主角，
+            // 界面随境界眼界演进——凡人朴素、境界越高场景越大饰纹越华。
+            val horizonTier = HorizonUi.tier(state)
+            val accent = Color(horizonTier.accentArgb)
+            val mood = HorizonUi.sceneMood(state)
+            if (selectedTab == AppTab.LIFE) Box(
+                (if (!showLifeDetail) Modifier.fillMaxWidth().weight(1f)
+                else Modifier.fillMaxWidth().height(132.dp))
+                    // 屏幕反馈检测观察器: Initial pass 只看不消费, 不抢触摸。
+                    .observeTouchFeedback(
+                        touchFeedbackHolder,
+                        (gameSettings.showTouchFeedback || gameSettings.showTouchZones) && !showLifeDetail && !cleanHud
+                    )
+            ) {
+                // 全程序化场景：建筑/小人群/昼夜光影/天气粒子代码渲染，
+                // AI 图不入游戏（用户拍板，ART_BIBLE.md）。
+                val frameT = rememberFrameTime(gameSettings.animationsEnabled)
+                val perf0 = playerPerf
+                val elapsed0 = if (perf0 == null) 99f else
+                    (System.currentTimeMillis() - playerPerfStartMs) / 1000f
+                // 单轨坐标:渲染位置永远=真实playerX/playerY,演出只决定动作。
+                // 旧版frameAt插值另一套坐标,走位结束/摇杆打断即snap瞬移。
+                val pf0 = PlayerPerformance.Frame(playerX, playerY, playerFacingState,
+                    moveSpeedMs > 0.05f,
+                    when {
+                        moveSpeedMs > 0.05f -> Crowd.CrowdAction.WALK
+                        perf0 != null -> PlayerPerformance.frameAt(perf0, elapsed0).action
+                        else -> Crowd.CrowdAction.TALK
+                    })
+                // 自动寻路(点任务目标/点地共用):A*沿路前往,摇杆随时打断
+                fun startRoute(gx: Float, gy: Float, label: String) {
+                    val seed = (WorldGen.worldSeed(state.name + state.lifeNumber) xor
+                        state.location.hashCode()).let { ((it % 100000) + 100000) % 100000 + 1 }
+                    val winter = Seasons.of(state).season == Seasons.Season.WINTER ||
+                        Weather.of(state) == Weather.Kind.SNOW
+                    val route = PathSpeed.route(seed,
+                        1.4 + playerX * 33.0, 3.8 + (playerY - 0.58) * 57.0,
+                        1.4 + gx * 33.0, 3.8 + (gy - 0.58) * 57.0, winter)
+                    if (route != null) {
+                        playerPerf = null; pathRoute = route; pathDistM = 0f
+                        latestResult = "自动寻路前往" + label + "，沿路前往（" +
+                            route.lengthM.toInt() + "m，摇杆可打断）"
+                    } else latestResult = "那里走不通。"
+                    revision++
+                }
+                // P0 真3D主画面: Filament GPU 村落替换手绘 IsoScene (失败回退手绘)
+                Village3DScene(
+                    state = state, tSec = sceneTimeSec,
+                    modifier = Modifier.fillMaxSize(),
+                    crowdTier = if (gameSettings.animationsEnabled) 3 else 1,
+                    highlightSeed = highlightCrowdSeed,
+                    onCrowdTap = { agent ->
+                        // 紧急整改C: 面板/菜单展开时点场景=点外关闭, 不交谈不移动。
+                        if (showControlPanel || showMoreMenu) {
+                            showControlPanel = false; showMoreMenu = false
+                            return@Village3DScene
+                        }
+                        highlightCrowdSeed = agent.seed
+                        // 点选只选中: 互动/攻击走技能键查距离, 不隔街直接对话绕过门控。
+                        selectedTargetName = agent.name
+                        targetHp = targetHpByName[agent.name] ?: 90
+                        latestResult = Crowd.describe(agent, state.location) +
+                            // 他人境界只显示上次所知标记，不直露（SenseProbe）。
+                            (if (agent.eventTag.startsWith("修士可见"))
+                                " " + SenseProbe.knownText(state, "vis:" + agent.name) + "。"
+                            else "") +
+                            "（走近后点互动搭话）"
+                        if (agent.eventTag.isNotEmpty()) {
+                            state.journal.add(0, state.dateText() + " · " + latestResult)
+                            save()
+                        }
+                        revision++
+                    },
+                    playerAgent = if (selectedTab == AppTab.LIFE)
+                        PlayerPerformance.playerAgent(state.name, state.background, pf0.action)
+                    else null,
+                    playerX = pf0.x, playerY = pf0.y, playerFacing = pf0.facing,
+                    onGroundTap = { gx, gy ->
+                        // 紧急整改C: 面板/菜单展开时点场景=点外关闭, 不触发寻路移动。
+                        if (showControlPanel || showMoreMenu) {
+                            showControlPanel = false; showMoreMenu = false
+                            return@Village3DScene
+                        }
+                        val seed = (WorldGen.worldSeed(state.name + state.lifeNumber) xor
+                            state.location.hashCode())
+                            .let { ((it % 100000) + 100000) % 100000 + 1 }
+                        val winter = Seasons.of(state).season == Seasons.Season.WINTER ||
+                            Weather.of(state) == Weather.Kind.SNOW
+                        val route = PathSpeed.route(seed,
+                            1.4 + playerX * 33.0, 3.8 + (playerY - 0.58) * 57.0,
+                            1.4 + gx * 33.0, 3.8 + (gy - 0.58) * 57.0, winter)
+                        if (route != null) {
+                            playerPerf = null
+                            pathRoute = route; pathDistM = 0f
+                            latestResult = "沿路前往（" + route.lengthM.toInt() + "m，主街占比" +
+                                (route.streetShare * 100).toInt() + "%，摇杆可打断）"
+                        } else latestResult = "那里走不通。"
+                        revision++
+                    },
+                    pathIso = pathRoute?.points?.map { it.x.toFloat() to it.y.toFloat() }
+                        ?: emptyList(),
+                    playerSpeedMs = moveSpeedMs,
+                    camZoom = camZoom, camPanX = camPanX, camPanY = camPanY,
+                    camAzimuthDeg = camAzimuth, camPitch = camPitch,
+                    playerAltM = playerAltM + jumpState.altM,
+                    // 玩家动作进 3D 层: 修炼打坐引气+阵法 / 战斗飞剑, 姿态与特效同场景
+                    playerAction = when {
+                        moveSpeedMs > 0.05f -> 0 // GaitPose.ACTION_WALK
+                        perf0?.kind == PlayerPerformance.Kind.CULTIVATE -> 2
+                        perf0?.kind == PlayerPerformance.Kind.COMBAT -> 1
+                        perf0?.kind == PlayerPerformance.Kind.REST -> 7
+                        perf0?.kind == PlayerPerformance.Kind.LABOR -> 5
+                        perf0?.kind == PlayerPerformance.Kind.TALK -> 4
+                        else -> 8
+                    },
+                    onTransform = { zoomChange, panX, panY, rotation ->
+                        // CameraController 统一变换: 右半屏拖屏转镜头, 双指捏合, 跟随不漂移
+                        val cam = CameraController.applyDragPinch(
+                            CameraState(camZoom, camAzimuth, camPitch),
+                            zoomChange, panX, panY, rotation)
+                        camZoom = cam.zoom; camAzimuth = cam.azimuthDeg; camPitch = cam.pitch
+                        camPanX = 0f; camPanY = 0f
+                    },
+                    hudPanelOpen = showControlPanel || showMoreMenu,
+                    onTargetDistance = { d -> selectedDistM = d }
+                )
+                // 玩家小人已进 IsoScene 骨骼渲染（金圈+名牌避让）。
+                // 不再全屏压暗渐变(实机判定黑条压画面);HUD各自带底衬。
+                // HUD V2: 顶部状态胶囊完整显示姓名/境界/层数/气血/体力/银钱，
+                // 整块可点直接进角色页，不再把角色入口藏进菜单。
+                Row(
+                    Modifier.fillMaxWidth()
+                        .padding(start = 8.dp, end = 8.dp, top = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        modifier = Modifier.widthIn(max = HudLayoutV2.statusMaxWidthDp(screenWDp).dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            // 无硬边框：左实右渐隐的深色底衬 + 文字阴影，亮暗场景都可读。
+                            .background(Brush.horizontalGradient(listOf(
+                                HudC(HudTokens.PANEL), HudC(HudTokens.PANEL_FADE), Color.Transparent)))
+                            .clickable {
+                                showMoreMenu = false; showControlPanel = false
+                                selectedTab = AppTab.CHARACTER
+                            }
+                            .semantics { contentDescription = "角色面板，点按查看完整角色信息" }
+                            .padding(start = 6.dp, end = 24.dp, top = 6.dp, bottom = 6.dp)) {
+                        // 左侧 2dp 暗金竖线标出状态仪起点，代替整圈描边。
+                        Box(Modifier.width(2.dp).height(36.dp)
+                            .background(HudC(HudTokens.BORDER_GOLD)))
+                        ProceduralAvatar(state.name,
+                            Modifier.size(30.dp).clip(CircleShape)
+                                .border(horizonTier.borderDp.dp, accent, CircleShape))
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(state.name + " · " + Cultivation.realm(state).label +
+                                        "·" + Cultivation.layer(state) + "层",
+                                    color = HudC(HudTokens.TEXT_MAIN),
+                                    style = MaterialTheme.typography.titleSmall.copy(shadow = HudTextShadow),
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f))
+                                Text("角色 ›", color = HudC(HudTokens.QUEST_GOLD),
+                                    style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                val hpFrac = (state.health / 100f).coerceIn(0f, 1f)
+                                // 缓冲层：受击后旧血量停留 350ms 再收拢。
+                                var hpBuffer by remember { mutableFloatStateOf(hpFrac) }
+                                LaunchedEffect(state.health) {
+                                    if (hpFrac >= hpBuffer) hpBuffer = hpFrac
+                                    else {
+                                        delay(HudTokens.HP_BUFFER_DELAY_MS)
+                                        hpBuffer = hpFrac
+                                    }
+                                }
+                                val hpBufferShown by animateFloatAsState(
+                                    hpBuffer, tween(HudTokens.HP_BUFFER_ANIM_MS))
+                                val lowBreath by rememberInfiniteTransition().animateFloat(
+                                    1f,
+                                    if (HudTokens.hpState(hpFrac) == HudTokens.HpState.LOW) 0.55f else 1f,
+                                    infiniteRepeatable(tween(700), RepeatMode.Reverse))
+                                HudBar(hpFrac, hpBufferShown, HudC(HudTokens.HP_A), HudC(HudTokens.HP_B),
+                                    HudTokens.HP_BAR_W_DP.toInt(), lowBreath)
+                                Text(state.health.toString(), color = HudC(HudTokens.TEXT_NUM),
+                                    style = MaterialTheme.typography.labelSmall)
+                                val staminaCap = LifeCycle.staminaCap(state)
+                                val staminaFrac = if (staminaCap > 0)
+                                    HudTapGuard.sanitizeFraction(state.stamina / staminaCap.toFloat())
+                                else 0f
+                                HudBar(staminaFrac, staminaFrac,
+                                    HudC(HudTokens.STAMINA_A), HudC(HudTokens.STAMINA_B),
+                                    HudTokens.STAMINA_BAR_W_DP.toInt())
+                                Text(state.stamina.toString(), color = HudC(HudTokens.TEXT_NUM),
+                                    style = MaterialTheme.typography.labelSmall)
+                                Text("修为" + state.cultivation + " · 银" + state.silver,
+                                    color = HudC(HudTokens.TEXT_WEAK),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    // HUD V2: 右上只留 时辰/天气 + ☰；暂停/倍速/视角/反馈全收进 ☰。
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        ResourcePill("时", state.location + " " + state.hour.toString().padStart(2, '0') + "时 · " + Weather.of(state).label)
+                        Box(
+                            // 可点区域 44dp；视觉 30dp（规格的 30dp 只作视觉尺寸）。
+                            Modifier.size(44.dp).clip(CircleShape)
+                                .semantics { contentDescription = "打开功能菜单（地图/角色/行囊/纪事/设置）" }
+                                .clickable {
+                                    showMoreMenu = !showMoreMenu
+                                    lastHudToggleMs = System.currentTimeMillis()
+                                    if (showMoreMenu) showControlPanel = false
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(Modifier.size(HudTokens.MENU_VISUAL_DP.dp).clip(CircleShape)
+                                .background(Color(0x8C0A1016))
+                                .border(1.dp, HudC(HudTokens.BORDER_GOLD), CircleShape),
+                                contentAlignment = Alignment.Center) {
+                                Text("☰", color = HudC(HudTokens.TEXT_MAIN),
+                                    style = MaterialTheme.typography.titleSmall)
+                            }
+                        }
+                    }
+                }
+                // 空间版首屏：无对话卡、无按钮墙。结果只作一条小字浮签，
+                // 交谈靠点场景里的人/互动键，行动靠摇杆走动触发。
+                if (selectedTab == AppTab.LIFE && !showLifeDetail &&
+                    HUDLayout.visibility(
+                        ContextActions.contextOf(selectedTargetName, false), immersiveHud
+                    ).resultLine &&
+                    (showFreeInput || moveLabel.isNotEmpty() || latestResult.isNotEmpty())) {
+                    Column(
+                        Modifier.align(Alignment.BottomCenter)
+                            .offset(x = HudLayoutV2.resultCenterOffsetDp(screenWDp).dp)
+                            .fillMaxWidth(HudLayoutV2.resultWidthFraction(screenWDp))
+                            .padding(bottom = HudLayoutV2.resultBottomDp(screenWDp).dp) // 中带对齐让开摇杆/按钮簇，窄屏抬过摇杆区
+                            .consumeHudTouches(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (showFreeInput) Row(Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(
+                                value = action, onValueChange = { action = it },
+                                modifier = Modifier.weight(1f)
+                                    .semantics { contentDescription = "自由行动输入框" }
+                                    .background(Color(0xCC0D1210), RoundedCornerShape(10.dp)),
+                                placeholder = { Text("自由行动…") },
+                                singleLine = true
+                            )
+                            WanshiActionButton("执行", Modifier.width(64.dp)) { runAction() }
+                        }
+                        if (moveLabel.isNotEmpty()) Text(moveLabel,
+                            color = Color(0xFFFFD76A),
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.background(Color(0x990D1210), RoundedCornerShape(10.dp))
+                                .padding(horizontal = 8.dp, vertical = 3.dp))
+                        if (latestResult.isNotEmpty()) Text(latestResult, color = HudC(HudTokens.TEXT_MAIN),
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            modifier = Modifier.background(Color(0x990D1210), RoundedCornerShape(12.dp))
+                                .padding(horizontal = 10.dp, vertical = 5.dp))
+                    }
+                }
+                if (selectedTab == AppTab.LIFE && !showLifeDetail) {
+                    // 紧急整改B(照搬活世界空间横屏UI): 左上舆图与目标条同排错开,
+                    // 右侧只露暂停+倍速+「视角」展开键的40dp竖排小条;
+                    // 倍速全档/视角预设/旋转俯角/起飞落地收进展开面板, 功能不删。
+                    val toggleFlight: () -> Unit = {
+                        // 紧急整改C: 600ms 内重复切换直接忽略(防连点误触)。
+                        val nowMs = System.currentTimeMillis()
+                        if (nowMs - lastFlightToggleMs < 600L) {
+                            // 防抖期内不执行
+                        } else if (!flying) {
+                            lastFlightToggleMs = nowMs
+                            if (Cultivation.realm(state).label.contains("凡人")) {
+                                latestResult = "凡人无御器之能——先入炼气，或学轻功。"
+                            } else { flying = true; latestResult = "御器而起。" }
+                        } else {
+                            lastFlightToggleMs = nowMs
+                            val seed = (WorldGen.worldSeed(state.name +
+                                state.lifeNumber) xor state.location.hashCode())
+                                .let { ((it % 100000) + 100000) % 100000 + 1 }
+                            val terrain = PathSpeed.terrainAt(seed,
+                                1.4 + playerX * 33.0,
+                                3.8 + (playerY - 0.58) * 57.0, false)
+                            when (TimeFlight.landing(terrain,
+                                PathSpeed.isBlocked(seed,
+                                    1.4 + playerX * 33.0,
+                                    3.8 + (playerY - 0.58) * 57.0), false)) {
+                                TimeFlight.LandVerdict.OK -> {
+                                    flying = false; latestResult = "稳稳落地。"
+                                }
+                                TimeFlight.LandVerdict.WATER ->
+                                    latestResult = "下方是水，换个落点。"
+                                else -> latestResult = "下方有障碍，不能落。"
+                            }
+                        }
+                        revision++
+                    }
+                    // 帧率 HUD: 小地图正下方小字(FPS/帧时间/绘耗时/batches),
+                    // 默认开便于真机验收卡顿; 设置-画面或菜单可关, 选择持久化。
+                    // diag 公共段每帧更新 (关时不拼装); cleanHud 由 hud A段 extra 接线。
+                    if (FrameDiag.enabled) FrameDiag.common =
+                        "camPitch=${"%.2f".format(camPitch)} camZoom=${"%.2f".format(camZoom)} " +
+                        "camAz=${camAzimuth.toInt()} restoredPitch=${"%.2f".format(restoredPitch)} " +
+                        "restoredZoom=${"%.2f".format(restoredZoom)} restoredAz=${restoredAz.toInt()} " +
+                        "restoreSource=$restoreSource " +
+                        "zones=${if (gameSettings.showTouchZones) "on" else "off"} " +
+                        "zonesSource=${SettingsSources.zones} " +
+                        "fpsHud=${if (gameSettings.showFpsHud) "on" else "off"} " +
+                        "fpsHudSource=${SettingsSources.fpsHud} " +
+                        "touchFb=${if (gameSettings.showTouchFeedback) "on" else "off"} " +
+                        "touchFbSource=${SettingsSources.touchFb} cleanHud=${if (cleanHud) "on" else "off"} " +
+                        "hour=${state.hour} weather=${Weather.of(state).name}"
+                    if (FrameDiag.enabled) DiagFrameOverlay(
+                        modifier = Modifier.align(Alignment.BottomStart)
+                            .padding(start = 8.dp, bottom = 8.dp))
+                    FpsHudOverlay(
+                        enabled = gameSettings.showFpsHud && !cleanHud,
+                        modifier = Modifier.align(Alignment.TopStart)
+                            .padding(start = 12.dp, top = 154.dp)
+                    )
+                    // HUD V2: 84dp 圆形小地图 = 大地图直达按钮（无「舆图」生僻字，只留「地图 ›」）。
+                    Row(
+                        Modifier.align(Alignment.TopStart)
+                            .padding(start = 12.dp, top = 64.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Box(
+                            Modifier.size(HudLayoutV2.MINIMAP_DP.dp)
+                                .clip(CircleShape)
+                                .background(HudC(HudTokens.MINIMAP_BG))
+                                .border(1.dp, HudC(HudTokens.BORDER_GOLD_HI), CircleShape)
+                                .semantics { contentDescription = "打开大地图" }
+                                .clickable {
+                                    showMoreMenu = false; showControlPanel = false
+                                    selectedTab = AppTab.WORLD
+                                }
+                                .padding(2.dp)
+                        ) {
+                            Canvas(Modifier.fillMaxSize()) {
+                                val mw = size.width; val mh = size.height
+                                drawRect(HudC(HudTokens.MINIMAP_BG))
+                                for (k in 0 until 24) {
+                                    val fx = k / 23f
+                                    drawCircle(HudC(HudTokens.MAP_WATER), 2.2f,
+                                        Offset(fx * mw, mh * (0.62f + 0.10f * kotlin.math.sin(fx * 5f))))
+                                }
+                                drawLine(HudC(HudTokens.MAP_ROAD), Offset(mw * 0.08f, mh * 0.78f),
+                                    Offset(mw * 0.92f, mh * 0.30f), strokeWidth = 3f)
+                                drawLine(HudC(HudTokens.MAP_ROAD), Offset(mw * 0.5f, mh * 0.05f),
+                                    Offset(mw * 0.5f, mh * 0.95f), strokeWidth = 3f)
+                                for (i in 0 until 30) {
+                                    val hx = SceneDynamics.hash01(i * 37 + state.location.hashCode())
+                                    val hy = SceneDynamics.hash01(i * 53 + 7)
+                                    drawRect(HudC(HudTokens.MAP_BUILDING),
+                                        Offset(mw * (0.14f + hx * 0.72f), mh * (0.12f + hy * 0.62f)),
+                                        androidx.compose.ui.geometry.Size(3.5f, 3.5f))
+                                }
+                                // 玩家：暖白箭头 + 暗描边；任务点：暗金菱形。
+                                val px = mw * pf0.x.coerceIn(0.12f, 0.88f)
+                                val py = mh * (1f - pf0.y.coerceIn(0.4f, 1.05f) + 0.4f).coerceIn(0.12f, 0.88f)
+                                val arrow = androidx.compose.ui.graphics.Path().apply {
+                                    moveTo(px, py - 6f); lineTo(px + 4.5f, py + 4f)
+                                    lineTo(px, py + 2f); lineTo(px - 4.5f, py + 4f); close()
+                                }
+                                drawPath(arrow, HudC(HudTokens.TEXT_MAIN))
+                                drawPath(arrow, HudC(HudTokens.INK_SLOT),
+                                    style = androidx.compose.ui.graphics.drawscope.Stroke(1.5f))
+                                val qx = mw * 0.76f; val qy = mh * 0.30f
+                                val diamond = androidx.compose.ui.graphics.Path().apply {
+                                    moveTo(qx, qy - 5f); lineTo(qx + 5f, qy)
+                                    lineTo(qx, qy + 5f); lineTo(qx - 5f, qy); close()
+                                }
+                                drawPath(diamond, HudC(HudTokens.QUEST_GOLD))
+                                drawPath(diamond, HudC(HudTokens.INK_SLOT),
+                                    style = androidx.compose.ui.graphics.drawscope.Stroke(1.5f))
+                            }
+                            Text("北", color = HudC(HudTokens.TEXT_SUB),
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.align(Alignment.TopCenter).padding(top = 3.dp))
+                            Text("地图 ›", color = HudC(HudTokens.TEXT_MAIN),
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 2.dp)
+                                    .background(HudC(HudTokens.BUBBLE_BG), RoundedCornerShape(3.dp))
+                                    .padding(horizontal = 4.dp, vertical = 1.dp))
+                        }
+                        if (HUDLayout.visibility(
+                                ContextActions.contextOf(selectedTargetName, false),
+                                immersiveHud).questTracker)
+                        Text("◆ " + MainQuestEngine.objective(state.mainQuestStage) + " · 点此导航",
+                            color = HudC(HudTokens.TEXT_MAIN),
+                            style = MaterialTheme.typography.labelMedium.copy(shadow = HudTextShadow),
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            // 任务追踪：左实右渐隐、无硬边框；放宽到 420dp 少截字。
+                            // 热区≥44dp (F5 同口径): 旧版字高+7dp 内边距约34dp, 横屏易误触小地图
+                            modifier = Modifier.widthIn(max = HudLayoutV2.questMaxWidthDp(screenWDp).dp).heightIn(min = 44.dp)
+                                .semantics { contentDescription = "任务目标自动寻路" }
+                                .background(
+                                    Brush.horizontalGradient(listOf(
+                                        HudC(HudTokens.PANEL), HudC(HudTokens.PANEL), Color.Transparent)),
+                                    RoundedCornerShape(4.dp))
+                                .clickable { startRoute(0.70f, 0.70f, "目标地点") }
+                                .padding(horizontal = 10.dp, vertical = 12.dp))
+                    }
+                    // 选中条: 名字+距离+可及判定, 互动攻击门控一眼可见。
+                    if (selectedTargetName != null) Text(
+                        selectedTargetName + " · " +
+                            VillageLoop.rangeText(selectedDistM, VillageLoop.INTERACT_RANGE_M) +
+                            " · 气血" + targetHp + " · " +
+                            HudModes.plan(selectedTargetName, selectedDistM,
+                                VillageLoop.ATTACK_RANGE_M, VillageLoop.INTERACT_RANGE_M,
+                                state.stamina).hint,
+                        color = HudC(HudTokens.TEXT_MAIN),
+                        style = MaterialTheme.typography.labelMedium, maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        modifier = Modifier.align(Alignment.TopCenter)
+                            .padding(top = HudLayoutV2.targetBarTopDp(screenWDp).dp)
+                            .widthIn(max = HudLayoutV2.targetBarMaxWidthDp(screenWDp).dp)
+                            .consumeHudTouches()
+                            .background(HudC(HudTokens.TARGET_BG), RoundedCornerShape(4.dp))
+                            .border(1.dp, HudC(HudTokens.DANGER), RoundedCornerShape(4.dp))
+                            .padding(horizontal = 10.dp, vertical = 5.dp))
+                    // HUD V2: 暂停/倍速/视角/反馈已收进 ☰ 菜单；只有御器飞行中
+                    // 才临时出现「落地」键与高度读数，落地即消失。
+                    if (flying || playerAltM > 0.5f) Row(
+                        Modifier.align(Alignment.TopEnd).padding(end = 8.dp, top = 58.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (playerAltM > 0.5f) Text(playerAltM.toInt().toString() + "m",
+                            color = Color(0xFFFFD76A),
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.background(Color(0x990D1210),
+                                RoundedCornerShape(7.dp))
+                                .padding(horizontal = 4.dp, vertical = 2.dp))
+                        if (flying) HudChip("落地",
+                            Modifier.size(width = HUDLayout.touchDp(44f, hudButtonScale).dp,
+                                height = HUDLayout.touchDp(44f, hudButtonScale).dp),
+                            selected = true, warn = true) { toggleFlight() }
+                    }
+                    // 展开态面板: 从 ☰ 菜单「视角控制」打开，倍速全档/视角/起飞/旋转俯角全保留。
+                    if (showControlPanel) Column(
+                        Modifier.align(Alignment.TopEnd)
+                            .padding(end = 8.dp, top = 58.dp)
+                            .heightIn(max = HudLayoutV2.panelMaxHeightDp(screenHDp).dp)
+                            .verticalScroll(rememberScrollState())
+                            .background(Color(0xD90D1210), RoundedCornerShape(12.dp))
+                            .border(1.dp, Color(0x55D8B878), RoundedCornerShape(12.dp))
+                            .consumeHudTouches()
+                            .padding(6.dp),
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                            // 时间流速统一固定:现实5分钟=游戏1天,无倍速/暂停档
+                            HudChip("时速固定·5分=1天", selected = true) { }
+                            HudChip("收起") { showControlPanel = false }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                            HudChip("真3D样板") {
+                                context.startActivity(android.content.Intent(
+                                    context, com.wanshi.game.render3d.FilamentSliceActivity::class.java))
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                            for (label in listOf("俯瞰", "街景", "近景")) {
+                                HudChip(label) {
+                                    val cam = CameraController.preset(label)
+                                    camZoom = cam.zoom; camAzimuth = cam.azimuthDeg
+                                    camPitch = cam.pitch; camPanX = 0f; camPanY = 0f
+                                }
+                            }
+                            HudChip(
+                                if (flying) "落地" else if (flightArmed) "确认起飞？" else "起飞",
+                                selected = flying || flightArmed,
+                                warn = flying || flightArmed
+                            ) {
+                                // 紧急整改C: 起飞二次确认防面板误触; 落地单点即落。
+                                if (flying) toggleFlight()
+                                else if (flightArmed) { flightArmed = false; toggleFlight() }
+                                else flightArmed = true
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                            for ((label, act) in listOf<Pair<String, () -> Unit>>(
+                                "左旋" to { camAzimuth = CameraController.rotate(
+                                    CameraState(camZoom, camAzimuth, camPitch), -15f).azimuthDeg },
+                                "右旋" to { camAzimuth = CameraController.rotate(
+                                    CameraState(camZoom, camAzimuth, camPitch), 15f).azimuthDeg },
+                                "俯角+" to { camPitch = CameraController.pitchBy(
+                                    CameraState(camZoom, camAzimuth, camPitch), 0.08f).pitch },
+                                "俯角-" to { camPitch = CameraController.pitchBy(
+                                    CameraState(camZoom, camAzimuth, camPitch), -0.08f).pitch },
+                                "正南" to { val cam = CameraController.preset("正南")
+                                    camAzimuth = cam.azimuthDeg; camPitch = cam.pitch }
+                            )) {
+                                HudChip(label) { act() }
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                            HudChip(if (immersiveHud) "沉浸开" else "沉浸关",
+                                selected = immersiveHud) { immersiveHud = !immersiveHud }
+                            HudChip("按键" + (hudButtonScale * 100).toInt() + "%") {
+                                hudButtonScale = HUDLayout.clampButtonScale(
+                                    if (hudButtonScale >= 1.29f) 1f else hudButtonScale + 0.1f)
+                                prefs.edit().putFloat("hudButtonScale", hudButtonScale).apply()
+                            }
+                            HudChip("透明" + (hudOpacity * 100).toInt() + "%") {
+                                hudOpacity = HUDLayout.clampOpacity(
+                                    if (hudOpacity <= 0.4f) 1f else hudOpacity - 0.2f)
+                                prefs.edit().putFloat("hudOpacity", hudOpacity).apply()
+                            }
+                        }
+                    }
+                    // 王者世界/开放世界手游布局:左下浮动摇杆(落指为原点,推满疾走)
+                    Box(
+                        Modifier.align(Alignment.BottomStart)
+                            .fillMaxWidth(HUDLayout.JOYSTICK_ZONE_WIDTH_FRACTION).height(HUDLayout.JOYSTICK_ZONE_HEIGHT_DP.dp)
+                            .semantics { contentDescription = "摇杆" }
+                            // 注意: 这里绝不能挂 consumeHudTouches()。屏障与拖拽手势同节点时
+                            // 屏障先消费 down/move, detectDragGestures 永远起不来——
+                            // 2026-12-17真机"无法移动"根因。拖拽自身 consume, 场景靠
+                            // isConsumed 忽略该手势, 不需要屏障。
+                            .pointerInput(Unit) {
+                                val radiusPx = Controls.JOY_RADIUS_DP * density
+                                var origin = Offset.Zero
+                                detectDragGestures(
+                                    onDragStart = { offset ->
+                                        origin = offset; joyActive = true
+                                        joyOriginX = offset.x / density
+                                        joyOriginY = (size.height - offset.y) / density
+                                        joyDx = 0f; joyDy = 0f
+                                    },
+                                    onDragEnd = { joyActive = false; joyDx = 0f; joyDy = 0f },
+                                    onDragCancel = { joyActive = false; joyDx = 0f; joyDy = 0f }
+                                ) { change, _ ->
+                                    change.consume()
+                                    // 黑板组4接线: 径向死区0.14+响应曲线1.35(StickInput),
+                                    // 斜向模长封顶1,轻触不窜。
+                                    val raw = BbVec2(
+                                        (change.position.x - origin.x) / radiusPx,
+                                        (change.position.y - origin.y) / radiusPx)
+                                    val v = StickInput.radialDeadzone(raw)
+                                    joyDx = v.x; joyDy = v.y
+                                    if (v.x != 0f || v.y != 0f) {
+                                        playerPerf = null; pathRoute = null // 摇杆打断自动寻路
+                                    }
+                                }
+                            }
+                    ) {
+                        // 摇杆底盘:未触摸时停在左下默认位,触摸时跟到落指处
+                        Box(
+                            Modifier.align(Alignment.BottomStart)
+                                .offset(x = (joyOriginX - 46f).dp, y = -(joyOriginY - 46f).dp)
+                                .size(92.dp).clip(CircleShape)
+                                .background(HudC(if (joyActive) HudTokens.JOYSTICK_BASE_ACTIVE
+                                    else HudTokens.JOYSTICK_BASE_IDLE))
+                                .border(1.dp, HudC(HudTokens.BORDER_GOLD), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                Modifier.offset(
+                                    x = (joyDx * Controls.JOY_RADIUS_DP).dp,
+                                    y = (joyDy * Controls.JOY_RADIUS_DP).dp)
+                                    .size(44.dp).clip(CircleShape)
+                                    // 摇杆帽：暗青玉径向渐变（中心亮、边缘深）。
+                                    .background(Brush.radialGradient(listOf(
+                                        HudC(HudTokens.JADE_HI), HudC(HudTokens.JADE))), CircleShape)
+                                    .border(1.dp, HudC(HudTokens.BORDER_GOLD_HI), CircleShape)
+                            )
+                        }
+                    }
+                    // 右下操作簇: 全部按 HudLayoutV2.layout() 的固定槽位摆放，
+                    // 不再用 208x168 盒子 + 自由 offset（旧「行止」与「跃」重叠的根因）。
+                    val ctxActions = ContextActions.actions(
+                        selectedTargetName, flying, jumpState.grounded,
+                        attackReady = PlayerController.cooldownReady(
+                            lastAttackMs, System.currentTimeMillis(),
+                            PlayerController.ATTACK_COOLDOWN_MS),
+                        interactReady = PlayerController.cooldownReady(
+                            lastInteractMs, System.currentTimeMillis(),
+                            PlayerController.INTERACT_COOLDOWN_MS))
+                    val atkAction = ctxActions.first { it.id == ContextActions.Id.ATTACK }
+                    // UI重构情境计划: 探索只跃+行止, 选中出互动, 入距出攻击
+                    val hudPlan = HudModes.plan(selectedTargetName, selectedDistM,
+                        VillageLoop.ATTACK_RANGE_M, VillageLoop.INTERACT_RANGE_M,
+                        state.stamina, trayExpanded = showActionTray)
+                    val performAttack: () -> Unit = attack@{
+                        if (!PlayerController.cooldownReady(lastAttackMs,
+                                System.currentTimeMillis(),
+                                PlayerController.ATTACK_COOLDOWN_MS)) {
+                            latestResult = "招式未复，稍候。"; revision++
+                            return@attack
+                        }
+                        lastAttackMs = System.currentTimeMillis()
+                        when (VillageLoop.attackVerdict(selectedDistM)) {
+                            VillageLoop.RangeVerdict.NO_TARGET -> {
+                                latestResult = "先点选一个人再攻击。"; revision++
+                            }
+                            VillageLoop.RangeVerdict.TOO_FAR -> {
+                                latestResult = "太远打不着（" +
+                                    VillageLoop.rangeText(selectedDistM, VillageLoop.ATTACK_RANGE_M) +
+                                    "），走近再出手。"; revision++
+                            }
+                            VillageLoop.RangeVerdict.IN_RANGE -> {
+                                if (targetHp <= 0) {
+                                    latestResult = "对方已倒地认输，别再打了。"; revision++
+                                } else if (!atkAction.enabled) {
+                                    latestResult = atkAction.disabledReason; revision++
+                                } else {
+                                    val hit = VillageLoop.strike(
+                                        atkAction.targetName ?: "对方", targetHp,
+                                        state.cultivation,
+                                        (System.currentTimeMillis() % 100000).toInt())
+                                    targetHp = hit.targetHpAfter
+                                    targetHpByName = targetHpByName +
+                                        ((atkAction.targetName ?: "对方") to hit.targetHpAfter)
+                                    latestResult = hit.text
+                                    state.journal.add(0, state.dateText() + " · " + hit.text)
+                                    save(); revision++
+                                }
+                            }
+                        }
+                    }
+                    val performInteract: () -> Unit = interact@{
+                        if (!PlayerController.cooldownReady(lastInteractMs,
+                                System.currentTimeMillis(),
+                                PlayerController.INTERACT_COOLDOWN_MS)) {
+                            latestResult = "话还没说完，稍候。"; revision++
+                            return@interact
+                        }
+                        lastInteractMs = System.currentTimeMillis()
+                        val target = selectedTargetName?.let { name ->
+                            state.people.firstOrNull {
+                                it.name == name && it.location == state.location }
+                        }
+                        when {
+                            selectedTargetName != null &&
+                                VillageLoop.interactVerdict(selectedDistM) ==
+                                    VillageLoop.RangeVerdict.TOO_FAR -> {
+                                latestResult = "离" + selectedTargetName + "太远（" +
+                                    VillageLoop.rangeText(selectedDistM, VillageLoop.INTERACT_RANGE_M) +
+                                    "），走近再搭话。"; revision++
+                            }
+                            target != null -> runAction("询问" + target.name + "：近况")
+                            selectedTargetName != null -> {
+                                latestResult = "你看着" + selectedTargetName + "，他点头致意。"
+                                revision++
+                            }
+                            else -> runAction("打听消息")
+                        }
+                    }
+                    val performJump: () -> Unit = jump@{
+                        val nowMs = System.currentTimeMillis()
+                        val jump = ctxActions.first { it.id == ContextActions.Id.JUMP }
+                        if (jump.enabled && PlayerController.cooldownReady(
+                                lastJumpMs, nowMs,
+                                PlayerController.JUMP_COOLDOWN_MS)) {
+                            jumpState = PlayerController.startJump(jumpState, flying)
+                            lastJumpMs = nowMs
+                            latestResult = "纵身一跃。"
+                        } else latestResult = jump.disabledReason.ifEmpty { "稍候" }
+                        revision++
+                    }
+                    val performCultivate: () -> Unit = cultivate@{
+                        if (!PlayerController.cooldownReady(lastActionMs,
+                                System.currentTimeMillis(),
+                                PlayerController.ACTION_COOLDOWN_MS)) {
+                            latestResult = "刚运功完毕，稍候。"; revision++
+                            return@cultivate
+                        }
+                        val cult = ctxActions.first {
+                            it.id == ContextActions.Id.CULTIVATE }
+                        // 修炼门禁 (line-cult): 战斗态读 hudPlan.showAttack,
+                        // 人群以选中目标距离<8m 计 1 人 (无全场计数数据源,
+                        // 不再静默硬编码 0 冒充; 全场计数待场景层回传)。
+                        val crowd8 = if ((selectedDistM ?: 99f) in 0f..8f) 1 else 0
+                        val verdict = BlackboardWiring.cultivateVerdict(
+                            state.location, moveSpeedMs, hudPlan.showAttack,
+                            crowd8, state.stamina)
+                        if (!verdict.allowed) {
+                            latestResult = verdict.reason + verdict.suggestion
+                            revision++
+                        } else if (cult.enabled) {
+                            lastActionMs = System.currentTimeMillis() // 拒绝不吃冷却
+                            val before = state.cultivation
+                            runAction("修炼")
+                            latestResult = VillageLoop.cultivateText(
+                                before, state.cultivation, state.stamina)
+                            revision++
+                        } else { latestResult = cult.disabledReason; revision++ }
+                    }
+                    val performRest: () -> Unit = rest@{
+                        if (!PlayerController.cooldownReady(lastActionMs,
+                                System.currentTimeMillis(),
+                                PlayerController.ACTION_COOLDOWN_MS)) {
+                            latestResult = "刚歇过，稍候。"; revision++
+                            return@rest
+                        }
+                        lastActionMs = System.currentTimeMillis()
+                        val beforeStamina = state.stamina
+                        runAction("休息")
+                        latestResult = "歇息片刻，体力 " + beforeStamina + " → " +
+                            state.stamina + "（上限" + LifeCycle.staminaCap(state) +
+                            "）。体力低时站着不动也会慢慢恢复。"
+                        revision++
+                    }
+                    BoxWithConstraints(Modifier.fillMaxSize()) {
+                        val v2Mode = when {
+                            hudPlan.showAttack -> HudLayoutV2.Mode.COMBAT
+                            hudPlan.showInteract -> HudLayoutV2.Mode.INTERACT
+                            else -> HudLayoutV2.Mode.EXPLORE
+                        }
+                        val v2 = HudLayoutV2.layout(
+                            maxWidth.value, maxHeight.value, v2Mode,
+                            trayOpen = showActionTray)
+                        v2.primary?.let { slot ->
+                            val r = slot.rect
+                            val label = when (v2Mode) {
+                                HudLayoutV2.Mode.COMBAT -> "攻击"
+                                HudLayoutV2.Mode.INTERACT -> "互动"
+                                else -> "跃"
+                            }
+                            val desc = when (v2Mode) {
+                                HudLayoutV2.Mode.COMBAT -> "攻击"
+                                HudLayoutV2.Mode.INTERACT -> "互动"
+                                else -> "跳跃"
+                            }
+                            val color = when (v2Mode) {
+                                HudLayoutV2.Mode.COMBAT ->
+                                    Color(if (atkAction.enabled) 0xD98C3B2E else 0x668C3B2E)
+                                HudLayoutV2.Mode.INTERACT -> Color(0xE62E7D6B)
+                                else -> Color(HudTokens.JUMP_FILL)
+                            }
+                            HudSlotButton(label,
+                                Modifier.align(Alignment.TopStart)
+                                    .offset(x = r.left.dp, y = r.top.dp)
+                                    .size(width = r.width.dp, height = r.height.dp),
+                                color, desc, large = true,
+                                dim = !jumpState.grounded) {
+                                when (v2Mode) {
+                                    HudLayoutV2.Mode.COMBAT -> performAttack()
+                                    HudLayoutV2.Mode.INTERACT -> performInteract()
+                                    else -> performJump()
+                                }
+                            }
+                        }
+                        if (hudPlan.showJump && v2.secondary != null) {
+                            val r = v2.secondary.rect
+                            HudSlotButton("跃",
+                                Modifier.align(Alignment.TopStart)
+                                    .offset(x = r.left.dp, y = r.top.dp)
+                                    .size(width = r.width.dp, height = r.height.dp),
+                                Color(HudTokens.JUMP_FILL), "跳跃", large = false,
+                                    dim = !jumpState.grounded) { performJump() }
+                        }
+                        if (hudPlan.showTrayToggle && v2.trayToggle != null) {
+                            val r = v2.trayToggle.rect
+                            Box(
+                                Modifier.align(Alignment.TopStart)
+                                    .offset(x = r.left.dp, y = r.top.dp)
+                                    .size(width = r.width.dp, height = r.height.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color(if (showActionTray) 0xE6D8B878 else 0xB30D1A14))
+                                    .border(1.dp, Color(0x88D8B878), RoundedCornerShape(12.dp))
+                                    .semantics { contentDescription = "行止展开修炼休息" }
+                                    .clickable { showActionTray = !showActionTray },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(if (showActionTray) "收起" else "行止",
+                                    color = Color(if (showActionTray) 0xFF101613 else 0xFFF0E6D2),
+                                    style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
+                        if (hudPlan.showCultivate && v2.trayCultivate != null) {
+                            val r = v2.trayCultivate.rect
+                            HudSlotButton("修炼",
+                                Modifier.align(Alignment.TopStart)
+                                    .offset(x = r.left.dp, y = r.top.dp)
+                                    .size(width = r.width.dp, height = r.height.dp),
+                                Color(0xCC3B4A6B), "修炼", large = false) { performCultivate() }
+                        }
+                        if (hudPlan.showRest && v2.trayRest != null) {
+                            val r = v2.trayRest.rect
+                            HudSlotButton("休息",
+                                Modifier.align(Alignment.TopStart)
+                                    .offset(x = r.left.dp, y = r.top.dp)
+                                    .size(width = r.width.dp, height = r.height.dp),
+                                Color(0xCC5A6E46), "休息恢复体力", large = false) { performRest() }
+                        }
+                    }
+                }
+                if (selectedTab == AppTab.LIFE && !showLifeDetail) {
+                    // 右上菜单面板: ☰已并入右侧竖排小条, 面板贴小条左侧展开不压小条。
+                    if (showMoreMenu) {
+                            // v0.4.2 横屏菜单: 双列网格面板,下拉菜单在横屏低高度下溢出屏幕
+                            Column(
+                                Modifier.align(Alignment.TopEnd).padding(top = 58.dp, end = 8.dp)
+                                    .heightIn(max = HudLayoutV2.panelMaxHeightDp(screenHDp).dp)
+                                    .verticalScroll(rememberScrollState())
+                                    .background(Color(0xF20D1210), RoundedCornerShape(14.dp))
+                                    .border(1.dp, Color(0x88D8B878), RoundedCornerShape(14.dp))
+                                    .consumeHudTouches()
+                                    .padding(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                // 菜单压行(开局入口不可达根因): 412dp横屏面板限高222dp
+                                // 只装得下4行(4*48+3*4+16=220), 旧版9行把战斗/设置
+                                // 埋到第6行(y326dp>面板底280dp)被verticalScroll裁掉,
+                                // 点中心落到场景上只关菜单不导航。现: 核心2行+页签
+                                // 4列2行=4行全可见; 显示开关保留帧率/触摸(分区框
+                                // 开关在设置页), 时速固定为无操作死键移除。
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text("自由行动", color = Color(0xFFFFD76A),
+                                        style = MaterialTheme.typography.labelLarge, maxLines = 1,
+                                        modifier = Modifier.width(86.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
+                                            .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
+                                            .clickable { showFreeInput = true; showMoreMenu = false }
+                                            .padding(horizontal = 6.dp, vertical = 8.dp))
+                                    Text("人生详情", color = Color(0xFFF0E6D2),
+                                        style = MaterialTheme.typography.labelLarge, maxLines = 1,
+                                        modifier = Modifier.width(86.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
+                                            .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
+                                            .clickable { showLifeDetail = true; showMoreMenu = false }
+                                            .padding(horizontal = 6.dp, vertical = 8.dp))
+                                    Text("视角控制", color = Color(0xFFF0E6D2),
+                                        style = MaterialTheme.typography.labelLarge, maxLines = 1,
+                                        modifier = Modifier.width(86.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
+                                            .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
+                                            .clickable { showMoreMenu = false; showControlPanel = true; lastHudToggleMs = System.currentTimeMillis() }
+                                            .padding(horizontal = 6.dp, vertical = 8.dp))
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text("反馈", color = Color(0xFFF0E6D2),
+                                        style = MaterialTheme.typography.labelLarge, maxLines = 1,
+                                        modifier = Modifier.width(86.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
+                                            .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
+                                            .clickable { showMoreMenu = false; copyBugReport() }
+                                            .padding(horizontal = 6.dp, vertical = 8.dp))
+                                    Text(if (gameSettings.showFpsHud) "帧率：开" else "帧率：关",
+                                        color = Color(0xFF9AA79D), maxLines = 1,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        modifier = Modifier.width(86.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
+                                            .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
+                                            .semantics { contentDescription = "显示或隐藏帧率显示" }
+                                            .clickable {
+                                                SettingsSources.fpsHud = "menu"
+                                                val updated = gameSettings.copy(
+                                                    showFpsHud = !gameSettings.showFpsHud)
+                                                gameSettings = updated
+                                                val editor = context.getSharedPreferences(
+                                                    GameSettings.PREFS_NAME, 0).edit()
+                                                updated.encode().forEach { (k, v) ->
+                                                    editor.putString(k, v) }
+                                                editor.apply()
+                                                showMoreMenu = false
+                                            }
+                                            .padding(horizontal = 6.dp, vertical = 8.dp))
+                                    Text(if (gameSettings.showTouchFeedback) "触摸：开" else "触摸：关",
+                                        color = Color(0xFF9AA79D), maxLines = 1,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        modifier = Modifier.width(86.dp).heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
+                                            .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
+                                            .semantics { contentDescription = "显示或隐藏触摸数字" }
+                                            .clickable {
+                                                SettingsSources.touchFb = "menu"
+                                                val updated = gameSettings.copy(
+                                                    showTouchFeedback = !gameSettings.showTouchFeedback)
+                                                gameSettings = updated
+                                                val editor = context.getSharedPreferences(
+                                                    GameSettings.PREFS_NAME, 0).edit()
+                                                updated.encode().forEach { (k, v) ->
+                                                    editor.putString(k, v) }
+                                                editor.apply()
+                                                showMoreMenu = false
+                                            }
+                                            .padding(horizontal = 6.dp, vertical = 8.dp))
+                                }
+                                val items = listOf(
+                                    "地图" to AppTab.WORLD, "关系" to AppTab.PEOPLE,
+                                    "行囊" to AppTab.BAG, "纪事" to AppTab.JOURNAL,
+                                    "角色档案" to AppTab.CHARACTER, "征途任务" to AppTab.QUEST,
+                                    "战斗" to AppTab.COMBAT, "设置" to AppTab.SETTINGS)
+                                items.chunked(4).forEach { row ->
+                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        row.forEach { (label, tab) ->
+                                            Text(label, color = Color(0xFFF0E6D2),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                maxLines = 1,
+                                                modifier = Modifier.width(63.dp)
+                                                    .heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
+                                                    .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
+                                                    .semantics { contentDescription = "tab-${tab.name}" }
+                                                    .clickable { selectedTab = tab; showMoreMenu = false }
+                                                    .padding(horizontal = 4.dp, vertical = 8.dp))
+                                        }
+                                    }
+                                }
+                            }
+                    }
+                }
+                // 触摸数字小字(默认开可关)+测试分区框(默认关隐藏, 用户判定)
+                if (selectedTab == AppTab.LIFE && !showLifeDetail) {
+                    TouchFeedbackOverlay(
+                        holder = touchFeedbackHolder,
+                        enabled = gameSettings.showTouchFeedback && !cleanHud,
+                        fpsText = if (gameSettings.showFpsHud) FpsHudState.lastText else null,
+                        showZones = gameSettings.showTouchZones
+                    )
+                }
+            }
+
+            // 世界动态条：首屏融入场景顶部（见场景内浮层），其他页在场景下。
+            val feed = HorizonUi.worldFeed(state, max = 4).firstOrNull()
+            if (selectedTab != AppTab.LIFE && selectedTab != AppTab.WORLD) Row(
+                Modifier.fillMaxWidth().background(Color(0xFF101613))
+                    .border(1.dp, Color(0xFF3A453E))
+                    .clickable { selectedTab = AppTab.WORLD }
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(if (horizonTier.level == 0) "乡里" else "天下",
+                    color = accent, style = MaterialTheme.typography.labelMedium,
+                    fontFamily = androidx.compose.ui.text.font.FontFamily.Serif)
+                Text(feed?.let { "【" + it.category + "】" + it.text } ?: "天下暂安",
+                    color = Color(0xFFC0C5B9), style = MaterialTheme.typography.labelSmall,
+                    maxLines = 2,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f))
+                Text("›", color = accent, style = MaterialTheme.typography.titleMedium)
+            }
+
+            // UI重构: 全屏页统一页头(国风标题+回世界), 地图页带当前任务联动
+            if (selectedTab != AppTab.LIFE) Row(
+                Modifier.fillMaxWidth().background(Color(0xFF14201A))
+                    .border(1.dp, Color(0xFF3A453E))
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(selectedTab.title, color = Color(0xFFD8B878),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontFamily = androidx.compose.ui.text.font.FontFamily.Serif)
+                if (selectedTab == AppTab.WORLD) Text(
+                    "⚑ " + MainQuestEngine.objective(state.mainQuestStage),
+                    color = Color(0xFFFFD76A),
+                    style = MaterialTheme.typography.labelMedium, maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(horizontal = 10.dp))
+                WanshiActionButton("回世界", Modifier.width(84.dp)) {
+                    selectedTab = AppTab.LIFE
+                }
+            }
+            when (selectedTab) {
+                AppTab.LIFE -> if (showLifeDetail) {
+                    Row(Modifier.fillMaxWidth().background(Color(0xFF101613))
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text("人生详情", color = Color(0xFFD8B878),
+                            style = MaterialTheme.typography.titleSmall)
+                        WanshiActionButton("回到场景", Modifier.width(96.dp)) {
+                            showLifeDetail = false
+                        }
+                    }
+                    LifeScreen(
+                    state = state,
+                    action = action,
+                    onActionChange = { action = it },
+                    onRunAction = { runAction() },
+                    onQuestAction = { runAction(it) },
+                    onFamilyAction = { runAction(it) },
+                    onNameChange = { state.name = it; save(); revision++ },
+                    onNewLife = { showNewLifeDialog = true },
+                    latestResult = latestResult,
+                    revision = currentRevision
+                    )
+                }
+                AppTab.WORLD -> WorldScreen(state = state, onTravel = { runAction("去" + it) })
+                AppTab.PEOPLE -> PeopleScreen(state = state, latestResult = latestResult, onPersonAction = { person, topic ->
+                    if (person.location == state.location) runAction("询问" + person.name + "：" + topic)
+                    else runAction("去" + person.location)
+                }, onCommand = { runAction(it) }, onLocateCrowd = { agent ->
+                    highlightCrowdSeed = agent.seed
+                    latestResult = "已在场景中标记" + agent.name + "（" +
+                        agent.role.label + " · " + agent.stage.label + "），金圈处即是。"
+                    selectedTab = AppTab.LIFE
+                    revision++
+                }, onFreeTalk = { person, text ->
+                    runNpcApi(person, text)
+                }, apiEnabled = apiConfig.enabled)
+                AppTab.BAG -> BagGalleryScreen(state = state, onAction = { runAction(it) })
+                AppTab.JOURNAL -> JournalTimelineScreen(state = state)
+                AppTab.CHARACTER -> CharacterSheetScreen(state = state, onAction = { runAction(it) })
+                AppTab.QUEST -> QuestLogScreen(state = state, onAction = { runAction(it) })
+                AppTab.COMBAT -> CombatScreen(state = state, latestResult = latestResult, onAction = { runAction(it) })
+                AppTab.SETTINGS -> SettingsScreen(
+                    settings = gameSettings,
+                    onSettingsChange = { updated ->
+                        // diag 来源 settings: 单点 diff 覆盖三开关, 不改 SettingsScreen 签名
+                        if (updated.showFpsHud != gameSettings.showFpsHud)
+                            SettingsSources.fpsHud = "settings"
+                        if (updated.showTouchFeedback != gameSettings.showTouchFeedback)
+                            SettingsSources.touchFb = "settings"
+                        if (updated.showTouchZones != gameSettings.showTouchZones)
+                            SettingsSources.zones = "settings"
+                        gameSettings = updated
+                        val editor = context.getSharedPreferences(GameSettings.PREFS_NAME, 0).edit()
+                        updated.encode().forEach { (k, v) -> editor.putString(k, v) }
+                        editor.apply()
+                    },
+                    apiConfig = apiConfig,
+                    onSaveApi = { url, model, key ->
+                        NpcApiSettings.save(context, url, model, key)
+                        apiConfig = NpcApiSettings.loadConfig(context)
+                        latestResult = if (apiConfig.enabled) {
+                            "NPC API 已启用：自由对话与指令可用，费用由你的 API 账户承担。"
+                        } else {
+                            "NPC API 未完整填写，继续使用离线语料。"
+                        }
+                        revision++
+                    },
+                    onClearApi = {
+                        NpcApiSettings.clear(context)
+                        apiConfig = NpcApiSettings.loadConfig(context)
+                        latestResult = "NPC API 配置与 Key 已清除，已切回本地离线对话。"
+                        revision++
+                    },
+                    revision = currentRevision,
+                    onNewLife = { showNewLifeDialog = true },
+                    onClearSave = {
+                        prefs.edit().clear().apply()
+                        latestResult = "存档已清除，重启游戏后从新人生开始。"
+                        revision++
+                    }
+                )
+            }
+        }
+    }
+    // P4.27 开局池子：身份池卡片（稀有度/难度/接触面/继承点价）
+    // + 天赋池抽取 + 物资包兑换 + 广告占位（不卖数值）。
+    val poolContent: @Composable (Boolean) -> Unit = { reincarnating ->
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                "身份决定难度与接触面，不另选难度。农民接触农事，宗门弟子接触修行，" +
+                    "官宦接触朝堂，商人接触行情——界面随身份不同，跨界要过门槛，后期汇通。",
+                style = MaterialTheme.typography.bodySmall
+            )
+            Text(
+                StartPools.summary(state) +
+                    if (reincarnating) "（上一世结算后还会增加）" else "",
+                style = MaterialTheme.typography.bodySmall,
+                color = Color(0xFFD8B878)
+            )
+            if (!reincarnating) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(onClick = { newLifeMode = "single" }, modifier = Modifier.weight(1f)) {
+                        Text(if (newLifeMode == "single") "✓ 单机模式" else "单机模式")
+                    }
+                    OutlinedButton(onClick = { newLifeMode = "online" }, modifier = Modifier.weight(1f)) {
+                        Text(if (newLifeMode == "online") "✓ 联机模式" else "联机模式")
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedButton(
+                    onClick = {
+                        val drawn = StartPools.drawIdentity(System.currentTimeMillis())
+                        showNewLifeDialog = false
+                        startNewLife(drawn, if (reincarnating) state.gameMode else newLifeMode,
+                            drawnTalents, selectedPacks,
+                            if (reincarnating) Reincarnation.Path.values()
+                                .firstOrNull { it.id == rebirthPathChoice } else null)
+                    },
+                    modifier = Modifier.weight(1f)
+                ) { Text("🎲 身份池随机抽取") }
+                OutlinedButton(
+                    onClick = {
+                        drawnTalents = StartPools.drawTalents(
+                            System.currentTimeMillis() + state.adDrawCredits
+                        ).map { it.id }
+                    },
+                    modifier = Modifier.weight(1f)
+                ) { Text("抽天赋（正负搭配）") }
+            }
+            if (drawnTalents.isNotEmpty()) {
+                Text(
+                    "本世天赋：" + drawnTalents.mapNotNull { StartPools.talentOf(it) }
+                        .joinToString("、") {
+                            (if (it.positive) "【正】" else "【负】") + it.name +
+                                "（" + it.rarity.label + "，" + it.description + "）"
+                        },
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            Text("开局物资包（继承点兑换）", style = MaterialTheme.typography.titleSmall)
+            StartPools.SUPPLY_PACKS.forEach { pack ->
+                val selected = pack.id in selectedPacks
+                OutlinedButton(
+                    onClick = {
+                        selectedPacks = if (selected) selectedPacks - pack.id
+                        else selectedPacks + pack.id
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text((if (selected) "✓ " else "") + pack.name + " · " + pack.cost +
+                        "点 · " + pack.description)
+                }
+            }
+            OutlinedButton(
+                onClick = {
+                    StartPools.SimulatedAdProvider.showRewarded(
+                        StartPools.AdReward.DRAW_CREDIT
+                    ) { ok ->
+                        if (ok) {
+                            latestResult = StartPools.grantAdReward(
+                                state, StartPools.AdReward.DRAW_CREDIT,
+                                Relationships.absoluteDay(state)
+                            ) + "（广告为占位模拟，真实广告后接；不卖数值）"
+                            save(); revision++
+                        }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("📺 看广告得抽取次数（占位）") }
+            Text("选择身份（稀有身份需继承点，无点则随机开局）",
+                style = MaterialTheme.typography.titleSmall)
+            Origins.ALL.forEach { def ->
+                val rarity = StartPools.rarityOf(def.name)
+                Card(
+                    Modifier.fillMaxWidth()
+                        .border(1.dp, Color(rarity.colorArgb), RoundedCornerShape(10.dp))
+                        .clickable {
+                            showNewLifeDialog = false
+                            startNewLife(def.name,
+                                if (reincarnating) state.gameMode else newLifeMode,
+                                drawnTalents, selectedPacks,
+                                if (reincarnating) Reincarnation.Path.values()
+                                    .firstOrNull { it.id == rebirthPathChoice } else null)
+                        }
+                ) {
+                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Row(Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(def.name, style = MaterialTheme.typography.titleSmall,
+                                color = Color(def.accentArgb))
+                            Text(rarity.label + " · 难度" + def.difficultyStars + def.difficultyLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(rarity.colorArgb))
+                        }
+                        Text(def.tagline, style = MaterialTheme.typography.bodySmall)
+                        Text(def.contactSurface, style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            def.resourceText + " · " +
+                                if (rarity.chooseCost == 0) "免费选择"
+                                else "指定需继承点" + rarity.chooseCost,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFF9AA79D)
+                        )
+                    }
+                }
+            }
+        }
+    }
+    if (showNewLifeDialog) {
+        AlertDialog(
+            onDismissRequest = { showNewLifeDialog = false },
+            title = { Text("开局身份池 · 新人生") },
+            text = {
+                Column(
+                    Modifier.heightIn(max = HudLayoutV2.dialogBodyMaxHeightDp(screenHDp).dp) // 随屏高收: 标题按钮常驻不截断
+                        .verticalScroll(rememberScrollState())
+                ) { poolContent(false) }
+            },
+            confirmButton = { TextButton(onClick = { showNewLifeDialog = false }) { Text("暂不重开") } }
+        )
+    }
+    if (state.dead) {
+        // 真机卡死修复：旧版 AlertDialog 正文 Column 不可滚 + 内嵌身份池
+        // 自带滚动 + confirmButton 为空，横屏高度不足时路径/身份按钮被
+        // 截断且无任何可见出口。改为安全区内近全屏 Dialog：标题固定、
+        // 中部单层滚动、底部主按钮常驻可见可点（≥56dp），不滚也能转世。
+        val heirs = Succession.livingChildren(state)
+        Dialog(
+            onDismissRequest = {},
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                dismissOnBackPress = false,
+                dismissOnClickOutside = false
+            )
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(12.dp),
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surface
+            ) {
+                Column(
+                    Modifier.fillMaxSize().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        "此世已终 · 轮回转世",
+                        style = MaterialTheme.typography.titleLarge
+                    )
+                    Column(
+                        Modifier.weight(1f).fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            state.deathSummary.ifBlank {
+                                Lifespan.lifeSummary(state, "气血耗尽")
+                            }
+                        )
+                        if (heirs.isNotEmpty()) {
+                            Text(
+                                "后代" + heirs.joinToString("、") { it.name } +
+                                    "尚在人世，将承继家业与因果（遗产上限+遗产税，" +
+                                    "仇家线索保留）。模式保持" +
+                                    WorldClock.modeLabel(state) + "。点下方按钮继续。",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        } else {
+                            Text(
+                                "选择入世路径：转世重生保留前世记忆（识人/功法/地点/恩怨）；" +
+                                    "新开局角色无记忆、世界亦新。模式保持" +
+                                    WorldClock.modeLabel(state) +
+                                    "。可直接点下方按钮随机出身转世，" +
+                                    "或下滑选身份/天赋/物资包。",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            listOf(
+                                Reincarnation.Path.SOUL_REBIRTH,
+                                Reincarnation.Path.SOUL_POSSESSION,
+                                Reincarnation.Path.BODY_CROSS,
+                                Reincarnation.Path.FRESH
+                            ).forEach { path ->
+                                OutlinedButton(
+                                    onClick = { rebirthPathChoice = path.id },
+                                    modifier = Modifier.fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                ) {
+                                    Text(
+                                        (if (rebirthPathChoice == path.id) "✓ " else "") +
+                                            path.label + "：" + path.description
+                                    )
+                                }
+                            }
+                            poolContent(true)
+                        }
+                    }
+                    Button(
+                        onClick = {
+                            if (heirs.isNotEmpty()) {
+                                startNewLife(state.background, state.gameMode)
+                            } else {
+                                val drawn = StartPools.drawIdentity(
+                                    System.currentTimeMillis()
+                                )
+                                startNewLife(
+                                    drawn, state.gameMode,
+                                    drawnTalents, selectedPacks,
+                                    Reincarnation.Path.values()
+                                        .firstOrNull { it.id == rebirthPathChoice }
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                    ) {
+                        Text(
+                            if (heirs.isNotEmpty()) "由后代承继，继续这一世的因果"
+                            else "立即转世（随机出身）"
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+}
