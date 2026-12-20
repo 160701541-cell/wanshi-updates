@@ -61,12 +61,8 @@ object VillageMesh {
     /** 贫富档 -> (面宽m, 进深m, 层高m) 单一真值: house() 几何、
      *  BuildingPart 遮挡 AABB、Interior 碰撞 spec 共用, 禁各写一份。
      *  层高钳 2.6-3.4m (赤贫原 2.2m 破下限, coerce 后 2.6m)。 */
-    fun houseDims(wealth: Int): Triple<Float, Float, Float> = when (wealth) {
-        3 -> Triple(10.8f, 7.0f, 3.2f)
-        2 -> Triple(9.0f, 5.8f, 3.0f)
-        1 -> Triple(6.5f, 4.6f, 2.6f)
-        else -> Triple(4.2f, 3.6f, 2.6f)
-    }
+    fun houseDims(wealth: Int): Triple<Float, Float, Float> =
+        HouseDims.of(wealth) // 单一真值 HouseDims (NightGlow.kt 顶层), 禁抄表
 
     /** 出檐深按档 (贫0.45/中0.6/富0.9m): 此前全档写死屋面
      *  w+1.1/d+1.3 = 出檐0.55/0.65m, 贫富檐口无分层。 */

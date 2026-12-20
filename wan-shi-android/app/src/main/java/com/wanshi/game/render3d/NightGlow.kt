@@ -36,6 +36,19 @@ import kotlin.math.sqrt
  * - houseSources: 与 VillageMesh.house() 同公式推导檐下灯笼/窗位,
  *   坐标单一真值在 house() 形制表, 改形制须同步此处 (测试守偏移)。
  */
+/** 民居形制单一真值 (面宽m, 进深m, 层高m): VillageMesh.house() 几何/
+ *  AABB/Interior spec 与 NightGlow 灯位共用, 两处 houseDims 只委托禁抄表。
+ *  放本文件顶层: VillageMesh 本已依赖 NightGlow.GlowSource, 反向委托会成环
+ *  且破 NightGlow 纯逻辑 kotlinc 直测。层高钳 2.6-3.4m (赤贫原 2.2 破下限)。 */
+object HouseDims {
+    fun of(wealth: Int): Triple<Float, Float, Float> = when (wealth) {
+        3 -> Triple(10.8f, 7.0f, 3.2f)
+        2 -> Triple(9.0f, 5.8f, 3.0f)
+        1 -> Triple(6.5f, 4.6f, 2.6f)
+        else -> Triple(4.2f, 3.6f, 2.6f)
+    }
+}
+
 object NightGlow {
 
     enum class GlowKind(
@@ -177,13 +190,11 @@ object NightGlow {
 
     // ---------- 民居灯火登记 (与 VillageMesh.house 同形制公式) ----------
 
-    /** wealth 0..3 形制表, 与 house() 内 w/d/wallH 逐项相同。 */
-    fun houseDims(wealth: Int): Triple<Float, Float, Float> = when (wealth) {
-        3 -> Triple(10.8f, 7.0f, 3.2f)
-        2 -> Triple(9.0f, 5.8f, 3.0f)
-        1 -> Triple(6.5f, 4.6f, 2.6f)
-        else -> Triple(4.2f, 3.6f, 2.2f)
-    }
+    /** wealth 0..3 形制表: 单一真值 HouseDims (本文件顶层), 此处只委托。
+     *  housedims-dual-0117: 旧抄本赤贫层高 2.2m 与 house() 钳后实际
+     *  2.6m 差 0.4m, 赤贫檐灯低挂 0.4m; 委托后与灯笼壳同高。 */
+    fun houseDims(wealth: Int): Triple<Float, Float, Float> =
+        HouseDims.of(wealth)
 
     /**
      * 一户的灯火源: 檐下灯笼 (wealth>=2 双盏, 否则单盏, 位置与 house()
