@@ -34,6 +34,7 @@ import com.wanshi.game.ui.HudTokens
 import com.wanshi.game.GameState
 import com.wanshi.game.StudySet
 import com.wanshi.game.Seasons
+import com.wanshi.game.SpiritRootNpc
 import com.wanshi.game.Weather
 import com.wanshi.game.WorldGen
 import com.wanshi.game.render3d.QualityDetector
@@ -475,6 +476,18 @@ fun Village3DScene(
                     hourFloat = hourState.value + minuteState.value / 60f,
                     dayOfYear = dayOfYearState.value,
                     absoluteDay = absoluteDayState.value,
+                    // 御剑尾迹进真3D (vfx-0022): flyoverNow 判定真且在
+                    // 过境窗口才喂 ParticleCue, 剑头逐帧平移, startT
+                    // 用本趟起点保槽 key 稳定。此前仅 IsoScene 手绘。
+                    particleCues = if (SpiritRootNpc.flyoverNow(stNow))
+                        VfxParticles.swordTrailAt(t, pwx, pwz)?.let { head ->
+                            listOf(VillageFilamentController.ParticleCue(
+                                kind = VfxParticles.Kind.SWORD_TRAIL,
+                                x = head[0], z = head[1], altM = head[2],
+                                startT = VfxParticles.swordPassStart(t),
+                                seed = 9022))
+                        } ?: emptyList()
+                    else emptyList(),
                     beasts = beastActors,
                     study = studyState.value
                 )

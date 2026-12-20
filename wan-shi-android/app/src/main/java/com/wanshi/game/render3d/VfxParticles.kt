@@ -53,7 +53,11 @@ object VfxParticles {
         FORMATION("阵法", true, 2.4f, 0.06f, 1.4f, 2.3f, 72),
         BEAST_TRANSFORM("妖兽化", false, 1.8f, 1.0f, 1.8f, 1.6f, 64),
         LAW_FORBIDDEN("法则禁术", false, 2.6f, 0.06f, 2.2f, 3.2f, 96),
-        BLOOD("受伤血液", false, 0.9f, 1.15f, 0.28f, 0.55f, 36)
+        BLOOD("受伤血液", false, 0.9f, 1.15f, 0.28f, 0.55f, 36),
+        // 御剑遁光尾迹 (vfx-0022): loop 相位内粒子自剑头向 -x 拖尾,
+        // 发射器本体由 Village3DScene 按 swordTrailAt 逐帧平移 (15 m/s),
+        // anchorYM=0, 高度走 ParticleCue.altM (22 m)。筑基判据, 非境界文字。
+        SWORD_TRAIL("御剑尾迹", true, 0.8f, 0f, 2.0f, 8.0f, 72)
     }
 
     data class ElementSpec(val element: String, val r: Float, val g: Float,
@@ -105,6 +109,7 @@ object VfxParticles {
         Kind.BEAST_TRANSFORM -> floatArrayOf(0.95f, 0.62f, 0.25f)
         Kind.LAW_FORBIDDEN -> floatArrayOf(0.78f, 0.62f, 1.0f)
         Kind.BLOOD -> floatArrayOf(0.55f, 0.06f, 0.09f)
+        Kind.SWORD_TRAIL -> floatArrayOf(0.72f, 0.92f, 0.88f) // 遁光青白, 同 IsoScene 旧色
     }
 
     const val PHASES = 12
@@ -158,6 +163,29 @@ object VfxParticles {
             }
         }
         return out
+    }
+
+    // 御剑过境节律 (vfx-0022): 每 24 s 一趟, 每趟 6 s 横穿玩家上空
+    // 90 m (15 m/s), 其余 18 s 无 cue (槽位回收, 不常驻占 draw)。
+    const val SWORD_PERIOD_SEC = 24f
+    const val SWORD_PASS_SEC = 6f
+    const val SWORD_ALT_M = 22f
+    const val SWORD_HALF_SPAN_M = 45f
+    const val SWORD_LANE_Z_M = -18f // 玩家北侧 18 m 航道, 仰望可入画
+
+    /** 本趟起始场景时钟 (cue startT 必须逐帧稳定, 否则控制器槽 key
+     *  每帧变 -> GLB 每帧重建; 同趟恒定, 跨趟才换槽)。 */
+    fun swordPassStart(tSec: Float): Float =
+        floor(tSec / SWORD_PERIOD_SEC) * SWORD_PERIOD_SEC
+
+    /** tSec 时刻剑头世界坐标 [x, z, altM]; 不在过境窗口返回 null。
+     *  x: playerX-45 -> playerX+45 线性; z/alt 恒定。纯函数可单测。 */
+    fun swordTrailAt(tSec: Float, playerX: Float, playerZ: Float): FloatArray? {
+        val u = (tSec - swordPassStart(tSec)) / SWORD_PASS_SEC
+        if (u < 0f || u >= 1f) return null
+        return floatArrayOf(
+            playerX - SWORD_HALF_SPAN_M + u * 2f * SWORD_HALF_SPAN_M,
+            playerZ + SWORD_LANE_Z_M, SWORD_ALT_M)
     }
 
     private fun hash01(seed: Int, i: Int, salt: Int): Float {
@@ -241,6 +269,14 @@ object VfxParticles {
                     z = (v - 0.5f) * 1.7f * t
                     y = (0.9f + 0.9f * w) * t - 2.4f * t * t
                 }
+                Kind.SWORD_TRAIL -> {
+                    // 尾长 8 m: life 0=剑头, 1=尾端; 横向散布随 life 收窄
+                    // (头宽 0.5 m -> 尾宽 0.1 m), 纵向抖动 +-0.15 m。
+                    x = -life * kind.radiusM
+                    val spread = 0.5f - 0.4f * life
+                    z = (v - 0.5f) * spread
+                    y = (w - 0.5f) * 0.3f * (1f - life * 0.6f)
+                }
             }
             out[i * 3] = x; out[i * 3 + 1] = y; out[i * 3 + 2] = z
         }
@@ -254,6 +290,7 @@ object VfxParticles {
         Kind.BLOOD -> 0.032f
         Kind.BEAST_TRANSFORM -> 0.065f
         Kind.ELEMENTAL -> 0.055f
+        Kind.SWORD_TRAIL -> 0.09f // 22 m 高空远看, 小于此不可辨
     }
 
     /**

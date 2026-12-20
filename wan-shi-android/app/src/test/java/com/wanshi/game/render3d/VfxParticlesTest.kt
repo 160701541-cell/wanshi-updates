@@ -103,8 +103,11 @@ class VfxParticlesTest {
                     val x = a[i * 3]; val y = a[i * 3 + 1]; val z = a[i * 3 + 2]
                     assertTrue("$kind/$phase 粒子坐标须有限",
                         x.isFinite() && y.isFinite() && z.isFinite())
+                    // 御剑尾长 8 m 沿 -x, 半径界按 kind 放宽, 其余不变
+                    val rCap = if (kind == VfxParticles.Kind.SWORD_TRAIL)
+                        65f else 9.5f
                     assertTrue("$kind/$phase 水平半径越界",
-                        x * x + z * z <= 9.5f)
+                        x * x + z * z <= rCap)
                     assertTrue("$kind/$phase 高度越界", y in -1.6f..6.0f)
                 }
             }
@@ -144,5 +147,41 @@ class VfxParticlesTest {
         val buf = ByteBuffer.wrap(glb).order(ByteOrder.LITTLE_ENDIAN)
         val jsonLen = buf.getInt(12)
         return String(glb, 20, jsonLen, Charsets.UTF_8)
+    }
+
+    @Test fun swordTrailPassWindowAndTail() {
+        // 窗口: 每 24 s 前 6 s 有剑, 其余 null; 边界 0/6/24
+        assertTrue(VfxParticles.swordTrailAt(0f, 100f, 50f) != null)
+        assertTrue(VfxParticles.swordTrailAt(5.99f, 100f, 50f) != null)
+        assertEquals(null, VfxParticles.swordTrailAt(6f, 100f, 50f))
+        assertEquals(null, VfxParticles.swordTrailAt(23.9f, 100f, 50f))
+        assertTrue(VfxParticles.swordTrailAt(24f, 100f, 50f) != null)
+        // 轨迹: x 自西向东 55->145 (玩家 100 +-45), z=玩家-18, alt=22
+        val a = VfxParticles.swordTrailAt(0f, 100f, 50f)!!
+        val b = VfxParticles.swordTrailAt(3f, 100f, 50f)!!
+        assertEquals(55f, a[0], 0.01f); assertEquals(100f, b[0], 0.01f)
+        assertEquals(32f, a[1], 0.01f); assertEquals(22f, a[2], 0.01f)
+        // startT 同趟恒定 (防槽 key 每帧变重建 GLB), 跨趟递增
+        assertEquals(VfxParticles.swordPassStart(1f),
+            VfxParticles.swordPassStart(5f), 0f)
+        assertTrue(VfxParticles.swordPassStart(25f) >
+            VfxParticles.swordPassStart(5f))
+        // 尾形: 全部粒子 x in [-8,0], |z|<=0.25, 预算: HIGH 72 颗/1 draw
+        for (phase in 0 until VfxParticles.PHASES) {
+            val pos = VfxParticles.positions(
+                VfxParticles.Kind.SWORD_TRAIL, "", phase, 72, 9022)
+            for (i in 0 until 72) {
+                assertTrue(pos[i * 3] in -8f..0f)
+                assertTrue(abs(pos[i * 3 + 2]) <= 0.25f)
+            }
+        }
+        assertEquals(72, VfxParticles.particleCount(
+            VfxParticles.Kind.SWORD_TRAIL, QualityTier.HIGH))
+        assertEquals(25, VfxParticles.particleCount(
+            VfxParticles.Kind.SWORD_TRAIL, QualityTier.LOW))
+        // 动作映射不误触发御剑 (只走显式 cue)
+        for (action in 0..8) assertTrue(
+            VfxParticles.Kind.SWORD_TRAIL !in
+                VfxParticles.kindsForActor(action, true, true))
     }
 }
