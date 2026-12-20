@@ -127,7 +127,18 @@ class VillageFilamentController(private val context: Context, private val surfac
     private var baseRetryAttempt = 0
     private var baseRetryCountdown = 0
     private var skipStudyOnce = false
+    // WS-CRASH-6E0B0D3B: 村落分帧加载队列。v0.4.37 真机 study=none/
+    // studyQueue=0 即崩, 书房嫌疑排除; 崩在 pendingVillage 同帧同步
+    // 基础层+植被层+全部建筑(每栋 opaque+faded 两件) createAsset/
+    // loadResources, Vulkan queued-work-loop native abort。整类收口:
+    // 村落所有 native 资产加载一律入队分帧, 每帧至多 2 步(建筑步=
+    // 一栋两件), 基础层独占一帧, 不再同帧灌爆驱动提交队列。
+    private val villageQueue = ArrayDeque<Pair<Boolean, () -> Unit>>()
+    private var villageQueueKey: String? = null
+    @Volatile var loadPhaseName: String = "IDLE"
+        private set
     private fun persistPhase(p: SceneLoadGuard.Phase) {
+        loadPhaseName = p.name
         runCatching {
             context.getSharedPreferences("render_guard", Context.MODE_PRIVATE)
                 .edit().putString("load_phase", p.name)
@@ -249,6 +260,7 @@ class VillageFilamentController(private val context: Context, private val surfac
             "surface=${surfaceW}x$surfaceH " +
             "batchZeroAlarm=$batchZeroAlarmed study=$studyLoadState " +
             "studyQueue=${studyQueue.size} baseRetry=$baseRetryAttempt " +
+            "phase=$loadPhaseName villageQueue=${villageQueue.size} " +
             "failed=${failed ?: "none"}"
     }
 
@@ -335,15 +347,19 @@ class VillageFilamentController(private val context: Context, private val surfac
             try {
                 if (baseRetryCountdown > 0) baseRetryCountdown--
                 pendingVillage?.let { (key, parts) ->
-                    if (key != villageKey && baseRetryCountdown == 0) {
+                    if (key != villageKey && key != villageQueueKey) {
                         persistPhase(SceneLoadGuard.Phase.VILLAGE)
+                        persistDiag(commit = true)
                         rebuildReasonStr = FrameDiag.rebuildReason(villageKey, key)
                         prevVillageKey = villageKey
                         rebuildSeq++
                         villageSourceStr = key.substringBefore('/')
+                        villageQueue.clear()
+                        villageQueueKey = key
                         villageAsset?.let { old ->
                             scene?.removeEntities(old.entities); assetLoader?.destroyAsset(old)
                         }
+                        villageAsset = null
                         for (old in vegetationAssets) old?.let {
                             scene?.removeEntities(it.entities); assetLoader?.destroyAsset(it)
                         }
@@ -356,74 +372,87 @@ class VillageFilamentController(private val context: Context, private val surfac
                         destroyStudySet()
                         glowAsset?.let { scene?.removeEntities(it.entities); assetLoader?.destroyAsset(it) }
                         glowAsset = null; glowBucket = -1; prevGlowIds = emptySet()
-                        // 基础层(大地/街道/远山)不投阴影: 480m大地+远山锥体投影会把
-                        // 整个地面压进阴影图黑区(真机地面全黑根因); 只接影。
-                        villageAsset = loadAsset(parts.base, castShadow = false)
-                        if (villageAsset == null) {
-                            // WS-CRASH-556DF431 整类: 基础层失败退避重试,
-                            // 不永久 failed、不置 villageKey、不静默空场景;
-                            // 超限才明确失败走 Canvas 回退。重试期间保留
-                            // pendingVillage, 本帧不继续堆建筑/书房 native 加载。
-                            baseRetryAttempt++
-                            val delay = SceneLoadGuard.retryDelayFrames(baseRetryAttempt)
-                            if (delay > 0) {
-                                baseRetryCountdown = delay
-                                android.util.Log.e("Wanshi3D",
-                                    "village base load failed key=$key attempt=$baseRetryAttempt retryInFrames=$delay")
+                        // 基础层独占一帧; 失败退避后把本步塞回队首重试,
+                        // 超限明确 failed 并清队列走回退, 不堆后续加载。
+                        lateinit var baseStep: () -> Unit
+                        baseStep = {
+                            villageAsset = loadAsset(parts.base, castShadow = false)
+                            if (villageAsset == null) {
+                                baseRetryAttempt++
+                                val delay = SceneLoadGuard.retryDelayFrames(baseRetryAttempt)
+                                if (delay > 0) {
+                                    baseRetryCountdown = delay
+                                    villageQueue.addFirst(true to baseStep)
+                                    android.util.Log.e("Wanshi3D",
+                                        "village base load failed key=$key attempt=$baseRetryAttempt retryInFrames=$delay")
+                                } else {
+                                    failed = "village base load failed key=$key attempts=$baseRetryAttempt"
+                                    villageQueue.clear(); villageQueueKey = null
+                                }
                                 persistDiag(commit = true)
-                                return@let
-                            }
-                            failed = "village base load failed key=$key attempts=$baseRetryAttempt"
-                            persistDiag(commit = true)
-                        } else baseRetryAttempt = 0
-                        // 风吹层不投阴影（草叶细碎，阴影图浪费且闪烁），只接影
+                            } else baseRetryAttempt = 0
+                        }
+                        villageQueue.addLast(true to baseStep)
                         for (layer in parts.vegetationLayers)
-                            vegetationAssets.add(loadAsset(layer, castShadow = false))
+                            villageQueue.addLast(false to {
+                                vegetationAssets.add(loadAsset(layer, castShadow = false))
+                            })
                         for ((idx, part) in parts.buildings.withIndex()) {
-                            // 民居垂直切片: 首栋用正式资产仓 GLB (assets/models/house.glb,
-                            // CI 由 assets-archive 解码入包) 替换程序几何, 同位摆放;
-                            // 加载失败明确报错并回退程序栋, 不静默空场景冒充真资产。
-                            // building-0033: GLB 切片是 7.2x5.4m 一栋, 只许
-                            // 替换尺寸相符的栋; 此前 idx==0 在种子版是
-                            // 10.8m 富户堂屋、图纸版是首个公共建筑, 拿
-                            // 7.2m GLB 同位套上去必然错位/穿帮。无相符栋
-                            // 时全村走程序栋 (含门洞/家具/贫富分层),
-                            // 待资产管线按档出 GLB 再按 tier 选型。
-                            val sliceFit = part.halfW in 3.4f..4.6f &&
-                                part.halfD in 2.5f..3.6f
-                            if (idx == 0 && sliceFit) {
-                                val house = loadAssetFile("models/house.glb")
-                                if (house != null) {
-                                    val tm = e.transformManager
-                                    val inst = tm.getInstance(house.root)
-                                    if (inst != 0) tm.setTransform(inst, floatArrayOf(
-                                        1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f,
-                                        0f, 0f, 1f, 0f, part.cx, 0f, part.cz, 1f))
-                                    houseLoadState = "loaded entities=${house.entities.size}"
-                                    buildingStates.add(BuildingState(house, null,
+                            villageQueue.addLast(false to {
+                                val sliceFit = part.halfW in 3.4f..4.6f &&
+                                    part.halfD in 2.5f..3.6f
+                                var placed = false
+                                if (idx == 0 && sliceFit) {
+                                    val house = loadAssetFile("models/house.glb")
+                                    if (house != null) {
+                                        val tm = e.transformManager
+                                        val inst = tm.getInstance(house.root)
+                                        if (inst != 0) tm.setTransform(inst, floatArrayOf(
+                                            1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f,
+                                            0f, 0f, 1f, 0f, part.cx, 0f, part.cz, 1f))
+                                        houseLoadState = "loaded entities=${house.entities.size}"
+                                        buildingStates.add(BuildingState(house, null,
+                                            Occlusion.Aabb(part.id, part.cx, part.cz,
+                                                part.halfW, part.halfD, part.heightM)))
+                                        placed = true
+                                    } else {
+                                        houseLoadState = "failed: models/house.glb (fallback procedural)"
+                                        android.util.Log.e("Wanshi3D",
+                                            "house slice GLB load failed, procedural fallback building id=${part.id}")
+                                    }
+                                }
+                                if (!placed) {
+                                    val opaque = loadAsset(part.opaque)
+                                    val faded = loadAsset(part.faded, addToScene = false, castShadow = false)
+                                    buildingStates.add(BuildingState(opaque, faded,
                                         Occlusion.Aabb(part.id, part.cx, part.cz,
                                             part.halfW, part.halfD, part.heightM)))
-                                    continue
                                 }
-                                houseLoadState = "failed: models/house.glb (fallback procedural)"
-                                android.util.Log.e("Wanshi3D",
-                                    "house slice GLB load failed, procedural fallback building id=${part.id}")
-                            }
-                            val opaque = loadAsset(part.opaque)
-                            val faded = loadAsset(part.faded, addToScene = false, castShadow = false)
-                            buildingStates.add(BuildingState(opaque, faded,
-                                Occlusion.Aabb(part.id, part.cx, part.cz,
-                                    part.halfW, part.halfD, part.heightM)))
+                            })
                         }
-                        // 可交互书房: 摆进首栋民居室内 (buildings[0] 中心, 门朝南 +z)
-                        parts.buildings.firstOrNull()?.let { loadStudySet(it.cx, it.cz) }
-                        // 灯火登记: 街/店/市/民居全在 parts.glowSources
-                        // (VillageMesh 与灯笼壳/house 同位同源, L17 三表已删)
-                        glowSources = parts.glowSources
-                        villageKey = key
-                        if (studyQueue.isEmpty()) persistPhase(SceneLoadGuard.Phase.DONE)
+                        villageQueue.addLast(false to {
+                            parts.buildings.firstOrNull()?.let { loadStudySet(it.cx, it.cz) }
+                            glowSources = parts.glowSources
+                            villageKey = key
+                            villageQueueKey = null
+                            if (studyQueue.isEmpty()) persistPhase(SceneLoadGuard.Phase.DONE)
+                            persistDiag(commit = true)
+                        })
                     }
                     pendingVillage = null
+                }
+                // 村落分帧推进: 退避期暂停; 独占步(基础层)只跑一步,
+                // 其余每帧至多 2 步。队列未空时场景逐栋长出来,
+                // 开场层/诊断以 villageQueue 剩余步数为准不造假。
+                if (baseRetryCountdown == 0 && villageQueue.isNotEmpty()) {
+                    var steps = 0
+                    while (villageQueue.isNotEmpty() && steps < 2) {
+                        val (exclusive, step) = villageQueue.removeFirst()
+                        step()
+                        steps++
+                        if (exclusive) break
+                        if (baseRetryCountdown > 0) break
+                    }
                 }
                 val f = frame
                 if (f != null) {
@@ -1549,6 +1578,7 @@ class VillageFilamentController(private val context: Context, private val surfac
         skyKey = null; cloudsKey = null; precipKey = null
         skyRebuilds = 0; cloudRebuilds = 0; precipRebuilds = 0
         villageKey = null; pendingVillage = null; frame = null
+        villageQueue.clear(); villageQueueKey = null
         for (ent in listOf(sunEntity, ambientEntity, moonEntity) + lanternEntities) {
             if (ent != 0) {
                 scene?.removeEntity(ent)
