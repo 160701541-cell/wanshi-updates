@@ -221,6 +221,10 @@ class VillageFilamentController(private val context: Context, private val surfac
     private var glowSources: List<NightGlow.GlowSource> = emptyList()
     private var glowAsset: FilamentAsset? = null
     private var glowBucket = -1
+    // 体积光近似 (LightShafts 光柱面片): Filament 无真体积散射,
+    // 窗光/檐口光束 + 已接线指数雾/bloom 配合, 低太阳时辰联动
+    private var shaftAsset: FilamentAsset? = null
+    private var shaftKey: String? = null
     private var prevGlowIds: Set<Int> = emptySet()
     private var sunShadowOn = true
     private var moonShadowOn = false
@@ -377,6 +381,8 @@ class VillageFilamentController(private val context: Context, private val surfac
                         destroyStudySet()
                         glowAsset?.let { scene?.removeEntities(it.entities); assetLoader?.destroyAsset(it) }
                         glowAsset = null; glowBucket = -1; prevGlowIds = emptySet()
+                        shaftAsset?.let { scene?.removeEntities(it.entities); assetLoader?.destroyAsset(it) }
+                        shaftAsset = null; shaftKey = null
                         // 基础层独占一帧; 失败退避后把本步塞回队首重试,
                         // 超限明确 failed 并清队列走回退, 不堆后续加载。
                         lateinit var baseStep: () -> Unit
@@ -1211,6 +1217,7 @@ class VillageFilamentController(private val context: Context, private val surfac
         // 灯火逐帧 (line-light): 旧版池更新在节流门内, 时间暂停时玩家走动
         // 灯光不重分配; rank 逐帧给闪烁, 发光层只在 0.25h 桶界重建。
         updateNightGlow(f)
+        updateLightShafts(f)
         val dh = kotlin.math.abs(f.hourFloat - lastLightHour)
         if (!blending && f.weather == lastLightWeather && dh < 0.004f && dh < 12f) return
         lastLightHour = f.hourFloat; lastLightWeather = f.weather
@@ -1299,6 +1306,22 @@ class VillageFilamentController(private val context: Context, private val surfac
             glowAsset = NightGlow.buildGlowGlb(glowSources, f.hourFloat)
                 ?.let { loadAsset(it, castShadow = false, receiveShadows = false) }
         }
+    }
+
+    /** 体积光近似: 光柱面片层, 键变才重建 (0.25h 桶+天气+玩家格);
+     *  正午/夜里/雨雪 intensity=0 摘资产省 draw, 不投不接阴影。 */
+    private fun updateLightShafts(f: Frame) {
+        if (glowSources.isEmpty()) return
+        val key = LightShafts.shaftKey(f.hourFloat, f.weather, f.player.x, f.player.z)
+        if (key == shaftKey) return
+        shaftKey = key
+        shaftAsset?.let { scene?.removeEntities(it.entities); assetLoader?.destroyAsset(it) }
+        shaftAsset = null
+        val p = GlobalIllumination.params(f.hourFloat, f.weather)
+        val inten = LightShafts.intensity(p.sunDir, f.weather)
+        shaftAsset = LightShafts.buildShaftGlb(
+            glowSources, f.player.x, f.player.z, p.sunDir, p.sunColor, inten)
+            ?.let { loadAsset(it, castShadow = false, receiveShadows = false) }
     }
 
     /**
@@ -1596,6 +1619,7 @@ class VillageFilamentController(private val context: Context, private val surfac
         destroyAsset(cloudAsset); cloudAsset = null
         destroyAsset(precipAsset); precipAsset = null
         destroyAsset(glowAsset); glowAsset = null; glowBucket = -1
+        destroyAsset(shaftAsset); shaftAsset = null; shaftKey = null
         glowSources = emptyList(); prevGlowIds = emptySet()
         nightLightPool?.destroy(); nightLightPool = null
         weatherBlend = null; batchZeroAlarmed = false
