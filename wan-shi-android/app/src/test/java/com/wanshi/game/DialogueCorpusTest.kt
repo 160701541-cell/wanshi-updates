@@ -245,4 +245,62 @@ class DialogueCorpusTest {
         assertFalse(DialogueCorpusPack.wealthAllows("住茅草屋还得借粮", "富裕"))
         assertTrue(DialogueCorpusPack.wealthAllows("住茅草屋还得借粮", "贫寒"))
     }
+
+    // ---- bubble-patch-0033: 分级扩池 / 境界门禁 / 称呼 ----
+    @Test
+    fun bubblePoolExpansionReachesMinPool() {
+        // 旧三重硬过滤池 0~4 的典型组合, 扩池后 >= MIN_POOL 且层级 <=2
+        val combos = listOf(
+            "农户" to "陌生", "僧人" to "陌生", "读书人" to "陌生",
+            "修士" to "陌生", "老者" to "陌生", "旅人" to "陌生",
+            "差役" to "陌生", "商贩" to "陌生", "农户" to "交恶",
+            "农户" to "熟络", "工匠" to "陌生")
+        for ((occ, rel) in combos) {
+            val (level, size) = DialogueCorpusPack.bubblePoolAudit(occ, rel)
+            assertTrue("$occ/$rel 池=$size 层级=$level",
+                size >= DialogueCorpusPack.MIN_POOL && level <= 2)
+        }
+        assertTrue("孤儿职业: ${DialogueCorpusPack.orphanOccupations()}",
+            DialogueCorpusPack.orphanOccupations().isEmpty())
+    }
+
+    @Test
+    fun bubbleSelectNeverLeaksRealmOrBorrowsFamiliarLines() {
+        assertTrue(DialogueCorpusPack.realmLeak("他已是筑基三层"))
+        assertTrue(DialogueCorpusPack.realmLeak("天灵根, 神识十丈"))
+        assertFalse(DialogueCorpusPack.realmLeak("今日集市人多, 货卖得快"))
+        for (bucket in 0 until 50) {
+            // 身份未知修士: 不出修行/因果话题, 不出境界泄漏句
+            val hit = DialogueCorpusPack.bubbleSelect(
+                "修士", "陌生", "白日", "问候", "", "温饱",
+                seed = 3, bucket = bucket, recentIds = emptyList(),
+                place = "柳溪镇")!!
+            val e = DialogueCorpusPack.entries.first { it.id == hit.first }
+            assertTrue("修行话题泄漏 ${e.id}", e.topic !in setOf("修行", "因果"))
+            assertFalse(DialogueCorpusPack.realmLeak(hit.second))
+            // 交恶: 只许交恶/陌生档, 不借熟人句套近乎
+            val hostile = DialogueCorpusPack.bubbleSelect(
+                "农户", "交恶", "白日", "问候", "", "温饱",
+                seed = 3, bucket = bucket, recentIds = emptyList(),
+                place = "柳溪镇")!!
+            val he = DialogueCorpusPack.entries.first { it.id == hostile.first }
+            assertTrue("交恶借句 ${he.id} ${he.relationshipTiers}",
+                he.relationshipTiers.any { it in setOf("交恶", "陌生") })
+        }
+    }
+
+    @Test
+    fun bubbleSelectExcludeIdsAndAddressByOccupation() {
+        val first = DialogueCorpusPack.bubbleSelect(
+            "农户", "熟络", "白日", "邻里", "", "温饱",
+            seed = 5, bucket = 0, recentIds = emptyList(),
+            place = "柳溪镇")!!
+        assertFalse("农户熟络不称老主顾: ${first.second}",
+            first.second.contains("老主顾"))
+        val second = DialogueCorpusPack.bubbleSelect(
+            "农户", "熟络", "白日", "邻里", "", "温饱",
+            seed = 5, bucket = 0, recentIds = emptyList(),
+            place = "柳溪镇", excludeIds = setOf(first.first))!!
+        assertTrue("excludeIds 生效", second.first != first.first)
+    }
 }

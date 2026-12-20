@@ -1274,21 +1274,131 @@ object DialogueCorpusPack {
         else -> emptySet()
     }
 
-    // 池缓存: 每帧 label 对近 8 人调用, 禁止每帧全表扫 940 条。
-    // key=(occupation,relationship,topic,wealthTier), 语料静态进程内不失效。
-    private val bubblePoolCache =
-        java.util.concurrent.ConcurrentHashMap<String, List<CuratedDialogueEntry>>()
+    // ---- 气泡分级扩池 (bubble-patch-0033) ----
+    // 旧三重硬过滤 (职业别名 x 关系 x 话题) 典型池 0~4 条, 940 条
+    // 大半不可达, 交谈回落 3 句硬编码。话题改软权重, 池 < MIN_POOL
+    // 逐级放宽: L0 别名+关系本档 -> L1 关系邻档 -> L2 职业大类 ->
+    // L3 全职业 (关系邻档门禁不放宽: 套近乎是说错话类, 永不借熟人句)。
+    const val MIN_POOL = 8
+    private const val W_TOPIC = 4
+    private const val W_REL_EXACT = 2
+    private const val W_OCC_EXACT = 2
+    private const val W_OCC_ALIAS = 1
+    private const val W_RECENT_TOPIC = 3
 
-    private fun bubblePool(occupation: String, relationship: String, topic: String,
-                           wealthTier: String): List<CuratedDialogueEntry> {
-        val key = "$occupation|$relationship|$topic|$wealthTier"
-        return bubblePoolCache.getOrPut(key) {
-            val aliases = occupationAliases(occupation)
-            entries.filter { e ->
-                e.occupation in aliases && relationship in e.relationshipTiers &&
-                    (topic.isBlank() || e.topic == topic) && wealthAllows(e.text, wealthTier)
+    private val tierOrder = listOf(
+        "交恶", "陌生", "点头之交", "相识", "熟络", "亲近", "至亲至信")
+
+    /** 关系邻档: 交恶只放宽到陌生; 非交恶永不借交恶档句。 */
+    private fun neighbourTiers(relationship: String): Set<String> {
+        val i = tierOrder.indexOf(relationship)
+        if (i < 0) return setOf(relationship)
+        return listOf(i - 1, i + 1).filter { it in tierOrder.indices }
+            .map { tierOrder[it] }
+            .filter { it != "交恶" || relationship == "交恶" }
+            .toSet()
+    }
+
+    // 职业大类组: 940 条全部职业必须入组 (单测审计孤儿=0)。
+    // 修行组含文教/医卜通用职业: 僧人语料 0 条、修士通用句近乎 0,
+    // 身份未知时修行话题被门禁后只能借通用句, 借农事买卖句更串话。
+    private val occupationGroups: List<Set<String>> = listOf(
+        setOf("农户", "织户", "渔户", "药农", "猎户", "花匠", "绣娘", "染匠"),
+        setOf("商贩", "货郎", "盐商", "茶商", "客栈掌柜", "面馆掌柜",
+            "车马店掌柜", "皮货行掌柜", "木器行掌柜", "牙人", "朝奉",
+            "磨坊主", "赌坊掌柜", "赌坊伙计", "修士商贩"),
+        setOf("工匠", "糖坊师傅", "染坊师傅", "油坊师傅", "豆腐匠",
+            "酿酒师傅", "厨子") + occupationAliases("工匠"),
+        setOf("读书人", "讼师", "说书人", "画师"),
+        setOf("差役", "兵士", "仵作", "更夫", "驿卒", "驿丞", "里正",
+            "师爷", "狱卒", "递铺伙计"),
+        setOf("旅人", "镖师", "卖艺人", "戏班班主", "船夫", "脚夫",
+            "闲汉", "赌徒", "老者"),
+        setOf("修士", "修士商贩", "僧人", "读书人", "讼师", "说书人",
+            "画师", "医者", "药农", "媒婆", "稳婆", "算命先生"),
+        setOf("医者", "药农", "媒婆", "稳婆", "算命先生")
+    )
+
+    private fun occupationGroup(occupation: String): Set<String> =
+        occupationGroups.firstOrNull { occupation in it } ?: setOf(occupation)
+
+    /** 审计: 未入任何大类组的语料职业 (应为空集, 单测断言)。 */
+    fun orphanOccupations(): Set<String> =
+        entries.map { it.occupation }.toSet() -
+            occupationGroups.fold(emptySet<String>()) { acc, g -> acc + g }
+
+    // 境界默认不可见: 气泡是路人可听的公开层, 无"已知境界"输入。
+    // 含具体境界/层数/灵根属性/神识断言者硬排除; 泛论"境界/灵根"
+    // 句仅身份已知 + 修士僧人 + 相识以上可说 (见 bubblePoolLevels 门禁)。
+    private val realmLeakPattern = Regex(
+        "筑基|金丹|元婴|化神|炼虚|合体|大乘|渡劫|炼气[一二三四五六七八九十0-9]|" +
+            "天灵根|异灵根|神识|御剑|法天象地")
+
+    fun realmLeak(text: String): Boolean = realmLeakPattern.containsMatchIn(text)
+
+    // 扩池层级计数 (审计 L3 占比, >10% 判参数不合格回头补映射)。
+    private val levelCounts =
+        java.util.concurrent.atomic.AtomicIntegerArray(4)
+
+    fun bubbleLevelCounts(): List<Int> = (0..3).map { levelCounts.get(it) }
+
+    // 注: 旧 bubblePoolCache 随三重硬过滤一并删除; 扩池每 bucket
+    // 只算一次 (NpcBubble 幂等缓存), 不再逐帧全表扫, 无需池缓存。
+
+    /**
+     * 分级扩池: 返回 (层级, 池)。硬门禁永不放宽: 占位符无真值、
+     * 贫富矛盾、境界泄漏、冷却/同屏排除 id、身份未知时修行/因果
+     * 话题。话题不进过滤只进权重。池按硬门禁后计数, 扩池能补偿
+     * 冷却排除造成的缩水。
+     */
+    private fun bubblePoolLevels(
+        occupation: String, relationship: String, wealthTier: String,
+        goods: String, price: String, excludeIds: Set<String>,
+        identityKnown: Boolean
+    ): Pair<Int, List<CuratedDialogueEntry>> {
+        val aliases = occupationAliases(occupation)
+        val group = occupationGroup(occupation)
+        val nearTiers = neighbourTiers(relationship) + relationship
+        val familiarEnough = tierOrder.indexOf(relationship) >=
+            tierOrder.indexOf("相识")
+        fun gated(e: CuratedDialogueEntry): Boolean =
+            ("{货名}" !in e.text || goods.isNotBlank()) &&
+                ("{价钱}" !in e.text || price.isNotBlank()) &&
+                wealthAllows(e.text, wealthTier) &&
+                e.id !in excludeIds && !realmLeak(e.text) &&
+                (identityKnown || e.topic !in setOf("修行", "因果")) &&
+                (("境界" !in e.text && "灵根" !in e.text) ||
+                    (identityKnown && familiarEnough &&
+                        occupation in setOf("修士", "僧人")))
+        val scopes: List<Pair<Set<String>?, Set<String>>> = listOf(
+            aliases to setOf(relationship),
+            aliases to nearTiers,
+            group to nearTiers,
+            null to nearTiers
+        )
+        var last: List<CuratedDialogueEntry> = emptyList()
+        for ((level, scope) in scopes.withIndex()) {
+            val (occs, tiers) = scope
+            last = entries.filter { e ->
+                (occs == null || e.occupation in occs) &&
+                    e.relationshipTiers.any { it in tiers } && gated(e)
+            }
+            if (last.size >= MIN_POOL || level == scopes.lastIndex) {
+                return level to last
             }
         }
+        return scopes.lastIndex to last
+    }
+
+    /** 审计口径: 某组合扩池后池大小与层级 (单测/池矩阵用)。 */
+    fun bubblePoolAudit(
+        occupation: String, relationship: String,
+        wealthTier: String = "温饱", identityKnown: Boolean = false
+    ): Pair<Int, Int> {
+        val (level, pool) = bubblePoolLevels(
+            occupation, relationship, wealthTier, "", "",
+            emptySet(), identityKnown)
+        return level to pool.size
     }
 
     private fun excerptBubble(t: String): String {
@@ -1297,38 +1407,64 @@ object DialogueCorpusPack {
         else first.take(BUBBLE_MAX_CHARS - 1) + "…"
     }
 
+    /** 称呼按职业, 废熟络一律"老主顾" (农户熟人被叫老主顾=串话)。 */
+    private fun addressOf(occupation: String, relationship: String): String =
+        if (relationship !in setOf("熟络", "亲近", "至亲至信")) "客官"
+        else when (occupation) {
+            "商贩", "县城商贩", "府城商贩", "边塞商贩", "渔港商贩",
+            "修士商贩" -> "老主顾"
+            "农户" -> "乡亲"
+            "读书人" -> "兄台"
+            "差役" -> "差爷"
+            "僧人" -> "师父"
+            else -> "老熟人"
+        }
+
     /**
-     * 气泡语料选取: 职业别名+关系硬过滤, situation/语气只作权重,
-     * 占位符无真值整条剔除 (不兜底「这件货/这个价」), 同 NPC 冷却由
-     * 调用方传 recentIds。必须加权抽样, 禁止加权取最高分——权重差压过
-     * 抖动时永远同一句 (verify.py 复刻实证), 比旧版池深 3 更僵。
-     * situation 不作硬过滤: 农户/陌生/白日硬过滤池只剩 1 条。
+     * 气泡语料选取: 分级扩池 (MIN_POOL=8) + 确定性加权抽样。
+     * 权重: 基础1 + 话题4 + 关系本档2 + 职业本名2/别名1/大类0 +
+     * situation 标签命中每项3封顶6 + 语气合性格1 - 同话题近36秒3
+     * (下限1)。冷却 id 与同屏已用 id 走 excludeIds 硬排除, 池被
+     * 排除空时返回 null 由调用方沉默/回落, 不再 fresh.ifEmpty
+     * 把刚说过的句子捡回来。必须加权抽样, 禁止取最高分。
      */
     fun bubbleSelect(
         occupation: String, relationship: String, situation: String,
         topic: String, personality: String, wealthTier: String,
         seed: Int, bucket: Int, recentIds: List<String>,
-        goods: String = "", price: String = "", place: String = ""
+        goods: String = "", price: String = "", place: String = "",
+        excludeIds: Set<String> = emptySet(),
+        situations: Set<String> = setOf(situation),
+        identityKnown: Boolean = false,
+        recentTopics: Set<String> = emptySet()
     ): Pair<String, String>? {
-        val pool = bubblePool(occupation, relationship, topic, wealthTier)
-            .filter { e ->
-                ("{货名}" !in e.text || goods.isNotBlank()) &&
-                    ("{价钱}" !in e.text || price.isNotBlank())
-            }
+        val (level, pool) = bubblePoolLevels(
+            occupation, relationship, wealthTier, goods, price,
+            excludeIds + recentIds, identityKnown)
+        levelCounts.incrementAndGet(level)
         if (pool.isEmpty()) return null
-        val fresh = pool.filter { it.id !in recentIds }
-        val cand = fresh.ifEmpty { pool }
+        val aliases = occupationAliases(occupation)
         val toneFit = toneFitOf(personality)
-        val weights = cand.map { e ->
-            1 + (if (situation in e.situationTags) W_SITUATION else 0) +
-                (if (e.tone in toneFit) W_TONE else 0)
+        val weights = pool.map { e ->
+            (1 + (if (topic.isNotBlank() && e.topic == topic) W_TOPIC else 0) +
+                (if (relationship in e.relationshipTiers) W_REL_EXACT else 0) +
+                (when (e.occupation) {
+                    occupation -> W_OCC_EXACT
+                    in aliases -> W_OCC_ALIAS
+                    else -> 0
+                }) +
+                minOf(6, situations.count { it in e.situationTags } *
+                    W_SITUATION) +
+                (if (e.tone in toneFit) W_TONE else 0) -
+                (if (e.topic in recentTopics) W_RECENT_TOPIC else 0))
+                .coerceAtLeast(1)
         }
         val total = weights.sum()
         var pick = Math.floorMod(seed * 2654435761L + bucket * 40503L, total.toLong()).toInt()
-        var best = cand.last()
-        for (i in cand.indices) { pick -= weights[i]; if (pick < 0) { best = cand[i]; break } }
+        var best = pool.last()
+        for (i in pool.indices) { pick -= weights[i]; if (pick < 0) { best = pool[i]; break } }
         val filled = DialogueTemplates.fill(best.text, place = place, price = price,
-            address = if (relationship in setOf("熟络", "亲近", "至亲至信")) "老主顾" else "客官",
+            address = addressOf(occupation, relationship),
             goods = goods)
         return best.id to excerptBubble(filled)
     }

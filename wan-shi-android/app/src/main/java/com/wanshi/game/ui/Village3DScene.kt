@@ -596,8 +596,9 @@ fun Village3DScene(
                     val dz = VillageMesh.worldZ(pos.y) - VillageMesh.worldZ(playerY)
                     Triple(a, pos, dx * dx + dz * dz)
                 }
-                .filter { it.third < 30f * 30f }
-                .sortedBy { it.third }.take(8)
+                // 同屏上限 3 泡 / 18m (旧近30m取8人恒满屏8泡)
+                .filter { it.third < 18f * 18f }
+                .sortedBy { it.third }.take(3)
             val paint = android.graphics.Paint().apply {
                 isAntiAlias = true; textAlign = android.graphics.Paint.Align.CENTER
                 // HUD V3 墨签气泡：暖白字压暗底，昼夜都可读。
@@ -618,12 +619,10 @@ fun Village3DScene(
                     playerDistM = kotlin.math.sqrt(distSq),
                     // 关系口径与点选对话统一: affinityTier 六档, 不再三档另算
                     relationship = DialogueLibrary.affinityTier(a.affinity))
-                var label = NpcBubble.label(a, tSec, ctx) ?: continue
-                // 同屏去重: 与已收集气泡撞句时以 bucket+1 重选一次, 仍撞跳过
-                if (label in shownLabels) {
-                    label = NpcBubble.label(a, tSec + 6f, ctx) ?: continue
-                    if (label in shownLabels) continue
-                }
+                // 同屏去重: 已用句传 excludeLabels 在本 bucket 内重选,
+                // 不再 label(tSec+6f) 借下一 bucket 的句子污染冷却
+                val label = NpcBubble.label(a, tSec, ctx, shownLabels)
+                    ?.takeIf { it !in shownLabels } ?: continue
                 shownLabels.add(label)
                 val proj = Occlusion.project(
                     VillageMesh.worldX(pos.x).toDouble(), 2.35,
@@ -797,7 +796,10 @@ internal object NpcBubble {
         val place: String = "柳溪镇",
         val relationship: String = "陌生",
         /** 与玩家距离(米): 近身才打招呼, 远处自言自语想自己的事。 */
-        val playerDistM: Float = 99f
+        val playerDistM: Float = 99f,
+        /** 修行身份是否已被玩家确知 (战斗特征/神识探查), 默认未知:
+         *  未知时气泡不谈修行/因果话题, 境界默认不可见不泄漏。 */
+        val identityKnown: Boolean = false
     )
 
     private fun excerpt(line: String): String {
@@ -1034,9 +1036,11 @@ internal object NpcBubble {
     }
 
     // 冷却: 同 seed 近 COOLDOWN_BUCKETS 个 bucket (每 bucket 6 秒) 说过的
-    // 句 id 不复现。内存上界 MAX_COOLDOWN_SEEDS x 每条(id 引用+bucket)
-    // 约 256x3x24B=18KB, 硬上限防泄漏; 满表先清过期, 仍满整表清空。
-    private const val COOLDOWN_BUCKETS = 3
+    // 句 id 不复现: 15 bucket = 90 秒 (旧 3 bucket/18 秒, 3 句池
+    // 18 秒一循环复读)。同话题冷却 6 bucket = 36 秒 (权重惩罚)。
+    // 内存上界 MAX_COOLDOWN_SEEDS x 15 条, 满表先清过期, 仍满整表清空。
+    private const val COOLDOWN_BUCKETS = 15
+    private const val TOPIC_COOLDOWN_BUCKETS = 6
     private const val MAX_COOLDOWN_SEEDS = 256
     private val recentBySeed =
         java.util.concurrent.ConcurrentHashMap<Int, ArrayDeque<Pair<String, Int>>>()
@@ -1064,8 +1068,62 @@ internal object NpcBubble {
         }
     }
 
+    private val recentTopicBySeed =
+        java.util.concurrent.ConcurrentHashMap<Int, ArrayDeque<Pair<String, Int>>>()
+
+    private fun recentTopicsOf(seed: Int, bucket: Int): Set<String> {
+        val q = recentTopicBySeed[seed] ?: return emptySet()
+        synchronized(q) {
+            while (q.isNotEmpty() &&
+                bucket - q.first().second > TOPIC_COOLDOWN_BUCKETS) q.removeFirst()
+            return q.map { it.first }.toSet()
+        }
+    }
+
+    private fun rememberTopic(seed: Int, bucket: Int, topic: String) {
+        if (recentTopicBySeed.size >= MAX_COOLDOWN_SEEDS &&
+            !recentTopicBySeed.containsKey(seed)) recentTopicBySeed.clear()
+        val q = recentTopicBySeed.getOrPut(seed) { ArrayDeque() }
+        synchronized(q) {
+            if (q.lastOrNull()?.first == topic && q.last().second == bucket) return
+            q.addLast(topic to bucket)
+            while (q.size > TOPIC_COOLDOWN_BUCKETS) q.removeFirst()
+        }
+    }
+
+    // 幂等缓存: label 在 Canvas 逐帧调用, 旧版 corpusLine 每帧
+    // remember 写冷却, 下一帧把刚说 id 排除重抽 -> 同 bucket 逐帧
+    // 换句闪烁。缓存键 (seed,bucket,ctxKey): 命中直接返回 (含
+    // null 沉默), 不重抽不写冷却; 仅首次计算写一次冷却。ctxKey
+    // 距离只取 <=4m 布尔, 不取连续值免每帧失效。上界 512 条
+    // (256 seed x 当前/上一 bucket), 过期整表淘汰。
+    private data class CachedLabel(
+        val bucket: Int, val label: String?, val corpusId: String?)
+    private val labelCache =
+        java.util.concurrent.ConcurrentHashMap<String, CachedLabel>()
+
     private fun situationOf(hour: Int): String = when (hour) {
         in 5..7 -> "清晨"; in 17..19 -> "傍晚"; in 20..23, in 0..4 -> "夜里"; else -> "白日"
+    }
+
+    /** 情境标签集: 时辰 + 作息 + 天气, 对齐语料 situationTags
+     *  (旧版只产时辰, 市集245/作坊187/雨后等标签永不命中)。 */
+    private fun situationTagsOf(
+        a: Crowd.Agent, hour: Int, weather: String
+    ): Set<String> {
+        val tags = mutableSetOf(situationOf(hour))
+        when (a.routine) {
+            "摆摊" -> tags += "市集"
+            "读书" -> tags += "学塾"
+            "打坐" -> tags += "静修"
+            "巡街" -> tags += "衙门"
+            "劳作" -> tags += if (a.role == Crowd.Role.FARMER) "农忙" else "作坊"
+        }
+        when {
+            weather.contains("雨") -> tags += "雨后"
+            weather.contains("雪") || weather.contains("雾") -> tags += "寒天"
+        }
+        return tags
     }
 
     private fun occupationOf(a: Crowd.Agent): String =
@@ -1164,57 +1222,111 @@ internal object NpcBubble {
         }
     }
 
-    /** 交谈气泡语料接线: 加权抽样+关系硬过滤+占位符剔除+冷却; 空回落硬编码。 */
-    private fun corpusLine(a: Crowd.Agent, bucket: Int, ctx: Context): String? {
+    /** 交谈气泡语料接线: 分级扩池+加权抽样+硬门禁+冷却; 空回落硬编码。
+     *  返回 (语料 id, 句子), id 供同屏去重排除。仅缓存未命中时调用。 */
+    private fun corpusLine(
+        a: Crowd.Agent, bucket: Int, ctx: Context,
+        excludeIds: Set<String>
+    ): Pair<String, String>? {
         val hour = ((ctx.hour % 24) + 24) % 24
+        val topic = DialogueCorpusPack.normalizeTopic(topicOf(a, ctx))
         val hit = DialogueCorpusPack.bubbleSelect(
-            occupationOf(a), ctx.relationship, situationOf(hour),
-            DialogueCorpusPack.normalizeTopic(topicOf(a, ctx)),
-            a.personality, a.wealthTier, a.seed, bucket, recentOf(a.seed, bucket),
-            goods = "", price = "", place = ctx.place) ?: return null
+            occupationOf(a), ctx.relationship, situationOf(hour), topic,
+            a.personality, a.wealthTier, a.seed, bucket,
+            recentOf(a.seed, bucket),
+            goods = "", price = "", place = ctx.place,
+            excludeIds = excludeIds,
+            situations = situationTagsOf(a, hour, ctx.weather),
+            identityKnown = ctx.identityKnown,
+            recentTopics = recentTopicsOf(a.seed, bucket)) ?: return null
         remember(a.seed, bucket, hit.first)
-        return hit.second
+        rememberTopic(a.seed, bucket, topic)
+        return hit
     }
 
-    fun label(a: Crowd.Agent, tSec: Float = 0f, ctx: Context = Context()): String? {
+    /**
+     * 气泡入口 (幂等): 同 (seed,bucket,ctx) 连调恒同句, 渲染零副作用。
+     * excludeLabels 为同屏已用句: 撞句时以语料 id 排除在本 bucket
+     * 内重选一次, 硬编码句撞句则本 bucket 沉默, 不借未来 bucket。
+     */
+    fun label(
+        a: Crowd.Agent, tSec: Float = 0f, ctx: Context = Context(),
+        excludeLabels: Set<String> = emptySet()
+    ): String? {
         val bucket = (tSec / 6f).toInt()
+        val ctxKey = listOf(
+            a.routine, a.action.name, ctx.hour, ctx.weather, ctx.place,
+            ctx.relationship, ctx.playerDistM <= 4f, a.dialogue, a.eventTag,
+            ctx.identityKnown, a.occupation, a.personality, a.wealthTier,
+            a.affinity).joinToString("|")
+        val key = "${a.seed}|$bucket|$ctxKey"
+        fun cached(k: String, excludeIds: Set<String>): CachedLabel {
+            labelCache[k]?.let { return it }
+            val (text, id) = computeLabel(a, bucket, ctx, excludeIds)
+            val entry = CachedLabel(bucket, text, id)
+            if (labelCache.size >= 512) {
+                labelCache.entries.removeIf { it.value.bucket < bucket - 1 }
+                if (labelCache.size >= 512) labelCache.clear()
+            }
+            return labelCache.putIfAbsent(k, entry) ?: entry
+        }
+        val first = cached(key, emptySet())
+        if (first.label == null || first.label !in excludeLabels) {
+            return first.label
+        }
+        val id = first.corpusId ?: return null
+        return cached("$key|ex:$id", setOf(id)).label
+            ?.takeIf { it !in excludeLabels }
+    }
+
+    /** 实际选句 (仅缓存未命中时跑): 返回 (句子, 语料 id?)。 */
+    private fun computeLabel(
+        a: Crowd.Agent, bucket: Int, ctx: Context,
+        excludeIds: Set<String>
+    ): Pair<String?, String?> {
         val hour = ((ctx.hour % 24) + 24) % 24
         val night = hour >= 21 || hour < 5
         val deepNight = hour >= 23 || hour < 4
         // 作息门禁: 睡着的人不出气泡, 预置台词也一样(旧版 dialogue
         // 无条件优先, 半夜照样冒白天台词)。夜巡/打坐是醒着的例外。
-        if (a.routine == "睡觉" || a.routine == "午歇") return null
-        if (deepNight && a.routine !in setOf("巡街", "打坐", "赶路")) return null
+        if (a.routine == "睡觉" || a.routine == "午歇") return null to null
+        if (deepNight && a.routine !in setOf("巡街", "打坐", "赶路")) {
+            return null to null
+        }
         return when {
-            a.dialogue.isNotBlank() -> excerpt(a.dialogue)
-            a.routine == "吃饭" -> mealLine(a, bucket, hour)
+            // 预置台词同过境界泄漏门禁, 不许绕过 (命中降级内心话)
+            a.dialogue.isNotBlank() ->
+                if (DialogueCorpusPack.realmLeak(a.dialogue)) {
+                    thoughtLine(a, bucket, ctx) to null
+                } else excerpt(a.dialogue) to null
+            a.routine == "吃饭" -> mealLine(a, bucket, hour) to null
             a.routine in setOf("打坐", "巡街", "玩耍", "回家", "晨起", "读书") ->
-                greetLine(a, bucket, ctx) ?: thoughtLine(a, bucket, ctx)
+                (greetLine(a, bucket, ctx) ?: thoughtLine(a, bucket, ctx)) to null
             a.role == Crowd.Role.VENDOR &&
                 (a.action == Crowd.CrowdAction.WALK || a.action == Crowd.CrowdAction.LABOR) ->
-                vendorLine(a, bucket, ctx)
+                vendorLine(a, bucket, ctx) to null
             a.action == Crowd.CrowdAction.TALK -> when {
-                deepNight -> null
-                // 天气/夜里话题串是时辰天气真值, 语料无雪雾标签, 硬编码优先;
-                // 其余先语料 (940 条接头顶气泡), 空回落硬编码小池。
-                ctx.weather.contains("雪") || ctx.weather.contains("雨") ||
-                    ctx.weather.contains("雾") || hour >= 20 || hour < 5 ->
-                    talkLine(a, bucket, ctx)
-                else -> corpusLine(a, bucket, ctx) ?: talkLine(a, bucket, ctx)
+                deepNight -> null to null
+                // 夜里话题串是时辰真值; 雨雪雾改走语料 (情境标签
+                // 雨后/寒天权重命中), 空才回落硬编码话题串。
+                hour >= 20 || hour < 5 -> talkLine(a, bucket, ctx) to null
+                else -> corpusLine(a, bucket, ctx, excludeIds)
+                    ?.let { it.second to it.first }
+                    ?: (talkLine(a, bucket, ctx) to null)
             }
             a.eventTag.isNotBlank() && a.eventTag != "命名" &&
                 !a.eventTag.startsWith("修士可见") -> when {
-                night && a.eventTag in setOf("赶集", "婚嫁", "送葬") -> null
-                a.eventTag == "赶集" && !isMarketPlace(ctx.place) -> null
-                else -> a.eventTag
+                night && a.eventTag in setOf("赶集", "婚嫁", "送葬") -> null to null
+                a.eventTag == "赶集" && !isMarketPlace(ctx.place) -> null to null
+                else -> a.eventTag to null
             }
             a.action == Crowd.CrowdAction.LABOR ->
-                greetLine(a, bucket, ctx) ?: thoughtLine(a, bucket, ctx)
+                (greetLine(a, bucket, ctx) ?: thoughtLine(a, bucket, ctx)) to null
             a.action == Crowd.CrowdAction.REST ->
-                greetLine(a, bucket, ctx) ?: thoughtLine(a, bucket, ctx)
-            a.action == Crowd.CrowdAction.LIE -> thoughtLine(a, bucket, ctx)
-            a.action == Crowd.CrowdAction.HELD -> thoughtLine(a, bucket, ctx)
-            else -> null
+                (greetLine(a, bucket, ctx) ?: thoughtLine(a, bucket, ctx)) to null
+            a.action == Crowd.CrowdAction.LIE -> thoughtLine(a, bucket, ctx) to null
+            a.action == Crowd.CrowdAction.HELD -> thoughtLine(a, bucket, ctx) to null
+            else -> null to null
         }
     }
 }

@@ -152,11 +152,11 @@ class NpcBubbleLogicTest {
 
     @Test fun talkThreadIsCoherentSequence() {
         val a = agent(7, Crowd.Role.FARMER, Crowd.CrowdAction.TALK)
-        val lines = listOf(0f, 6f, 12f).map { NpcBubble.label(a, it, ctx(11, "雪"))!! }
-        assertTrue("雪天话题: $lines", lines[0].contains("雪"))
-        assertEquals("话题串轮换不重复", 3, lines.toSet().size)
-        // 第4个轮换回到话题开头, 不是新话题
-        assertEquals(lines[0], NpcBubble.label(a, 18f, ctx(11, "雪")))
+        // bubble-patch-0033: 雪天交谈改走语料 (寒天标签权重), 不再
+        // 整段切硬编码话题串; 断言改为有句且冷却内不复读同一句。
+        val lines = listOf(0f, 6f, 12f, 18f).map {
+            NpcBubble.label(a, it, ctx(11, "雪"))!! }
+        assertEquals("雪天语料冷却内不复读: $lines", 4, lines.toSet().size)
         val night = NpcBubble.label(a, 0f, ctx(21))!!
         assertTrue("夜谈不谈集市: $night", !night.contains("集市") && !night.contains("文"))
         // 深夜(23-4)睡了, 交谈气泡不出
@@ -307,5 +307,43 @@ class NpcThoughtGreetTest {
     @Test fun sleepStillSilent() {
         assertNull(NpcBubble.label(agent(Crowd.CrowdAction.REST, "睡觉"), 0f,
             NpcBubble.Context(hour = 23, playerDistM = 1f)))
+    }
+}
+
+class NpcBubbleIdempotentTest {
+
+    private fun agent(seed: Int, dialogue: String = "") = Crowd.Agent(
+        seed = seed, name = "测", role = Crowd.Role.FARMER,
+        stage = Crowd.LifeStage.ADULT, action = Crowd.CrowdAction.TALK,
+        laneY = 0.8f, x0 = 0.4f, x1 = 0.6f, speed = 0.01f,
+        phase = 0f, bodyWidth = 1f, dialogue = dialogue)
+
+    @Test fun sameBucketHundredCallsSameLine() {
+        // 逐帧调用幂等: 同 bucket 连调 100 次同句 (旧版逐帧换句)
+        val a = agent(9101)
+        val ctx = NpcBubble.Context(hour = 11)
+        val first = NpcBubble.label(a, 0f, ctx)
+        repeat(100) { assertEquals(first, NpcBubble.label(a, 3f, ctx)) }
+        // 跨 bucket 可换句且不与上一句相同 (90 秒冷却)
+        val next = NpcBubble.label(a, 6f, ctx)
+        assertTrue("跨bucket不复读: $first -> $next", next != first)
+    }
+
+    @Test fun presetDialogueRealmLeakBlocked() {
+        val a = agent(9102, dialogue = "他已是筑基三层, 惹不起。")
+        val s = NpcBubble.label(a, 0f, NpcBubble.Context(hour = 11))
+        assertTrue("预置台词境界泄漏被拦: $s",
+            s == null || !s.contains("筑基"))
+    }
+
+    @Test fun excludeLabelsReselectsWithinBucket() {
+        val a = agent(9103)
+        val ctx = NpcBubble.Context(hour = 11)
+        val first = NpcBubble.label(a, 0f, ctx)!!
+        val second = NpcBubble.label(a, 0f, ctx, setOf(first))
+        assertTrue("同屏撞句重选或沉默: $first -> $second",
+            second == null || second != first)
+        // 重选不污染本 bucket 原句: 无排除再调仍是原句
+        assertEquals(first, NpcBubble.label(a, 0f, ctx))
     }
 }
