@@ -60,8 +60,15 @@ object NightGlow {
         // 单盏略低, 靠 rank 叠加守恒防多盏叠爆 (见 overlapScale)。
         LANTERN(1f, 0.706f, 0.361f, 7200f, 20f, 2.2f, 0.06f), // #FFB45C ~2700K
         WINDOW(1f, 0.788f, 0.475f, 4000f, 14f, 1.6f, 0f),      // #FFC978 整屋一盏
-        HEARTH(1f, 0.478f, 0.2f, 8800f, 22f, 2.8f, 0.12f)      // #FF7A33
+        HEARTH(1f, 0.478f, 0.2f, 8800f, 22f, 2.8f, 0.12f),     // #FF7A33
+        // 玩家随身火把/灯笼: 离村 >26m 时唯一近身真点光 (黑板#3残缺)。
+        // 5200cd/16m 弱于檐灯, 只照脚下路与近身人物, 不抢村落灯火层级。
+        TORCH(1f, 0.62f, 0.28f, 5200f, 16f, 2.4f, 0.10f)
     }
+
+    /** 随身光源: id=-1/houseId=-2 不与建筑源冲突, rank 恒占 1 槽。 */
+    fun playerTorch(x: Float, altM: Float, z: Float): GlowSource =
+        GlowSource(-1, x, altM + 1.4f, z, GlowKind.TORCH, houseId = -2, seed = -1)
 
     /** yaw: 窗纸面朝向 (弧度, 与建筑 yaw 同口径); seed: 作息种子。 */
     data class GlowSource(
@@ -104,7 +111,7 @@ object NightGlow {
     fun litFactor(hourFloat: Float, s: GlowSource): Float {
         val h = ((hourFloat % 24f) + 24f) % 24f
         return when (s.kind) {
-            GlowKind.LANTERN -> window(h, 17.5f, 6f, 1f)
+            GlowKind.LANTERN, GlowKind.TORCH -> window(h, 17.5f, 6f, 1f)
             GlowKind.WINDOW -> {
                 val bed = 21.5f + hash01(s.seed, 11) * 3f          // 21.5..24.5
                 val bedH = if (bed >= 24f) bed - 24f else bed
@@ -161,7 +168,9 @@ object NightGlow {
             if (d >= 26f) return@mapNotNull null
             Triple(s, d, lit)
         }.sortedBy { (s, d, _) ->
-            d - (if (s.id in prevAssignedIds) 2f else 0f) -
+            // 随身光恒优先: 玩家脚下先有光, 其余槽再分给近距建筑灯。
+            (if (s.kind == GlowKind.TORCH) -1000f else d) -
+                (if (s.id in prevAssignedIds) 2f else 0f) -
                 (if (s.kind == GlowKind.WINDOW) 0f else 1.5f)
         }
         val picked = ArrayList<Triple<GlowSource, Float, Float>>()

@@ -489,7 +489,10 @@ fun Village3DScene(
                         } ?: emptyList()
                     else emptyList(),
                     beasts = beastActors,
-                    study = studyState.value
+                    study = studyState.value,
+                    // 随身灯: 物品持有判定未接线前夜间自动点亮 (litFactor 白天自熄),
+                    // 接背包后改读持有火把/灯笼状态, 勿长期免费发光。
+                    heldLight = true
                 )
             }
         }

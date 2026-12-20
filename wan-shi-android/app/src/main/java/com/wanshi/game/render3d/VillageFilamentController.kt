@@ -88,7 +88,9 @@ class VillageFilamentController(private val context: Context, private val surfac
         val particleCues: List<ParticleCue> = emptyList(),
         val beasts: List<BeastActor> = emptyList(),
         // 可交互书房快照 (StudySet): 抽屉开合/茶壶倾倒/读书/搬椅, 默认空兼容旧调用方
-        val study: StudySet.Snapshot? = null
+        val study: StudySet.Snapshot? = null,
+        /** 玩家持有火把/灯笼 (物品系统接线前由场景夜间自动给, 见 Village3DScene)。 */
+        val heldLight: Boolean = false
     )
 
     @Volatile var frame: Frame? = null
@@ -1292,10 +1294,14 @@ class VillageFilamentController(private val context: Context, private val surfac
      *  白天 buildGlowGlb=null 摘资产省 draw; 发光层不投/不接阴影。 */
     private fun updateNightGlow(f: Frame) {
         val pool = nightLightPool ?: return
-        if (glowSources.isEmpty()) return
+        // 源清空时熄池, 防上一村点光残留悬空 (旧版直接 return 不熄)。
+        if (glowSources.isEmpty() && !f.heldLight) { pool.updateGlow(emptyList()); return }
+        val sources = if (f.heldLight)
+            glowSources + NightGlow.playerTorch(f.player.x, f.player.altM, f.player.z)
+        else glowSources
         val nowMs = System.currentTimeMillis()
         val assignments = NightGlow.rank(
-            glowSources, f.player.x, f.player.z, f.hourFloat,
+            sources, f.player.x, f.player.z, f.hourFloat,
             pool.slotCount, prevGlowIds, nowMs)
         prevGlowIds = assignments.map { it.source.id }.toSet()
         pool.updateGlow(assignments)
