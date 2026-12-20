@@ -276,4 +276,36 @@ class ResourcesTest {
         }
         assertEquals("枯竭废洞", Resources.mineAnchorState(state, anchor))
     }
+
+    @Test fun minePlacementGateRejectsRiverRoadSteepAndSettlement() {
+        // 边界全过：聚落80m/河10m/路10m/坡15度与45度
+        assertTrue(Resources.minePlacementViolations(80.0, 10.0, 10.0, 15.0).isEmpty())
+        assertTrue(Resources.minePlacementViolations(300.0, 50.0, 50.0, 45.0).isEmpty())
+        // 逐项越界各报一条
+        assertEquals(1, Resources.minePlacementViolations(79.9, 10.0, 10.0, 30.0).size)
+        assertEquals(1, Resources.minePlacementViolations(80.0, 9.9, 10.0, 30.0).size)
+        assertEquals(1, Resources.minePlacementViolations(80.0, 10.0, 0.0, 30.0).size)
+        assertEquals(1, Resources.minePlacementViolations(80.0, 10.0, 10.0, 14.9).size)
+        assertEquals(1, Resources.minePlacementViolations(80.0, 10.0, 10.0, 45.1).size)
+        // NaN/负数 fail-closed，不许蒙混过关
+        assertEquals(4, Resources.minePlacementViolations(
+            Double.NaN, -1.0, Double.NaN, Double.NaN).size)
+    }
+
+    @Test fun mineScaleMatchesGradeForAllMines() {
+        Resources.MINES.forEach { def ->
+            assertTrue(def.id + Resources.mineScaleViolations(def),
+                Resources.mineScaleViolations(def).isEmpty())
+        }
+        // 灵品日产5份=冲锚、凡品寿命10日=假矿、未知品阶，均须拦
+        val spiritFlood = Resources.MineDef(
+            "x", "x", "山林", "下品灵石", "灵品", 260, "无主", 5, 1)
+        assertTrue(Resources.mineScaleViolations(spiritFlood).isNotEmpty())
+        val fakeIron = Resources.MineDef(
+            "y", "y", "山林", "铁矿石", "凡品", 30, "无主", 3, 1)
+        assertTrue(Resources.mineScaleViolations(fakeIron).isNotEmpty())
+        val unknown = Resources.MineDef(
+            "z", "z", "山林", "铁矿石", "神品", 900, "无主", 3, 1)
+        assertTrue(Resources.mineScaleViolations(unknown).isNotEmpty())
+    }
 }

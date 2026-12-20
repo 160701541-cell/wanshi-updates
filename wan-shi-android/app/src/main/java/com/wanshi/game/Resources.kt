@@ -153,6 +153,54 @@ fun mineAnchorState(state: GameState, anchor: MineEntranceAnchor): String {
     }
 }
 
+/**
+ * 矿脉生成约束（resource-patch-0022）：纯校验，不读地形、不改状态。
+ * 阈值承 dispatch-2355/2358：距聚落中心 >=80m、不在河/路 10m 内、
+ * 坡度 15..45 度（太缓无矿壁、太陡不可达）。调用方须传地形实测距离；
+ * 现有 10 锚点为手置局部坐标、原点是否聚落中心未核实，不回溯套用。
+ * 返回违规清单，空=可生成；NaN/负数 fail-closed 记违规。
+ * 新种子矿生成器必须先过此门禁再落点，禁止绕过直写 MINES。
+ */
+fun minePlacementViolations(
+    distToSettlementM: Double, distToRiverM: Double,
+    distToRoadM: Double, slopeDeg: Double
+): List<String> {
+    val v = mutableListOf<String>()
+    if (!(distToSettlementM >= 80.0)) v += "距聚落" + distToSettlementM + "m<80m"
+    if (!(distToRiverM >= 10.0)) v += "距河" + distToRiverM + "m<10m"
+    if (!(distToRoadM >= 10.0)) v += "距路" + distToRoadM + "m<10m"
+    if (!(slopeDeg in 15.0..45.0)) v += "坡度" + slopeDeg + "度不在15..45"
+    return v
+}
+
+/**
+ * 矿脉规模匹配（resource-patch-0022）：品阶决定日产与可采寿命
+ * （寿命=储量/日产，游戏日）。凡/良走量、珍/灵走稀缺，防新矿
+ * 储量日产乱配（如灵品日产 5 份冲垮灵石锚、凡品寿命 10 日即枯竭）。
+ * 区间含现有 10 矿实测并留余量；灵石计价锚（Money x100）不在此碰。
+ */
+fun mineScaleViolations(def: MineDef): List<String> {
+    val (yieldRange, lifeRange) = when (def.grade) {
+        "凡品", "良品" -> (2..5) to (150..700)
+        "珍品" -> (1..2) to (200..700)
+        "灵品" -> (1..1) to (60..450)
+        else -> return listOf("未知品阶" + def.grade)
+    }
+    val v = mutableListOf<String>()
+    if (def.yieldPerDay !in yieldRange) {
+        v += def.grade + "日产" + def.yieldPerDay + "份不在" + yieldRange
+    }
+    if (def.reserve <= 0) {
+        v += "储量" + def.reserve + "份<=0"
+    } else if (def.yieldPerDay > 0) {
+        val lifeDays = def.reserve / def.yieldPerDay
+        if (lifeDays !in lifeRange) {
+            v += def.grade + "可采寿命" + lifeDays + "日不在" + lifeRange
+        }
+    }
+    return v
+}
+
 // ---------- 灵植 ----------
 data class PlantDef(
 val id: String, val name: String, val location: String,
