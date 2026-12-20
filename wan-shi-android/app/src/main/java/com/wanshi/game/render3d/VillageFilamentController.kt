@@ -224,6 +224,18 @@ class VillageFilamentController(private val context: Context, private val surfac
     private var villageSourceStr = "none"
     private var lastDiagPersistMs = 0L
     @Volatile var lastPresentedMs: Long = 0L
+    // 开场门禁(白屏花屏整类): SwapChain 每重建一代, 首帧真呈现前
+    // presentedGeneration 落后一代, UI 开场层盖住未呈现 Surface;
+    // 冷启动/切后台/横竖屏/热更新首启同口径, 不逐个堵漏。
+    @Volatile var swapGeneration: Int = 0
+        private set
+    @Volatile var presentedGeneration: Int = -1
+        private set
+    val engineReady: Boolean get() = engine != null
+    val surfaceReady: Boolean get() = swapChain != null
+    val villageLoaded: Boolean get() = villageAsset != null
+    val presentedCurrentSurface: Boolean
+        get() = swapChain != null && presentedGeneration == swapGeneration
 
     private fun diagString(): String {
         val f = frame
@@ -512,6 +524,7 @@ class VillageFilamentController(private val context: Context, private val surfac
                 )
                 if (presented) {
                     lastPresentedMs = System.currentTimeMillis()
+                    if (villageAsset != null) presentedGeneration = swapGeneration
                 } else if (frameGuard.tripped && failed == null) {
                     failed = "frame guard tripped: ${frameGuard.lastError}"
                     persistDiag(commit = true)
@@ -1344,6 +1357,11 @@ class VillageFilamentController(private val context: Context, private val surfac
         engine = e
         backendName = try { e.backend.name } catch (t: Throwable) { "?" }
         renderer = e.createRenderer()
+        // 首帧清屏恒深墨色: 村落未入场景前呈现的帧也是深底, 不白不花。
+        renderer?.setClearOptions(Renderer.ClearOptions().apply {
+            clear = true
+            clearColor = floatArrayOf(0.051f, 0.071f, 0.063f, 1f)
+        })
         scene = e.createScene()
         view = e.createView()
         camera = e.createCamera(EntityManager.get().create())
@@ -1464,6 +1482,7 @@ class VillageFilamentController(private val context: Context, private val surfac
             override fun onNativeWindowChanged(surface: Surface) {
                 destroySwapChainSafely()
                 swapChain = engine?.createSwapChain(surface)
+                swapGeneration++
             }
             override fun onDetachedFromSurface() {
                 SwapChainGuard.processWide.onDetach(System.currentTimeMillis())

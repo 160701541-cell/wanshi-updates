@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 深色启动主题: windowBackground 在 Compose/Filament 首帧前由系统
+         直接呈现, 是治白屏的第一道门; 旧版 Theme.Material.NoActionBar
+         浅色默认底 = 白屏根因之一。 -->
+    <style name="Theme.Wanshi" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@drawable/splash_background</item>
+        <item name="android:statusBarColor">#0D1210</item>
+        <item name="android:navigationBarColor">#0D1210</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+</resources>

@@ -71,6 +71,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 开场门禁: 窗口底恒深色, Compose/Filament 首帧前不露白底
+        // (主题 windowBackground 同图, 双保险治冷启动/热更新首启白屏)。
+        window.decorView.setBackgroundColor(0xFF0D1210.toInt())
         hideSystemBars()
         BugReport.installCrashCapture(this) // 一键反馈：崩溃堆栈落盘，下次点反馈带码
         FrameDiag.init(this) // diag 验收模式: debug包+wanshi-debug diagFrame=1 才开, 默认恒关
@@ -95,7 +98,18 @@ class MainActivity : ComponentActivity() {
         }.onFailure {
             BugReport.recordBreadcrumb(this, "audio-init-failed ${it.javaClass.simpleName}")
         }.getOrNull()
-        setContent { WanshiTheme { WanshiApp(); AutoUpdateHost(); CrashGate(); SaveGate() } } // 闪退后重进第一时间弹窗一键复制bug码 // 启动自动检测后台热更新，有新版弹窗
+        setContent {
+            WanshiTheme {
+                // 开场层顶层盖住场景+HUD: 真进度到首帧呈现后淡入,
+                // 崩溃/热更新弹窗仍在开场层之上(优先级不被盖)。
+                var bootProgress by remember { mutableFloatStateOf(0.05f) }
+                Box(Modifier.fillMaxSize()) {
+                    WanshiApp(onBootProgress = { bootProgress = it })
+                    BootSplashOverlay(progress = bootProgress)
+                    AutoUpdateHost(); CrashGate(); SaveGate()
+                }
+            }
+        }
     }
 
     override fun onPause() {
@@ -289,7 +303,7 @@ private fun HudSlotButton(
 
 
 @Composable
-private fun WanshiApp() {
+private fun WanshiApp(onBootProgress: (Float) -> Unit = {}) {
     val context = LocalContext.current
     // hud A段 cleanHud 验收模式: 仅启动 extra 开启, 不改 GameSettings 铁律默认开。
     val cleanHud = remember { (context as? ComponentActivity)?.intent?.getBooleanExtra("wanshi_clean_hud", false) ?: false }
@@ -1065,7 +1079,8 @@ private fun WanshiApp() {
                     hudPanelOpen = showControlPanel || showMoreMenu,
                     onTargetDistance = { d -> selectedDistM = d },
                     studySnapshot = StudySet.snapshot(studyState, studyTilt),
-                    onStudyDistance = { d -> studyDistM = d }
+                    onStudyDistance = { d -> studyDistM = d },
+                    onBootProgress = onBootProgress
                 )
                 // B3 ui接线: NormalGameHudLayout 布局引擎(右上地图+菜单/左下摇杆/
                 // 右下动作/中央留世界)。mode 映射: 菜单/视角面板开=MENU, 自由输入开

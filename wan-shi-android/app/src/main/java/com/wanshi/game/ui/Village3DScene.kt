@@ -95,7 +95,8 @@ fun Village3DScene(
     onTargetDistance: ((Float?) -> Unit)? = null,
     // 可交互书房快照与距离回调 (StudySet): MainActivity 持有状态, 本层只透传
     studySnapshot: StudySet.Snapshot? = null,
-    onStudyDistance: ((Float?) -> Unit)? = null
+    onStudyDistance: ((Float?) -> Unit)? = null,
+    onBootProgress: (Float) -> Unit = {}
 ) {
     val context = LocalContext.current
     var failed by remember { mutableStateOf<String?>(null) }
@@ -107,6 +108,10 @@ fun Village3DScene(
     FrameDiag.renderReason = failed?.let {
         "filamentFailed:" + it.take(60).replace(' ', '_')
     } ?: renderReasonBase
+    // 回退手绘路径没有 Filament 里程碑: 直接报入世撤开场层, 不许卡死盖屏。
+    LaunchedEffect(disableFilament, failed) {
+        if (disableFilament || failed != null) onBootProgress(BootProgress.PRESENTED)
+    }
     if (disableFilament || failed != null) {
         // GPU 路径失败回退手绘, 游戏可玩优先; 失败原因进日志不冒充真3D。
         IsoProceduralScene(state, tSec, modifier, crowdTier, highlightSeed, onCrowdTap,
@@ -133,6 +138,8 @@ fun Village3DScene(
             .let { ((it % 100000) + 100000) % 100000 + 1 }
     }
     val controller = remember { arrayOfNulls<VillageFilamentController>(1) }
+    // 开场门禁: 真里程碑进度, 首帧真呈现前开场层盖住 Surface(治白/花)。
+    var bootProgress by remember { mutableStateOf(0.05f) }
     // 竞态防护 (F7 场景消失): 村落/外观在后台生成, 若完成时控制器尚未创建
     // 或刚被切页销毁重建, 旧版 controller[0]?.pendingVillage 直接丢弃,
     // 画面只剩 Skybox 纯色 (白/紫/黑) 且批数 0 永不恢复。现先存状态,
@@ -152,6 +159,25 @@ fun Village3DScene(
     // MainScenePlan 按种子出 SettlementPlanV1 图纸, VillageMesh 按图纸
     // 落位 (四季植被同口径); 图纸生成/校验失败才 fallback 旧手摆
     // 并打日志, 不静默降级。
+    LaunchedEffect(Unit) {
+        while (true) {
+            val c = controller[0]
+            bootProgress = BootProgress.of(
+                engineReady = c?.engineReady == true,
+                surfaceReady = c?.surfaceReady == true,
+                villageGenerated = pendingVillageState.value != null,
+                villageLoaded = c?.villageLoaded == true,
+                presentedCurrentSurface = c?.presentedCurrentSurface == true
+            )
+            onBootProgress(bootProgress)
+            if (BootProgress.shouldDismiss(bootProgress)) {
+                // 已入世: 低频守望 Surface 重建(切后台/横竖屏), 重建即回盖屏档
+                kotlinx.coroutines.delay(500)
+            } else {
+                kotlinx.coroutines.delay(80)
+            }
+        }
+    }
     LaunchedEffect(villageSeed, vegSeason, winter) {
         val result = withContext(Dispatchers.Default) {
             MainSceneVillageBuilder.build(villageSeed, vegSeason, winter)
