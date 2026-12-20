@@ -64,4 +64,59 @@ class MarketTradeTest {
         repeat(100) { MarketTrade.applyPriceImpact(state, def, 99, buying = false) }
         assertTrue((state.marketPrices["白米"] ?: 0) >= def.basePrice / 2)
     }
+
+    // economy-0044 双边记账：摆摊买家付 gross、税入店主，全账守恒。
+    @Test fun stallSellBilateralConservation() {
+        val state = GameState(location = "集市", hour = 10, silver = 100)
+        state.inventory["白米"] = 20
+        state.marketStock["白米"] = 5
+        val moneyBefore = state.silver + state.people.sumOf { it.wealth }
+        val goodsBefore = (state.inventory["白米"] ?: 0) + (state.marketStock["白米"] ?: 0)
+        assertTrue(MarketTrade.stallSell(state, "白米", 20).success)
+        assertEquals(moneyBefore, state.silver + state.people.sumOf { it.wealth })
+        assertEquals(goodsBefore,
+            (state.inventory["白米"] ?: 0) + (state.marketStock["白米"] ?: 0))
+    }
+
+    @Test fun stallRejectsBrokeBuyerWithoutMutation() {
+        val state = GameState(location = "集市", hour = 10, silver = 50)
+        state.inventory["白米"] = 5
+        state.people.forEach { if (it.occupation.contains("商贩")) it.wealth = 0 }
+        assertFalse(MarketTrade.stallSell(state, "白米", 5).success)
+        assertEquals(50, state.silver)
+        assertEquals(5, state.inventory["白米"])
+    }
+
+    @Test fun orderPayerConservationAndBrokePoolRejects() {
+        val state = GameState(location = "集市", hour = 10, silver = 0)
+        val order = MarketTrade.dailyOrder(state)!!
+        state.inventory[order.item] = order.quantity
+        val moneyBefore = state.silver + state.people.sumOf { it.wealth }
+        assertTrue(MarketTrade.fulfillOrder(state).success)
+        assertEquals(moneyBefore, state.silver + state.people.sumOf { it.wealth })
+        // 全商贩池现钱归零：拒单不扣货不发银。
+        val broke = GameState(location = "集市", hour = 10, silver = 0)
+        val order2 = MarketTrade.dailyOrder(broke)!!
+        broke.inventory[order2.item] = order2.quantity
+        broke.people.forEach { if (it.occupation.contains("商贩")) it.wealth = 0 }
+        assertFalse(MarketTrade.fulfillOrder(broke).success)
+        assertEquals(0, broke.silver)
+        assertEquals(order2.quantity, broke.inventory[order2.item])
+    }
+
+    // economy-0044：主买卖接价格冲击，买抬卖压且钳制 [base/2, base*2]。
+    @Test fun settleTradePriceImpactBounded() {
+        val state = GameState(location = "集市", hour = 10, silver = 100000)
+        state.marketStock["木桌"] = 99
+        val def = ItemCatalog.find("木桌")!!
+        val before = state.marketPrices["木桌"] ?: def.basePrice
+        assertTrue(ActionRules.settleTrade(state, true, "木桌", 50).success)
+        val afterBuy = state.marketPrices["木桌"] ?: def.basePrice
+        assertTrue(afterBuy > before)
+        assertTrue(afterBuy <= def.basePrice * 2)
+        assertTrue(ActionRules.settleTrade(state, false, "木桌", 50).success)
+        val afterSell = state.marketPrices["木桌"] ?: def.basePrice
+        assertTrue(afterSell < afterBuy)
+        assertTrue(afterSell >= def.basePrice / 2)
+    }
 }

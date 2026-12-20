@@ -18,6 +18,11 @@ package com.wanshi.game
  *   交货等额结算，订单完成量进 marketStock。
  * - 价格冲击：大宗交易后按量微调 marketPrices，钳制 [base/2, base*2]。
  * 所有结算先校验后动账，拒绝不扣资源；数量 1..99 与既有口径一致。
+ *
+ * economy-0044 双边记账：摆摊/订单原为 silver+= 无付款方铸币、摊位税
+ * 蒸发。现付款方=当地商铺店主（无店取最富商贩，同 Professions 时薪
+ * 付款方先例），摆摊散客现钱封顶成交量、订单商会周转兜底、税入店主，
+ * Δ(玩家银+ΣNPC财富)=0、货进对口库存，不铸币不蒸发。
  */
 object MarketTrade {
     const val MAX_QTY = 99
@@ -61,6 +66,24 @@ object MarketTrade {
             PriceGuard.clampUnitPrice(current.toLong() * percent / 100, definition.basePrice)
     }
 
+    /** 当地付款方：商铺店主优先，无店取最富商贩（时薪付款方同口径）。 */
+    private fun counterparty(state: GameState): PersonState? {
+        val shop = ActionRules.shops[state.location]
+        if (shop != null) {
+            state.people.firstOrNull { it.id == shop.merchantId }?.let { return it }
+        }
+        return state.people.filter { it.occupation.contains("商贩") }
+            .maxByOrNull { it.wealth }
+    }
+
+    /** 货入对口库存：有商铺进该店库存（专科 key），无店进集市库存。 */
+    private fun stockIn(state: GameState, item: String, quantity: Int) {
+        val shop = ActionRules.shops[state.location]
+        if (shop != null) ActionRules.changeShopStock(state, shop, item, quantity)
+        else state.marketStock[item] =
+            (state.marketStock[item] ?: 0).coerceAtLeast(0) + quantity
+    }
+
     /** 摆摊需求量：白天客流、库存越堆需求越低，确定性无随机。 */
     fun stallDemand(state: GameState, definition: ItemDefinition): Int {
         if (state.location !in stallLocations || state.hour !in 6..18) return 0
@@ -89,18 +112,32 @@ object MarketTrade {
         if (owned <= 0) return ActionOutcome("你没有" + item + "可摆摊出售。", 0, false)
         val demand = stallDemand(state, definition)
         if (demand <= 0) return ActionOutcome("今日" + item + "行情冷清，无人问津（库存已堆高）。", 0, false)
-        val sold = minOf(quantity, owned, demand)
         val unit = PriceGuard.clampUnitPrice(
             RegionalMarkets.sellPriceAt(state, state.location, definition).toLong() * 120 / 100,
             definition.basePrice
         )
+        // 散客现钱封顶：买家付不起整批就少卖，付不起一件拒卖不扣货。
+        val buyer = counterparty(state)
+            ?: return ActionOutcome("今日无人带现钱逛摊，摆摊无从成交。", 0, false)
+        val affordable = buyer.wealth.coerceAtLeast(0) / unit
+        if (affordable <= 0) {
+            return ActionOutcome("逛摊的人手头现钱不足，收不起" + item + "。", 0, false)
+        }
+        val sold = minOf(quantity, owned, demand, affordable)
         val gross = unit.toLong() * sold
         if (!PriceGuard.totalFitsInt(gross)) return ActionOutcome("这批货总价超出可结算上限。", 0, false)
         val tax = (gross * STALL_TAX_PERCENT / 100).toInt()
         val net = gross.toInt() - tax
+        // 双边记账：买家付 gross，玩家得 net，摊位税入当地店主
+        // （买家即店主时等效只付 net），Σ银两恒定不铸币不蒸发。
+        buyer.wealth -= gross.toInt()
         state.inventory[item] = owned - sold
         state.silver += net
-        state.marketStock[item] = (state.marketStock[item] ?: 0).coerceAtLeast(0) + sold
+        val taxHolder = ActionRules.shops[state.location]
+            ?.let { shop -> state.people.firstOrNull { it.id == shop.merchantId } }
+            ?: buyer
+        taxHolder.wealth += tax
+        stockIn(state, item, sold)
         applyPriceImpact(state, definition, sold, buying = false)
         state.journal.add(0, "在" + state.location + "摆摊卖出" + item + sold + "份，净收入" + net + "两（摊位税" + tax + "两）。")
         trimJournal(state)
@@ -147,11 +184,20 @@ object MarketTrade {
         val totalLong = order.unitPrice.toLong() * order.quantity
         if (!PriceGuard.totalFitsInt(totalLong)) return ActionOutcome("订单总价超出可结算上限。", 0, false)
         val total = totalLong.toInt()
+        // 收购方双边记账：当地店主现钱不足由商会最富商贩周转兜底，
+        // 全池付不起拒单不扣货（同 settleTrade 商家现钱门禁口径）。
+        val local = counterparty(state)
+        val payer = when {
+            local != null && local.wealth >= total -> local
+            else -> state.people.filter { it.occupation.contains("商贩") }
+                .maxByOrNull { it.wealth }?.takeIf { it.wealth >= total }
+        } ?: return ActionOutcome(
+            "收购方手头现钱不足，暂时收不起这批" + order.item + "，明日再来。", 0, false)
         val definition = ItemCatalog.find(order.item)!!
+        payer.wealth -= total
         state.inventory[order.item] = owned - order.quantity
         state.silver += total
-        state.marketStock[order.item] =
-            (state.marketStock[order.item] ?: 0).coerceAtLeast(0) + order.quantity
+        stockIn(state, order.item, order.quantity)
         applyPriceImpact(state, definition, order.quantity, buying = false)
         state.journal.add(0, "交收购订单" + order.item + order.quantity + "份，收入" + total + "两。")
         trimJournal(state)

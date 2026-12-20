@@ -278,6 +278,9 @@ object ActionRules {
             stock[key] = currentStock - quantity
             state.inventory[item] = (state.inventory[item] ?: 0).coerceAtLeast(0) + quantity
             merchant.wealth += total
+            // economy-0044：主买卖接价格冲击，大宗买入抬价（有界
+            // [base/2, base*2]、单次≤5%，同摆摊/订单口径）。
+            MarketTrade.applyPriceImpact(state, definition, quantity, buying = true)
             noteTradeGrievance(state, merchant, true)
             state.journal.add(0, "在" + state.location + "向" + merchant.name + "买入" + item + quantity + "份，花费" + total + "两。")
             ActionOutcome(
@@ -303,6 +306,8 @@ object ActionRules {
             state.inventory[item] = owned - quantity
             state.silver += total
             merchant.wealth -= total
+            // economy-0044：大宗卖出压价，倾销越卖越便宜（有界同上）。
+            MarketTrade.applyPriceImpact(state, definition, quantity, buying = false)
             noteTradeGrievance(state, merchant, false)
             stock[key] = currentStock + quantity
             state.journal.add(0, "在" + state.location + "向" + merchant.name + "卖出" + item + quantity + "份，收入" + total + "两。")
