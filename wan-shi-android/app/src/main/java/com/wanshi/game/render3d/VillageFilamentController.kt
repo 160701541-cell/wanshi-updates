@@ -121,6 +121,19 @@ class VillageFilamentController(private val context: Context, private val surfac
     private var studyAnchorX = 0f
     private var studyAnchorZ = 0f
     private var studyLoaded = false
+    // WS-CRASH-556DF431: 书房分帧队列 + 基础层重试 + 加载阶段熔断
+    private val studyQueue = ArrayDeque<Pair<String, Int>>() // name to drawerIdx(-1=静态件)
+    private var studyAnchorPending = false
+    private var baseRetryAttempt = 0
+    private var baseRetryCountdown = 0
+    private var skipStudyOnce = false
+    private fun persistPhase(p: SceneLoadGuard.Phase) {
+        runCatching {
+            context.getSharedPreferences("render_guard", Context.MODE_PRIVATE)
+                .edit().putString("load_phase", p.name)
+                .putLong("load_phase_ms", System.currentTimeMillis()).commit()
+        }
+    }
     private var smoothCam: DoubleArray? = null
     // 线27: 平滑的是相机相对注视点的偏移(非绝对机位), 跑动平移不吃距离
     private var smoothOffset: CameraSmoothing.State? = null
@@ -222,7 +235,9 @@ class VillageFilamentController(private val context: Context, private val surfac
             "batches=$lastBatches budget=${profile.batchBudget} " +
             "swapChain=${swapChain != null} swapDetach=${SwapChainGuard.processWide.totalDetaches} " +
             "surface=${surfaceW}x$surfaceH " +
-            "batchZeroAlarm=$batchZeroAlarmed failed=${failed ?: "none"}"
+            "batchZeroAlarm=$batchZeroAlarmed study=$studyLoadState " +
+            "studyQueue=${studyQueue.size} baseRetry=$baseRetryAttempt " +
+            "failed=${failed ?: "none"}"
     }
 
     private fun persistDiag(commit: Boolean = false) {
@@ -306,8 +321,10 @@ class VillageFilamentController(private val context: Context, private val surfac
             }
             val v = view ?: return
             try {
+                if (baseRetryCountdown > 0) baseRetryCountdown--
                 pendingVillage?.let { (key, parts) ->
-                    if (key != villageKey) {
+                    if (key != villageKey && baseRetryCountdown == 0) {
+                        persistPhase(SceneLoadGuard.Phase.VILLAGE)
                         rebuildReasonStr = FrameDiag.rebuildReason(villageKey, key)
                         prevVillageKey = villageKey
                         rebuildSeq++
@@ -331,12 +348,22 @@ class VillageFilamentController(private val context: Context, private val surfac
                         // 整个地面压进阴影图黑区(真机地面全黑根因); 只接影。
                         villageAsset = loadAsset(parts.base, castShadow = false)
                         if (villageAsset == null) {
-                            // 基础层加载失败旧版静默继续: 画面只剩 Skybox 纯色
-                            // (白/紫/黑地面)+批0, 且 villageKey 照常置位永不重试。
-                            // 现明确失败走 Canvas 回退并落诊断, 不冒充真3D。
-                            failed = "village base load failed key=$key"
+                            // WS-CRASH-556DF431 整类: 基础层失败退避重试,
+                            // 不永久 failed、不置 villageKey、不静默空场景;
+                            // 超限才明确失败走 Canvas 回退。重试期间保留
+                            // pendingVillage, 本帧不继续堆建筑/书房 native 加载。
+                            baseRetryAttempt++
+                            val delay = SceneLoadGuard.retryDelayFrames(baseRetryAttempt)
+                            if (delay > 0) {
+                                baseRetryCountdown = delay
+                                android.util.Log.e("Wanshi3D",
+                                    "village base load failed key=$key attempt=$baseRetryAttempt retryInFrames=$delay")
+                                persistDiag(commit = true)
+                                return@let
+                            }
+                            failed = "village base load failed key=$key attempts=$baseRetryAttempt"
                             persistDiag(commit = true)
-                        }
+                        } else baseRetryAttempt = 0
                         // 风吹层不投阴影（草叶细碎，阴影图浪费且闪烁），只接影
                         for (layer in parts.vegetationLayers)
                             vegetationAssets.add(loadAsset(layer, castShadow = false))
@@ -382,6 +409,7 @@ class VillageFilamentController(private val context: Context, private val surfac
                         // (VillageMesh 与灯笼壳/house 同位同源, L17 三表已删)
                         glowSources = parts.glowSources
                         villageKey = key
+                        if (studyQueue.isEmpty()) persistPhase(SceneLoadGuard.Phase.DONE)
                     }
                     pendingVillage = null
                 }
@@ -398,6 +426,7 @@ class VillageFilamentController(private val context: Context, private val surfac
                             1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f,
                             0f, 0f, 1f, 0f, dx, 0f, dz, 1f))
                     }
+                    processStudyQueue()
                     syncStudy(e, f)
                     syncActors(e, f)
                     syncBeasts(e, f)
@@ -729,30 +758,52 @@ class VillageFilamentController(private val context: Context, private val surfac
         if (inst != 0) e.transformManager.setTransform(inst, mat)
     }
 
-    /** 加载书房部件 GLB 并摆进首栋民居室内。任一缺失明确日志+诊断, 不静默。 */
+    /** 书房部件入队分帧加载 (WS-CRASH-556DF431: 13 件 KTX2 GLB 不再与
+     *  全村同帧同步 createAsset)。任一缺失明确日志+诊断, 不静默。 */
     private fun loadStudySet(cx: Float, cz: Float) {
         destroyStudySet()
+        studyQueue.clear()
         studyAnchorX = cx; studyAnchorZ = cz
-        val names = listOf("room", "desk", "chair", "teapot", "cup", "vase",
-            "book", "openbook", "lamp")
-        var loaded = 0
-        val failedNames = ArrayList<String>()
-        for (name in names) {
+        if (skipStudyOnce) {
+            skipStudyOnce = false
+            studyLoadState = "skipped once by crash circuit-breaker"
+            android.util.Log.w("Wanshi3D", "study set $studyLoadState")
+            persistPhase(SceneLoadGuard.Phase.DONE)
+            return
+        }
+        for (name in listOf("room", "desk", "chair", "teapot", "cup", "vase",
+            "book", "openbook", "lamp")) studyQueue.addLast(name to -1)
+        for (i in 0 until StudySet.DRAWER_COUNT) studyQueue.addLast("drawer" to i)
+        studyAnchorPending = true
+        studyLoadState = "loading queued=${studyQueue.size}"
+        persistPhase(SceneLoadGuard.Phase.STUDY)
+    }
+
+    /** 每帧至多加载 STUDY_PARTS_PER_FRAME 件书房部件; 队列空清阶段。 */
+    private fun processStudyQueue() {
+        if (studyQueue.isEmpty()) return
+        repeat(SceneLoadGuard.STUDY_PARTS_PER_FRAME) {
+            val (name, drawerIdx) = studyQueue.removeFirstOrNull() ?: return@repeat
             val a = loadAssetFile("models/study_$name.glb")
-            if (a != null) { studyAssets[name] = a; loaded++ } else failedNames.add(name)
+            if (drawerIdx >= 0) {
+                while (studyDrawers.size <= drawerIdx) studyDrawers.add(null)
+                studyDrawers[drawerIdx] = a
+            } else if (a != null) studyAssets[name] = a
+            studyLoaded = studyAssets.isNotEmpty() || studyDrawers.any { it != null }
         }
-        // 4 个抽屉独立实体 (同一 GLB 加载 4 份, 各自平移)
-        for (i in 0 until StudySet.DRAWER_COUNT) {
-            val d = loadAssetFile("models/study_drawer.glb")
-            studyDrawers.add(d)
-            if (d != null) loaded++ else failedNames.add("drawer$i")
+        if (studyQueue.isEmpty() && studyAnchorPending) {
+            studyAnchorPending = false
+            val loaded = studyAssets.size + studyDrawers.count { it != null }
+            val total = 9 + StudySet.DRAWER_COUNT
+            studyLoadState = if (loaded == total)
+                "loaded parts=$loaded anchor=$studyAnchorX,$studyAnchorZ"
+            else "failed parts missing=${total - loaded} loaded=$loaded anchor=$studyAnchorX,$studyAnchorZ"
+            if (loaded != total) android.util.Log.e("Wanshi3D",
+                "study set load incomplete: $studyLoadState")
+            else android.util.Log.i("Wanshi3D", "study set $studyLoadState")
+            persistPhase(SceneLoadGuard.Phase.DONE)
+            persistDiag(commit = true)
         }
-        studyLoaded = loaded > 0
-        studyLoadState = if (failedNames.isEmpty()) "loaded parts=$loaded anchor=$cx,$cz"
-            else "failed parts=${failedNames.joinToString(",")} loaded=$loaded anchor=$cx,$cz"
-        if (failedNames.isNotEmpty()) android.util.Log.e("Wanshi3D",
-            "study set load incomplete: $studyLoadState")
-        else android.util.Log.i("Wanshi3D", "study set $studyLoadState")
     }
 
     private fun destroyStudySet() {
@@ -764,6 +815,7 @@ class VillageFilamentController(private val context: Context, private val surfac
             scene?.removeEntities(it.entities); assetLoader?.destroyAsset(it)
         }
         studyDrawers.clear()
+        studyQueue.clear(); studyAnchorPending = false
         studyLoaded = false
     }
 
@@ -844,6 +896,14 @@ class VillageFilamentController(private val context: Context, private val surfac
         } catch (ex: java.io.IOException) {
             android.util.Log.e("Wanshi3D", "REQUIRED model missing: assets/$path", ex)
             return null
+        }
+        when (val pf = SceneLoadGuard.preflight(bytes)) {
+            is SceneLoadGuard.Preflight.Reject -> {
+                android.util.Log.e("Wanshi3D",
+                    "GLB preflight reject assets/$path: ${pf.reason}")
+                return null
+            }
+            else -> Unit
         }
         val a = loadAsset(bytes)
         if (a == null) android.util.Log.e("Wanshi3D", "Filament parse failed: assets/$path")
@@ -1256,12 +1316,25 @@ class VillageFilamentController(private val context: Context, private val surfac
         // 本次启动强制 OpenGL, 不再拿用户真机赌下一次 abort。
         val churnForceOpenGl =
             SwapChainGuard.processWide.shouldForceOpenGl(System.currentTimeMillis())
+        // WS-CRASH-556DF431: 上次死在加载阶段 -> 本次降级一次
+        val circuit = runCatching {
+            val prefs = context.getSharedPreferences("render_guard", Context.MODE_PRIVATE)
+            val prev = SceneLoadGuard.Phase.valueOf(
+                prefs.getString("load_phase", "IDLE") ?: "IDLE")
+            val age = System.currentTimeMillis() - prefs.getLong("load_phase_ms", 0L)
+            SceneLoadGuard.circuit(prev, age)
+        }.getOrElse { SceneLoadGuard.Circuit(false, false, "circuit read failed") }
+        if (circuit.forceOpenGl || circuit.skipStudyOnce) {
+            android.util.Log.w("Wanshi3D", "scene load circuit-breaker: ${circuit.reason}")
+            skipStudyOnce = circuit.skipStudyOnce
+        }
+        persistPhase(SceneLoadGuard.Phase.IDLE)
         if (churnForceOpenGl) {
             android.util.Log.w("Wanshi3D",
                 "swapchain churn circuit-breaker: force OpenGL detaches=" +
                     SwapChainGuard.processWide.totalDetaches)
         }
-        val e = (if (profile.preferVulkan && !churnForceOpenGl) {
+        val e = (if (profile.preferVulkan && !churnForceOpenGl && !circuit.forceOpenGl) {
             try { Engine.create(Engine.Backend.VULKAN) } catch (t: Throwable) {
                 android.util.Log.w("Wanshi3D", "Vulkan create failed, fallback OpenGL", t); null
             }
@@ -1419,6 +1492,7 @@ class VillageFilamentController(private val context: Context, private val surfac
     fun stop() {
         if (!running && engine == null) return
         running = false
+        persistPhase(SceneLoadGuard.Phase.IDLE)
         Choreographer.getInstance().removeFrameCallback(frameCallback)
         uiHelper.detach()
         val e = engine ?: return
