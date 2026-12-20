@@ -692,6 +692,12 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}) {
                                 Interior.anyHouseBlocked(
                                     VillageMesh.lastHouseSpecs,
                                     VillageMesh.worldX(VillageWalk.normX(bx)),
+                                    VillageMesh.worldZ(VillageWalk.normY(by))) ||
+                                // building-fix-1422: 店面/摊台/井台/牌坊柱/
+                                // 城门石墩实心盒同判, 不再穿模。
+                                Interior.anySolidBlocked(
+                                    VillageMesh.lastSolidBoxes,
+                                    VillageMesh.worldX(VillageWalk.normX(bx)),
                                     VillageMesh.worldZ(VillageWalk.normY(by)))
                         },
                         playerX, playerY, stepM.x, stepM.y)

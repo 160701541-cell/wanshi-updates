@@ -213,9 +213,15 @@ object NightGlow {
      */
     fun houseSources(
         startId: Int, houseId: Int, cx: Float, cz: Float,
-        yaw: Float, wealth: Int, seed: Int
+        yaw: Float, wealth: Int, seed: Int,
+        footW: Float = 0f, footD: Float = 0f, floorH: Float = 0f
     ): List<GlowSource> {
-        val (w, d, wallH) = houseDims(wealth)
+        // 公共建筑足迹大于民居形制表: 传实际 w/d/wallH, 灯笼/窗光
+        // 落在真实檐口外, 不埋进墙里 (building-fix-1422)。
+        val dims = houseDims(wealth)
+        val w = if (footW > 0f) footW else dims.first
+        val d = if (footD > 0f) footD else dims.second
+        val wallH = if (floorH > 0f) floorH else dims.third
         val co = cos(yaw); val si = sin(yaw)
         fun L(lx: Float, lz: Float): Pair<Float, Float> =
             (cx + lx * co + lz * si) to (cz - lx * si + lz * co)

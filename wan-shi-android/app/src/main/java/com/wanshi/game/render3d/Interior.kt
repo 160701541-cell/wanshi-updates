@@ -22,8 +22,13 @@ object Interior {
     const val OPEN_RADIUS_M = 1.6f    // 走到门前自动推门距离
     const val PLAYER_R = 0.32f
 
+    /** kind: 住宅/school/clinic/smithy/ancestral_hall 等; 公共建筑与民居
+     *  同走墙段碰撞+门洞放行, 家具按 kind 分 (旧版公共建筑不登记 spec,
+     *  私塾/医馆/铁匠铺整栋穿墙, 且室内摆的是民居床柜)。doorW 公共
+     *  建筑放宽 (双扇门), 民居默认 DOOR_W 不变。 */
     data class HouseSpec(val cx: Float, val cz: Float, val yaw: Float,
-                         val w: Float, val d: Float, val wallH: Float, val wealth: Int)
+                         val w: Float, val d: Float, val wallH: Float, val wealth: Int,
+                         val kind: String = "住宅", val doorW: Float = DOOR_W)
 
     /** 房屋局部坐标: lx 横向, lz 纵向 (南为 +), 与 VillageMesh.house L() 同约定。 */
     fun toLocal(s: HouseSpec, wx: Float, wz: Float): Pair<Float, Float> {
@@ -59,7 +64,7 @@ object Interior {
         val (lx, lz) = toLocal(s, wx, wz)
         val hw = s.w / 2; val hd = s.d / 2
         if (abs(lx) > hw + PLAYER_R || abs(lz) > hd + PLAYER_R) return wx to wz
-        val inDoorway = doorIsOpen && abs(lx) < DOOR_W / 2 - PLAYER_R * 0.4f &&
+        val inDoorway = doorIsOpen && abs(lx) < s.doorW / 2 - PLAYER_R * 0.4f &&
             lz > hd - WALL_T - PLAYER_R && lz < hd + PLAYER_R
         if (inDoorway) return wx to wz
         // 墙带内: 沿穿透最浅轴推出 (内侧推回室内, 外侧推回室外, 不瞬移穿墙)
@@ -88,7 +93,7 @@ object Interior {
         if (abs(lx) > hw || abs(lz) > hd) return false
         val inWallBand = abs(lx) > hw - WALL_T || abs(lz) > hd - WALL_T
         if (inWallBand) {
-            val inDoorway = lz > hd - WALL_T && abs(lx) < DOOR_W / 2 &&
+            val inDoorway = lz > hd - WALL_T && abs(lx) < s.doorW / 2 &&
                 doorOpen(s, wx, wz, false)
             return !inDoorway
         }
@@ -105,6 +110,24 @@ object Interior {
             dx * dx + dz * dz < r * r && isWallBlocked(s, wx, wz)
         }
 
+    /** 实心碰撞盒 (无门洞的实体: 店面柜台货架/摊台/井台/牌坊柱/
+     *  城门石墩翼墙)。旧版这些只落几何不登记, 全可穿模; 登记后与
+     *  房屋墙段同走 slideMove blocked 谓词。yaw 与 house L() 同约定。 */
+    data class SolidBox(val cx: Float, val cz: Float, val yaw: Float,
+                        val halfW: Float, val halfD: Float, val kind: String = "")
+    fun isSolidBlocked(b: SolidBox, wx: Float, wz: Float): Boolean {
+        val dx = wx - b.cx; val dz = wz - b.cz
+        val co = cos(b.yaw); val si = sin(b.yaw)
+        val lx = dx * co - dz * si; val lz = dx * si + dz * co
+        return abs(lx) < b.halfW && abs(lz) < b.halfD
+    }
+    fun anySolidBlocked(boxes: List<SolidBox>, wx: Float, wz: Float): Boolean =
+        boxes.any { b ->
+            val dx = wx - b.cx; val dz = wz - b.cz
+            val r = maxOf(b.halfW, b.halfD) + 1f
+            dx * dx + dz * dz < r * r && isSolidBlocked(b, wx, wz)
+        }
+
     /** 室内渲染档: 在屋内时屋顶+南墙淡出, 室内补暖光; 屋外全不透明。 */
     data class RenderMode(val roofAlpha: Float, val southWallAlpha: Float, val interiorLight: Float)
     fun renderMode(s: HouseSpec, wx: Float, wz: Float): RenderMode =
@@ -117,6 +140,44 @@ object Interior {
     /** 家具按贫富: 赤贫草席+灶, 贫加床桌, 殷实加柜屏风, 富加书案博古架。避开门洞通道(|lx|<0.9,lz>0)。 */
     fun furniture(s: HouseSpec): List<Furniture> {
         val hw = s.w / 2 - 0.7f; val hd = s.d / 2 - 0.7f
+        // 公共建筑室内按功能摆 (SettlementGen.Assets.interiorFor 同口径),
+        // 不再摆民居床/衣柜; 全部避开门洞通道 (|lx|<doorW/2+0.4, lz>0)。
+        val pub = when (s.kind) {
+            "school" -> listOf(
+                Furniture("讲案", 0f, -hd, 1.8f, 0.8f, 0.7f),
+                Furniture("书架", -hw, -hd, 2.2f, 1.9f, 0.45f),
+                Furniture("书架", hw, -hd, 2.2f, 1.9f, 0.45f),
+                Furniture("课桌", -hw * 0.55f, 0.1f, 1.4f, 0.72f, 0.6f),
+                Furniture("课桌", hw * 0.55f, 0.1f, 1.4f, 0.72f, 0.6f),
+                Furniture("课桌", -hw * 0.55f, hd * 0.62f, 1.4f, 0.72f, 0.6f),
+                Furniture("课桌", hw * 0.55f, hd * 0.62f, 1.4f, 0.72f, 0.6f))
+            "clinic" -> listOf(
+                Furniture("药柜", 0f, -hd, 3.4f, 2.0f, 0.5f),
+                Furniture("诊桌", -hw * 0.6f, -hd * 0.2f, 1.5f, 0.78f, 0.75f),
+                Furniture("病床", hw, -hd * 0.3f, 2.0f, 0.55f, 1.0f),
+                Furniture("药碾台", hw * 0.62f, hd * 0.55f, 1.1f, 0.7f, 0.7f),
+                Furniture("煎药灶", -hw, hd * 0.55f, 1.0f, 0.75f, 0.9f))
+            "smithy" -> listOf(
+                Furniture("炉灶", -hw, -hd, 1.6f, 1.1f, 1.4f),
+                Furniture("铁砧", -hw * 0.35f, -hd * 0.25f, 0.7f, 0.65f, 0.45f),
+                Furniture("风箱", -hw, -hd * 0.1f, 0.6f, 0.9f, 1.3f),
+                Furniture("淬火槽", hw * 0.45f, -hd * 0.3f, 1.4f, 0.6f, 0.7f),
+                Furniture("兵器架", hw, -hd, 2.0f, 1.7f, 0.45f),
+                Furniture("料堆", hw, hd * 0.55f, 1.5f, 0.7f, 1.0f))
+            "ancestral_hall" -> listOf(
+                Furniture("牌位架", 0f, -hd, 3.6f, 1.9f, 0.4f),
+                Furniture("供桌", 0f, -hd + 0.85f, 3.2f, 0.95f, 0.8f),
+                Furniture("香炉", 0f, -hd * 0.45f, 0.8f, 0.9f, 0.8f),
+                Furniture("蒲团", -hw * 0.5f, hd * 0.2f, 0.7f, 0.12f, 0.7f),
+                Furniture("蒲团", hw * 0.5f, hd * 0.2f, 0.7f, 0.12f, 0.7f),
+                Furniture("族谱柜", hw, -hd, 1.4f, 1.8f, 0.5f))
+            else -> null
+        }
+        if (pub != null) return pub.map { f ->
+            val mx = maxOf(0f, s.w / 2 - f.sx / 2 - 0.05f)
+            val mz = maxOf(0f, s.d / 2 - f.sz / 2 - 0.05f)
+            f.copy(lx = f.lx.coerceIn(-mx, mx), lz = f.lz.coerceIn(-mz, mz))
+        }
         val list = mutableListOf(
             Furniture("灶台", -hw, -hd, 1.1f, 0.75f, 0.9f),
             Furniture("草席", hw, -hd, 1.9f, 0.12f, 1.0f),
