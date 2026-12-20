@@ -1,6 +1,6 @@
 package com.wanshi.game.render3d
 
-import com.google.android.filament.ACESToneMapper
+import com.google.android.filament.ToneMapper
 import com.google.android.filament.ColorGrading
 import com.google.android.filament.Engine
 import com.google.android.filament.View
@@ -27,7 +27,7 @@ object RenderPostFx {
                     ColorGrading.QualityLevel.HIGH
                 else ColorGrading.QualityLevel.MEDIUM
             )
-            .toneMapper(ACESToneMapper())
+            .toneMapper(ToneMapper.ACES())
             .exposure(1.0f)
             .contrast(1.06f)
             .vibrance(1.10f)
