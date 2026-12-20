@@ -1,0 +1,69 @@
+--- a/wan-shi-android/app/src/main/java/com/wanshi/game/ui/QiInfusionVfx.kt
++++ b/wan-shi-android/app/src/main/java/com/wanshi/game/ui/QiInfusionVfx.kt
+@@ -289,12 +289,16 @@
+ }
+ 
+ /** 返回 [x(m), z(m 离地高), depth(-1..1 前后)]. */
++/** 本轮单变量：天地灵气漏斗整体尺度（只放大外张半径与天顶高度，丹田收束点不变）。 */
++internal const val QI_FUNNEL_SCALE = 1.4f
++
+ /** 灵气丝当前截面的漏斗半径（随 s 单调收束，末端汇入丹田）。 */
+ internal fun ribbonRadius(r: QiRibbon, s: Float, br: Float): Float {
+     val h0 = hash01(r.index * 13 + 5, 23)
+     val funnel = (1f - s).coerceIn(0f, 1f).pow(if (r.lower) 0.85f else 0.80f)
+     val rScale = (if (r.accent) 0.72f else 0.92f) * (0.86f + 0.22f * h0) * (1f - 0.14f * br)
+-    return if (r.lower) 0.045f + 0.90f * rScale * funnel else 0.045f + 0.68f * rScale * funnel
++    val spread = funnel * QI_FUNNEL_SCALE
++    return if (r.lower) 0.045f + 0.90f * rScale * spread else 0.045f + 0.68f * rScale * spread
+ }
+ 
+ internal fun ribbonPoint(r: QiRibbon, s: Float, t: Float, br: Float): FloatArray {
+@@ -303,7 +307,9 @@
+     val z: Float = if (r.lower) {
+         0.015f + 0.955f * s.pow(0.9f) + 0.025f * sin(t * 2.1f + r.index + s * 5f)
+     } else {
+-        2.10f - 1.12f * s + 0.025f * sin(t * 1.9f + r.index * 0.7f + s * 5f)
++        // 天顶随漏斗尺度抬高，末端仍汇入丹田（0.98m）
++        0.98f + 1.12f * QI_FUNNEL_SCALE * (1f - s) +
++            0.025f * sin(t * 1.9f + r.index * 0.7f + s * 5f)
+     }
+     val depth = sin(theta)
+     return floatArrayOf(cos(theta) * radius, z, depth)
+@@ -382,7 +388,7 @@
+     cx: Float, cy: Float, k: Float, t: Float, br: Float, fade: Float,
+     tint: Color, hot: Color
+ ) {
+-    val rx = 0.78f * k
++    val rx = 0.78f * QI_FUNNEL_SCALE * k
+     val ry = rx * 0.36f
+     val topLeft = Offset(cx - rx, cy - ry)
+     val size = Size(rx * 2f, ry * 2f)
+@@ -627,7 +633,7 @@
+         radius = rr * 1.04f, center = Offset(danX, danY),
+         style = Stroke(width = max(3.5f, 0.05f * k)), blendMode = BlendMode.Plus)
+     // 足下扩散椭圆环
+-    val rx = (0.30f + 0.85f * age) * k
++    val rx = (0.30f * QI_FUNNEL_SCALE + 0.85f * age) * k
+     val ry = rx * 0.36f
+     drawOval(
+         color = tint.copy(alpha = 0.46f * a * fade),
+@@ -635,7 +641,7 @@
+         style = Stroke(width = max(1.8f, 0.016f * k)), blendMode = BlendMode.Plus)
+     // 一瞬竖直灵光柱（淡、窄，不洗白人物）
+     val colW = (0.16f + 0.20f * age) * k
+-    val top = cy - 2.15f * k; val bot = cy
++    val top = cy - 2.15f * QI_FUNNEL_SCALE * k; val bot = cy
+     drawRect(
+         brush = Brush.verticalGradient(
+             0f to tint.copy(alpha = 0f),
+--- a/wan-shi-android/app/src/test/java/com/wanshi/game/QiInfusionVfxTest.kt
++++ b/wan-shi-android/app/src/test/java/com/wanshi/game/QiInfusionVfxTest.kt
+@@ -125,7 +125,7 @@
+                     val p = ribbonPoint(r, s, 1.7f, 0.9f)
+                     assertEquals(3, p.size)
+                     assertFalse(p.any { it.isNaN() || it.isInfinite() })
+-                    assertTrue("z=${p[1]}", p[1] in -0.1f..2.3f)
++                    assertTrue("z=${p[1]}", p[1] in -0.1f..2.8f) // 天顶随 QI_FUNNEL_SCALE=1.4 抬高到约 2.55m
+                     assertTrue("depth=${p[2]}", p[2] in -1.05f..1.05f)
+                     val rad = ribbonRadius(r, s, 0.9f)
+                     if (j > 0) assertTrue("radius should shrink to dantian at s=$s: $rad > $lastR", rad <= lastR + 1e-4f)
