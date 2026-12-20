@@ -25,6 +25,16 @@ class PbrAtlasTest {
         }
     }
 
+    @Test fun albedoByteRoundtripsThroughSrgbDecode() {
+        // baseColorTexture 按 sRGB 解码：编码字节解码后须还原线性乘子，
+        // 旧直写 lum*255 时 0.9 解成 0.787（全图集压暗）。
+        for (lum in listOf(0.35f, 0.6f, 0.9f, 1f)) {
+            val decoded = WanshiPalette.srgbToLinear(PbrAtlas.albedoByte(lum, 1f) / 255f)
+            assertEquals(lum.toDouble(), decoded.toDouble(), 0.01)
+        }
+        assertEquals(255, PbrAtlas.albedoByte(1.15f, 1.04f)) // >1 高光钳制
+    }
+
     @Test fun colorClassificationMatchesPaletteSemantics() {
         assertEquals(PbrAtlas.PLASTER, PbrAtlas.tileForColor(c(0xF0E6D2)))
         assertEquals(PbrAtlas.BRICK, PbrAtlas.tileForColor(c(0x6B7280))) // 青砖不能误判成水
@@ -64,6 +74,10 @@ class PbrAtlasTest {
         assertTrue(json.contains("\"metallicRoughnessTexture\""))
         assertTrue(json.contains("\"normalTexture\""))
         assertTrue(json.contains("\"mimeType\":\"image/png\""))
+        // 色彩空间四处之 baseColorFactor：只作 alpha tint，RGB 恒 1（线性），
+        // 禁把 sRGB 三元组写进 factor 二次压色；sampler 图集钳制防渗格。
+        assertTrue(json.contains("\"baseColorFactor\":[1,1,1,"))
+        assertTrue(json.contains("\"wrapS\":33071"))
         // 三角预算门禁（细分换纹理尺度，不许爆预算）
         assertTrue("triangles=${parts.layout.triangles}", parts.layout.triangles <= 120_000)
         // 建筑部件同样带纹理

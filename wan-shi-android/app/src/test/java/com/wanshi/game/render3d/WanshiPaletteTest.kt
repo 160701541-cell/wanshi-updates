@@ -39,6 +39,15 @@ class WanshiPaletteTest {
         }
     }
 
+    @Test fun mixIsLinearSpaceMidpoint() {
+        // 色彩空间四处之 mix/shade：输入已线性，插值须在线性空间做；
+        // 黑白中点线性 0.5（显示约 sRGB 0.735），sRGB 空间插值会得 0.214。
+        val mid = WanshiPalette.mix(0x000000, 0xFFFFFF, 0.5f)
+        for (c in mid) assertEquals(0.5f, c, 1e-6f)
+        val sh = WanshiPalette.shade(0xFFFFFF, 0.92f)
+        for (c in sh) assertEquals(0.92f, c, 1e-6f)
+    }
+
     @Test fun shadeAndMixStayInRange() {
         for (hex in WanshiPalette.ALL) {
             for (c in WanshiPalette.shade(hex, 1.08f) + WanshiPalette.mix(hex, WanshiPalette.PAPER, 0.5f)) {

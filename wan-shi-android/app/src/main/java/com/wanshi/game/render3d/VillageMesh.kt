@@ -143,11 +143,16 @@ object VillageMesh {
             val t = tile[a]; val rep = PbrAtlas.repeatM(t)
             val n = floatArrayOf(nor[a * 3], nor[a * 3 + 1], nor[a * 3 + 2])
             val pts = ids.map { proj(pos[it * 3], pos[it * 3 + 1], pos[it * 3 + 2], n) }
-            val minU = pts.minOf { it.first }; val minV = pts.minOf { it.second }
+            // 世界相位：以世界坐标/rep 的整数格为原点，砖缝/瓦垄跨细分格、
+            // 跨墙面对齐；旧版每 quad 从 0 重起，相邻格图案跳变出接缝。
+            // quad 跨格界时尾部钳制（图集不能 wrap），靠下方细分封顶把
+            // 格边长压到约 rep，钳制带 <1 格。
+            val baseU = kotlin.math.floor(pts.minOf { it.first } / rep)
+            val baseV = kotlin.math.floor(pts.minOf { it.second } / rep)
             for (i in ids.indices) {
                 val (au, av) = PbrAtlas.atlasUv(t,
-                    ((pts[i].first - minU) / rep).coerceIn(0f, 1f),
-                    ((pts[i].second - minV) / rep).coerceIn(0f, 1f))
+                    (pts[i].first / rep - baseU).coerceIn(0f, 1f),
+                    (pts[i].second / rep - baseV).coerceIn(0f, 1f))
                 uv[ids[i] * 2] = au; uv[ids[i] * 2 + 1] = av
             }
             idx.add(a); idx.add(b); idx.add(cc); idx.add(a); idx.add(cc); idx.add(d)
@@ -194,8 +199,8 @@ object VillageMesh {
                     kotlin.math.abs(corners[3].first - corners[0].first)
                 val dv = kotlin.math.abs(corners[1].second - corners[0].second) +
                     kotlin.math.abs(corners[3].second - corners[0].second)
-                val nu = if (subdivide && du > 2.2f && du * dv > 4f) PbrAtlas.segments(du, tileId, 4) else 1
-                val nv = if (subdivide && dv > 2.2f && du * dv > 4f) PbrAtlas.segments(dv, tileId, 3) else 1
+                val nu = if (subdivide && du > 2.2f && du * dv > 4f) PbrAtlas.segments(du, tileId, 8) else 1
+                val nv = if (subdivide && dv > 2.2f && du * dv > 4f) PbrAtlas.segments(dv, tileId, 6) else 1
                 fun bilin(su: Float, sv: Float): Pair<Float, Float> {
                     val top = (corners[0].first + (corners[1].first - corners[0].first) * su) to
                         (corners[0].second + (corners[1].second - corners[0].second) * su)
@@ -228,14 +233,24 @@ object VillageMesh {
             val nS = floatArrayOf(0f, hd / slopeLen, rise / slopeLen)   // 南坡
             val nN = floatArrayOf(0f, hd / slopeLen, -rise / slopeLen)  // 北坡
             // 南坡 / 北坡（沿屋宽细分，瓦纹尺度真实不拉伸）
-            val roofSeg = PbrAtlas.segments(width,
-                if (forceTile >= 0) forceTile else PbrAtlas.tileForColor(color), 6)
+            val roofTile = if (forceTile >= 0) forceTile else PbrAtlas.tileForColor(color)
+            val roofSeg = PbrAtlas.segments(width, roofTile, 10)
+            // 坡向同细分：旧版整坡一格，坡长约 3.5m 对瓦 rep 1.8m 钳制拉伸近 2 倍
+            val slopeSeg = PbrAtlas.segments(slopeLen, roofTile, 3)
             for (i in 0 until roofSeg) {
                 val x0 = -hw + width * i / roofSeg; val x1 = -hw + width * (i + 1) / roofSeg
-                quad(p(x0, 0f, hd, nS, color), p(x1, 0f, hd, nS, color),
-                     p(x1, rise, 0f, nS, shade(color, 1.06f)), p(x0, rise, 0f, nS, shade(color, 1.06f)))
-                quad(p(x1, 0f, -hd, nN, shade(color, 0.92f)), p(x0, 0f, -hd, nN, shade(color, 0.92f)),
-                     p(x0, rise, 0f, nN, shade(color, 0.98f)), p(x1, rise, 0f, nN, shade(color, 0.98f)))
+                for (j in 0 until slopeSeg) {
+                    val f0 = j.toFloat() / slopeSeg; val f1 = (j + 1).toFloat() / slopeSeg
+                    // f=0 檐口 -> 1 屋脊，南坡 z=hd*(1-f), y=rise*f（北坡 z 取负）
+                    quad(p(x0, rise * f0, hd * (1f - f0), nS, shade(color, 1f + 0.06f * f0)),
+                         p(x1, rise * f0, hd * (1f - f0), nS, shade(color, 1f + 0.06f * f0)),
+                         p(x1, rise * f1, hd * (1f - f1), nS, shade(color, 1f + 0.06f * f1)),
+                         p(x0, rise * f1, hd * (1f - f1), nS, shade(color, 1f + 0.06f * f1)))
+                    quad(p(x1, rise * f0, -hd * (1f - f0), nN, shade(color, 0.92f + 0.06f * f0)),
+                         p(x0, rise * f0, -hd * (1f - f0), nN, shade(color, 0.92f + 0.06f * f0)),
+                         p(x0, rise * f1, -hd * (1f - f1), nN, shade(color, 0.92f + 0.06f * f1)),
+                         p(x1, rise * f1, -hd * (1f - f1), nN, shade(color, 0.92f + 0.06f * f1)))
+                }
             }
             // 瓦垄: 沿坡面纵向凸垄条 (参考图黛瓦一道道瓦垄), 明暗交替读出瓦面肌理
             if (width > 2.2f) {
@@ -416,9 +431,12 @@ object VillageMesh {
             // 按纹理重复尺寸细分（石板路/草地/田垄尺度真实）；总格数封顶守三角预算，
             // 超大地面格子自动放大（肌理变粗但不拉伸成一整张贴图）
             val tileId = if (forceTile >= 0) forceTile else PbrAtlas.tileForColor(color)
-            var nx = if (subdivide) PbrAtlas.segments(sx, tileId, 24) else 1
-            var nz = if (subdivide) PbrAtlas.segments(sz, tileId, 24) else 1
-            while (nx * nz > 28) { if (nx >= nz) nx-- else nz-- }
+            var nx = if (subdivide) PbrAtlas.segments(sx, tileId, 48) else 1
+            var nz = if (subdivide) PbrAtlas.segments(sz, tileId, 48) else 1
+            // 旧封顶 28 格：24x22m 草地块每格约 6m 对 rep 3.0m 拉伸 2 倍、
+            // 196m 主街每格数十米纹理全糊。封顶 192 格（384 三角/面）守预算，
+            // 超大面格子仍放大但密度下限抬高约 2.6 倍，三角增量待单测预算门禁核。
+            while (nx * nz > 192) { if (nx >= nz) nx-- else nz-- }
             for (j in 0 until nz) for (i in 0 until nx) {
                 val x0 = -hx + sx * i / nx; val x1 = -hx + sx * (i + 1) / nx
                 val z0 = -hz + sz * j / nz; val z1 = -hz + sz * (j + 1) / nz
@@ -464,7 +482,8 @@ object VillageMesh {
             sizeM = 1024.0, stepM = 16.0, reliefScale = 0.35)
         val cols = FloatArray(hf.colors.size)
         for (i in hf.colors.indices) {
-            var cLin = hf.colors[i] * hf.colors[i]
+            // hf.colors 为 sRGB 0..1，精确 EOTF（旧平方近似暗部偏暗、与色板口径不一）
+            var cLin = WanshiPalette.srgbToLinear(hf.colors[i].coerceIn(0f, 1f))
             if (winter) cLin += (SNOW[i % 3] - cLin) * 0.55f
             cols[i] = cLin
         }

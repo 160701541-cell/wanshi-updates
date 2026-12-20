@@ -59,9 +59,12 @@ object VfxParticles {
     data class ElementSpec(val element: String, val r: Float, val g: Float,
                            val b: Float, val motion: Motion)
 
-    private fun spec(element: String, hex: Int, motion: Motion) = ElementSpec(
-        element, ((hex shr 16) and 0xFF) / 255f, ((hex shr 8) and 0xFF) / 255f,
-        (hex and 0xFF) / 255f, motion)
+    // hex 为 sRGB 登记色，emissiveFactor/COLOR_0 按线性解释，须过 EOTF
+    // （旧版 /255 直写与旧 VillageMesh.c() 同病，招式色发灰）。
+    private fun spec(element: String, hex: Int, motion: Motion): ElementSpec {
+        val lin = WanshiPalette.linear(hex)
+        return ElementSpec(element, lin[0], lin[1], lin[2], motion)
+    }
 
     /**
      * 灵根属性全表: 与 Cultivation.ROOT_ELEMENTS 同口径 (设定原文

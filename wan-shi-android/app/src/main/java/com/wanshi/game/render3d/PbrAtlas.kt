@@ -260,6 +260,13 @@ object PbrAtlas {
         return FloatArray(raw.size) { (raw[it] / mean).coerceIn(0.35f, 1.15f) }
     }
 
+    /** 线性明度乘子 -> baseColorTexture 字节。glTF baseColor 按 sRGB 解码，
+     *  旧版直写 lum*255，解码后 0.9->0.787 全图集再压暗约两成（灰黑链一环）；
+     *  须先 linearToSrgb 编码，解码才还原乘子。>1 高光钳到 1（图集无 HDR）。 */
+    internal fun albedoByte(lum: Float, tint: Float): Int =
+        (WanshiPalette.linearToSrgb((lum * tint).coerceIn(0f, 1f)) * 255f)
+            .toInt().coerceIn(0, 255)
+
     private fun buildAlbedo(): ByteArray {
         val rgb = ByteArray(SIZE * SIZE * 3)
         for (tile in 0 until 16) {
@@ -268,9 +275,9 @@ object PbrAtlas {
             for (py in 0 until TILE_PX) for (px in 0 until TILE_PX) {
                 val lum = lums[py * TILE_PX + px]
                 val i = ((row * TILE_PX + py) * SIZE + col * TILE_PX + px) * 3
-                rgb[i] = (lum * t[0] * 255f).coerceIn(0f, 255f).toInt().toByte()
-                rgb[i + 1] = (lum * t[1] * 255f).coerceIn(0f, 255f).toInt().toByte()
-                rgb[i + 2] = (lum * t[2] * 255f).coerceIn(0f, 255f).toInt().toByte()
+                rgb[i] = albedoByte(lum, t[0]).toByte()
+                rgb[i + 1] = albedoByte(lum, t[1]).toByte()
+                rgb[i + 2] = albedoByte(lum, t[2]).toByte()
             }
         }
         return encodePng(rgb, SIZE, SIZE)
