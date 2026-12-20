@@ -269,6 +269,34 @@ tasks.configureEach {
     if (name.startsWith("merge") && name.contains("Assets")) dependsOn(decodeHouseAsset)
     if (name == "preBuild") dependsOn(decodeHouseAsset)
 }
+// ---- 书房可交互切片资产 (同民居链: assets-archive/models/study_*.glb.b64 文本仓存,
+// 解码进同一 generated/houseAssets/models/, 缺失/损坏阻断构建不静默) ----
+val studyArchiveDir = layout.projectDirectory.dir("../assets-archive/models").asFile
+val studyModelNames = listOf(
+    "study_room", "study_desk", "study_drawer", "study_chair", "study_teapot",
+    "study_cup", "study_vase", "study_book", "study_openbook", "study_lamp"
+)
+val decodeStudyAssets by tasks.registering {
+    inputs.dir(studyArchiveDir)
+    outputs.dir(houseGeneratedDir)
+    doLast {
+        for (name in studyModelNames) {
+            val src = File(studyArchiveDir, "$name.glb.b64")
+            check(src.isFile) { "书房资产归档缺失: $src (必需资产, 阻断构建)" }
+            val bytes = Base64.getMimeDecoder().decode(src.readText())
+            check(bytes.size > 5_000) { "$name.glb 过小 ${bytes.size}B, 疑占位/损坏" }
+            check(String(bytes, 0, 4) == "glTF") { "$name.glb magic 不是 glTF" }
+            val out = houseGeneratedDir.get().file("models/$name.glb").asFile
+            out.parentFile.mkdirs()
+            out.writeBytes(bytes)
+            logger.lifecycle("decodeStudyAssets: models/$name.glb ${bytes.size}B")
+        }
+    }
+}
+tasks.configureEach {
+    if (name.startsWith("merge") && name.contains("Assets")) dependsOn(decodeStudyAssets)
+    if (name == "preBuild") dependsOn(decodeStudyAssets)
+}
 // APK 资产完整性门禁: assembleDebug 后对真实 APK 跑 asset_gate.py,
 // 必需资产 (models/house.glb) 缺失/损坏直接构建失败。
 val verifyAssetGate by tasks.registering(Exec::class) {

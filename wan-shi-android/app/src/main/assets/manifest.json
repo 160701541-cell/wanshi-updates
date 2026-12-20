@@ -501,6 +501,96 @@
    "sha256": "4013539e9fe9c0d2494d271f072b07212786c09183dfcd557e18e8bdda382676",
    "requirement": "required",
    "asset_id": "house_minju_slice_lod0"
+  },
+  {
+   "name": "study_book",
+   "path": "models/study_book.glb",
+   "category": "model",
+   "bytes": 11048,
+   "sha256": "daeb65292570b51f33fcec76860cbd93e9c79b087b55fd0bd89dbb961603f0e4",
+   "requirement": "required",
+   "asset_id": "study_book_study_slice"
+  },
+  {
+   "name": "study_chair",
+   "path": "models/study_chair.glb",
+   "category": "model",
+   "bytes": 452808,
+   "sha256": "fb91cfb7cc3edbde52ec1eb254ab749c38d95214c049de5691110519672855f3",
+   "requirement": "required",
+   "asset_id": "study_chair_study_slice"
+  },
+  {
+   "name": "study_cup",
+   "path": "models/study_cup.glb",
+   "category": "model",
+   "bytes": 93744,
+   "sha256": "c35f956401b7b7055b8281df968d97838f2383708a124bd3cdbafc83d05765ef",
+   "requirement": "required",
+   "asset_id": "study_cup_study_slice"
+  },
+  {
+   "name": "study_desk",
+   "path": "models/study_desk.glb",
+   "category": "model",
+   "bytes": 252064,
+   "sha256": "88703e9c8ca9b45cfd7bda0e80d428b9f4ed86e663873361d8a9fced5305081b",
+   "requirement": "required",
+   "asset_id": "study_desk_study_slice"
+  },
+  {
+   "name": "study_drawer",
+   "path": "models/study_drawer.glb",
+   "category": "model",
+   "bytes": 260700,
+   "sha256": "837600a41ac1e5d28d5fc1ddb8ec6871ada1f43c12dd38ad857c229b322f462f",
+   "requirement": "required",
+   "asset_id": "study_drawer_study_slice"
+  },
+  {
+   "name": "study_lamp",
+   "path": "models/study_lamp.glb",
+   "category": "model",
+   "bytes": 96168,
+   "sha256": "f12d62fbee5a811f03d27b5171e801955e7de3d84928ebac2b2a1744e6b4c365",
+   "requirement": "required",
+   "asset_id": "study_lamp_study_slice"
+  },
+  {
+   "name": "study_openbook",
+   "path": "models/study_openbook.glb",
+   "category": "model",
+   "bytes": 68680,
+   "sha256": "e3b7407cf29f56e317c99aea282308b194189c72a0c12e6d1ffc123ab07a2d22",
+   "requirement": "required",
+   "asset_id": "study_openbook_study_slice"
+  },
+  {
+   "name": "study_room",
+   "path": "models/study_room.glb",
+   "category": "model",
+   "bytes": 514700,
+   "sha256": "a7f63c14a6bdf90dcac0058ebec6bcf09a02d191784d3effe91b8f64df3420c1",
+   "requirement": "required",
+   "asset_id": "study_room_study_slice"
+  },
+  {
+   "name": "study_teapot",
+   "path": "models/study_teapot.glb",
+   "category": "model",
+   "bytes": 104356,
+   "sha256": "702039b1ccedae9a94fea458445ded5687c024fe2636fa6e2bfb7464e9fae470",
+   "requirement": "required",
+   "asset_id": "study_teapot_study_slice"
+  },
+  {
+   "name": "study_vase",
+   "path": "models/study_vase.glb",
+   "category": "model",
+   "bytes": 411784,
+   "sha256": "b61a42e6e2e0a587f1255c802bf689ee51cc41dc439003f634422a030f7aa29b",
+   "requirement": "required",
+   "asset_id": "study_vase_study_slice"
   }
  ],
  "requiredAssets": [
@@ -511,5 +601,5 @@
   }
  ],
  "externalAssets": [],
- "fileCount": 55
+ "fileCount": 65
 }

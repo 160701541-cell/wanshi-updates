@@ -32,6 +32,7 @@ import com.wanshi.game.SettlementPlanV1
 import com.wanshi.game.NpcAnimState
 import com.wanshi.game.ui.HudTokens
 import com.wanshi.game.GameState
+import com.wanshi.game.StudySet
 import com.wanshi.game.Seasons
 import com.wanshi.game.Weather
 import com.wanshi.game.WorldGen
@@ -91,7 +92,10 @@ fun Village3DScene(
     playerAction: Int = 8,
     onTransform: ((Float, Float, Float, Float) -> Unit)? = null,
     hudPanelOpen: Boolean = false,
-    onTargetDistance: ((Float?) -> Unit)? = null
+    onTargetDistance: ((Float?) -> Unit)? = null,
+    // 可交互书房快照与距离回调 (StudySet): MainActivity 持有状态, 本层只透传
+    studySnapshot: StudySet.Snapshot? = null,
+    onStudyDistance: ((Float?) -> Unit)? = null
 ) {
     val context = LocalContext.current
     var failed by remember { mutableStateOf<String?>(null) }
@@ -234,6 +238,8 @@ fun Village3DScene(
     val agentsFrameState = rememberUpdatedState(agents)
     val highlightState = rememberUpdatedState(highlightSeed)
     val distCallbackState = rememberUpdatedState(onTargetDistance)
+    val studyState = rememberUpdatedState(studySnapshot)
+    val studyDistCallbackState = rememberUpdatedState(onStudyDistance)
     // 共享单调场景时钟: 渲染与点选命中用同一个时间基准, 避免点的是"过去某一帧"的 NPC 位置。
     val sceneClockState = remember { mutableStateOf(0f) }
     LaunchedEffect(Unit) {
@@ -264,6 +270,11 @@ fun Village3DScene(
                     }
                 }
                 val pwx = VillageMesh.worldX(p.first); val pwz = VillageMesh.worldZ(p.second)
+                // 书房距离: 首栋民居中心 (与控制器 loadStudySet 锚点同源)
+                pendingVillageState.value?.second?.buildings?.firstOrNull()?.let { b ->
+                    studyDistCallbackState.value?.invoke(
+                        VillageLoop.distanceM(pwx, pwz, b.cx, b.cz))
+                }
                 if (!prevPX.isNaN()) {
                     val dx = pwx - prevPX; val dz = pwz - prevPZ
                     if (dx * dx + dz * dz > 0.0004f) playerHeading = atan2(dx, dz)
@@ -425,7 +436,8 @@ fun Village3DScene(
                     hourFloat = hourState.value + minuteState.value / 60f,
                     dayOfYear = dayOfYearState.value,
                     absoluteDay = absoluteDayState.value,
-                    beasts = beastActors
+                    beasts = beastActors,
+                    study = studyState.value
                 )
             }
         }

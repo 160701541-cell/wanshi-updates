@@ -25,6 +25,7 @@ import com.google.android.filament.gltfio.ResourceLoader
 import com.google.android.filament.gltfio.UbershaderProvider
 import com.google.android.filament.utils.Utils
 import com.wanshi.game.BugReport
+import com.wanshi.game.StudySet
 import com.wanshi.game.VillageWalk
 import com.wanshi.game.blackboard.BlackboardWiring
 import com.wanshi.game.ui.CameraSmoothing
@@ -84,7 +85,9 @@ class VillageFilamentController(private val context: Context, private val surfac
         val dayOfYear: Int = 352, val absoluteDay: Long = 0L,
         val vfxCues: List<VfxCue> = emptyList(),
         val particleCues: List<ParticleCue> = emptyList(),
-        val beasts: List<BeastActor> = emptyList()
+        val beasts: List<BeastActor> = emptyList(),
+        // 可交互书房快照 (StudySet): 抽屉开合/茶壶倾倒/读书/搬椅, 默认空兼容旧调用方
+        val study: StudySet.Snapshot? = null
     )
 
     @Volatile var frame: Frame? = null
@@ -109,6 +112,15 @@ class VillageFilamentController(private val context: Context, private val surfac
     /** 民居垂直切片资产加载状态 (诊断/HUD 可读): none/loaded entities=N/failed:... */
     @Volatile var houseLoadState: String = "none"
         private set
+    /** 可交互书房资产加载状态 (诊断/HUD 可读): none/loaded parts=N/failed:... */
+    @Volatile var studyLoadState: String = "none"
+        private set
+    // 书房部件: 静态件按名存, 抽屉 4 个独立实体逐帧平移
+    private val studyAssets = HashMap<String, FilamentAsset>()
+    private val studyDrawers = ArrayList<FilamentAsset?>()
+    private var studyAnchorX = 0f
+    private var studyAnchorZ = 0f
+    private var studyLoaded = false
     private var smoothCam: DoubleArray? = null
     // 线27: 平滑的是相机相对注视点的偏移(非绝对机位), 跑动平移不吃距离
     private var smoothOffset: CameraSmoothing.State? = null
@@ -312,6 +324,7 @@ class VillageFilamentController(private val context: Context, private val surfac
                             bs.faded?.let { scene?.removeEntities(it.entities); assetLoader?.destroyAsset(it) }
                         }
                         buildingStates.clear(); smoothCam = null; smoothOffset = null; lastCamT = -1f
+                        destroyStudySet()
                         glowAsset?.let { scene?.removeEntities(it.entities); assetLoader?.destroyAsset(it) }
                         glowAsset = null; glowBucket = -1; prevGlowIds = emptySet()
                         // 基础层(大地/街道/远山)不投阴影: 480m大地+远山锥体投影会把
@@ -363,6 +376,8 @@ class VillageFilamentController(private val context: Context, private val surfac
                                 Occlusion.Aabb(part.id, part.cx, part.cz,
                                     part.halfW, part.halfD, part.heightM)))
                         }
+                        // 可交互书房: 摆进首栋民居室内 (buildings[0] 中心, 门朝南 +z)
+                        parts.buildings.firstOrNull()?.let { loadStudySet(it.cx, it.cz) }
                         // 灯火登记: 街/店/市/民居全在 parts.glowSources
                         // (VillageMesh 与灯笼壳/house 同位同源, L17 三表已删)
                         glowSources = parts.glowSources
@@ -383,6 +398,7 @@ class VillageFilamentController(private val context: Context, private val surfac
                             1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f,
                             0f, 0f, 1f, 0f, dx, 0f, dz, 1f))
                     }
+                    syncStudy(e, f)
                     syncActors(e, f)
                     syncBeasts(e, f)
                     updateCamera(f)
@@ -674,6 +690,126 @@ class VillageFilamentController(private val context: Context, private val surfac
             val rootInst = tm.getInstance(asset.root)
             if (rootInst != 0) tm.setTransform(rootInst,
                 GaitPose.rootMat(px, py, pz, yaw))
+        }
+    }
+
+
+    // ---- 可交互书房 (StudySet): 部件 GLB 独立实体, 状态逐帧喂变换 ----
+    private fun studyMat(tx: Float, ty: Float, tz: Float): FloatArray = floatArrayOf(
+        1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f, 0f, tx, ty, tz, 1f)
+
+    private fun matMul(a: FloatArray, b: FloatArray): FloatArray {
+        val out = FloatArray(16)
+        for (c in 0..3) for (r in 0..3) {
+            var sum = 0f
+            for (k in 0..3) sum += a[k * 4 + r] * b[c * 4 + k]
+            out[c * 4 + r] = sum
+        }
+        return out
+    }
+
+    private fun rotYMat(rad: Float): FloatArray {
+        val co = cos(rad); val si = sin(rad)
+        return floatArrayOf(co, 0f, -si, 0f, 0f, 1f, 0f, 0f, si, 0f, co, 0f, 0f, 0f, 0f, 1f)
+    }
+
+    private fun rotZMat(rad: Float): FloatArray {
+        val co = cos(rad); val si = sin(rad)
+        return floatArrayOf(co, si, 0f, 0f, -si, co, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f)
+    }
+
+    private fun rotXMat(rad: Float): FloatArray {
+        val co = cos(rad); val si = sin(rad)
+        return floatArrayOf(1f, 0f, 0f, 0f, 0f, co, si, 0f, 0f, -si, co, 0f, 0f, 0f, 0f, 1f)
+    }
+
+    private fun setRoot(e: Engine, asset: FilamentAsset?, mat: FloatArray) {
+        val root = asset?.root ?: return
+        val inst = e.transformManager.getInstance(root)
+        if (inst != 0) e.transformManager.setTransform(inst, mat)
+    }
+
+    /** 加载书房部件 GLB 并摆进首栋民居室内。任一缺失明确日志+诊断, 不静默。 */
+    private fun loadStudySet(cx: Float, cz: Float) {
+        destroyStudySet()
+        studyAnchorX = cx; studyAnchorZ = cz
+        val names = listOf("room", "desk", "chair", "teapot", "cup", "vase",
+            "book", "openbook", "lamp")
+        var loaded = 0
+        val failedNames = ArrayList<String>()
+        for (name in names) {
+            val a = loadAssetFile("models/study_$name.glb")
+            if (a != null) { studyAssets[name] = a; loaded++ } else failedNames.add(name)
+        }
+        // 4 个抽屉独立实体 (同一 GLB 加载 4 份, 各自平移)
+        for (i in 0 until StudySet.DRAWER_COUNT) {
+            val d = loadAssetFile("models/study_drawer.glb")
+            studyDrawers.add(d)
+            if (d != null) loaded++ else failedNames.add("drawer$i")
+        }
+        studyLoaded = loaded > 0
+        studyLoadState = if (failedNames.isEmpty()) "loaded parts=$loaded anchor=$cx,$cz"
+            else "failed parts=${failedNames.joinToString(",")} loaded=$loaded anchor=$cx,$cz"
+        if (failedNames.isNotEmpty()) android.util.Log.e("Wanshi3D",
+            "study set load incomplete: $studyLoadState")
+        else android.util.Log.i("Wanshi3D", "study set $studyLoadState")
+    }
+
+    private fun destroyStudySet() {
+        for (a in studyAssets.values) {
+            scene?.removeEntities(a.entities); assetLoader?.destroyAsset(a)
+        }
+        studyAssets.clear()
+        for (d in studyDrawers) d?.let {
+            scene?.removeEntities(it.entities); assetLoader?.destroyAsset(it)
+        }
+        studyDrawers.clear()
+        studyLoaded = false
+    }
+
+    /** 逐帧按 StudySet 快照摆位: 静态件锚定民居中心+台基高, 抽屉 +z 拉开,
+     *  茶壶绕壶心倾倒, 打开的书读书时显形, 椅子按搬动偏移。 */
+    private fun syncStudy(e: Engine, f: Frame) {
+        if (!studyLoaded) return
+        val snap = f.study
+        val ax = studyAnchorX; val az = studyAnchorZ
+        val floorY = Interior.FLOOR_Y
+        val anchor = studyMat(ax, floorY, az)
+        for (name in listOf("room", "desk", "cup", "vase", "lamp"))
+            setRoot(e, studyAssets[name], anchor)
+        // 圈椅: 资产含场景坐标 (椅心 -1.05,0.45), 绕椅心转 + 搬动偏移
+        val chairDx = snap?.chairDx ?: 0f
+        val chairDz = snap?.chairDz ?: 0f
+        val chairYaw = snap?.chairYaw ?: 0f
+        setRoot(e, studyAssets["chair"], matMul(
+            studyMat(ax + chairDx, floorY, az + chairDz),
+            matMul(studyMat(-1.05f, 0f, 0.45f),
+                matMul(rotYMat(chairYaw), studyMat(1.05f, 0f, -0.45f)))))
+        // 茶壶: 资产含场景坐标, 绕壶心 (-0.21,0.98,-0.27) 绕 z 倾倒 (壶嘴朝 -x)
+        val tilt = (snap?.teapotTiltDeg ?: 0f) * 3.14159265f / 180f
+        setRoot(e, studyAssets["teapot"], matMul(anchor,
+            matMul(studyMat(-0.21f, 0.98f, -0.27f),
+                matMul(rotZMat(tilt), studyMat(0.21f, -0.98f, 0.27f)))))
+        // 合上的书常驻桌角; 打开的书读书时摆到桌面中央微倾, 未读时藏到桌下
+        setRoot(e, studyAssets["book"],
+            studyMat(ax - 0.35f, floorY + 0.91f, az - 0.45f))
+        val open01 = snap?.bookOpen01 ?: 0f
+        if (open01 > 0.01f) {
+            setRoot(e, studyAssets["openbook"], matMul(
+                studyMat(ax + 0.3f, floorY + 0.92f, az - 0.28f),
+                rotXMat(-0.18f * open01)))
+        } else {
+            setRoot(e, studyAssets["openbook"],
+                studyMat(ax + 0.3f, floorY - 2f, az - 0.28f))
+        }
+        // 抽屉槽位: x=-0.25/0.75, y=0.52/0.72, 前面板 z=0.01, 拉开 +z
+        val slots = arrayOf(
+            floatArrayOf(-0.25f, 0.72f), floatArrayOf(-0.25f, 0.52f),
+            floatArrayOf(0.75f, 0.72f), floatArrayOf(0.75f, 0.52f))
+        for ((i, d) in studyDrawers.withIndex()) {
+            val open = snap?.drawerOpenM?.getOrNull(i) ?: 0f
+            setRoot(e, d, studyMat(ax + slots[i][0], floorY + slots[i][1],
+                az + 0.01f + open))
         }
     }
 
@@ -1302,6 +1438,7 @@ class VillageFilamentController(private val context: Context, private val surfac
         vegetationAssets.forEach { destroyAsset(it) }; vegetationAssets.clear()
         for (bs in buildingStates) { destroyAsset(bs.opaque); destroyAsset(bs.faded) }
         buildingStates.clear()
+        destroyStudySet()
         actorAssets.values.forEach { parts -> parts.forEach { destroyAsset(it) } }
         actorAssets.clear(); actorKeys.clear(); actorHeading.clear(); actorPose.clear(); actorGait.clear()
         beastAssets.values.forEach { parts -> parts.forEach { destroyAsset(it) } }

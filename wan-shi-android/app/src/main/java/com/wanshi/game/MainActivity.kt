@@ -370,6 +370,30 @@ private fun WanshiApp() {
     }
     var selectedTargetName by remember { mutableStateOf(loopSnapshot?.selectedTarget) }
     var selectedDistM by remember { mutableStateOf<Float?>(null) }
+    // 可交互书房 (StudySet): 状态存 prefs 独立键, 不动 GameState 参数表
+    var studyState by remember {
+        mutableStateOf(StudySet.decode(prefs.getString("studySetV1", null)))
+    }
+    var studyDistM by remember { mutableStateOf<Float?>(null) }
+    var studyCycle by remember { mutableIntStateOf(0) }
+    var studyDrawerIdx by remember { mutableIntStateOf(0) }
+    var studyTilt by remember { mutableFloatStateOf(0f) }
+    var studyTick by remember { mutableIntStateOf(0) }
+    var studyAnimKey by remember { mutableIntStateOf(0) }
+    fun persistStudy() {
+        prefs.edit().putString("studySetV1", StudySet.encode(studyState)).apply()
+    }
+    // 抽屉滑动/茶壶倾倒动画: 触发后 0.6s 内逐帧推进状态并刷新快照
+    LaunchedEffect(studyAnimKey) {
+        if (studyAnimKey == 0) return@LaunchedEffect
+        repeat(12) {
+            delay(50)
+            StudySet.tickDrawers(studyState, 0.05f)
+            studyTick++
+        }
+        studyTilt = 0f
+        persistStudy()
+    }
     var targetHp by remember { mutableIntStateOf(90) }
     var targetHpByName by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
     var jumpState by remember { mutableStateOf(PlayerController.JumpState()) }
@@ -1039,7 +1063,9 @@ private fun WanshiApp() {
                         camPanX = 0f; camPanY = 0f
                     },
                     hudPanelOpen = showControlPanel || showMoreMenu,
-                    onTargetDistance = { d -> selectedDistM = d }
+                    onTargetDistance = { d -> selectedDistM = d },
+                    studySnapshot = StudySet.snapshot(studyState, studyTilt),
+                    onStudyDistance = { d -> studyDistM = d }
                 )
                 // B3 ui接线: NormalGameHudLayout 布局引擎(右上地图+菜单/左下摇杆/
                 // 右下动作/中央留世界)。mode 映射: 菜单/视角面板开=MENU, 自由输入开
@@ -1660,6 +1686,50 @@ private fun WanshiApp() {
                             target != null -> runAction("询问" + target.name + "：近况")
                             selectedTargetName != null -> {
                                 latestResult = "你看着" + selectedTargetName + "，他点头致意。"
+                                revision++
+                            }
+                            // 可交互书房: 无选中 NPC 且走近首栋民居书房时,
+                            // 互动键循环 拉抽屉→倒茶→读书→搬椅子 (NPC 优先不变)
+                            VillageLoop.interactVerdict(studyDistM) ==
+                                VillageLoop.RangeVerdict.IN_RANGE -> {
+                                val text = when (studyCycle % 4) {
+                                    0 -> {
+                                        val r = StudySet.toggleDrawer(
+                                            studyState, studyDrawerIdx)
+                                        if (r.ok && studyState.drawers[studyDrawerIdx]
+                                                .targetOpenM == 0f)
+                                            studyDrawerIdx =
+                                                (studyDrawerIdx + 1) % StudySet.DRAWER_COUNT
+                                        r.text
+                                    }
+                                    1 -> {
+                                        if (studyState.teapotMl <= 0.5f) {
+                                            StudySet.refillTeapot(studyState)
+                                            StudySet.heatTeapot(studyState).text
+                                        } else {
+                                            studyTilt = 55f
+                                            val cup = studyState.cupMl.indices
+                                                .firstOrNull {
+                                                    studyState.cupMl[it] <
+                                                        StudySet.CUP_CAPACITY_ML - 5f
+                                                } ?: 0
+                                            StudySet.pour(studyState, cup, 55f, 2f).text
+                                        }
+                                    }
+                                    2 -> StudySet.readNextPage(studyState).text
+                                    else -> {
+                                        val near = studyState.chairDx == 0f
+                                        StudySet.moveChair(studyState,
+                                            if (near) 0.6f else 0f,
+                                            if (near) 0.5f else 0f,
+                                            if (near) 0.5f else 0f).first.text
+                                    }
+                                }
+                                studyCycle++
+                                latestResult = text
+                                state.journal.add(0, state.dateText() + " · " + text)
+                                studyAnimKey++
+                                persistStudy()
                                 revision++
                             }
                             else -> runAction("打听消息")
