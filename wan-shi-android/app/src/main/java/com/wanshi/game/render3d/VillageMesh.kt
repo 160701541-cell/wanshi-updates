@@ -1988,6 +1988,9 @@ object VillageMesh {
     fun buildBeastParts(herdId: String, form: String, scale: Float,
                         auraArgb: Long, auraIntensity: Float,
                         withJuvenile: Boolean = false): BeastParts {
+        // 家畜接线: 鸡/公鸡/狗/猪走 DomesticAnimalMesh 真模型 (同 BeastParts 契约)
+        if (DomesticAnimalMesh.isDomestic(herdId))
+            return DomesticAnimalMesh.build(herdId, herdId.hashCode(), scale)
         val sc = scale.coerceIn(0.35f, 2.6f) // 境界体型钳制: 防巨兽穿墙/幼兽隐形
         val aura = c((auraArgb and 0xFFFFFF).toInt())
         val inten = auraIntensity.coerceIn(0f, 1f)

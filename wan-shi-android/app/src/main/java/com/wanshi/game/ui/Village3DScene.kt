@@ -46,6 +46,7 @@ import com.wanshi.game.render3d.VfxParticles
 import com.wanshi.game.render3d.PlantFeed
 import com.wanshi.game.render3d.VegetationGen
 import com.wanshi.game.render3d.VillageMesh
+import com.wanshi.game.render3d.DomesticAnimalMesh
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -416,6 +417,26 @@ fun Village3DScene(
                         seed = 777, herdId = petHerd, form = "兽形",
                         scale = 0.55f, auraArgb = 0xFF7FB069L,
                         auraIntensity = (stNow.petBond / 100f).coerceIn(0.1f, 1f)))
+                }
+                // 家畜进真3D: 村内固定点位确定性游走 (鸡群啄食/土狗/黑猪),
+                // id 负数段 -2000 起与妖兽/NPC 隔离; 夜里归圈速度降。
+                val domestic = listOf(
+                    Triple("chicken", -14f, 6f), Triple("chicken", -12.5f, 7.5f),
+                    Triple("rooster", -13f, 5f), Triple("chicken", 16f, -8f),
+                    Triple("dog", 4f, 10f), Triple("pig", -20f, -12f),
+                    Triple("pig", -18f, -13.5f), Triple("dog", -6f, -16f))
+                domestic.forEachIndexed { di, (kind, hx, hz) ->
+                    val ph = di * 1.7f
+                    val wx = hx + sin(t * 0.11f + ph) * 2.2f
+                    val wz = hz + cos(t * 0.09f + ph * 1.3f) * 1.8f
+                    beastActors.add(VillageFilamentController.BeastActor(
+                        id = -2000 - di, x = wx, z = wz, altM = 0f,
+                        headingRad = atan2(cos(t * 0.11f + ph), -sin(t * 0.09f + ph * 1.3f)),
+                        speedMult = 0.35f, seed = 3100 + di * 37,
+                        herdId = kind, form = "家畜", scale = 1f,
+                        auraArgb = 0L, auraIntensity = 0f,
+                        headDip = if (kind == "chicken" || kind == "rooster")
+                            DomesticAnimalMesh.peckPhase(t, 3100 + di * 37) else 0f))
                 }
                 c.frame = VillageFilamentController.Frame(
                     player = VillageFilamentController.Actor(

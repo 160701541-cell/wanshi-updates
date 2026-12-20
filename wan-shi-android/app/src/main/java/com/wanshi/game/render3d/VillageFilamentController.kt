@@ -990,7 +990,7 @@ class VillageFilamentController(private val context: Context, private val surfac
                 actorAssets.remove(id)?.forEach { old ->
                     scene?.removeEntities(old.entities); assetLoader?.destroyAsset(old)
                 }
-                val parts = VillageMesh.buildPersonParts(app.robe, app.trim, app.hat,
+                val parts = PersonMeshV2.buildPersonParts(app.robe, app.trim, app.hat,
                     app.heightScale, app.isPlayer, app.highlighted,
                     app.bodyWidth, app.stoop, app.hairArgb, app.female, app.variantSeed, app.weapon,
                     app.skinArgb, app.faceWidth, app.eyeSpacing, app.noseSize,
