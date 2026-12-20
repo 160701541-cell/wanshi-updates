@@ -315,10 +315,6 @@ data class GameState(
     // 旧档默认空（境界未明）。置于类体同 rebirth 字段，避构造器上限。
     val knownRealms: MutableMap<String, String> = mutableMapOf()
     val probeStrikes: MutableMap<String, String> = mutableMapOf()
-    // 传送阵 (see Teleport.kt): 已点亮阵点 id + 上次传送游戏分钟
-    // (-1=从未传送)。旧档默认空/-1。置于类体同 knownRealms, 避构造器上限。
-    val exploredTeleportIds: MutableList<String> = mutableListOf()
-    var lastTeleportGameMinute: Long = -1
     // 以下字段原在主构造器尾部（P4.32-P4.34/伤病/人性因果），2026-12-19 移入类体：
     // GameState 208 参数/248 槽位使 copy$default 与 <init>$default 达 256 槽超 JVM 255 上限，
     // 类加载 ClassFormatError（单测 463/1038 红、真机闪退同因）。移出 20 参数/25 槽后合成方法约 230 槽。
@@ -546,8 +542,6 @@ data class GameState(
         payArrears.clear(); payArrears.putAll(other.payArrears)
         knownRealms.clear(); knownRealms.putAll(other.knownRealms)
         probeStrikes.clear(); probeStrikes.putAll(other.probeStrikes)
-        exploredTeleportIds.clear(); exploredTeleportIds.addAll(other.exploredTeleportIds)
-        lastTeleportGameMinute = other.lastTeleportGameMinute
     }
 
     fun dateText(): String = "大晟历" + year + "年" + month + "月" + day + "日 " +
@@ -640,10 +634,6 @@ object WorldEngine {
         }
         if (Court.isCourtCommand(input)) {
             return settleAction(state, Court.command(state, input, seed))
-        }
-        // 传送阵在资源路由前: 「传送至X」不被跨界商队文本借名拦截。
-        if (Teleport.isTeleportCommand(input)) {
-            return settleAction(state, Teleport.command(state, input))
         }
         if (Resources.isResourceCommand(input)) {
             return settleAction(state, Resources.command(state, input, seed))
