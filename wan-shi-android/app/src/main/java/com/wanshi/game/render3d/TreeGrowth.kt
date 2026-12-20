@@ -121,7 +121,8 @@ object TreeGrowth {
     fun skeleton(seed: Int, species: VegetationGen.Species, ageYears: Float,
                  scale: Float = 1f, depthCap: Int = 4,
                  sunAzimuth: Float = 0.8f, windLean: Float = 0.03f,
-                 season: VegetationGen.Season = VegetationGen.Season.SUMMER): Skeleton {
+                 season: VegetationGen.Season = VegetationGen.Season.SUMMER,
+                 feed: PlantFeed.Feed? = null): Skeleton {
         val p = paramsFor(species)
         val g = growthFraction(species, ageYears)
         val stage = lifeStage(species, ageYears)
@@ -133,8 +134,14 @@ object TreeGrowth {
                 LifeStage.JUVENILE -> 2
                 else -> p.maxDepth
             })
-        val leafKeep = leafRetention(species, season) *
+        // feed 非空时叶量由真实物候 leafFall 定 (常绿忽略), 不再四季粗档双算
+        val leafKeep = (if (feed != null) PlantFeed.leafKeep(p.evergreen, feed)
+            else leafRetention(species, season)) *
             if (stage == LifeStage.SENESCENT) 0.55f else 1f
+        val leafRadiusScale = if (feed != null)
+            PlantFeed.leafRadiusScale(p.evergreen, feed) else 1f
+        val sunAz = feed?.sunAzimuthRad ?: sunAzimuth
+        val lean = feed?.windLean ?: windLean
         val segs = ArrayList<Segment>()
         val tips = ArrayList<FloatArray>()
         var counter = 0
@@ -146,8 +153,8 @@ object TreeGrowth {
         val leanA = hash(seed, 7) * 6.28318f
         val stack = ArrayDeque<Node>()
         stack.add(Node(0f, 0f, 0f,
-            sin(leanA) * 0.06f + sin(sunAzimuth) * windLean, 1f,
-            cos(leanA) * 0.06f + cos(sunAzimuth) * windLean,
+            sin(leanA) * 0.06f + sin(sunAz) * lean, 1f,
+            cos(leanA) * 0.06f + cos(sunAz) * lean,
             height * 0.42f, trunkR, 0))
         while (stack.isNotEmpty() && segs.size < 63) {
             val n = stack.removeLast()
@@ -163,7 +170,7 @@ object TreeGrowth {
             if (terminal || dead) {
                 if (!dead && hash(seed, 900 + myId) < leafKeep) {
                     val lr = (0.55f + hash(seed, 910 + myId) * 0.5f) * scale *
-                        (0.5f + 0.5f * g)
+                        (0.5f + 0.5f * g) * leafRadiusScale
                     val lit = (ey / height.coerceAtLeast(0.1f)).coerceIn(0f, 1f)
                     tips.add(floatArrayOf(ex, ey, ez, lr, lit))
                 }
@@ -172,7 +179,7 @@ object TreeGrowth {
             // 中层枝也挂叶团（冠不只在梢头）
             if (n.depth >= 2 && hash(seed, 920 + myId) < leafKeep * 0.7f) {
                 tips.add(floatArrayOf(ex, ey, ez,
-                    (0.45f + hash(seed, 930 + myId) * 0.4f) * scale,
+                    (0.45f + hash(seed, 930 + myId) * 0.4f) * scale * leafRadiusScale,
                     (ey / height.coerceAtLeast(0.1f)).coerceIn(0f, 1f)))
             }
             val kids = p.childrenMin + (hash(seed, 100 + myId) *
@@ -188,7 +195,7 @@ object TreeGrowth {
                 var cz = uz * cos(ang) + cos(az) * sin(ang)
                 cy += p.upwardBias * (1f - n.depth.toFloat() / (depthLimit + 1))
                 if (n.depth >= depthLimit - 1) cy -= p.droop
-                cx += sin(sunAzimuth) * 0.08f; cz += cos(sunAzimuth) * 0.08f
+                cx += sin(sunAz) * 0.08f; cz += cos(sunAz) * 0.08f
                 val cl = sqrt(cx * cx + cy * cy + cz * cz).coerceAtLeast(0.001f)
                 stack.add(Node(ex, ey, ez, cx / cl, cy / cl, cz / cl,
                     n.len * p.lengthRatio * (0.8f + hash(seed, 400 + myId * 7 + i) * 0.45f),
@@ -213,9 +220,11 @@ object TreeGrowth {
     fun emit(m: VillageMesh.Mesh, p: VegetationGen.Placement,
              pal: VegetationGen.Palette, season: VegetationGen.Season,
              ageYears: Float = ageForSeed(p.seedKey, p.species),
-             depthCap: Int = 3): Int {
-        val sk = skeleton(p.seedKey, p.species, ageYears, p.scale,
-            depthCap, season = season)
+             depthCap: Int = 3, feed: PlantFeed.Feed? = null): Int {
+        // 伪年龄 + 绝对天推进: 同一棵树随游戏年真长大/衰老
+        val sk = skeleton(p.seedKey, p.species,
+            ageYears + (feed?.ageOffsetYears ?: 0f), p.scale,
+            depthCap, season = season, feed = feed)
         var tris = 0
         val deadCol = floatArrayOf(0.42f, 0.38f, 0.34f)
         for (s in sk.segments) {
@@ -227,11 +236,16 @@ object TreeGrowth {
             tris += seg * 2
         }
         for (t in sk.leafTips) {
-            val col = when {
+            val baseCol = when {
                 t[4] > 0.78f -> pal.leafTop
                 t[4] > 0.5f -> pal.leafMid
                 else -> pal.leafDeep
             }
+            // leafStage/雨压暗只调明度, 色相仍归季节色板 (禁野色)
+            val sh = if (feed != null) PlantFeed.leafShade(feed) else 1f
+            val col = floatArrayOf((baseCol[0] * sh).coerceAtMost(1f),
+                (baseCol[1] * sh).coerceAtMost(1f),
+                (baseCol[2] * sh).coerceAtMost(1f))
             if (p.species == VegetationGen.Species.PINE) {
                 m.cone(p.x + t[0], t[1] - t[3] * 0.4f, p.z + t[2],
                     t[3] * 1.15f, t[3] * 1.1f, col, 6)

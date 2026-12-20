@@ -283,10 +283,11 @@ object VegetationGen {
     // ---- 几何发射：静态层（树/灌木）进基础 Mesh，风吹层（草/花/芦苇）分 4 桶 ----
 
     fun emitStatic(m: VillageMesh.Mesh, placements: List<Placement>, pal: Palette,
-                   season: Season = Season.SUMMER) {
+                   season: Season = Season.SUMMER, feed: PlantFeed.Feed? = null) {
         for (p in placements) when (p.kind) {
-            Kind.TREE -> emitTree(m, p, pal, season)
-            Kind.SHRUB -> emitShrub(m, p.x, p.z, p.seedKey, p.scale, pal)
+            Kind.TREE -> emitTree(m, p, pal, season, feed)
+            Kind.SHRUB -> emitShrub(m, p.x, p.z, p.seedKey, p.scale, pal,
+                blossom = feed?.blossom ?: 1f)
             else -> Unit
         }
     }
@@ -349,7 +350,7 @@ object VegetationGen {
 
     /** 灌木：深/中/顶三层叶团错落（~150 面），春季缀花点。 */
     fun emitShrub(m: VillageMesh.Mesh, cx: Float, cz: Float, seedKey: Int,
-                  scale: Float, pal: Palette) {
+                  scale: Float, pal: Palette, blossom: Float = 1f) {
         m.sphere(cx, 0.42f * scale, cz, 0.72f * scale, pal.bushDeep, 5, 4, scaleY = 0.82f)
         for (i in 0 until 3) {
             val a = i * 2.094f + hash(seedKey, i) * 0.8f
@@ -359,7 +360,7 @@ object VegetationGen {
         }
         m.sphere(cx + 0.1f * scale, 0.84f * scale, cz - 0.06f * scale,
             0.48f * scale, pal.leafTop, 5, 4, scaleY = 0.85f)
-        if (pal.flowers.isNotEmpty() && pal.flowerRate > 0.6f) {
+        if (pal.flowers.isNotEmpty() && pal.flowerRate > 0.6f && blossom > 0.25f) {
             for (i in 0 until 4) {
                 val a = hash(seedKey, 30 + i) * 6.28318f
                 m.sphere(cx + sin(a) * 0.55f * scale, (0.75f + hash(seedKey, 40 + i) * 0.25f) * scale,
@@ -370,12 +371,12 @@ object VegetationGen {
     }
 
     private fun emitTree(m: VillageMesh.Mesh, p: Placement, pal: Palette,
-                         season: Season) {
+                         season: Season, feed: PlantFeed.Feed? = null) {
         // 线9接线: TreeGrowth 已落仓零调用，旧同模在此退役（竹除外）。
         // 大树 depthCap=3 枝繁，小树=2 守 120000 面数门禁。
         if (p.species == Species.BAMBOO) emitBamboo(m, p, pal)
         else TreeGrowth.emit(m, p, pal, season,
-            depthCap = if (p.scale >= 1.2f) 3 else 2)
+            depthCap = if (p.scale >= 1.2f) 3 else 2, feed = feed)
         // 根盘草色圆盘：树根不直接插进纯色地面
         m.cylinder(p.x, 0f, p.z, 0.55f * p.scale, 0.68f * p.scale, 0.14f,
             shade(pal.grassB, 0.78f), 7)

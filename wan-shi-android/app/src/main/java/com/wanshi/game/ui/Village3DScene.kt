@@ -42,6 +42,7 @@ import com.wanshi.game.render3d.RenderEnv
 import com.wanshi.game.render3d.RenderDrawStats
 import com.wanshi.game.render3d.VillageFilamentController
 import com.wanshi.game.render3d.VfxParticles
+import com.wanshi.game.render3d.PlantFeed
 import com.wanshi.game.render3d.VegetationGen
 import com.wanshi.game.render3d.VillageMesh
 import kotlin.math.cos
@@ -178,9 +179,17 @@ fun Village3DScene(
             }
         }
     }
-    LaunchedEffect(villageSeed, vegSeason, winter) {
+    // plant-0022: 物候/天气/绝对天喂植物生成; 按月+天气重建,
+    // 年龄增量按年取整进键, 禁每帧/每天重建 GLB
+    val weatherKind = Weather.of(state)
+    val plantFeed = remember(state.month, state.year, weatherKind) {
+        PlantFeed.of(state.month,
+            Seasons.absoluteDay(state.year, state.month, state.day),
+            weatherKind)
+    }
+    LaunchedEffect(villageSeed, vegSeason, winter, plantFeed) {
         val result = withContext(Dispatchers.Default) {
-            MainSceneVillageBuilder.build(villageSeed, vegSeason, winter)
+            MainSceneVillageBuilder.build(villageSeed, vegSeason, winter, plantFeed)
         }
         if (result.source == MainSceneVillageBuilder.SOURCE_PLAN) {
             android.util.Log.i("Wanshi3D",
@@ -195,7 +204,11 @@ fun Village3DScene(
                     "seed=$villageSeed season=$vegSeason winter=$winter " +
                     "error=${result.planError}")
         }
-        val pending = "${result.source}/$villageSeed/$vegSeason/$winter" to result.parts
+        // plant-0022: key 必须含 feed 指纹, 否则控制器 key 去重
+        // (VillageFilamentController:338) 会吞掉物候变化不重载村落
+        val pending = ("${result.source}/$villageSeed/$vegSeason/$winter/" +
+            "${plantFeed.leafStage}-${plantFeed.leafFall}-" +
+            "${plantFeed.windMs}-${plantFeed.ageOffsetYears.toInt()}") to result.parts
         pendingVillageState.value = pending
         controller[0]?.pendingVillage = pending
     }
@@ -744,14 +757,15 @@ internal object MainSceneVillageBuilder {
 
     fun build(
         seed: Int, season: VegetationGen.Season, snowCover: Boolean,
+        feed: PlantFeed.Feed? = null,
         planProvider: (Int) -> SettlementPlanV1 = { MainScenePlan.planFor(it) }
     ): Result = try {
         val plan = planProvider(seed)
-        Result(VillageMesh.buildVillageParts(plan, season, snowCover),
+        Result(VillageMesh.buildVillageParts(plan, season, snowCover, feed),
             SOURCE_PLAN, null)
     } catch (e: Exception) {
         Result(
-            VillageMesh.buildVillageParts(seed, season, snowCover),
+            VillageMesh.buildVillageParts(seed, season, snowCover, feed),
             SOURCE_FALLBACK, e.message ?: e.javaClass.simpleName
         )
     }

@@ -961,7 +961,8 @@ object VillageMesh {
 
     /** 季节版：植被按四季变色（春花/夏绿/秋金/冬雪），snowCover 为非冬季节降雪覆雪。 */
     fun buildVillageParts(seed: Int, season: VegetationGen.Season,
-                          snowCover: Boolean): VillageParts {
+                          snowCover: Boolean,
+                          feed: PlantFeed.Feed? = null): VillageParts {
         val winter = snowCover || season == VegetationGen.Season.WINTER
         val m = Mesh()
         val buildings = ArrayList<BuildingPart>()
@@ -1211,7 +1212,7 @@ object VillageMesh {
         val vegPal = VegetationGen.paletteFor(season, snowCover)
         val veg = VegetationGen.scatter(seed, vegZones, vegExclusions, season, riverZ = 54f)
         val vegStaticBefore = m.triangles
-        VegetationGen.emitStatic(m, veg, vegPal, season)
+        VegetationGen.emitStatic(m, veg, vegPal, season, feed)
         val vegWindMeshes = VegetationGen.emitWindLayers(veg, vegPal)
         val vegLayers = vegWindMeshes.map { toGlb(it) }
         val vegStats = VegetationGen.stats(veg,
@@ -1249,7 +1250,8 @@ object VillageMesh {
             if (winter) VegetationGen.Season.WINTER else VegetationGen.Season.SUMMER, winter)
 
     fun buildVillageParts(plan: SettlementPlanV1, season: VegetationGen.Season,
-                          snowCover: Boolean): VillageParts {
+                          snowCover: Boolean,
+                          feed: PlantFeed.Feed? = null): VillageParts {
         val winter = snowCover || season == VegetationGen.Season.WINTER
         val errors = SettlementBlueprint.validate(plan)
         require(errors.isEmpty()) {
@@ -1544,7 +1546,7 @@ object VillageMesh {
                 kind, species, season, scale))
         }
         val vegStaticBefore = m.triangles
-        VegetationGen.emitStatic(m, veg, vegPal, season)
+        VegetationGen.emitStatic(m, veg, vegPal, season, feed)
         val vegWindMeshes = VegetationGen.emitWindLayers(veg, vegPal)
         val vegLayers = vegWindMeshes.map { toGlb(it) }
         val vegStats = VegetationGen.stats(veg,

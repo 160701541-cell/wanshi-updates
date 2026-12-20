@@ -462,7 +462,9 @@ class VillageFilamentController(private val context: Context, private val surfac
                         val root = asset?.root ?: continue
                         val inst = tm.getInstance(root)
                         if (inst == 0) continue
-                        val (dx, dz) = VegetationGen.windOffset(bucket, f.tSec)
+                        val windMs = BlackboardSky.WEATHER_TABLE
+                            .getValue(BlackboardWiring.weatherKind(f.weather)).windMs
+                        val (dx, dz) = PlantFeed.windOffset(bucket, f.tSec, windMs)
                         tm.setTransform(inst, floatArrayOf(
                             1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f,
                             0f, 0f, 1f, 0f, dx, 0f, dz, 1f))
