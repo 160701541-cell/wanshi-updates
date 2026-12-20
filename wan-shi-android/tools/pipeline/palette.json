@@ -86,7 +86,9 @@
     "beast.default": "6E685C",
     "beast.cream": "EEE4D6",
     "beast.beak": "D8A03C",
-    "beast.goldback": "C49E54"
+    "beast.goldback": "C49E54",
+    "sign.gourd.light": "C8A84A",
+    "sign.gourd.dark": "B08D3A"
   },
   "required_parts": {
     "house": [
