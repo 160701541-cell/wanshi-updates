@@ -3,6 +3,8 @@
 > **单主题**：`?mode=aura` 走到「灵气外放」瞬间（`uPulse` 脉冲 `pl<1.5` 扩散段），雷/冰/风三个变异灵根各以本命形态爆发：**雷→霆击裂空、冰→玄冰爆裂、风→罡风环爆**；v5.9 五行本命爆发、v5.8 五行护体、v5.7 变异护体与引气支线不动。至此「护体 × 外放」八灵根全谱系各自有形（五行 v5.9 + 变异 v6.0）。
 >
 > 定位：单文件 WebGL2 样张（`dist/qi-v4.html`），**未落 Android / Filament、无真机验收**。
+>
+> **源码已全量入仓**：`payload/` 下有模板 `qi-v4.html.xz.b64.part01..08`、流水线 `vfx_pipeline.py.xz.b64.part01..02`、配置 `vfx_roots.json.xz.b64`、一键还原脚本 `restore.sh` 与清单 `RESTORE.md`（分片拼接还原后 sha256 与本仓哈希逐一匹配，见 `payload/RESTORE.md`）。
 
 ## 本轮改动（只改模板，config / pipeline 未改）
 1. 脉冲块 `if (uAura.x > 0.001)` 内：新增 `float isV2 = step(0.001, uVarAura);`（变异护体时 `tune.varAuraK=1`）、`float isB2 = max(isE2, isV2);`；通用 22 瓣放射光丝 `×(1 - 0.74 * isB2)` 让位（五行/变异都接管），贴地气浪保留。
@@ -39,7 +41,12 @@
 - `all --frames 14`（`logs_v60.txt`，EXIT=1）：16 shots + 8 videos（01:07–01:20）完成，末尾 publish 仍报 lark-cli code 99991661（连续第七轮瞬态）；手动 `lark-cli apps +deploy --file-path ./qi-v4.html --app-id app_17m7ed11fbx` 一次成功 → release `7721066306644413368` finished。
 - 线上 `curl -sL` 181682 B：`isV2` 3 处、`isB2` 2 处、`uVarAura` 9 处、`uElemAura` 10 处、「霆击裂空」「玄冰爆裂」「罡风环爆」「五行本命外放」「变异本命外放」各 1–2 处；`report` 补跑。
 
+## 源码入仓（payload/）
+- 模板 `qi-v4.html.xz.b64.part01..08`（8 片，xz 后 33968 B → base64 45292 B）、流水线 `vfx_pipeline.py.xz.b64.part01..02`、配置 `vfx_roots.json.xz.b64`（单文件）、`restore.sh`、`RESTORE.md`。
+- 还原：`cd payload && bash restore.sh` → 输出 `./restored/{qi-v4.html,vfx_pipeline.py,vfx_roots.json}` 并自动 `sha256sum -c`（已在本地实测，三文件 sha256 与上文一致）。
+- 分片逐个写入后均比对 GitHub 返回的 blob sha 与本地 `git hash-object` 一致；`dist/qi-v4.html` 为 build 产物不入仓，可用还原后的模板 + 配置跑 `python3 vfx_pipeline.py build` 重生成。
+
 ## 未完成 / 诚实口径
 - 仍是 WebGL2 单文件样张，**未落 Android / Filament、无真机验收**；v5.3–v6.0 均待用户验收。
 - 外放爆发全部为屏幕空间 2D 解析式（扇区折线雷蛇 / 六边形冰晶 / 螺旋风痕+弯月风刃），接 Filament 需改 3D mesh/条带/粒子与事件驱动（现由镜头时间 + `uPulse` 驱动）。
-- 未做：雷/冰/风护体视频 `auravideo`；五行/变异护体阶段四联 `auraseq`；命中破坏支线；移动端性能实测；完整模板/配置/脚本正文 xz+base64 入仓；形态/爆发常量（`LenL`/`wb`/`rC`/`Lb`/`Lw`/`RBe`/`RU`/`bK` 系数）仍内联模板，仅 `varAuraK`/`elemAuraK`/`auraBurstK`/`pulseDur`/`tYuan` 走 config；青鸾对 v4.3–v6.0 评论的审计回复尚未到。
+- 未做：雷/冰/风护体视频 `auravideo`；五行/变异护体阶段四联 `auraseq`；命中破坏支线；移动端性能实测；形态/爆发常量（`LenL`/`wb`/`rC`/`Lb`/`Lw`/`RBe`/`RU`/`bK` 系数）仍内联模板，仅 `varAuraK`/`elemAuraK`/`auraBurstK`/`pulseDur`/`tYuan` 走 config；青鸾对 v4.3–v6.0 评论的审计回复尚未到。
