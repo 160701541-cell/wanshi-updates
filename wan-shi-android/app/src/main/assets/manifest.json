@@ -591,6 +591,24 @@
    "sha256": "b61a42e6e2e0a587f1255c802bf689ee51cc41dc439003f634422a030f7aa29b",
    "requirement": "required",
    "asset_id": "study_vase_study_slice"
+  },
+  {
+   "name": "person_male_core7",
+   "path": "models/person_male_core7.glb",
+   "category": "model",
+   "bytes": 976584,
+   "sha256": "79401e73454d1f09c7eca8417df5e5cf6482a9db65052540ed07ab2d0148a1bd",
+   "requirement": "required",
+   "asset_id": "person_male_core7_skinned_slice_lod0"
+  },
+  {
+   "name": "person_female_core7",
+   "path": "models/person_female_core7.glb",
+   "category": "model",
+   "bytes": 912468,
+   "sha256": "d41877dea2070d6c0848017d923091332160ea765bd754791d061f5722c263b9",
+   "requirement": "required",
+   "asset_id": "person_female_core7_skinned_slice_lod0"
   }
  ],
  "requiredAssets": [
@@ -601,5 +619,5 @@
   }
  ],
  "externalAssets": [],
- "fileCount": 65
+ "fileCount": 67
 }

@@ -153,6 +153,17 @@ class VillageFilamentController(private val context: Context, private val surfac
     private var smoothOffset: CameraSmoothing.State? = null
     private var lastCamT = -1f
     private val actorAssets = HashMap<Int, List<FilamentAsset>>()
+    // code63 蒙皮人物 (gltfio Animator): 独立表, 禁塞 actorAssets (size<5 守卫会静默吞单资产)。
+    // 模型键只按性别 core7, 禁 appearanceKey 触发重载; 加载失败登记本会话不重试, 回退旧部件人。
+    private val skinnedActors = HashMap<Int, SkinnedActor>()
+    private val skinnedKeys = HashMap<Int, String>()
+    private val skinnedFailed = HashSet<Int>()
+    private var personMaleBytes: ByteArray? = null
+    private var personFemaleBytes: ByteArray? = null
+    private var skinnedNewThisFrame = 0
+    /** 蒙皮人物加载状态 (诊断/HUD 可读): none/disabled/loaded N failed M */
+    @Volatile var skinnedLoadState: String = "none"
+        private set
     private val actorHeading = HashMap<Int, Float>()
     // NPC 动作过渡: 每人记上帧姿态与当前动作, 动作切换时 0.38s 混合不瞬跳
     private class PoseBlend(var action: Int, var from: GaitPose.ActionPose,
@@ -263,7 +274,7 @@ class VillageFilamentController(private val context: Context, private val surfac
         val f = frame
         return "backend=$backendName villageLoaded=${villageAsset != null} " +
             "villageKey=${villageKey ?: "none"} buildings=${buildingStates.size} " +
-            "actors=${actorAssets.size} beasts=${beastAssets.size} vfx=${vfxSlots.size} vfxP=${particleSlots.size} skyKey=${skyKey ?: "none"} " +
+            "actors=${actorAssets.size + skinnedActors.size} skinned=$skinnedLoadState beasts=${beastAssets.size} vfx=${vfxSlots.size} vfxP=${particleSlots.size} skyKey=${skyKey ?: "none"} " +
             "skyRb=$skyRebuilds cloudRb=$cloudRebuilds precipRb=$precipRebuilds " +
             "hour=${f?.hour ?: -1} weather=${f?.weather ?: -1} " +
             "batches=$lastBatches budget=${profile.batchBudget} " +
@@ -318,6 +329,10 @@ class VillageFilamentController(private val context: Context, private val surfac
                           val robePattern: Int = 0, val beard: Boolean = false)
 
     companion object {
+        /** code63 情形A: 亵衣版 core7 男女同开 (v3 外袍未过门禁); 出问题翻 false 一推回退 PersonMeshV2 全员。 */
+        const val SKINNED_PEOPLE_ENABLED = true
+        /** 每帧至多新建蒙皮演员数 (WS-CRASH-6E0B0D3B 同类: 禁全村同帧 createAsset)。 */
+        const val SKINNED_NEW_PER_FRAME = 2
         /** 资产缓存键: 含 variantSeed 与已消费 genes 字段 (量化 0.01 防浮点抖动),
          *  同职业同段不再共网格吞差异; robePattern 未消费故意不入键。 */
         internal fun appearanceKey(app: Appearance): String {
@@ -343,7 +358,7 @@ class VillageFilamentController(private val context: Context, private val surfac
                     "renderPath=Filament renderReason=${FrameDiag.renderReason} " +
                     "batches=0 budget=${profile.batchBudget} base=0 veg=0 buildings=0 " +
                     "buildingsTotal=${buildingStates.size} actorsParts=0 " +
-                    "actorsPeople=${actorAssets.size} vfx=0 sky=0 " +
+                    "actorsPeople=${actorAssets.size + skinnedActors.size} vfx=0 sky=0 " +
                     "villageKey=${villageKey ?: "none"} prevVillageKey=${prevVillageKey ?: "none"} " +
                     "villageSource=$villageSourceStr rebuildSeq=$rebuildSeq " +
                     "rebuildReason=$rebuildReasonStr")
@@ -546,7 +561,7 @@ class VillageFilamentController(private val context: Context, private val surfac
                     "buildings=${if (villageAsset == null) 0 else bBuildings} " +
                     "buildingsTotal=${buildingStates.size} " +
                     "actorsParts=${if (villageAsset == null) 0 else bActorsParts} " +
-                    "actorsPeople=${actorAssets.size} beasts=${if (villageAsset == null) 0 else beastAssets.size} " +
+                    "actorsPeople=${actorAssets.size + skinnedActors.size} beasts=${if (villageAsset == null) 0 else beastAssets.size} " +
                     "beastsParts=${if (villageAsset == null) 0 else bBeastsParts} " +
                     "vfx=${if (villageAsset == null) 0 else bVfx} " +
                     "vfxP=${if (villageAsset == null) 0 else bVfxP} " +
@@ -973,18 +988,32 @@ class VillageFilamentController(private val context: Context, private val surfac
         val wanted = HashMap<Int, Actor>()
         wanted[f.player.id] = f.player
         f.npcs.forEach { wanted[it.id] = it }
-        // 移除离场者
-        val gone = actorAssets.keys.filter { it !in wanted }
+        // 移除离场者 (旧部件与蒙皮两表同清, 防残留双人/泄漏)
+        val gone = (actorAssets.keys + skinnedActors.keys).filter { it !in wanted }
         for (id in gone) {
             actorAssets.remove(id)?.forEach { old ->
                 scene?.removeEntities(old.entities); assetLoader?.destroyAsset(old)
             }
+            skinnedActors.remove(id)?.destroy(scene, assetLoader)
+            skinnedKeys.remove(id); skinnedFailed.remove(id)
             actorKeys.remove(id); actorHeading.remove(id); actorPose.remove(id)
             actorGait.remove(id)
         }
         val tm = e.transformManager
+        // frameDt 循环前共用: 蒙皮分支 continue 前不得提前改 lastFrameT (末尾统一更新)
+        val frameDt = if (lastFrameT < 0f) 0.016f
+            else (f.tSec - lastFrameT).coerceIn(0f, 0.1f)
+        skinnedNewThisFrame = 0
         for ((id, actor) in wanted) {
             val app = appearances[id] ?: continue
+            // 蒙皮分支在 size<5 守卫前: 成功 continue; 加载失败已登记落回旧路
+            if (SKINNED_PEOPLE_ENABLED && id !in skinnedFailed) {
+                if (syncSkinnedActor(e, id, actor, app, frameDt)) continue
+            } else if (skinnedActors.containsKey(id)) {
+                // 开关关/失败后残留蒙皮资产必须销毁, 防双人重影
+                skinnedActors.remove(id)?.destroy(scene, assetLoader)
+                skinnedKeys.remove(id)
+            }
             val key = appearanceKey(app)
             if (actorKeys[id] != key) {
                 actorAssets.remove(id)?.forEach { old ->
@@ -1004,8 +1033,6 @@ class VillageFilamentController(private val context: Context, private val surfac
             // 动作切换 (停步/坐下/起身/倒地/开打) 0.38s 姿态混合, 不瞬跳。
             // 步态相位由真实速度×dt 距离积分 (GaitPhase), 不再 tSec×步频:
             // 加减速/端点驻足/停步脚不滑; blend 做站<->走交叉淡化。
-            val frameDt = if (lastFrameT < 0f) 0.016f
-                else (f.tSec - lastFrameT).coerceIn(0f, 0.1f)
             val gait = actorGait.getOrPut(id) { VillageWalk.GaitPhase() }
             // hs/seed 同传 advance 与 swingPhase: stride/amp 同出 gaitSolve
             gait.advance(actor.speedMs, frameDt, app.heightScale, actor.seed)
@@ -1055,6 +1082,89 @@ class VillageFilamentController(private val context: Context, private val surfac
             }
         }
         lastFrameT = f.tSec
+    }
+
+    /**
+     * code63 蒙皮单人同步: 模型键 (性别 core7) 未变复用, heightScale 只改
+     * root 缩放不重载。返回 false = 本帧走旧部件路 (引擎未就绪/分帧限额/
+     * 加载失败已登记 skinnedFailed 本会话不重试)。
+     * 朝向差角/heightScale 基准/sit·meditate 落地高未核实, 待模拟器+真机截图定。
+     */
+    private fun syncSkinnedActor(e: Engine, id: Int, actor: Actor,
+                                 app: Appearance, frameDt: Float): Boolean {
+        val loader = assetLoader ?: return false
+        val resLoader = resourceLoader ?: return false
+        val modelKey = if (app.female) "person_female_core7" else "person_male_core7"
+        var skinned = skinnedActors[id]
+        if (skinned != null && skinnedKeys[id] != modelKey) {
+            skinned.destroy(scene, loader); skinnedActors.remove(id)
+            skinnedKeys.remove(id); skinned = null
+        }
+        if (skinned == null) {
+            if (skinnedNewThisFrame >= SKINNED_NEW_PER_FRAME) return false
+            var bytes = if (app.female) personFemaleBytes else personMaleBytes
+            if (bytes == null) {
+                bytes = try {
+                    context.assets.open("models/$modelKey.glb").use { it.readBytes() }
+                } catch (ex: java.io.IOException) {
+                    android.util.Log.e("Wanshi3D", "REQUIRED model missing: assets/models/$modelKey.glb", ex)
+                    null
+                }
+                if (bytes != null) {
+                    when (val pf = SceneLoadGuard.preflight(bytes)) {
+                        is SceneLoadGuard.Preflight.Reject -> {
+                            android.util.Log.e("Wanshi3D",
+                                "GLB preflight reject assets/models/$modelKey.glb: ${pf.reason}")
+                            bytes = null
+                        }
+                        else -> Unit
+                    }
+                }
+                if (bytes == null) {
+                    skinnedFailed.add(id); updateSkinnedLoadState(); return false
+                }
+                if (app.female) personFemaleBytes = bytes else personMaleBytes = bytes
+            }
+            skinnedNewThisFrame++
+            skinned = SkinnedActor.load(e, scene, loader, resLoader, bytes, "$modelKey#$id")
+            if (skinned == null) {
+                skinnedFailed.add(id); updateSkinnedLoadState(); return false
+            }
+            skinnedActors[id] = skinned; skinnedKeys[id] = modelKey
+            // 切蒙皮成功即销毁旧部件形体, 防双人重影
+            actorAssets.remove(id)?.forEach { old ->
+                scene?.removeEntities(old.entities); loader.destroyAsset(old)
+            }
+            actorKeys.remove(id)
+            updateSkinnedLoadState()
+        }
+        // 动作映射: 速度优先; 修炼=meditate 真盘腿 (禁 kneel 冒充), 作揖=kneel,
+        // sit 椅坐占位悬空无椅 (缺陷已知), 无对应 clip 一律 idle 不假装。
+        val clip = when {
+            actor.speedMs >= GaitPose.RUN_SPEED_MS -> "run"
+            actor.speedMs >= GaitPose.STOP_SPEED_MS -> "walk"
+            actor.action == GaitPose.ACTION_ATTACK -> "attack"
+            actor.action == GaitPose.ACTION_CULTIVATE -> "meditate"
+            actor.action == GaitPose.ACTION_SIT -> "sit"
+            actor.action == GaitPose.ACTION_BOW -> "kneel"
+            else -> "idle"
+        }
+        skinned.playback.play(clip)
+        val heading = GaitPose.lerpHeading(
+            actorHeading[id] ?: actor.headingRad, actor.headingRad, GaitPose.turnK(frameDt))
+        actorHeading[id] = heading
+        val hs = app.heightScale
+        val root = matMul(
+            GaitPose.rootMatPitch(actor.x, actor.altM, actor.z, heading, 0f),
+            floatArrayOf(hs, 0f, 0f, 0f, 0f, hs, 0f, 0f, 0f, 0f, hs, 0f, 0f, 0f, 0f, 1f))
+        setRoot(e, skinned.asset, root)
+        skinned.update(frameDt)
+        return true
+    }
+
+    private fun updateSkinnedLoadState() {
+        skinnedLoadState = if (!SKINNED_PEOPLE_ENABLED) "disabled"
+            else "loaded ${skinnedActors.size} failed ${skinnedFailed.size}"
     }
 
     /**
@@ -1616,6 +1726,9 @@ class VillageFilamentController(private val context: Context, private val surfac
         destroyStudySet()
         actorAssets.values.forEach { parts -> parts.forEach { destroyAsset(it) } }
         actorAssets.clear(); actorKeys.clear(); actorHeading.clear(); actorPose.clear(); actorGait.clear()
+        skinnedActors.values.forEach { it.destroy(scene, assetLoader) }
+        skinnedActors.clear(); skinnedKeys.clear(); skinnedFailed.clear()
+        personMaleBytes = null; personFemaleBytes = null; skinnedLoadState = "none"
         beastAssets.values.forEach { parts -> parts.forEach { destroyAsset(it) } }
         beastAssets.clear(); beastKeys.clear(); beastPivots.clear(); beastHeading.clear()
         vfxSlots.values.forEach { destroyAsset(it.asset) }; vfxSlots.clear()

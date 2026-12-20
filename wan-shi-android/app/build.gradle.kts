@@ -98,8 +98,8 @@ android {
         applicationId = "com.wanshi.game"
         minSdk = 26
         targetSdk = 36 // Android 16: 边到边强制/预测返回默认开/大屏方向限制忽略
-        versionCode = 62
-        versionName = "0.4.40"
+        versionCode = 63
+        versionName = "0.4.41"
         // P0.5 构建发布标识：CI 注入提交与 run，本地构建显示 local。
         // Debug APK 只是测试构建，不是正式 Release。
         val gitCommit = System.getenv("GITHUB_SHA")?.trim().orEmpty().ifEmpty { "local" }
@@ -296,6 +296,30 @@ val decodeStudyAssets by tasks.registering {
 tasks.configureEach {
     if (name.startsWith("merge") && name.contains("Assets")) dependsOn(decodeStudyAssets)
     if (name == "preBuild") dependsOn(decodeStudyAssets)
+}
+// ---- code63 蒙皮人物资产 (同书房链: assets-archive/models/person_*_core7.glb.b64
+// 文本仓存, 解码进同一 generated/houseAssets/models/, 缺失/损坏阻断构建不静默) ----
+val personModelNames = listOf("person_male_core7", "person_female_core7")
+val decodePersonAssets by tasks.registering {
+    inputs.dir(studyArchiveDir)
+    outputs.dir(houseGeneratedDir)
+    doLast {
+        for (name in personModelNames) {
+            val src = File(studyArchiveDir, "$name.glb.b64")
+            check(src.isFile) { "人物资产归档缺失: $src (必需资产, 阻断构建)" }
+            val bytes = Base64.getMimeDecoder().decode(src.readText())
+            check(bytes.size > 100_000) { "$name.glb 过小 ${bytes.size}B, 疑占位/损坏" }
+            check(String(bytes, 0, 4) == "glTF") { "$name.glb magic 不是 glTF" }
+            val out = houseGeneratedDir.get().file("models/$name.glb").asFile
+            out.parentFile.mkdirs()
+            out.writeBytes(bytes)
+            logger.lifecycle("decodePersonAssets: models/$name.glb ${bytes.size}B")
+        }
+    }
+}
+tasks.configureEach {
+    if (name.startsWith("merge") && name.contains("Assets")) dependsOn(decodePersonAssets)
+    if (name == "preBuild") dependsOn(decodePersonAssets)
 }
 // APK 资产完整性门禁: assembleDebug 后对真实 APK 跑 asset_gate.py,
 // 必需资产 (models/house.glb) 缺失/损坏直接构建失败。

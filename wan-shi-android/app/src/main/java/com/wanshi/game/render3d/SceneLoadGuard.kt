@@ -25,6 +25,9 @@ object SceneLoadGuard {
         "KHR_lights_punctual", "KHR_materials_anisotropy",
         "KHR_materials_clearcoat", "KHR_materials_specular",
         "KHR_materials_transmission", "KHR_materials_variants",
+        // code63 core7 蒙皮人: Filament 1.65 gltfio 官方支持 EXT_meshopt_compression
+        // (lod-glb-compat 实查 AAR 解码器), 不加则 preflight 误拒 required 资产。
+        "EXT_meshopt_compression",
         "KHR_draco_mesh_compression"
     )
 
