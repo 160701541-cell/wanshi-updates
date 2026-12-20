@@ -55,6 +55,7 @@ object SaveCodec {
         "travelLog", "lastTravelMode",
         "skills", "skillGainDay", "skillGainToday",
         "siteStock", "siteStockDay", "playerIllness",
+        "exploredTeleportIds", "lastTeleportGameMinute",
         "clockAnchorRealMs", "clockAnchorGameMinutes", "gameMode",
         "lifeNumber", "pastLifeSummary", "karmaMarks", "dead", "deathSummary",
         "realmBreakthroughs", "breakthroughAttempts", "lastBreakthroughDay",
@@ -185,6 +186,8 @@ object SaveCodec {
         "skillGainToday" to encodeMap(state.skillGainToday),
         "siteStock" to encodeMap(state.siteStock),
         "siteStockDay" to state.siteStockDay.toString(),
+        "exploredTeleportIds" to encodeFields(state.exploredTeleportIds),
+        "lastTeleportGameMinute" to state.lastTeleportGameMinute.toString(),
         "playerIllness" to state.playerIllness.toString(),
         "clockAnchorRealMs" to state.clockAnchorRealMs.toString(),
         "clockAnchorGameMinutes" to state.clockAnchorGameMinutes.toString(),
@@ -747,6 +750,11 @@ object SaveCodec {
             })
         }
         state.siteStockDay = present["siteStockDay"]?.toLongOrNull() ?: -1
+        decodeStringList(present["exploredTeleportIds"])?.let {
+            state.exploredTeleportIds.addAll(it)
+        }
+        state.lastTeleportGameMinute =
+            present["lastTeleportGameMinute"]?.toLongOrNull() ?: -1
         state.playerIllness =
             (present["playerIllness"]?.toIntOrNull() ?: 0).coerceIn(0, 2)
         // P5.1 world-clock anchor: absent in old saves -> unanchored,
