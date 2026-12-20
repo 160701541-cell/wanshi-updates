@@ -231,7 +231,7 @@ class ProfessionsTest {
         val s = GameState()
         s.villageFund = 123; s.sectFund = 456; s.courtTreasury = 789
         s.villagePost = "更夫"; s.payArrears["VILLAGE"] = 7
-        val restored = SaveGame.decode(SaveGame.encode(s)).state
+        val restored = SaveCodec.decode(SaveCodec.encode(s)).state
         assertEquals(123, restored.villageFund)
         assertEquals(456, restored.sectFund)
         assertEquals(789, restored.courtTreasury)
