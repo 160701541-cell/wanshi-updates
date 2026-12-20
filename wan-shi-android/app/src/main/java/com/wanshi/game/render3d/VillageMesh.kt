@@ -45,7 +45,34 @@ object VillageMesh {
                             val vegetationLayers: List<ByteArray> = emptyList(),
                             /** 民居灯火登记 (line-light): 与 house() 同坐标同形制,
                              *  控制器接 NightGlow 发光层+点光池, 夜里房子不再黑剪影。 */
-                            val glowSources: List<NightGlow.GlowSource> = emptyList())
+                            val glowSources: List<NightGlow.GlowSource> = emptyList(),
+                            /** building-0033: 每栋民居规格 (与 house() 同源),
+                             *  供 Interior 碰撞/室内判定接线; 此前 spec 只在
+                             *  house() 内部用完即弃, 碰撞无从调用。 */
+                            val houseSpecs: List<Interior.HouseSpec> = emptyList())
+
+    /** building-0033: 最近一次 buildVillageParts 的民居规格缓存。
+     *  MainActivity 位移结算只有归一化坐标, 拿不到 VillageParts;
+     *  场景构建后由此读同一份 spec 做墙体碰撞 (单村单场景口径,
+     *  换村重建即覆盖; 未构建时为空=不阻挡, 不锁死出生点)。 */
+    @Volatile var lastHouseSpecs: List<Interior.HouseSpec> = emptyList()
+        private set
+
+    /** 贫富档 -> (面宽m, 进深m, 层高m) 单一真值: house() 几何、
+     *  BuildingPart 遮挡 AABB、Interior 碰撞 spec 共用, 禁各写一份。
+     *  层高钳 2.6-3.4m (赤贫原 2.2m 破下限, coerce 后 2.6m)。 */
+    fun houseDims(wealth: Int): Triple<Float, Float, Float> = when (wealth) {
+        3 -> Triple(10.8f, 7.0f, 3.2f)
+        2 -> Triple(9.0f, 5.8f, 3.0f)
+        1 -> Triple(6.5f, 4.6f, 2.6f)
+        else -> Triple(4.2f, 3.6f, 2.6f)
+    }
+
+    /** 出檐深按档 (贫0.45/中0.6/富0.9m): 此前全档写死屋面
+     *  w+1.1/d+1.3 = 出檐0.55/0.65m, 贫富檐口无分层。 */
+    fun eaveM(wealth: Int): Float = when (wealth) {
+        3 -> 0.9f; 2 -> 0.6f; 1 -> 0.5f; else -> 0.45f
+    }
 
     data class Layout(
         val houses: Int, val stalls: Int, val trees: Int,
@@ -459,23 +486,21 @@ object VillageMesh {
     }
 
     /** 一户民居: wealth 0赤贫 1贫 2殷实 3富; facingSouth 朝向。 */
-    private fun house(m: Mesh, cx: Float, cz: Float, yaw: Float, wealth: Int, seed: Int, winter: Boolean) {
+    private fun house(m: Mesh, cx: Float, cz: Float, yaw: Float, wealth: Int, seed: Int, winter: Boolean): Interior.HouseSpec {
         val wall = when (wealth) { 3 -> PLASTER; 2 -> PLASTER; 1 -> RAMMED; else -> RAMMED }
         val roofCol0 = when (wealth) { 3, 2 -> TILE; else -> THATCH }
         val roofCol = if (winter) mix(roofCol0, SNOW, 0.12f) else roofCol0
-        val w = when (wealth) { 3 -> 10.8f; 2 -> 9.0f; 1 -> 6.5f; else -> 4.2f }
-        val d = when (wealth) { 3 -> 7.0f; 2 -> 5.8f; 1 -> 4.6f; else -> 3.6f }
+        val (w, d, dimsWallH) = houseDims(wealth)
         // fix-1404 钳制照单: 层高2.6-3.4m(赤贫2.2曾破下限) / 门高1.9-2.2m /
         // 屋面坡度24-38deg(按实际渲染屋面半深(d+1.3)/2计, tan24=0.4452 tan38=0.7813)。
         // 三钳联动保证门楣 wallH-doorH >= 2.6-2.2 = 0.4m > 0, 永不负高。
-        val wallH = (when (wealth) { 3 -> 3.2f; 2 -> 3.0f; 1 -> 2.6f; else -> 2.2f })
-            .coerceIn(2.6f, 3.4f)
+        val wallH = dimsWallH.coerceIn(2.6f, 3.4f)
         val doorH = Interior.DOOR_H.coerceIn(1.9f, 2.2f)
         // boundary-fix B3: d<-1.3 时 roofHalf<0 使坡度钳制 min>max 空区间
         // 闪退；d=NaN/Inf 时 NaN 穿过 coerceIn 进网格顶点。roofHalf 钳非负
         // 且非有限回 0，rise 输入非有限回 0（此时 rise=0 平顶，不崩不 NaN）。
         // 正常四档 d=3.6/4.6/5.8/7.0 数值与修前逐位相同。
-        val roofHalf = ((d + 1.3f) / 2).takeIf { it.isFinite() }?.coerceAtLeast(0f) ?: 0f
+        val roofHalf = ((d + 2 * eaveM(wealth)) / 2).takeIf { it.isFinite() }?.coerceAtLeast(0f) ?: 0f
         val rise = ((d * 0.42f).takeIf { it.isFinite() } ?: 0f)
             .coerceIn(roofHalf * 0.4452f, roofHalf * 0.7813f)
         fun L(lx: Float, lz: Float): Pair<Float, Float> {
@@ -612,23 +637,36 @@ object VillageMesh {
         }
         // 屋顶 (出檐) + 脊头
         val (rx, rz) = L(0f, 0f)
-        m.roof(rx, 0.36f + wallH, rz, w + 1.1f, d + 1.3f, rise, roofCol, yaw, wall)
+        m.roof(rx, 0.36f + wallH, rz, w + 2 * eaveM(wealth), d + 2 * eaveM(wealth), rise, roofCol, yaw, wall)
         // 烟囱 (贫/殷实炊烟口) / 富户院墙+门楼
         if (wealth in 1..2) bx(w * 0.3f, 0.36f + wallH + rise * 0.75f, -d * 0.18f, 0.4f, 0.9f, 0.4f, BRICK)
         if (wealth == 3) {
             val yw = w + 5f; val yd = d + 6f; val yh = 2.0f
-            bx(0f, yh / 2, d / 2 + 5.6f, yw, yh, 0.3f, PLASTER)          // 南院墙
+            // building-0033: 南院墙在院门处真留洞 (此前整墙横过+院门实心盒,
+            // 富户院子进不去); 门洞宽1.8m 与门楼同位, 门扇内开贴墙。
+            val gateX = w * 0.38f; val gateHalf = 0.9f
+            val segL = (gateX - gateHalf) + yw / 2; val segR = yw / 2 - (gateX + gateHalf)
+            bx(-yw / 2 + segL / 2, yh / 2, d / 2 + 5.6f, segL, yh, 0.3f, PLASTER)
+            bx(yw / 2 - segR / 2, yh / 2, d / 2 + 5.6f, segR, yh, 0.3f, PLASTER)
             bx(-yw / 2, yh / 2, 1.5f, 0.3f, yh, yd, PLASTER)
             bx(yw / 2, yh / 2, 1.5f, 0.3f, yh, yd, PLASTER)
             bx(0f, yh + 0.12f, d / 2 + 5.6f, yw, 0.24f, 0.55f, TILE)     // 墙帽
-            bx(w * 0.38f, 1.15f, d / 2 + 5.6f, 1.8f, 2.3f, 0.4f, VERMILION) // 院门
+            bx(gateX - gateHalf + 0.04f, 1.15f, d / 2 + 5.6f - gateHalf,
+                0.08f, 2.3f, 1.8f, VERMILION) // 院门扇内开, 不堵门洞
             val (gx, gz) = L(w * 0.38f, d / 2 + 5.6f)
             // fix-1404: 门楼坡度 atan(0.7/0.8)=41.2deg 破38上限, 钳 rise<=0.8*tan38=0.625
             m.roof(gx, 2.35f, gz, 3.0f, 1.6f, 0.625f, TILE, yaw, PLASTER)  // 门楼
         }
-        if (wealth == 1) { // 篱笆小院
-            for (i in 0..8) bx(-w / 2 - 1f + i * (w + 2f) / 8, 0.5f, d / 2 + 2.6f, 0.09f, 1.0f, 0.09f, WOOD)
-            bx(0f, 0.85f, d / 2 + 2.6f, w + 2f, 0.07f, 0.07f, WOOD)
+        if (wealth == 1) { // 篱笆小院: 正对房门留1.0m豁口+两侧回折
+            for (i in 0..8) {
+                val fx = -w / 2 - 1f + i * (w + 2f) / 8
+                if (kotlin.math.abs(fx) < 0.55f) continue
+                bx(fx, 0.5f, d / 2 + 2.6f, 0.09f, 1.0f, 0.09f, WOOD)
+            }
+            bx(-(0.5f + (w / 2 + 0.5f) / 2), 0.85f, d / 2 + 2.6f, w / 2 + 0.5f, 0.07f, 0.07f, WOOD)
+            bx(0.5f + (w / 2 + 0.5f) / 2, 0.85f, d / 2 + 2.6f, w / 2 + 0.5f, 0.07f, 0.07f, WOOD)
+            for (sx in listOf(-1f, 1f))
+                bx(sx * (w / 2 + 1f), 0.85f, d / 2 + 1.3f, 0.07f, 0.07f, 2.6f, WOOD)
         }
         // 柴堆/水缸 (生活气)
         if (hash(seed, 7) < 0.7f) bx(-w / 2 - 0.8f, 0.45f, d * 0.2f, 1.2f, 0.9f, 0.8f, shade(WOOD, 0.9f))
@@ -636,6 +674,9 @@ object VillageMesh {
             val (px, pz) = L(w / 2 + 0.7f, d / 2 - 0.4f)
             m.cylinder(px, 0f, pz, 0.42f, 0.34f, 0.75f, shade(BRICK, 0.8f), 8)
         }
+    }
+
+        return spec
     }
 
     /** 灌木: 委托 D5 植被工具分层叶团（季节色板），屋前/路边共用同一生成器。 */
@@ -949,9 +990,11 @@ object VillageMesh {
             val co = cos(yaw); val si = sin(yaw) // stall L(1.3,0.8) y2.18 棚角灯笼壳
             regLantern(cx + 1.3f * co + 0.8f * si, 2.18f, cz - 1.3f * si + 0.8f * co)
         }
+        val houseSpecs = ArrayList<Interior.HouseSpec>()
         fun addBuilding(cx: Float, cz: Float, halfW: Float, halfD: Float, heightM: Float,
-                        build: (Mesh) -> Unit) {
-            val bm = Mesh(); build(bm)
+                        build: (Mesh) -> Any) {
+            val bm = Mesh(); val built = build(bm)
+            if (built is Interior.HouseSpec) houseSpecs.add(built)
             buildings.add(BuildingPart(buildings.size, cx, cz, halfW, halfD, heightM,
                 toGlb(bm), toGlb(bm, alpha = 0.32f), bm.triangles))
         }
@@ -1034,7 +1077,7 @@ object VillageMesh {
         }
         // 祠堂 (北中轴高地) + 广场 + 牌坊
         m.plane(0f, 0.06f, -42f, 40f, 18f, shade(STONE, 1.05f))
-        addBuilding(0f, -56f, 7f, 6f, 6.8f) { house(it, 0f, -56f, 0f, 3, seed + 999, winter) }; regGlow(0f, -56f, 0f, 3, seed + 999)
+        addBuilding(0f, -56f, houseDims(3).first / 2 + eaveM(3), houseDims(3).second / 2 + eaveM(3), 0.36f + houseDims(3).third + 2.4f) { house(it, 0f, -56f, 0f, 3, seed + 999, winter) }; regGlow(0f, -56f, 0f, 3, seed + 999)
         m.box(-6f, 2.6f, -31f, 0.5f, 5.2f, 0.5f, VERMILION)
         m.box(6f, 2.6f, -31f, 0.5f, 5.2f, 0.5f, VERMILION)
         m.box(0f, 5.1f, -31f, 14.5f, 0.5f, 0.6f, DARKWOOD)
@@ -1047,17 +1090,17 @@ object VillageMesh {
         val wealthN = listOf(1, 2, 3, 3, 2, 1); val wealthS = listOf(0, 1, 2, 2, 1, 0)
         northX.forEachIndexed { i, hx ->
             m.plane(hx, 0.035f, -21f, 17.5f, 16f, yardCol) // 院落空地(晒场/菜畦留白)
-            addBuilding(hx, -24f, 6.5f, 5.5f, 6.5f) { house(it, hx, -24f, 0f, wealthN[i], seed + i * 17, winter) }; regGlow(hx, -24f, 0f, wealthN[i], seed + i * 17); houses++
+            addBuilding(hx, -24f, houseDims(wealthN[i]).first / 2 + eaveM(wealthN[i]), houseDims(wealthN[i]).second / 2 + eaveM(wealthN[i]), 0.36f + houseDims(wealthN[i]).third + 2.4f) { house(it, hx, -24f, 0f, wealthN[i], seed + i * 17, winter) }; regGlow(hx, -24f, 0f, wealthN[i], seed + i * 17); houses++
             m.plane(hx, 0.04f, -9.5f, 3f, 9f, roadCol) // 门前石板路连街
         }
         southX.forEachIndexed { i, hx ->
             m.plane(hx, 0.035f, 23f, 17.5f, 16f, yardCol)
-            addBuilding(hx, 26f, 6.5f, 5.5f, 6.5f) { house(it, hx, 26f, 3.14159f, wealthS[i], seed + 300 + i * 19, winter) }; regGlow(hx, 26f, 3.14159f, wealthS[i], seed + 300 + i * 19); houses++
+            addBuilding(hx, 26f, houseDims(wealthS[i]).first / 2 + eaveM(wealthS[i]), houseDims(wealthS[i]).second / 2 + eaveM(wealthS[i]), 0.36f + houseDims(wealthS[i]).third + 2.4f) { house(it, hx, 26f, 3.14159f, wealthS[i], seed + 300 + i * 19, winter) }; regGlow(hx, 26f, 3.14159f, wealthS[i], seed + 300 + i * 19); houses++
             m.plane(hx, 0.04f, 10.5f, 3f, 9f, roadCol)
         }
         // 村边赤贫棚屋 + 井台大树
-        addBuilding(-84f, 17f, 3.5f, 3f, 4f) { house(it, -84f, 17f, 0.4f, 0, seed + 777, winter) }; regGlow(-84f, 17f, 0.4f, 0, seed + 777); houses++
-        addBuilding(85f, -17f, 3.5f, 3f, 4f) { house(it, 85f, -17f, -0.3f, 0, seed + 778, winter) }; regGlow(85f, -17f, -0.3f, 0, seed + 778); houses++
+        addBuilding(-84f, 17f, houseDims(0).first / 2 + eaveM(0), houseDims(0).second / 2 + eaveM(0), 0.36f + houseDims(0).third + 1.6f) { house(it, -84f, 17f, 0.4f, 0, seed + 777, winter) }; regGlow(-84f, 17f, 0.4f, 0, seed + 777); houses++
+        addBuilding(85f, -17f, houseDims(0).first / 2 + eaveM(0), houseDims(0).second / 2 + eaveM(0), 0.36f + houseDims(0).third + 1.6f) { house(it, 85f, -17f, -0.3f, 0, seed + 778, winter) }; regGlow(85f, -17f, -0.3f, 0, seed + 778); houses++
         m.plane(-13f, 0.04f, 11f, 9f, 8f, shade(STONE, 1.03f)) // 井台空地
         m.cylinder(-13f, 0f, 11f, 0.9f, 1.0f, 0.95f, STONE, 10) // 井
         m.cylinder(-13f, 0.8f, 11f, 0.72f, 0.72f, 0.12f, DARK, 10)
@@ -1190,7 +1233,8 @@ object VillageMesh {
                 shopfronts = shopfronts, densityProps = densityProps,
                 vegGrass = vegStats.grass, vegFlowers = vegStats.flowers,
                 vegReeds = vegStats.reeds, vegShrubs = vegStats.shrubs),
-            vegetationLayers = vegLayers, glowSources = glow)
+            vegetationLayers = vegLayers, glowSources = glow,
+            houseSpecs = houseSpecs).also { lastHouseSpecs = it.houseSpecs }
     }
 
     /** 兼容旧调用: 图纸版只回基础层 GLB + 布局统计。 */
@@ -1240,9 +1284,11 @@ object VillageMesh {
             val co = cos(yaw); val si = sin(yaw) // stall L(1.3,0.8) y2.18 棚角灯笼壳
             regLantern(cx + 1.3f * co + 0.8f * si, 2.18f, cz - 1.3f * si + 0.8f * co)
         }
+        val houseSpecs = ArrayList<Interior.HouseSpec>()
         fun addBuilding(cx: Float, cz: Float, halfW: Float, halfD: Float, heightM: Float,
-                        build: (Mesh) -> Unit) {
-            val bm = Mesh(); build(bm)
+                        build: (Mesh) -> Any) {
+            val bm = Mesh(); val built = build(bm)
+            if (built is Interior.HouseSpec) houseSpecs.add(built)
             buildings.add(BuildingPart(buildings.size, cx, cz, halfW, halfD, heightM,
                 toGlb(bm), toGlb(bm, alpha = 0.32f), bm.triangles))
         }
@@ -1465,7 +1511,11 @@ object VillageMesh {
             // 门朝入口/街道：入口在户北侧（南排临街）时门朝北，
             // 否则按图纸 facing 门朝南；不出现背街开门。
             val doorYaw = if (p.entranceYM > p.yM) 3.14159f else place.yawRad.toFloat()
-            addBuilding(cx, cz, place.halfWidthM.toFloat(), place.halfDepthM.toFloat(),
+            // building-0033: 遮挡 AABB 按 house() 实际几何 (houseDims),
+            // 不按图纸 frontWidth/depth (两者不一致时淡出范围对不上实体)。
+            addBuilding(cx, cz,
+                houseDims(place.wealthCode).first / 2 + eaveM(place.wealthCode),
+                houseDims(place.wealthCode).second / 2 + eaveM(place.wealthCode),
                 place.heightM.toFloat()) {
                 house(it, cx, cz, doorYaw, place.wealthCode, seed + i * 17, winter)
             }
@@ -1516,7 +1566,8 @@ object VillageMesh {
                 shopfronts = shopfronts, densityProps = densityProps,
                 vegGrass = vegStats.grass, vegFlowers = vegStats.flowers,
                 vegReeds = vegStats.reeds, vegShrubs = vegStats.shrubs),
-            vegetationLayers = vegLayers, glowSources = glow)
+            vegetationLayers = vegLayers, glowSources = glow,
+            houseSpecs = houseSpecs).also { lastHouseSpecs = it.houseSpecs }
     }
 
     /** 人物 GLB: 袍身/头/发/臂/腿/腰带/帽, 身高约1.7m*heightScale。 */

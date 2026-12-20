@@ -73,6 +73,38 @@ object Interior {
         return toWorld(s, nlx, nlz)
     }
 
+    /**
+     * building-0033: 点是否被墙体/家具阻挡 (供 VillageWalk.slideMove 的
+     * blocked 谓词四向采样, 采样半径已含角色半径, 此处按点判)。
+     * 此前 collide/isInside/doorOpen 零调用方, 墙体分段留洞只是几何,
+     * 玩家仍可穿墙 (PathSpeed.isBlocked 只判地形格, 不含房屋墙段)。
+     * 门洞: 门开 (近门自动开, doorOpen 同口径) 且 |lx|<DOOR_W/2 放行,
+     * 无缝进出不换场景; 窗为墙面纸面无洞, 墙带整段阻挡防翻窗穿模。
+     * 家具 AABB 同判, 室内不再穿床穿柜 (collide 旧注释"家具另算"补齐)。
+     */
+    fun isWallBlocked(s: HouseSpec, wx: Float, wz: Float): Boolean {
+        val (lx, lz) = toLocal(s, wx, wz)
+        val hw = s.w / 2; val hd = s.d / 2
+        if (abs(lx) > hw || abs(lz) > hd) return false
+        val inWallBand = abs(lx) > hw - WALL_T || abs(lz) > hd - WALL_T
+        if (inWallBand) {
+            val inDoorway = lz > hd - WALL_T && abs(lx) < DOOR_W / 2 &&
+                doorOpen(s, wx, wz, false)
+            return !inDoorway
+        }
+        return furniture(s).any { f ->
+            abs(lx - f.lx) < f.sx / 2 && abs(lz - f.lz) < f.sz / 2
+        }
+    }
+
+    /** 任一栋阻挡 (远栋先以中心距粗筛, 防每步全村求解)。 */
+    fun anyHouseBlocked(specs: List<HouseSpec>, wx: Float, wz: Float): Boolean =
+        specs.any { s ->
+            val dx = wx - s.cx; val dz = wz - s.cz
+            val r = maxOf(s.w, s.d) / 2 + 1f
+            dx * dx + dz * dz < r * r && isWallBlocked(s, wx, wz)
+        }
+
     /** 室内渲染档: 在屋内时屋顶+南墙淡出, 室内补暖光; 屋外全不透明。 */
     data class RenderMode(val roofAlpha: Float, val southWallAlpha: Float, val interiorLight: Float)
     fun renderMode(s: HouseSpec, wx: Float, wz: Float): RenderMode =

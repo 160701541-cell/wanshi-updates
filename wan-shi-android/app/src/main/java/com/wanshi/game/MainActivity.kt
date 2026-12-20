@@ -56,6 +56,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import com.wanshi.game.settings.GameSettings
 import com.wanshi.game.settings.SettingsSources
 import com.wanshi.game.render3d.FrameDiag
+import com.wanshi.game.render3d.Interior
+import com.wanshi.game.render3d.VillageMesh
 import com.wanshi.game.audio.AudioCueCatalog
 import com.wanshi.game.audio.AudioDirector
 import com.wanshi.game.audio.ProceduralAudioBackend
@@ -643,7 +645,17 @@ private fun WanshiApp() {
                     playerY = (playerY + stepM.y / 126f).coerceIn(-1f, 2.5f)
                 } else {
                     val sl = VillageWalk.slideMove(
-                        { bx, by -> PathSpeed.isBlocked(seed, bx, by, winter) },
+                        { bx, by ->
+                            // building-0033: 地形格之外叠加房屋墙段/家具
+                            // 碰撞 (Interior 此前零调用, 分段墙留门洞只是
+                            // 几何, 玩家可穿墙进出)。iso->归一化->世界米,
+                            // 门前自动开门放行门洞, 无缝进出不换场景。
+                            PathSpeed.isBlocked(seed, bx, by, winter) ||
+                                Interior.anyHouseBlocked(
+                                    VillageMesh.lastHouseSpecs,
+                                    VillageMesh.worldX(VillageWalk.normX(bx)),
+                                    VillageMesh.worldZ(VillageWalk.normY(by)))
+                        },
                         playerX, playerY, stepM.x, stepM.y)
                     playerX = sl.x; playerY = sl.y
                     if (sl.hitX) velX = 0f // hit 回喂: 清该轴速度防顶墙抖/踏步

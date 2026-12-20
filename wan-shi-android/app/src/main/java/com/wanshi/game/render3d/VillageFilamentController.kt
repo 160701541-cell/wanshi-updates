@@ -331,7 +331,15 @@ class VillageFilamentController(private val context: Context, private val surfac
                             // 民居垂直切片: 首栋用正式资产仓 GLB (assets/models/house.glb,
                             // CI 由 assets-archive 解码入包) 替换程序几何, 同位摆放;
                             // 加载失败明确报错并回退程序栋, 不静默空场景冒充真资产。
-                            if (idx == 0) {
+                            // building-0033: GLB 切片是 7.2x5.4m 一栋, 只许
+                            // 替换尺寸相符的栋; 此前 idx==0 在种子版是
+                            // 10.8m 富户堂屋、图纸版是首个公共建筑, 拿
+                            // 7.2m GLB 同位套上去必然错位/穿帮。无相符栋
+                            // 时全村走程序栋 (含门洞/家具/贫富分层),
+                            // 待资产管线按档出 GLB 再按 tier 选型。
+                            val sliceFit = part.halfW in 3.4f..4.6f &&
+                                part.halfD in 2.5f..3.6f
+                            if (idx == 0 && sliceFit) {
                                 val house = loadAssetFile("models/house.glb")
                                 if (house != null) {
                                     val tm = e.transformManager
@@ -342,8 +350,7 @@ class VillageFilamentController(private val context: Context, private val surfac
                                     houseLoadState = "loaded entities=${house.entities.size}"
                                     buildingStates.add(BuildingState(house, null,
                                         Occlusion.Aabb(part.id, part.cx, part.cz,
-                                            maxOf(part.halfW, 3.6f), maxOf(part.halfD, 2.7f),
-                                            5.25f)))
+                                            part.halfW, part.halfD, part.heightM)))
                                     continue
                                 }
                                 houseLoadState = "failed: models/house.glb (fallback procedural)"
