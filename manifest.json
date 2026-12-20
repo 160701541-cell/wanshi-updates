@@ -6,21 +6,20 @@
   "minimum_client_version": 1,
   "maximum_client_version": 9999,
   "release_notes": [
-    "修复启动闪退:存档编码与GameState参数超限",
+    "书房可交互:拉抽屉倒茶读书搬椅",
     "固定签名直接覆盖勿卸载",
-    "单测1263条21红未全绿,模拟器验收未通过",
-    "黑板15/QA80/全局17%数字未变,真机判定为准"
+    "黑板15/QA80/全局17%未变真机判定为准"
   ],
   "packages": [],
   "signature": {
     "key_id": "wanshi-release-1",
-    "value": "MEUCIESoTGsxanasYSEdQqiMYP8PZ3BPA4robbLC9fY1ecBPAiEAvomaOPG32FEkqZ4f8e8fvDxzXOOC7xpXOum2hf20alw="
+    "value": "MEQCIDqPde4zd6lcBe1bV/F1nsRPLsztI+CWbLfZ41cI8m6rAiBo1MMgq9+Vu6PLrYFAnl+50YdZB3WWZQcELl1oC9u5Gw=="
   },
   "apk": {
-    "version_code": 57,
-    "version_name": "0.4.35",
-    "url": "https://gh-proxy.com/https://github.com/160701541-cell/wanshi-updates/releases/download/v0.4.35/wanshi-debug-v0.4.35.apk",
-    "size": 42752138,
-    "sha256": "dc5a88781d38038f8d56ad8c46124001d4177573319de92fe42e7328b50e8a35"
+    "version_code": 58,
+    "version_name": "0.4.36",
+    "url": "https://gh-proxy.com/https://github.com/160701541-cell/wanshi-updates/releases/download/v0.4.36/wanshi-debug-v0.4.36.apk",
+    "size": 44766202,
+    "sha256": "a774afa63c5388b77389ff878d7d282945eb17ef7880156e8bd65faec98b8625"
   }
 }
