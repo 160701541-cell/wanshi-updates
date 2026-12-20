@@ -103,7 +103,7 @@ object Consequences {
         // 抽象「杀人」无夺宝/自卫事实，按滥杀无辜积业障；
         // 有事实的致死点走 Karma.classify 分类后结算。
         val debtText = if (crime.id == "murder")
-            Karma.applyKill(state, Karma.KillKind.INNOCENT) else ""
+            Karma.settleLethal(state) else ""
         state.notoriety += crime.notoriety
         // 揭发概率：治安高、名声高（惹眼）更易暴露；境界高更难被抓现行。
         val exposeChance = (0.25 + state.townSecurity * 0.004 +
@@ -198,7 +198,7 @@ object Consequences {
                 state.silver -= price
                 state.karma -= 15
                 state.notoriety += 10
-                val debtText = Karma.applyKill(state, Karma.KillKind.TEAMMATE)
+                val debtText = Karma.settleLethal(state, teammateDealtKillingBlow = true)
                 ActionOutcome("你付了定金，地下杀手接单而去。借刀杀人，" +
                     "因果仍记在你头上——业力-15。" + debtText, 60, true)
             }

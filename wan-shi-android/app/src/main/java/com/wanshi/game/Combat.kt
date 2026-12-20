@@ -352,14 +352,22 @@ object Combat {
                 raiseAlert(state, 20)
                 "，护卫倒地不起，临江府警戒大涨"
             }
+            // 草案0033 致死意图位：猎兽恒致死走 BEAST 结算；
+            // 对人默认击退/倒地不致死不结算，明示下死手才致死
+            // 走单入口。attackedFirst/contestedTreasure 遭遇起源
+            // 尚未传入 resolveFight，缺省 false（见 README 缺陷）。
+            val lethal = foe == Foe.BEAST || input.contains("下死手") ||
+                input.contains("杀死") || input.contains("补刀")
+            val debtText = if (lethal) Karma.settleLethal(state,
+                victimIsBeast = foe == Foe.BEAST) else ""
             Result("胜利", rounds, dealt, taken, playerFirst,
                 "你以" + weapon + "使「" + move.name + "」" +
                     (if (moveGate != null) "（" + moveGate + "）" else "") +
                     "与" + foe.label + "（" + foeMove.name + "）缠斗" + rounds +
                     "回合（" + if (playerFirst) "你先手" else "对方先手" +
                     "），造成" + dealt + "伤害、承受" + taken + "伤害" +
-                    healText + "，终于将其击退" + lootText +
-                    "。伤势" + injuryLabel(state.injuryLevel) + "。",
+                    healText + (if (lethal && foe != Foe.BEAST) "，终于将其斩杀" else "，终于将其击退") + lootText +
+                    "。伤势" + injuryLabel(state.injuryLevel) + "。" + debtText,
                 rounds * 6, staminaDelta)
         } else {
             state.combatLosses++

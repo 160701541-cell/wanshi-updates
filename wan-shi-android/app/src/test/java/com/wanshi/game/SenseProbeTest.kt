@@ -214,6 +214,27 @@ class SenseProbeTest {
         assertTrue(SenseProbe.knownText(old, "npc_z").contains("境界未明"))
     }
 
+    @Test fun tenRealmRangeTableAndDistanceBoundaries() {
+        // 十境范围表（米，草案数值待策划照单）：唯一范围定义
+        assertEquals(listOf(0, 30, 120, 400, 1200, 4000, 12000,
+            40000, 120000, 400000), SenseProbe.SENSE_RANGE_M)
+        assertEquals(15, SenseProbe.FALLBACK_DISTANCE_M)
+        // 距离=对方范围必被发现；=对方范围+1 且在自己范围内走概率
+        val atEdge = SenseProbe.probe(3, 2, distanceM = 120,
+            targetAgility = 0, rollDetect = 0.99, rollHint = 0.99)
+        assertEquals(SenseProbe.Detection.DETECTED_IDENTITY, atEdge.detection)
+        val justOutside = SenseProbe.probe(3, 2, distanceM = 121,
+            targetAgility = 0, rollDetect = 0.99, rollHint = 0.99)
+        assertEquals(8, justOutside.detectPct)
+        assertEquals(SenseProbe.Detection.NONE, justOutside.detection)
+        // 距离=自己范围可探；+1 超范围无结果（只标记上次所知，
+        // 超范围不写新标记由 probeAndSettle 的 OUT_OF_RANGE 分支保证）
+        assertTrue(SenseProbe.probe(2, 2, distanceM = 120,
+            targetAgility = 0).tier != SenseProbe.Tier.OUT_OF_RANGE)
+        assertEquals(SenseProbe.Tier.OUT_OF_RANGE,
+            SenseProbe.probe(2, 2, distanceM = 121, targetAgility = 0).tier)
+    }
+
     @Test fun layerCodeConversion() {
         assertEquals(0, SenseProbe.realmIndexOfLayerCode(0))
         assertEquals(1, SenseProbe.realmIndexOfLayerCode(12))

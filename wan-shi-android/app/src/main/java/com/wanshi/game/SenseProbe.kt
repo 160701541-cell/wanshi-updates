@@ -24,6 +24,13 @@ object SenseProbe {
     /** 各境界神识范围（米），下标与 Lifespan.REALMS 对齐；凡人无神识。 */
     val SENSE_RANGE_M = listOf(0, 30, 120, 400, 1200, 4000, 12000, 40000, 120000, 400000)
 
+    /**
+     * 文本指令无坐标时的回退距离（米，草案待策划照单）：
+     * 结果文案必须标注「同地近距估算」，不许静默冒充真距离。
+     * UI 路径应传 MainActivity.selectedDistM 真距离。
+     */
+    const val FALLBACK_DISTANCE_M = 15
+
     /** 上次所知标记保鲜期（游戏日）：超过即旧闻。 */
     const val MARK_FRESH_DAYS = 360L
 
@@ -328,11 +335,11 @@ object SenseProbe {
             val realm = realmIndexOfLayerCode(code)
             val outcome = probeAndSettle(
                 state, person.id, person.name, realm, layerOfLayerCode(code),
-                distanceM = 15,
+                distanceM = FALLBACK_DISTANCE_M,
                 targetAgility = agilityOfNpc(person.id.hashCode(), realm),
                 person = person
             )
-            return ActionOutcome(outcome.text, 5, true)
+            return ActionOutcome(outcome.text + "（同地近距估算）", 5, true)
         }
         val vis = SpiritRootNpc.visibleToday(state).firstOrNull {
             name.isEmpty() || it.name.contains(name)
@@ -341,9 +348,9 @@ object SenseProbe {
         val realm = realmIndexOfLayerCode(vis.layer)
         val outcome = probeAndSettle(
             state, "vis:" + vis.name, vis.name, realm, layerOfLayerCode(vis.layer),
-            distanceM = 15,
+            distanceM = FALLBACK_DISTANCE_M,
             targetAgility = agilityOfNpc(vis.name.hashCode(), realm)
         )
-        return ActionOutcome(outcome.text, 5, true)
+        return ActionOutcome(outcome.text + "（同地近距估算）", 5, true)
     }
 }

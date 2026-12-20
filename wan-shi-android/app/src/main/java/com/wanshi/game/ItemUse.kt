@@ -107,7 +107,7 @@ object ItemUse {
         if (specFor(name) != null) return ""
         // 筑基丹等突破丹药不在 CONSUMABLES：明示用途，不回血也不硬塞炼化表
         if (def.category == "丹药")
-            return name + "是" + def.use + "所用丹药，不可当疗伤药服用，突破时再用。"
+            return name + "是" + def.use + "所用丹药，不能直接当疗伤药服用，突破时再用。"
         return if (def.category in MATERIAL_CATEGORIES)
             name + "是" + def.category + "，用途「" + def.use + "」，不能直接吃/装备，可出售或留待制作。"
         else name + "暂时还不能直接使用，可出售。"

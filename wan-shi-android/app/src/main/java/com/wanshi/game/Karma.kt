@@ -66,6 +66,28 @@ object Karma {
             state.karmicDebt + "/" + CAP + "。" + omen(state) + "）"
     }
 
+    /**
+     * 业障单入口（草案 0033）：全仓致死点只准调此函数，
+     * 禁直改 karmicDebt / 直调 applyKill 写死 KillKind。
+     * 事实缺省全 false -> INNOCENT（+25）：宁可记滥杀，
+     * 不许无事实白嫖夺宝/自卫的 0 业障。0 业障类补明示
+     * 文案，让玩家看见夺宝/自卫/猎兽与滥杀的区分。
+     */
+    fun settleLethal(
+        state: GameState,
+        victimIsBeast: Boolean = false,
+        teammateDealtKillingBlow: Boolean = false,
+        accidental: Boolean = false,
+        victimAttackedFirst: Boolean = false,
+        contestedTreasure: Boolean = false
+    ): String {
+        val kind = classify(victimIsBeast, teammateDealtKillingBlow,
+            accidental, victimAttackedFirst, contestedTreasure)
+        if (kind.debt > 0) return applyKill(state, kind)
+        return "（" + kind.label + "，不积业障，现" +
+            state.karmicDebt + "/" + CAP + "。）"
+    }
+
     /** 可观察征兆：未过半不显，过半/八成/到顶逐级加重。 */
     fun omen(state: GameState): String = when {
         state.karmicDebt >= CAP ->

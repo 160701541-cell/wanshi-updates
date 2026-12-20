@@ -37,6 +37,27 @@ class KarmaTest {
         assertEquals(Karma.CAP, s.karmicDebt) // 钳制到顶，不溢出
     }
 
+    @Test fun settleLethalSingleEntryFactsAndZeroText() {
+        val s = GameState()
+        // 无事实默认滥杀 +25；夺宝/自卫/猎兽 0 且明示不积
+        assertTrue(Karma.settleLethal(s).contains("业障+25"))
+        assertEquals(25, s.karmicDebt)
+        assertTrue(Karma.settleLethal(s, contestedTreasure = true)
+            .contains("杀人夺宝，不积业障"))
+        assertTrue(Karma.settleLethal(s, victimAttackedFirst = true)
+            .contains("自卫反击，不积业障"))
+        assertTrue(Karma.settleLethal(s, victimIsBeast = true)
+            .contains("猎兽，不积业障"))
+        assertEquals(25, s.karmicDebt)
+        // 借刀 +15、误伤 +8；到顶钳制且绝慧拦截
+        Karma.settleLethal(s, teammateDealtKillingBlow = true)
+        Karma.settleLethal(s, accidental = true)
+        assertEquals(48, s.karmicDebt)
+        repeat(3) { Karma.settleLethal(s) }
+        assertEquals(Karma.CAP, s.karmicDebt)
+        assertTrue(Karma.breakthroughBlock(s)!!.contains("绝慧"))
+    }
+
     @Test fun omenThresholdsAreDeterministic() {
         val s = GameState()
         s.karmicDebt = 49
