@@ -6,20 +6,21 @@
   "minimum_client_version": 1,
   "maximum_client_version": 9999,
   "release_notes": [
-    "书房可交互:拉抽屉倒茶读书搬椅",
-    "固定签名直接覆盖勿卸载",
-    "黑板15/QA80/全局17%未变真机判定为准"
+    "闪退修复:书房分帧加载不再同帧挤爆",
+    "开场启动图:真实加载进度淡入不再白屏花屏",
+    "NPC气泡台词",
+    "固定签名直接覆盖勿卸载"
   ],
   "packages": [],
   "signature": {
     "key_id": "wanshi-release-1",
-    "value": "MEQCIDqPde4zd6lcBe1bV/F1nsRPLsztI+CWbLfZ41cI8m6rAiBo1MMgq9+Vu6PLrYFAnl+50YdZB3WWZQcELl1oC9u5Gw=="
+    "value": "MEQCIDkK36cyGXpT/jWXt6bNrTpyBCaafWIlpeuniT2tLJopAiB9sCfVEEiQ7yNgrsatLfRp7eyvq2qmw2hXSQWvuYqbqA=="
   },
   "apk": {
-    "version_code": 58,
-    "version_name": "0.4.36",
-    "url": "https://gh-proxy.com/https://github.com/160701541-cell/wanshi-updates/releases/download/v0.4.36/wanshi-debug-v0.4.36.apk",
-    "size": 44766202,
-    "sha256": "a774afa63c5388b77389ff878d7d282945eb17ef7880156e8bd65faec98b8625"
+    "version_code": 59,
+    "version_name": "0.4.37",
+    "url": "https://gh-proxy.com/https://github.com/160701541-cell/wanshi-updates/releases/download/v0.4.37/wanshi-debug-v0.4.37.apk",
+    "size": 44799974,
+    "sha256": "204215957ed95ac67fdbad054e807dbabac1cd53a187f3007db4bc90c18c879b"
   }
 }
