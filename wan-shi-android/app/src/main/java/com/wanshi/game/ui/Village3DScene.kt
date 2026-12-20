@@ -46,6 +46,7 @@ import com.wanshi.game.render3d.VfxParticles
 import com.wanshi.game.render3d.PlantFeed
 import com.wanshi.game.render3d.VegetationGen
 import com.wanshi.game.render3d.VillageMesh
+import com.wanshi.game.render3d.DomesticAnimalMesh
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
