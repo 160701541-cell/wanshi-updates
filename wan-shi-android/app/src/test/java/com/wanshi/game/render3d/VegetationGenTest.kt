@@ -31,7 +31,7 @@ class VegetationGenTest {
             VegetationGen.Season.SPRING, riverZ = 54f)
         assertEquals(a, b)
         val kinds = a.map { it.kind }.toSet()
-        assertTrue("五层须齐全: $kinds", kinds.size == 5)
+        assertTrue("六层须齐全(含蕨): $kinds", kinds.size == 6)
         assertTrue("草簇应为最密层", a.count { it.kind == VegetationGen.Kind.GRASS } >
             a.count { it.kind == VegetationGen.Kind.TREE } * 5)
         // 排除矩形（南北大道）内不得落植被

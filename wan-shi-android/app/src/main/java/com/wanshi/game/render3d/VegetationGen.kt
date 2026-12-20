@@ -26,7 +26,7 @@ import kotlin.math.sin
 object VegetationGen {
 
     enum class Season { SPRING, SUMMER, AUTUMN, WINTER }
-    enum class Kind { GRASS, FLOWER, REED, SHRUB, TREE }
+    enum class Kind { GRASS, FLOWER, REED, SHRUB, TREE, FERN }
     enum class Species { BROADLEAF, PINE, WILLOW, BAMBOO }
     enum class ZoneKind { ROADSIDE, RIVERBANK, FIELD_EDGE, YARD, FOREST, OPEN }
 
@@ -43,7 +43,8 @@ object VegetationGen {
                          val phase: Float, val species: Species, val seedKey: Int)
 
     data class Stats(val grass: Int, val flowers: Int, val reeds: Int, val shrubs: Int,
-                     val trees: Int, val staticTriangles: Int, val windTriangles: Int) {
+                     val trees: Int, val staticTriangles: Int, val windTriangles: Int,
+                     val ferns: Int = 0) {
         val totalTriangles get() = staticTriangles + windTriangles
     }
 
@@ -138,11 +139,17 @@ object VegetationGen {
                 ZoneKind.OPEN -> 0.25f; ZoneKind.FIELD_EDGE -> 0.18f
                 ZoneKind.YARD -> 0.12f; ZoneKind.ROADSIDE -> 0f
             }
+            // 蕨喜阴湿：林下/院角/河岸，路边田埂阳光地基本不长（遮荫因子在 scatter 再修正）
+            Kind.FERN -> when (zone) {
+                ZoneKind.FOREST -> 0.6f; ZoneKind.RIVERBANK -> 0.45f
+                ZoneKind.YARD -> 0.35f; ZoneKind.OPEN -> 0.18f
+                ZoneKind.FIELD_EDGE -> 0.1f; ZoneKind.ROADSIDE -> 0.05f
+            }
         }
         if (base <= 0f) return 0f
         val moist = when (kind) {
             Kind.REED -> 0.25f + 0.75f * moisture
-            Kind.FLOWER, Kind.GRASS -> 0.55f + 0.45f * moisture
+            Kind.FLOWER, Kind.GRASS, Kind.FERN -> 0.55f + 0.45f * moisture
             else -> 0.7f + 0.3f * moisture
         }
         val slopeFactor = (1f - slope * 1.6f).coerceIn(0.05f, 1f)
@@ -150,6 +157,7 @@ object VegetationGen {
             Kind.FLOWER -> paletteFor(season, false).flowerRate
             Kind.GRASS -> paletteFor(season, false).grassRate
             Kind.REED -> if (season == Season.WINTER) 0.7f else 1f
+            Kind.FERN -> if (season == Season.WINTER) 0.35f else 1f
             else -> 1f
         }
         return (base * moist * slopeFactor * seasonal).coerceIn(0f, 1f)
@@ -168,7 +176,8 @@ object VegetationGen {
         LayerCfg(Kind.SHRUB, 9f, 64, 0.8f, 1.4f),
         LayerCfg(Kind.REED, 2.6f, 180, 0.85f, 1.3f),
         LayerCfg(Kind.FLOWER, 3.6f, 420, 0.85f, 1.25f),
-        LayerCfg(Kind.GRASS, 2.4f, 1600, 0.8f, 1.35f)
+        LayerCfg(Kind.GRASS, 2.4f, 1600, 0.8f, 1.35f),
+        LayerCfg(Kind.FERN, 3.2f, 300, 0.8f, 1.4f)
     )
 
     /**
@@ -178,9 +187,13 @@ object VegetationGen {
      */
     fun scatter(seed: Int, zones: List<Zone>, exclusions: List<Exclusion>,
                 season: Season, riverZ: Float, densityScale: Float = 1f,
-                slopeAt: (Float, Float) -> Float = { _, _ -> 0f }): List<Placement> {
+                slopeAt: (Float, Float) -> Float = { _, _ -> 0f },
+                ecology: SceneLogic.Ecology = SceneLogic.Ecology()): List<Placement> {
         val out = ArrayList<Placement>()
         val woody = ArrayList<Placement>() // 已落树/灌木，互斥检查
+        // 场景逻辑三因子（v14）：树层先落→冠幅遮荫场，后续层按
+        // 遮荫+湿度(河+渠)+踩踏(路网)修正密度与草高，见 SceneLogic。
+        val canopies = ArrayList<SceneLogic.Canopy>()
         for ((li, cfg) in LAYERS.withIndex()) {
             val candidates = ArrayList<Pair<Float, Placement>>()
             for ((zi, zone) in zones.withIndex()) {
@@ -203,10 +216,25 @@ object VegetationGen {
                     val z = (zone.cz - zone.halfD + (gz + 0.5f) * stepZ + jz)
                         .coerceIn(zone.cz - zone.halfD, zone.cz + zone.halfD)
                     if (exclusions.any { it.contains(x, z) }) continue
-                    val p = densityAt(cfg.kind, zone.kind, moistureAt(z, riverZ),
-                        slopeAt(x, z), season) * zone.density * densityScale
+                    val moisture = maxOf(moistureAt(z, riverZ),
+                        SceneLogic.canalMoistureAt(x, z, ecology) * 0.92f)
+                    val shade = SceneLogic.shadeAt(x, z, canopies)
+                    val trample = SceneLogic.tramplingAt(x, z, ecology)
+                    val ecoFactor = if (ecology.isEmpty && canopies.isEmpty()) 1f
+                    else when (cfg.kind) {
+                        Kind.GRASS -> SceneLogic.grassFactor(shade, moisture, trample)
+                        Kind.FLOWER -> SceneLogic.flowerFactor(shade, trample)
+                        Kind.FERN -> SceneLogic.fernFactor(shade, moisture, trample)
+                        Kind.SHRUB -> SceneLogic.shrubFactor(
+                            SceneLogic.distToBoundary(x, z, ecology), trample)
+                        Kind.REED -> if (ecology.canals.isEmpty()) 1f else
+                            SceneLogic.reedFactor(
+                                SceneLogic.distToCanal(x, z, ecology), moisture)
+                        Kind.TREE -> 1f - trample * 0.9f
+                    }
+                    val p = densityAt(cfg.kind, zone.kind, moisture,
+                        slopeAt(x, z), season) * zone.density * densityScale * ecoFactor
                     if (p <= 0f || hash(seed, key * 3 + 3) >= p) continue
-                    val moisture = moistureAt(z, riverZ)
                     val species = when {
                         cfg.kind != Kind.TREE -> Species.BROADLEAF
                         zone.kind == ZoneKind.RIVERBANK && moisture > 0.55f ->
@@ -216,8 +244,11 @@ object VegetationGen {
                         hash(seed, key + 79) < 0.12f -> Species.BAMBOO
                         else -> Species.BROADLEAF
                     }
-                    val scale = cfg.scaleMin +
+                    var scale = cfg.scaleMin +
                         hash(seed, key + 55) * (cfg.scaleMax - cfg.scaleMin)
+                    // 草高由三因子决定：路边矮、渠边高、荫下徒长
+                    if (cfg.kind == Kind.GRASS && !ecology.isEmpty)
+                        scale *= SceneLogic.grassHeightScale(shade, moisture, trample)
                     candidates.add(hash(seed, key + 99) to Placement(
                         cfg.kind, x, z, scale, hash(seed, key + 66) * 6.28318f,
                         species, key))
@@ -232,6 +263,8 @@ object VegetationGen {
                     if (woody.any { val dx = it.x - pl.x; val dz = it.z - pl.z
                             dx * dx + dz * dz < minD * minD }) continue
                     woody.add(pl)
+                    if (pl.kind == Kind.TREE) canopies.add(SceneLogic.Canopy(
+                        pl.x, pl.z, SceneLogic.canopyRadius(pl.scale)))
                 }
                 out.add(pl); placed++
             }
@@ -278,7 +311,8 @@ object VegetationGen {
         placements.count { it.kind == Kind.REED },
         placements.count { it.kind == Kind.SHRUB },
         placements.count { it.kind == Kind.TREE },
-        staticTriangles, windTriangles)
+        staticTriangles, windTriangles,
+        placements.count { it.kind == Kind.FERN })
 
     // ---- 几何发射：静态层（树/灌木）进基础 Mesh，风吹层（草/花/芦苇）分 4 桶 ----
 
@@ -289,6 +323,17 @@ object VegetationGen {
             Kind.SHRUB -> emitShrub(m, p.x, p.z, p.seedKey, p.scale, pal,
                 blossom = feed?.blossom ?: 1f)
             else -> Unit
+        }
+        // 落叶只在树冠下（v14 逻辑）：冠缘+下风侧落叶盘，秋冬更厚
+        val canopies = placements.filter { it.kind == Kind.TREE }.map {
+            SceneLogic.Canopy(it.x, it.z, SceneLogic.canopyRadius(it.scale)) }
+        val litterCol = when (season) {
+            Season.AUTUMN -> c(0xC98A4A); Season.WINTER -> c(0x8A6A3A)
+            else -> shade(pal.grassB, 0.72f)
+        }
+        for (l in SceneLogic.litterUnder(canopies, 20261220)) {
+            m.cylinder(l.x, 0.01f, l.z, 0.34f * l.scale, 0.42f * l.scale, 0.035f,
+                shade(litterCol, 0.85f + (l.scale - 0.7f) * 0.2f), 6)
         }
     }
 
@@ -303,6 +348,7 @@ object VegetationGen {
                 Kind.GRASS -> emitGrassTuft(m, p, pal)
                 Kind.FLOWER -> emitFlower(m, p, pal)
                 Kind.REED -> emitReed(m, p, pal)
+                Kind.FERN -> emitFern(m, p, pal)
                 else -> Unit
             }
         }
@@ -346,6 +392,18 @@ object VegetationGen {
         // 香蒲穗：褐色小圆柱立于叶丛中
         m.cylinder(p.x + 0.08f, 0.95f * p.scale, p.z, 0.035f, 0.04f,
             0.3f * p.scale, c(0x8A5A3A), 5) // cloth.brown
+    }
+
+    /** 蕨：中心向外放射下垂羽叶（喜阴湿，落点由遮荫因子决定）。 */
+    private fun emitFern(m: VillageMesh.Mesh, p: Placement, pal: Palette) {
+        for (i in 0 until 7) {
+            val a = p.phase + i * 0.897f
+            val h = (0.34f + hash(p.seedKey, i) * 0.2f) * p.scale
+            val col = mix(pal.bushDeep, pal.leafMid, hash(p.seedKey, 10 + i))
+            m.blade(p.x, p.z, h, 0.09f * p.scale, a,
+                sin(a) * h * 0.85f, cos(a) * h * 0.85f,
+                shade(col, 0.88f + hash(p.seedKey, 20 + i) * 0.24f))
+        }
     }
 
     /** 灌木：深/中/顶三层叶团错落（~150 面），春季缀花点。 */

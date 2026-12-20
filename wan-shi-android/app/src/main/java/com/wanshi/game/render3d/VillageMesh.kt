@@ -1229,9 +1229,33 @@ object VillageMesh {
         for (hx in northX) vegExclusions.add(VegetationGen.Exclusion(hx, -24f, 7.5f, 6.5f))
         for (hx in southX) vegExclusions.add(VegetationGen.Exclusion(hx, 26f, 7.5f, 6.5f))
         val vegPal = VegetationGen.paletteFor(season, snowCover)
-        val veg = VegetationGen.scatter(seed, vegZones, vegExclusions, season, riverZ = 54f)
+        // 场景逻辑登记（v14）：路网有来去/渠沿田边/灌木只在边界，
+        // 遮荫+湿度+踩踏三因子决定草密度草高与物种落点（SceneLogic）。
+        val ecology = SceneLogic.Ecology(
+            paths = listOf(
+                SceneLogic.PathSeg(-98f, 0f, 98f, 0f, width = 9.4f),      // 主街
+                SceneLogic.PathSeg(0f, -66f, 0f, 44f, width = 5.5f),      // 南北大道
+                SceneLogic.PathSeg(0f, 44f, 0f, 52f, width = 5.5f, muddy = true), // 近河低洼泥泞段
+                SceneLogic.PathSeg(24f, 8f, 24f, 68f, width = 2.2f)       // 支路过渠进田
+            ),
+            canals = listOf(
+                SceneLogic.CanalSeg(-100f, 62.5f, 100f, 62.5f)            // 田边水渠
+            ),
+            boundaries = listOf(
+                SceneLogic.BoundarySeg(-100f, 66f, 100f, 66f),            // 田埂
+                SceneLogic.BoundarySeg(-105f, -57f, 105f, -57f),          // 林缘
+                SceneLogic.BoundarySeg(-82f, -13.3f, 82f, -13.3f),        // 北院墙根
+                SceneLogic.BoundarySeg(-82f, 14f, 82f, 14f)               // 南院墙根
+            ))
+        val veg = VegetationGen.scatter(seed, vegZones, vegExclusions, season,
+            riverZ = 54f, ecology = ecology)
         val vegStaticBefore = m.triangles
         VegetationGen.emitStatic(m, veg, vegPal, season, feed)
+        // 石板只铺过渠三块+泥泞段步幅交错，其余踩实土路（v14 踩踏逻辑）
+        for (slab in SceneLogic.slabs(ecology, seed)) {
+            m.box(slab.x, 0.045f, slab.z, 0.62f * slab.scale, 0.09f,
+                0.48f * slab.scale, shade(STONE, 0.92f), yaw = slab.yaw)
+        }
         val vegWindMeshes = VegetationGen.emitWindLayers(veg, vegPal)
         val vegLayers = vegWindMeshes.map { toGlb(it) }
         val vegStats = VegetationGen.stats(veg,
