@@ -6,23 +6,23 @@
   "minimum_client_version": 1,
   "maximum_client_version": 9999,
   "release_notes": [
-    "技术补齐:色彩分级景深暗角屏幕反射",
-    "环境反射IBL水面金属有倒影",
-    "体积光清晨窗光檐口斜光",
-    "场景逻辑路网水渠石板生态位",
+    "建筑整类清:私塾医馆铁匠不再穿墙牌匾幌子家具按功能",
+    "家畜鸡狗猪真模型啄食摇尾",
+    "人物新形体两段四肢衣纹配饰",
+    "技术落实序13-20御剑尾迹随身灯经济矿脉职位传送",
     "固定签名直接覆盖勿卸载",
     "真机判定为准"
   ],
   "packages": [],
   "signature": {
     "key_id": "wanshi-release-1",
-    "value": "MEUCIQDC7VKa4st4AzPUKbutUS7zbCh/ZEYycrzYpkfGApDuAgIgHBOw5SlATGc4lw8fA5qHdufizJebRaiZS3N3x/cSoH4="
+    "value": "MEUCIGDPfbGuXVsxhTx8HUEKt/45M7b6VA9PiyaIMT+byS9ZAiEAn+2Cpgxp9LDEYOOE4g9Zzyn80sNj7o9hHi4lQcyWFI0="
   },
   "apk": {
-    "version_code": 61,
-    "version_name": "0.4.39",
-    "url": "https://gh-proxy.com/https://github.com/160701541-cell/wanshi-updates/releases/download/v0.4.39/wanshi-debug-v0.4.39.apk",
-    "size": 44832742,
-    "sha256": "a987fdd1ae2592e25ea7d81c2b46de065ab2b0d55c37662fad733cce38b08e30"
+    "version_code": 62,
+    "version_name": "0.4.40",
+    "url": "https://gh-proxy.com/https://github.com/160701541-cell/wanshi-updates/releases/download/v0.4.40/wanshi-debug-v0.4.40.apk",
+    "size": 44881890,
+    "sha256": "f70d9b52952702eb7efec3c1a4991883c251c44d7107157147bd2ef0c21c7aba"
   }
 }
