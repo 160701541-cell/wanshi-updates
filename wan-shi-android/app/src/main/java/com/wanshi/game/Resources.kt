@@ -417,6 +417,7 @@ c.relation.coerceIn(-100, 100).toString()
 
 fun ensure(state: GameState) {
 MINES.forEach { def ->
+if (mineScaleViolations(def).isNotEmpty()) return@forEach
 if (state.mineStates.none { it.startsWith(def.id + "|") }) {
 saveMine(state, MineState(def, def.reserve, def.controller, false))
 }
