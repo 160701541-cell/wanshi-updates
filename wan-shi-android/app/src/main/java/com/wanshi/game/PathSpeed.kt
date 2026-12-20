@@ -8,6 +8,8 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
 
+import com.wanshi.game.render3d.GaitPose
+
 /**
  * v0.4.1 自动优化寻路 + 地表速度（策划空间 getspeedmodel 照单施工）。
  * 策划锚点：常步 1.17m/s = 4.2km/h；地表系数/步态数值全部取策划表，
@@ -82,11 +84,12 @@ object PathSpeed {
         return Gait.RUN.ms * terrain.coef
     }
 
-    /** 步频（步/秒）= 速度 / 步长，步长随步态 0.6..1.1m，防滑步。 */
-    fun stepFreqHz(speedMs: Double): Double {
+    /** 步频（步/秒）单源委托 GaitPose.gaitSolve: 步长随身高, 与相位积分/
+     *  髋摆幅同一解, 禁再自写 (0.55+0.16v) 公式 (孩童滑移根因)。 */
+    fun stepFreqHz(speedMs: Double, heightScale: Double = 1.0, seed: Int = 0): Double {
         if (speedMs <= 0.01) return 0.0
-        val stride = (0.55 + speedMs * 0.16).coerceIn(0.6, 1.15)
-        return speedMs / stride
+        return GaitPose.gaitSolve(
+            speedMs.toFloat(), heightScale.toFloat(), seed).freqHz.toDouble()
     }
 
     /** 扬尘粒子/秒（策划 visualRules：地面>2m/s，(速度-2)×9 封顶160）。 */

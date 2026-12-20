@@ -8,6 +8,8 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
+import com.wanshi.game.render3d.GaitPose
+
 /**
  * 村落可玩闭环: 寻路行走 + 步态相位 (施工线12, 2026-12-19)。
  *
@@ -54,7 +56,8 @@ object VillageWalk {
         var blend: Float = 0f; private set
         var distM: Float = 0f; private set
 
-        fun advance(speedMs: Float, dtSec: Float): Float {
+        fun advance(speedMs: Float, dtSec: Float,
+                    heightScale: Float = 1f, seed: Int = 0): Float {
             // 根因修复: 旧版 dt 钳到 0.05s 直接丢弃多余时长, 低帧率/
             // 大 dt 时相位只积一半距离 = 脚滑 (10fps 时恰少一倍)。
             // 改子步积分: 总时长封顶 0.5s (切后台回来不瞬间转圈),
@@ -62,17 +65,21 @@ object VillageWalk {
             if (!speedMs.isFinite() || !dtSec.isFinite()) return phaseRad
             var remain = dtSec.coerceIn(0f, 0.5f)
             val v = abs(speedMs)
-            val target = if (v >= 0.15f) 1f else 0f // 同 NpcAnimState.STOP_SPEED_MS
+            val target = if (v >= GaitPose.STOP_SPEED_MS) 1f else 0f
             while (remain > 0f) {
                 val dt = minOf(remain, 0.05f)
+                // blend 先更新: stride 与 swingPhase 的 amp 须用同一 blend
+                // 同出 gaitSolve(v,hs,seed,blend), 否则起停段对不上账滑步
+                val k = (dt / 0.25f).coerceIn(0f, 1f)
+                blend += (target - blend) * k
                 if (v > 0.02f) {
-                    val stride = (0.55f + v * 0.16f).coerceIn(0.6f, 1.15f) // 同 PathSpeed.stepFreqHz
-                    phaseRad += (v * dt / stride) * PI.toFloat()
+                    // 步长随身高单源解, 旧 (0.55+0.16v) 不含 hs 致孩童滑移
+                    // +0.36m/步 (dispatch-2345 量化), 现构造上滑移=0
+                    val stride = GaitPose.gaitSolve(v, heightScale, seed, blend).strideM
+                    if (stride > 0f) phaseRad += (v * dt / stride) * PI.toFloat()
                     distM += v * dt
                     if (phaseRad > 1e4f) phaseRad %= (2f * PI.toFloat())
                 }
-                val k = (dt / 0.25f).coerceIn(0f, 1f)
-                blend += (target - blend) * k
                 remain -= dt
             }
             return phaseRad

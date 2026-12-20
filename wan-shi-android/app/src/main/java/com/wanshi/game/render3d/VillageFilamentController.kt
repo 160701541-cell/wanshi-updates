@@ -747,14 +747,17 @@ class VillageFilamentController(private val context: Context, private val surfac
             val frameDt = if (lastFrameT < 0f) 0.016f
                 else (f.tSec - lastFrameT).coerceIn(0f, 0.1f)
             val gait = actorGait.getOrPut(id) { VillageWalk.GaitPhase() }
-            gait.advance(actor.speedMs, frameDt)
+            // hs/seed 同传 advance 与 swingPhase: stride/amp 同出 gaitSolve
+            gait.advance(actor.speedMs, frameDt, app.heightScale, actor.seed)
             val sw = GaitPose.swingPhase(
                 gait.phaseRad + actor.seed * 1.7f, gait.blend,
-                actor.speedMs, actor.seed)
-            val target = if (actor.speedMs < 0.4f)
+                actor.speedMs, actor.seed, app.heightScale)
+            // 阈值统一 STOP_SPEED_MS (旧 0.4 致 0.15~0.4m/s 边滑边交谈)
+            val target = if (actor.speedMs < GaitPose.STOP_SPEED_MS)
                 GaitPose.actionPose(actor.action, f.tSec, actor.seed) ?: GaitPose.swingPose(sw)
             else GaitPose.swingPose(sw)
-            val effAction = if (actor.speedMs < 0.4f) actor.action else GaitPose.ACTION_WALK
+            val effAction = if (actor.speedMs < GaitPose.STOP_SPEED_MS) actor.action
+                            else GaitPose.ACTION_WALK
             val blend = actorPose[id]
             val pose = if (blend == null) {
                 actorPose[id] = PoseBlend(effAction, target, f.tSec, target)
