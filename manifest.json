@@ -6,21 +6,23 @@
   "minimum_client_version": 1,
   "maximum_client_version": 9999,
   "release_notes": [
-    "闪退修复:村落分帧加载不再一帧挤爆",
-    "开场启动图真实进度",
-    "书房四动作",
-    "固定签名直接覆盖勿卸载"
+    "技术补齐:色彩分级景深暗角屏幕反射",
+    "环境反射IBL水面金属有倒影",
+    "体积光清晨窗光檐口斜光",
+    "场景逻辑路网水渠石板生态位",
+    "固定签名直接覆盖勿卸载",
+    "真机判定为准"
   ],
   "packages": [],
   "signature": {
     "key_id": "wanshi-release-1",
-    "value": "MEQCIE+UfnhkXYWq/PBx3EAZ6sS8wlLEk21gOkwnh+PlyhyfAiBvu+mVqg0Di4NJyOR+NEC9PBeZ/+I6VGsZYqG+q2RjhA=="
+    "value": "MEUCIQDC7VKa4st4AzPUKbutUS7zbCh/ZEYycrzYpkfGApDuAgIgHBOw5SlATGc4lw8fA5qHdufizJebRaiZS3N3x/cSoH4="
   },
   "apk": {
-    "version_code": 60,
-    "version_name": "0.4.38",
-    "url": "https://gh-proxy.com/https://github.com/160701541-cell/wanshi-updates/releases/download/v0.4.38/wanshi-debug-v0.4.38.apk",
-    "size": 44799974,
-    "sha256": "97d6f43be5c8e6bb5cc180433cafda84f4b51407ead50335bcb68875cf521447"
+    "version_code": 61,
+    "version_name": "0.4.39",
+    "url": "https://gh-proxy.com/https://github.com/160701541-cell/wanshi-updates/releases/download/v0.4.39/wanshi-debug-v0.4.39.apk",
+    "size": 44832742,
+    "sha256": "a987fdd1ae2592e25ea7d81c2b46de065ab2b0d55c37662fad733cce38b08e30"
   }
 }
