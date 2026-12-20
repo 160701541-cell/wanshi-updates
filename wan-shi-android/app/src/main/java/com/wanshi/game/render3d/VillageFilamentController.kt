@@ -5,6 +5,7 @@ import android.view.Choreographer
 import android.view.Surface
 import android.view.SurfaceView
 import com.google.android.filament.Camera
+import com.google.android.filament.ColorGrading
 import com.google.android.filament.Engine
 import com.google.android.filament.EntityManager
 import com.google.android.filament.Filament
@@ -190,6 +191,8 @@ class VillageFilamentController(private val context: Context, private val surfac
     private val lanternEntities = ArrayList<Int>()
     // 光照线: IBL 环境光句柄 + 连续光照节流状态 (重建时 destroy 旧的)
     private var indirectLight: IndirectLight? = null
+    // 技术补齐: 色彩分级句柄 (RenderPostFx), destroy 时释放
+    private var colorGrading: ColorGrading? = null
     private var lastLightHour = -1f
     private var lastLightWeather = -1
     private var lastIblSkyColor = floatArrayOf(-1f, -1f, -1f)
@@ -1161,6 +1164,14 @@ class VillageFilamentController(private val context: Context, private val surfac
         smoothOffset = CameraSmoothing.stateOf(rig)
         camera?.lookAt(rig.camX, rig.camY, rig.camZ,
             rig.lookX, rig.lookY, rig.lookZ, 0.0, 1.0, 0.0)
+        // 技术补齐: 景深焦点跟随相机到注视点距离, 主体锐利远景柔化
+        camera?.setFocusDistance(
+            kotlin.math.sqrt(
+                (rig.lookX - rig.camX) * (rig.lookX - rig.camX) +
+                    (rig.lookY - rig.camY) * (rig.lookY - rig.camY) +
+                    (rig.lookZ - rig.camZ) * (rig.lookZ - rig.camZ)
+            ).toFloat().coerceAtLeast(1f)
+        )
         // 遮挡建筑半透明: 挡在玩家与相机之间的整栋换 faded 版
         val occluders = Occlusion.occluderIds(f.player.x, f.player.z, f.player.altM, rig, aabbs)
         for (bs in buildingStates) {
@@ -1400,9 +1411,14 @@ class VillageFilamentController(private val context: Context, private val surfac
         view?.camera = camera
         view?.let { v ->
             v.isPostProcessingEnabled = true
-            // 色调映射走 Filament 1.65 默认 ACES: PBR Neutral 类是更高
-            // 版本才有, 1.65 引用直接编译红 (CI #114 实测)。
-            // 治爆白靠 NightLighting 曝光预算表, 不叠第二层曝光。
+            // 技术补齐: 显式 ACES 色调映射+色彩分级 (饱和/鲜艳/对比治灰黑),
+            // 暗角+景深(HIGH/ULTRA)+屏幕空间反射(ULTRA), 见 RenderPostFx。
+            // 曝光仍靠 NightLighting 预算表, 分级 exposure=1 不叠第二层。
+            colorGrading = RenderPostFx.buildColorGrading(e, profile.tier)
+            v.setColorGrading(colorGrading)
+            RenderPostFx.applyVignette(v)
+            RenderPostFx.applyDepthOfField(v, profile.tier)
+            RenderPostFx.applyScreenSpaceReflections(v, profile.tier)
             v.antiAliasing = View.AntiAliasing.FXAA
             v.setShadowingEnabled(true)
             // 阴影按档：满配 PCSS 软阴影 / 高画质 DPCF / 其余 PCF
@@ -1590,6 +1606,7 @@ class VillageFilamentController(private val context: Context, private val surfac
         }
         sunEntity = 0; ambientEntity = 0; moonEntity = 0; lanternEntities.clear()
         indirectLight?.let { e.destroyIndirectLight(it) }; indirectLight = null
+        colorGrading?.let { e.destroyColorGrading(it) }; colorGrading = null
         lastLightHour = -1f; lastLightWeather = -1; lastIblIntensity = -1f
         lastIblSkyColor = floatArrayOf(-1f, -1f, -1f); sunShadowOn = true; moonShadowOn = false
         skyBox?.let { e.destroySkybox(it) }; skyBox = null
