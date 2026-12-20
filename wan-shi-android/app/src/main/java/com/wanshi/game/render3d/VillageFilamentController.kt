@@ -191,6 +191,8 @@ class VillageFilamentController(private val context: Context, private val surfac
     private val lanternEntities = ArrayList<Int>()
     // 光照线: IBL 环境光句柄 + 连续光照节流状态 (重建时 destroy 旧的)
     private var indirectLight: IndirectLight? = null
+    // 技术补齐第二刀: IBL specular 环境反射 (IblReflections), destroy 时释放
+    private var iblReflections: IblReflections? = null
     // 技术补齐: 色彩分级句柄 (RenderPostFx), destroy 时释放
     private var colorGrading: ColorGrading? = null
     private var lastLightHour = -1f
@@ -1266,8 +1268,12 @@ class VillageFilamentController(private val context: Context, private val surfac
             lastIblIntensity = p.iblIntensity
             lastIblSkyColor = p.skyColor.copyOf()
             val old = indirectLight
+            // 环境反射随昼夜更新(内部节流), 失败/未就绪时无反射降级不崩
+            val refl = (iblReflections ?: IblReflections(e).also { iblReflections = it })
+                .maybeRebuild(p.skyColor, p.sunDir, p.sunColor)
             indirectLight = IndirectLight.Builder()
                 .irradiance(2, p.iblSh)
+                .apply { if (refl != null) reflections(refl) }
                 .intensity(p.iblIntensity)
                 .build(e)
             scene?.indirectLight = indirectLight
@@ -1606,6 +1612,7 @@ class VillageFilamentController(private val context: Context, private val surfac
         }
         sunEntity = 0; ambientEntity = 0; moonEntity = 0; lanternEntities.clear()
         indirectLight?.let { e.destroyIndirectLight(it) }; indirectLight = null
+        iblReflections?.destroy(); iblReflections = null
         colorGrading?.let { e.destroyColorGrading(it) }; colorGrading = null
         lastLightHour = -1f; lastLightWeather = -1; lastIblIntensity = -1f
         lastIblSkyColor = floatArrayOf(-1f, -1f, -1f); sunShadowOn = true; moonShadowOn = false
