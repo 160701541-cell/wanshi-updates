@@ -1000,9 +1000,19 @@ private fun WanshiApp() {
                     playerAltM = playerAltM + jumpState.altM,
                     // 玩家动作进 3D 层: 修炼打坐引气+阵法 / 战斗飞剑, 姿态与特效同场景
                     playerAction = when {
+                        // 空中优先于移动: 跳跃物理已真接 (jumpState.altM), 姿态17收腿。
+                        !jumpState.grounded -> 17 // GaitPose.ACTION_JUMP
+                        perf0?.kind == PlayerPerformance.Kind.DODGE -> 13
                         moveSpeedMs > 0.05f -> 0 // GaitPose.ACTION_WALK
                         perf0?.kind == PlayerPerformance.Kind.CULTIVATE -> 2
                         perf0?.kind == PlayerPerformance.Kind.COMBAT -> 1
+                        perf0?.kind == PlayerPerformance.Kind.GATHER -> 9
+                        perf0?.kind == PlayerPerformance.Kind.CHOP -> 10
+                        perf0?.kind == PlayerPerformance.Kind.CAST -> 11
+                        perf0?.kind == PlayerPerformance.Kind.BLOCK -> 12
+                        perf0?.kind == PlayerPerformance.Kind.BOW -> 14
+                        perf0?.kind == PlayerPerformance.Kind.EAT -> 15
+                        perf0?.kind == PlayerPerformance.Kind.READ -> 16
                         perf0?.kind == PlayerPerformance.Kind.REST -> 7
                         perf0?.kind == PlayerPerformance.Kind.LABOR -> 5
                         perf0?.kind == PlayerPerformance.Kind.TALK -> 4

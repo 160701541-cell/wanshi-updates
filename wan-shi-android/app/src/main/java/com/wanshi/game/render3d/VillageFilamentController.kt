@@ -753,10 +753,13 @@ class VillageFilamentController(private val context: Context, private val surfac
                 gait.phaseRad + actor.seed * 1.7f, gait.blend,
                 actor.speedMs, actor.seed, app.heightScale)
             // 阈值统一 STOP_SPEED_MS (旧 0.4 致 0.15~0.4m/s 边滑边交谈)
-            val target = if (actor.speedMs < GaitPose.STOP_SPEED_MS)
+            // 带速度的姿态豁免速度门: 闪避/跳跃/受击本就带位移, 否则映射了也被吞成行走。
+            val speedExempt = actor.action == GaitPose.ACTION_DODGE ||
+                actor.action == GaitPose.ACTION_JUMP || actor.action == GaitPose.ACTION_HIT
+            val target = if (speedExempt || actor.speedMs < GaitPose.STOP_SPEED_MS)
                 GaitPose.actionPose(actor.action, f.tSec, actor.seed) ?: GaitPose.swingPose(sw)
             else GaitPose.swingPose(sw)
-            val effAction = if (actor.speedMs < GaitPose.STOP_SPEED_MS) actor.action
+            val effAction = if (speedExempt || actor.speedMs < GaitPose.STOP_SPEED_MS) actor.action
                             else GaitPose.ACTION_WALK
             val blend = actorPose[id]
             val pose = if (blend == null) {

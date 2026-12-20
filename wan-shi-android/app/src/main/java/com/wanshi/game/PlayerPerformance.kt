@@ -14,7 +14,10 @@ object PlayerPerformance {
 
     enum class Kind(val label: String) {
         TRAVEL("赶路"), TALK("交谈"), LABOR("劳作"),
-        COMBAT("战斗"), REST("休息"), CULTIVATE("修炼"), IDLE("驻足")
+        COMBAT("战斗"), REST("休息"), CULTIVATE("修炼"), IDLE("驻足"),
+        // actions-wire: GaitPose 9-16 新姿态的玩家文本生产者 (17跳跃走物理, 18/19无玩家状态不造)
+        GATHER("采集"), CHOP("砍伐挖矿"), CAST("施法"), BLOCK("格挡"),
+        DODGE("闪避"), BOW("作揖"), EAT("吃喝"), READ("读书")
     }
 
     data class Performance(
@@ -26,7 +29,26 @@ object PlayerPerformance {
 
     fun classify(command: String): Kind {
         val c = command.trim()
+        // 招式名同源 CombatMoves.parse (与战斗结算同一入口): 五行法术->施法,
+        // 防御->格挡, 身法->闪避, 其余招式->战斗; 不另编词表与结算脱节。
+        val move = CombatMoves.parse(c)
         return when {
+            move != null && move.category == "五行法术" -> Kind.CAST
+            move != null && move.kind == CombatMoves.Kind.GUARD -> Kind.BLOCK
+            move != null && move.kind == CombatMoves.Kind.STEP -> Kind.DODGE
+            c.contains("施法") || c.contains("掐诀") -> Kind.CAST
+            c.contains("格挡") || c.contains("招架") -> Kind.BLOCK
+            c.contains("闪避") || c.contains("躲闪") -> Kind.DODGE
+            // 具体动作先于"去…"赶路: 去采药/去吃饭到达后做该动作, 不落交谈。
+            c.contains("作揖") || c.contains("行礼") || c.contains("鞠躬") ||
+                c.contains("请安") -> Kind.BOW
+            c.contains("吃饭") || c.contains("用膳") || c.contains("喝酒") ||
+                c.contains("饮酒") || c.contains("喝茶") -> Kind.EAT
+            c.contains("读书") || c.contains("看书") || c.contains("温书") -> Kind.READ
+            c.contains("采药") || c.contains("采集") || c.contains("采摘") -> Kind.GATHER
+            c.contains("砍柴") || c.contains("伐木") || c.contains("砍树") ||
+                c.contains("采矿") || c.contains("挖矿") || c.contains("开采") -> Kind.CHOP
+            move != null -> Kind.COMBAT
             c.startsWith("去") || c.contains("前往") || c.contains("赶路") ||
                 c.contains("旅行") || c.contains("进城") || c.contains("回") &&
                 c.length <= 8 -> Kind.TRAVEL
@@ -37,13 +59,13 @@ object PlayerPerformance {
                 c.contains("交手") || c.contains("讨伐") || c.contains("战斗") ||
                 c.contains("逃跑") || c.contains("偷袭") -> Kind.COMBAT
             c.contains("休息") || c.contains("睡觉") || c.contains("睡") ||
-                c.contains("歇") || c.contains("吃饭") || c.contains("疗伤") -> Kind.REST
+                c.contains("歇") || c.contains("疗伤") -> Kind.REST
             c.contains("修炼") || c.contains("闭关") || c.contains("突破") ||
                 c.contains("吐纳") || c.contains("打坐") -> Kind.CULTIVATE
-            c.contains("采药") || c.contains("耕") || c.contains("营生") ||
-                c.contains("赶集") || c.contains("摆摊") || c.contains("读书") ||
+            c.contains("耕") || c.contains("营生") ||
+                c.contains("赶集") || c.contains("摆摊") ||
                 c.contains("习武") || c.contains("锻体") || c.contains("干活") ||
-                c.contains("开采") || c.contains("钓鱼") || c.contains("打猎") ||
+                c.contains("钓鱼") || c.contains("打猎") ||
                 c.contains("买") || c.contains("卖") -> Kind.LABOR
             else -> Kind.IDLE
         }
@@ -60,6 +82,10 @@ object PlayerPerformance {
             Kind.COMBAT -> (0.58f + jitter) to 0.85f
             Kind.REST -> (0.16f + jitter * 0.5f) to 0.82f
             Kind.CULTIVATE -> (0.78f + jitter * 0.5f) to 0.80f
+            Kind.GATHER, Kind.CHOP -> (0.26f + jitter) to 0.86f
+            Kind.CAST, Kind.BLOCK, Kind.DODGE -> (0.58f + jitter) to 0.85f
+            Kind.BOW -> (0.50f + jitter) to 0.88f
+            Kind.EAT, Kind.READ -> (0.16f + jitter * 0.5f) to 0.82f
             Kind.IDLE -> (0.46f + jitter) to 0.86f
         }
     }
@@ -90,9 +116,10 @@ object PlayerPerformance {
         val facing = if (perf.toX >= perf.fromX) 1f else -1f
         val moving = t < 1f
         val action = if (moving) Crowd.CrowdAction.WALK else when (perf.kind) {
-            Kind.TALK -> Crowd.CrowdAction.TALK
-            Kind.LABOR, Kind.COMBAT -> Crowd.CrowdAction.LABOR
-            Kind.REST, Kind.CULTIVATE -> Crowd.CrowdAction.REST
+            Kind.TALK, Kind.BOW -> Crowd.CrowdAction.TALK
+            Kind.LABOR, Kind.COMBAT, Kind.GATHER, Kind.CHOP,
+                Kind.CAST, Kind.BLOCK, Kind.DODGE -> Crowd.CrowdAction.LABOR
+            Kind.REST, Kind.CULTIVATE, Kind.EAT, Kind.READ -> Crowd.CrowdAction.REST
             Kind.TRAVEL, Kind.IDLE -> Crowd.CrowdAction.TALK
         }
         return Frame(x, y, facing, moving, action)

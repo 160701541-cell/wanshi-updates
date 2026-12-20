@@ -21,11 +21,12 @@ class NpcAnimStateTest {
         role: Crowd.Role = Crowd.Role.FARMER,
         stage: Crowd.LifeStage = Crowd.LifeStage.ADULT,
         eventTag: String = "",
-        dialogue: String = ""
+        dialogue: String = "",
+        routine: String = ""
     ) = Crowd.Agent(
         seed = 42, name = "测试", role = role, stage = stage, action = action,
         laneY = 0.8f, x0 = 0.2f, x1 = 0.8f, speed = 0.03f, phase = 0f,
-        bodyWidth = 1f, eventTag = eventTag, dialogue = dialogue
+        bodyWidth = 1f, eventTag = eventTag, dialogue = dialogue, routine = routine
     )
 
     @Test fun everyBehaviorMapsToDistinctGaitAction() {
@@ -53,7 +54,14 @@ class NpcAnimStateTest {
         // 停步商贩吆喝比划, 不僵站
         assertEquals(NpcAnimState.TALK, NpcAnimState.of(
             agent(Crowd.CrowdAction.WALK, role = Crowd.Role.VENDOR), 0.01f))
-        // 九状态动作 id 两两不同且除行走外都有真实姿态
+        // actions-wire: 吃饭/读书作息落 15/16 不再交谈4; 受伤落受击18, 重伤仍倒地6
+        assertEquals(NpcAnimState.EAT, NpcAnimState.of(
+            agent(Crowd.CrowdAction.TALK, routine = "吃饭"), 0f))
+        assertEquals(NpcAnimState.READ, NpcAnimState.of(
+            agent(Crowd.CrowdAction.TALK, routine = "读书"), 0f))
+        assertEquals(NpcAnimState.HIT, NpcAnimState.of(
+            agent(Crowd.CrowdAction.TALK, eventTag = "受伤"), 0f))
+        // 十二状态动作 id 两两不同且除行走外都有真实姿态
         val ids = NpcAnimState.values().map { it.gaitAction }
         assertEquals(ids.size, ids.toSet().size)
         for (st in NpcAnimState.values()) {

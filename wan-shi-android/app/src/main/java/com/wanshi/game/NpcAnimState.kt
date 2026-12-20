@@ -24,7 +24,12 @@ enum class NpcAnimState(val gaitAction: Int) {
     LIE(GaitPose.ACTION_LIE),
     CULTIVATE(GaitPose.ACTION_CULTIVATE),
     ATTACK(GaitPose.ACTION_ATTACK),
-    HURT(GaitPose.ACTION_HURT);
+    HURT(GaitPose.ACTION_HURT),
+    // actions-wire: 吃饭/读书作息与受伤标签的生产者已真有 (Crowd.routine/eventTag);
+    // 采集/砍伐/施法/格挡/闪避/作揖/死亡 NPC 无生产者, 不加枚举冒充接线。
+    EAT(GaitPose.ACTION_EAT),
+    READ(GaitPose.ACTION_READ),
+    HIT(GaitPose.ACTION_HIT);
 
     companion object {
         /** 低于此速度视为停步 (端点转身/驻足), 站立呼吸而非原地踏步。 */
@@ -37,9 +42,13 @@ enum class NpcAnimState(val gaitAction: Int) {
         fun of(agent: Crowd.Agent, speedMs: Float): NpcAnimState {
             val tag = agent.eventTag
             // 事件级状态优先于日常日程: 受伤倒地 > 攻击 > 修炼。
-            if (tag.contains("受伤") || tag.contains("重伤") || tag.contains("倒地")) return HURT
+            if (tag.contains("倒地") || tag.contains("重伤")) return HURT
+            if (tag.contains("受伤")) return HIT
             if (tag.contains("攻击") || tag.contains("战斗") || tag.contains("厮杀")) return ATTACK
             if (tag.contains("修炼") || tag.contains("打坐") || tag.contains("闭关")) return CULTIVATE
+            // 作息标签与气泡同源 (Crowd.routineOf): 吃饭/读书不再落交谈4。
+            if (agent.routine == "吃饭") return EAT
+            if (agent.routine == "读书") return READ
             return when (agent.action) {
                 Crowd.CrowdAction.LIE -> HURT // 病卧躺平 (区别于歇息坐卧)
                 Crowd.CrowdAction.LABOR -> LABOR
