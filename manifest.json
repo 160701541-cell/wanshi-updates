@@ -6,21 +6,21 @@
   "minimum_client_version": 1,
   "maximum_client_version": 9999,
   "release_notes": [
-    "闪退修复:书房分帧加载不再同帧挤爆",
-    "开场启动图:真实加载进度淡入不再白屏花屏",
-    "NPC气泡台词",
+    "闪退修复:村落分帧加载不再一帧挤爆",
+    "开场启动图真实进度",
+    "书房四动作",
     "固定签名直接覆盖勿卸载"
   ],
   "packages": [],
   "signature": {
     "key_id": "wanshi-release-1",
-    "value": "MEQCIDkK36cyGXpT/jWXt6bNrTpyBCaafWIlpeuniT2tLJopAiB9sCfVEEiQ7yNgrsatLfRp7eyvq2qmw2hXSQWvuYqbqA=="
+    "value": "MEQCIE+UfnhkXYWq/PBx3EAZ6sS8wlLEk21gOkwnh+PlyhyfAiBvu+mVqg0Di4NJyOR+NEC9PBeZ/+I6VGsZYqG+q2RjhA=="
   },
   "apk": {
-    "version_code": 59,
-    "version_name": "0.4.37",
-    "url": "https://gh-proxy.com/https://github.com/160701541-cell/wanshi-updates/releases/download/v0.4.37/wanshi-debug-v0.4.37.apk",
+    "version_code": 60,
+    "version_name": "0.4.38",
+    "url": "https://gh-proxy.com/https://github.com/160701541-cell/wanshi-updates/releases/download/v0.4.38/wanshi-debug-v0.4.38.apk",
     "size": 44799974,
-    "sha256": "204215957ed95ac67fdbad054e807dbabac1cd53a187f3007db4bc90c18c879b"
+    "sha256": "97d6f43be5c8e6bb5cc180433cafda84f4b51407ead50335bcb68875cf521447"
   }
 }
