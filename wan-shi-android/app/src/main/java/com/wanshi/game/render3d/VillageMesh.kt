@@ -674,8 +674,6 @@ object VillageMesh {
             val (px, pz) = L(w / 2 + 0.7f, d / 2 - 0.4f)
             m.cylinder(px, 0f, pz, 0.42f, 0.34f, 0.75f, shade(BRICK, 0.8f), 8)
         }
-    }
-
         return spec
     }
 
