@@ -10,6 +10,6 @@
         <item name="android:windowLightNavigationBar">false</item>
         <item name="android:windowSplashScreenBackground">#0D1210</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
-        <item name="android:postSplashScreenTheme">@style/Theme.Wanshi</item>
+        <!-- postSplashScreenTheme 自引用已删: CI aapt2 链接报 attr not found(#310), Activity 主题本就是 Theme.Wanshi, 删之无行为变化 -->
     </style>
 </resources>
