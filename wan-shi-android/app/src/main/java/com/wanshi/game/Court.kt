@@ -82,8 +82,10 @@ object Court {
         val issue = issues[rng.nextInt(issues.size)]
         val gain = rng.nextInt(5, 16)
         state.merit += gain
-        val salary = state.courtRank * 20
-        state.silver += salary
+        val salaryDue = state.courtRank * 20
+        val salaryPay = Professions.settlePay(
+            state, Professions.PayPool.COURT, salaryDue)
+        val salary = salaryPay.paid
         // 派系：清流/勋贵/宗门派态度此消彼长。
         val faction = listOf("清流", "勋贵", "宗门派")[rng.nextInt(3)]
         state.factionStanding[faction] =
@@ -92,7 +94,9 @@ object Court {
         val promoted = tryPromote(state)
         return ActionOutcome(
             "上朝议事：「" + issue + "」。你应对得体，政绩+" + gain +
-                "，俸禄" + salary + "两，" + faction + "对你青眼有加。" +
+                "，俸禄" + salary + "两（国库支付" +
+                (if (salaryPay.arrears > 0) "，欠俸" + salaryPay.arrears + "两" else "") +
+                "），" + faction + "对你青眼有加。" +
                 if (promoted) " 圣旨下：晋升" + rankLabel(state) + "！" else
                     "（" + nextRequirement(state) + "）",
             180, true)
@@ -181,12 +185,16 @@ object Court {
         if (state.fiefDay == today) return ActionOutcome(
             "今日已治理封地，府库账目已清，明日再议。", 0, false)
         state.fiefDay = today
-        val tax = 100 + state.reputation
-        state.silver += tax
+        val taxDue = 100 + state.reputation
+        val taxPay = Professions.settlePay(
+            state, Professions.PayPool.COURT, taxDue)
+        val tax = taxPay.paid
         state.merit += 5
         return ActionOutcome(
             "治理封地" + state.fief + "：轻徭薄赋，兴修水利，封地税收" +
-                tax + "两入府库，政绩+5，民心渐附。", 240, true)
+                tax + "两入府库（国库转移" +
+                (if (taxPay.arrears > 0) "，欠" + taxPay.arrears + "两" else "") +
+                "），政绩+5，民心渐附。", 240, true)
     }
 
     fun summary(state: GameState): String =

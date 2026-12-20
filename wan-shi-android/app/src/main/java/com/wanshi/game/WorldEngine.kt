@@ -301,6 +301,14 @@ data class GameState(
     // 因果业障存量 0..100（see Karma.kt）：与功德 karma 两本账，
     // 滥杀无辜积、到顶绝慧拦截突破、灵宝抵消。旧档默认 0。
     var karmicDebt: Int = 0
+    // 职位俸禄单账 (see Professions.settlePay)：三池付款方+村职+欠薪。
+    // 单位两；旧档默认初值/空职/无欠薪。池子只转移不铸币。
+    var villageFund: Int = 800
+    var sectFund: Int = 5000
+    var courtTreasury: Int = 50000
+    var villagePost: String = ""
+    var postSinceDay: Long = -1
+    val payArrears: MutableMap<String, Int> = mutableMapOf()
     // 神识探查 (see SenseProbe.kt)：他人境界上次所知标记
     // id -> "境界|层|绝对天|来源|下限0/1"，界面只显示标记、
     // 不直露当前境界；probeStrikes id -> "被发现次数|最近绝对天"。
@@ -528,6 +536,10 @@ data class GameState(
         hostIdentity = other.hostIdentity
         rebirthSettleDay = other.rebirthSettleDay
         karmicDebt = other.karmicDebt
+        villageFund = other.villageFund; sectFund = other.sectFund
+        courtTreasury = other.courtTreasury
+        villagePost = other.villagePost; postSinceDay = other.postSinceDay
+        payArrears.clear(); payArrears.putAll(other.payArrears)
         knownRealms.clear(); knownRealms.putAll(other.knownRealms)
         probeStrikes.clear(); probeStrikes.putAll(other.probeStrikes)
     }
@@ -1549,6 +1561,9 @@ object WorldEngine {
             Civics.settleYear(state)
                 .forEach { entry -> state.journal.add(0, entry) }
         }
+        // 职位日俸单账：村职/宗门职由对应池转移支付，欠薪入状态。
+        Professions.settleDailyPostPay(state)
+            .forEach { entry -> state.journal.add(0, entry) }
         while (state.journal.size > 200) state.journal.removeAt(state.journal.lastIndex)
         simulateDailyEconomy(state)
         if (boundary.crossedMonth) state.journal.add(0, "进入" + state.year + "年" + state.month + "月。")

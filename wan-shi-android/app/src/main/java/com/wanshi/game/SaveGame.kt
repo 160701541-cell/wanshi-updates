@@ -102,7 +102,9 @@ object SaveCodec {
         "karmaSettleDay", "employeeLoyalty", "rebirthPath",
         "pastLifeMemories", "memoryAwakening", "soulRejection",
         "identityRegistered", "languageFamiliarity", "hostIdentity",
-        "rebirthSettleDay", "knownRealms", "probeStrikes", "saveChecksum"
+        "rebirthSettleDay", "knownRealms", "probeStrikes",
+        "villageFund", "sectFund", "courtTreasury", "villagePost",
+        "postSinceDay", "payArrears", "saveChecksum"
     )
 
     fun encode(state: GameState): Map<String, String> {
@@ -253,6 +255,12 @@ object SaveCodec {
         "cultivationPath" to state.cultivationPath,
         "karma" to state.karma.toString(),
         "karmicDebt" to state.karmicDebt.toString(),
+        "villageFund" to state.villageFund.toString(),
+        "sectFund" to state.sectFund.toString(),
+        "courtTreasury" to state.courtTreasury.toString(),
+        "villagePost" to state.villagePost,
+        "postSinceDay" to state.postSinceDay.toString(),
+        "payArrears" to encodeMap(state.payArrears),
         "lastFortuneDay" to state.lastFortuneDay.toString(),
         "beastHerds" to encodeMap(state.beastHerds),
         "petBeast" to state.petBeast,
@@ -870,6 +878,19 @@ object SaveCodec {
         } ?: "zheng"
         state.karma = present["karma"]?.toIntOrNull() ?: 0
         state.karmicDebt = (present["karmicDebt"]?.toIntOrNull() ?: 0).coerceIn(0, Karma.CAP)
+        // 职位单账：旧档默认池初值/空职/无欠薪。
+        state.villageFund = (present["villageFund"]?.toIntOrNull() ?: 800).coerceAtLeast(0)
+        state.sectFund = (present["sectFund"]?.toIntOrNull() ?: 5000).coerceAtLeast(0)
+        state.courtTreasury =
+            (present["courtTreasury"]?.toIntOrNull() ?: 50000).coerceAtLeast(0)
+        state.villagePost = present["villagePost"]?.takeIf { post ->
+            Professions.VILLAGE_POSTS.any { it.name == post }
+        } ?: ""
+        state.postSinceDay = present["postSinceDay"]?.toLongOrNull() ?: -1L
+        state.payArrears.clear()
+        decodeIntMap(present["payArrears"])?.let { map ->
+            state.payArrears.putAll(map.filterValues { it > 0 })
+        }
         state.lastFortuneDay = present["lastFortuneDay"]?.toLongOrNull() ?: -1L
         // P4.18 beasts: old saves derive herds at 2/3 capacity.
         state.beastHerds.clear()

@@ -176,6 +176,7 @@ object Professions {
         state.courtRank >= 1 -> Court.rankLabel(state)
         state.sectRank >= 1 && state.sectId.isNotEmpty() ->
             SECT_POSTS[(state.sectRank - 1).coerceIn(0, SECT_POSTS.lastIndex)].name
+        state.villagePost.isNotEmpty() -> state.villagePost
         state.businessTier >= 1 ->
             Business.TIERS[state.businessTier.coerceIn(0, Business.TIERS.lastIndex)] +
                 if (state.businessType.isNotEmpty()) "·" + state.businessType else ""
@@ -217,10 +218,13 @@ object Professions {
     const val JOB_STAMINA = 18
 
     fun isJobCommand(input: String): Boolean =
-        listOf("打工", "找活", "做短工", "帮工赚钱", "职业", "职位", "营生门路")
+        listOf("打工", "找活", "做短工", "帮工赚钱", "职业", "职位", "营生门路",
+            "任职", "辞职")
             .any { input.contains(it) }
 
     fun command(state: GameState, input: String): ActionOutcome {
+        if (input.contains("辞职")) return resignPost(state)
+        if (input.contains("任职")) return appointPost(state, input)
         if (input.contains("职业") || input.contains("职位") || input.contains("营生门路")) {
             return ActionOutcome(summary(state), 0, true)
         }
@@ -286,11 +290,139 @@ object Professions {
 
     fun summary(state: GameState): String {
         val posts = eligibleVillagePosts(state)
+        val arrears = state.payArrears.values.sum()
         return "当前职位：" + playerTitle(state) +
+            (if (arrears > 0) "（欠薪" + arrears + "两，池中有钱先补欠）" else "") +
             "\n短工门路：镇外田地农活/药圃、溪边渔活、山林猎活、集市摊位、" +
             "作坊帮工（制作入门）、医馆帮工（药学≥10）；输入「打工农活」等，半日结工钱。" +
             "\n可争取村职：" + if (posts.isEmpty()) "暂无（声望" + state.reputation +
                 "，更夫需声望30）"
             else posts.joinToString("、") { it.name + "（" + it.dailySilver + "两/日→" + it.promoteTo + "）" }
     }
+
+    // ---- 统一俸禄单账：只转移不铸币，池子见底欠薪有状态 ----
+
+    enum class PayPool(val label: String) {
+        VILLAGE("村公账"), SECT("宗门账"), COURT("国库")
+    }
+
+    data class PayResult(val paid: Int, val arrears: Int, val due: Int)
+
+    fun poolBalance(state: GameState, pool: PayPool): Int = when (pool) {
+        PayPool.VILLAGE -> state.villageFund
+        PayPool.SECT -> state.sectFund
+        PayPool.COURT -> state.courtTreasury
+    }
+
+    private fun addPool(state: GameState, pool: PayPool, delta: Int) {
+        when (pool) {
+            PayPool.VILLAGE -> state.villageFund += delta
+            PayPool.SECT -> state.sectFund += delta
+            PayPool.COURT -> state.courtTreasury += delta
+        }
+    }
+
+    /**
+     * 俸禄唯一入口。应付=本期due+该池旧欠；实付=min(应付,池余额)。
+     * 池扣多少玩家银加多少：Δsilver+Δpool=0。未付部分记入
+     * payArrears[pool]（负债状态，非银两），下次结算先补欠。
+     * 禁任何无付款方 silver+=（Court 俸/封地税已改走此口）。
+     */
+    fun settlePay(state: GameState, pool: PayPool, dueSilver: Int): PayResult {
+        val due = dueSilver.coerceAtLeast(0)
+        val owed = due + (state.payArrears[pool.name] ?: 0).coerceAtLeast(0)
+        val paid = minOf(owed, poolBalance(state, pool).coerceAtLeast(0))
+        addPool(state, pool, -paid)
+        state.silver += paid
+        val arrears = owed - paid
+        if (arrears > 0) state.payArrears[pool.name] = arrears
+        else state.payArrears.remove(pool.name)
+        return PayResult(paid, arrears, due)
+    }
+
+    /** 池回流：只从已有 NPC 财富转移（富户摊提），不铸币、不刮穷人。 */
+    private fun refillPools(state: GameState) {
+        state.people.forEach { p ->
+            if (p.wealth > 100) { p.wealth -= 1; state.villageFund += 1 }
+            if (p.occupation.contains("修士") && p.wealth > 500) {
+                p.wealth -= 2; state.sectFund += 2
+            }
+            if (p.occupation.contains("商贩") && p.wealth > 1000) {
+                p.wealth -= 5; state.courtTreasury += 5
+            }
+        }
+    }
+
+    /** 日结：村职/宗门职日俸；无职但有旧欠也结算（辞职不清欠）。 */
+    fun settleDailyPostPay(state: GameState): List<String> {
+        refillPools(state)
+        val lines = mutableListOf<String>()
+        val villageDue = VILLAGE_POSTS.firstOrNull { it.name == state.villagePost }
+            ?.dailySilver ?: 0
+        val sectDue = if (state.sectRank >= 1 && state.sectId.isNotEmpty())
+            SECT_POSTS[(state.sectRank - 1).coerceIn(0, SECT_POSTS.lastIndex)]
+                .dailySilver else 0
+        listOf(PayPool.VILLAGE to villageDue, PayPool.SECT to sectDue)
+            .forEach { (pool, due) ->
+                if (due > 0 || (state.payArrears[pool.name] ?: 0) > 0) {
+                    val r = settlePay(state, pool, due)
+                    lines += pool.label + "发俸" + r.paid + "两" +
+                        if (r.arrears > 0) "，欠薪" + r.arrears + "两待补" else ""
+                }
+            }
+        return lines
+    }
+
+    /** 任职：门槛+空缺+无现职三校验，拒绝必有文案不静默。 */
+    fun appointPost(state: GameState, input: String): ActionOutcome {
+        if (state.villagePost.isNotEmpty()) return ActionOutcome(
+            "你已任" + state.villagePost + "，先「辞职」再另谋他职。", 0, false)
+        val post = VILLAGE_POSTS.firstOrNull { input.contains(it.name) }
+            ?: return ActionOutcome("任职哪一职？可争取：" +
+                eligibleVillagePosts(state).joinToString("、") { it.name }
+                    .ifEmpty { "暂无" } + "。", 0, false)
+        if (post !in eligibleVillagePosts(state)) return ActionOutcome(
+            post.name + "门槛未达：需声望" + post.minReputation + "/识字" +
+                post.minLiteracy + "/功名" + post.minExamRank + "（现声望" +
+                state.reputation + "/识字" + state.literacy + "/功名" +
+                state.examRank + "）。", 0, false)
+        val holder = state.people.firstOrNull { it.occupation == post.name }
+        if (holder != null) return ActionOutcome(
+            post.name + "已有" + holder.name + "在任，无空缺。", 0, false)
+        state.villagePost = post.name
+        state.postSinceDay = Relationships.absoluteDay(state)
+        return ActionOutcome("你任" + post.name + "，日俸" + post.dailySilver +
+            "两由村公账支付，池空则记欠薪。", 60, true)
+    }
+
+    fun resignPost(state: GameState): ActionOutcome {
+        if (state.villagePost.isEmpty()) return ActionOutcome(
+            "你无村职在身，无可辞。", 0, false)
+        val old = state.villagePost
+        state.villagePost = ""; state.postSinceDay = -1
+        return ActionOutcome("你辞去" + old + "，日俸停发（旧欠薪仍待补）。",
+            60, true)
+    }
+
+    /** 收入档→衣/住层 0..3，与 ProfessionDef.dressTier/housingTier 同标尺：
+     *  职位日俸越高层越高，贫富分层随收入同步（渲染消费另批接线）。 */
+    fun tierOfDailySilver(dailySilver: Int): Int = when {
+        dailySilver >= 60 -> 3
+        dailySilver >= 15 -> 2
+        dailySilver >= 4 -> 1
+        else -> 0
+    }
+
+    fun playerDailySilver(state: GameState): Int {
+        val village = VILLAGE_POSTS.firstOrNull { it.name == state.villagePost }
+            ?.dailySilver ?: 0
+        val sect = if (state.sectRank >= 1 && state.sectId.isNotEmpty())
+            SECT_POSTS[(state.sectRank - 1).coerceIn(0, SECT_POSTS.lastIndex)]
+                .dailySilver else 0
+        val court = if (state.courtRank >= 1) state.courtRank * 10 else 0
+        return maxOf(village, sect, court)
+    }
+
+    fun playerPayTier(state: GameState): Int =
+        tierOfDailySilver(playerDailySilver(state))
 }

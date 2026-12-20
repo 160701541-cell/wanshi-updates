@@ -140,4 +140,102 @@ class ProfessionsTest {
         assertEquals(totalDry, s.people.sumOf { it.wealth })
         assertTrue(s.people.all { it.wealth >= 0 })
     }
+
+    // ---- 统一俸禄单账守恒（job-patch-0022 草案，未跑 Gradle）----
+
+    private fun totalSilver(s: GameState): Int =
+        s.silver + s.villageFund + s.sectFund + s.courtTreasury +
+            s.people.sumOf { it.wealth }
+
+    @Test fun settlePayConservesAcrossThreePools() {
+        Professions.PayPool.values().forEach { pool ->
+            val s = GameState(silver = 10)
+            val before = totalSilver(s)
+            val r = Professions.settlePay(s, pool, 14)
+            assertEquals(14, r.paid); assertEquals(0, r.arrears)
+            assertEquals(24, s.silver)
+            assertEquals(before, totalSilver(s)) // Δsilver+Δpool=0，不铸币
+        }
+    }
+
+    @Test fun emptyPoolArrearsThenBackPayFirst() {
+        val s = GameState(silver = 0)
+        s.villageFund = 2 // 更夫日俸3，池只剩2
+        val r1 = Professions.settlePay(s, Professions.PayPool.VILLAGE, 3)
+        assertEquals(2, r1.paid); assertEquals(1, r1.arrears)
+        assertEquals(0, s.villageFund) // 池不为负
+        assertEquals(1, s.payArrears["VILLAGE"]) // 欠薪有状态
+        s.villageFund = 10 // 回流到账（测试直填模拟回流转移）
+        val r2 = Professions.settlePay(s, Professions.PayPool.VILLAGE, 3)
+        assertEquals(4, r2.paid) // 本期3+旧欠1，先补欠
+        assertEquals(0, r2.arrears)
+        assertTrue(s.payArrears.isEmpty())
+        // 池全空：零付全欠，不铸币
+        val dry = GameState(silver = 5); dry.sectFund = 0
+        val r3 = Professions.settlePay(dry, Professions.PayPool.SECT, 12)
+        assertEquals(0, r3.paid); assertEquals(12, r3.arrears)
+        assertEquals(5, dry.silver)
+    }
+
+    @Test fun appointGateOccupiedResignAndDailyPay() {
+        val low = GameState(reputation = 29, literacy = 0, silver = 0)
+        assertFalse(Professions.command(low, "任职更夫").success)
+        assertEquals("", low.villagePost)
+        val s = GameState(reputation = 30, literacy = 0, silver = 0)
+        assertTrue(Professions.command(s, "任职更夫").success)
+        assertEquals("更夫", s.villagePost)
+        assertFalse(Professions.command(s, "任职保长").success) // 已有现职
+        val before = totalSilver(s)
+        Professions.settleDailyPostPay(s)
+        assertEquals(3, s.silver) // 更夫3两/日，村公账转移
+        assertEquals(before, totalSilver(s)) // 含回流摊提，全账守恒
+        assertTrue(Professions.command(s, "辞职").success)
+        val silverAfterResign = s.silver
+        Professions.settleDailyPostPay(s)
+        assertEquals(silverAfterResign, s.silver) // 辞职停发
+        // 占位拒绝：一职一人
+        val occ = GameState(reputation = 60, literacy = 30, silver = 0)
+        occ.people[0] = occ.people[0].copy(occupation = "里正")
+        assertFalse(Professions.command(occ, "任职里正").success)
+    }
+
+    @Test fun courtSalaryAndFiefTaxPaidFromTreasury() {
+        val s = GameState(silver = 0)
+        s.courtRank = 2; s.fief = "临江府"
+        val before = totalSilver(s)
+        assertTrue(Court.command(s, "上朝", seed = 1).success)
+        assertEquals(40, s.silver) // rank2×20，国库转移非铸币
+        assertEquals(before, totalSilver(s))
+        assertTrue(Court.command(s, "治理封地", seed = 1).success)
+        assertEquals(before, totalSilver(s))
+        // 国库见底：少付+欠俸状态，银两不凭空多
+        val dry = GameState(silver = 0); dry.courtRank = 1
+        dry.courtTreasury = 5
+        Court.command(dry, "上朝", seed = 1)
+        assertEquals(5, dry.silver)
+        assertEquals(15, dry.payArrears["COURT"])
+    }
+
+    @Test fun payTierSyncsWithPostIncome() {
+        // 日俸档→衣/住层单调：更夫3→0，典史14→1，长老60→3
+        assertEquals(0, Professions.tierOfDailySilver(3))
+        assertEquals(1, Professions.tierOfDailySilver(14))
+        assertEquals(2, Professions.tierOfDailySilver(25))
+        assertEquals(3, Professions.tierOfDailySilver(60))
+        val s = GameState(); s.villagePost = "典史"
+        assertEquals(14, Professions.playerDailySilver(s))
+        assertEquals(1, Professions.playerPayTier(s))
+    }
+
+    @Test fun saveRoundTripKeepsPoolsPostArrears() {
+        val s = GameState()
+        s.villageFund = 123; s.sectFund = 456; s.courtTreasury = 789
+        s.villagePost = "更夫"; s.payArrears["VILLAGE"] = 7
+        val restored = SaveGame.decode(SaveGame.encode(s)).state
+        assertEquals(123, restored.villageFund)
+        assertEquals(456, restored.sectFund)
+        assertEquals(789, restored.courtTreasury)
+        assertEquals("更夫", restored.villagePost)
+        assertEquals(7, restored.payArrears["VILLAGE"])
+    }
 }
