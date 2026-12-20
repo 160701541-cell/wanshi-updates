@@ -119,6 +119,54 @@ class SeasonsTest {
     }
 
     @Test
+    fun solarTermsCoverYearInTraditionalOrder() {
+        assertEquals(24, Seasons.solarTerms.size)
+        assertEquals(24, Seasons.solarTerms.map { it.first }.distinct().size)
+        // 立春与春季起点（3 月）对齐，四立落在季首月 1 日。
+        assertEquals("立春", Seasons.of(1286, 3, 1).solarTerm)
+        assertEquals("立夏", Seasons.of(1286, 6, 1).solarTerm)
+        assertEquals("立秋", Seasons.of(1286, 9, 1).solarTerm)
+        assertEquals("立冬", Seasons.of(1286, 12, 1).solarTerm)
+        // 每节 15 天：3 月 15 日仍立春，16 日转雨水。
+        assertEquals("立春", Seasons.of(1286, 3, 15).solarTerm)
+        assertEquals("雨水", Seasons.of(1286, 3, 16).solarTerm)
+        // 年界回绕：1 月大雪/冬至，2 月小寒/大寒，次年 3 月又立春。
+        assertEquals("大雪", Seasons.of(1286, 1, 1).solarTerm)
+        assertEquals("冬至", Seasons.of(1286, 1, 16).solarTerm)
+        assertEquals("大寒", Seasons.of(1286, 2, 16).solarTerm)
+        assertEquals("立春", Seasons.of(1287, 3, 1).solarTerm)
+        // 全年每节恰出现 15 天，农事非空。
+        val counts = (1..12).flatMap { m -> (1..30).map { d -> Seasons.of(1286, m, d) } }
+            .groupingBy { it.solarTerm }.eachCount()
+        assertTrue(counts.values.all { it == Seasons.DAYS_PER_SOLAR_TERM })
+        assertTrue(Seasons.solarTerms.all { it.second.isNotEmpty() })
+    }
+
+    @Test
+    fun farmerRoutineLabelConsumesSolarTerm() {
+        val mangzhong = Seasons.of(1286, 7, 1) // 芒种（6 月小满后）
+        assertEquals("芒种", mangzhong.solarTerm)
+        assertEquals(
+            "芒种·抢收抢种",
+            Crowd.routineLabel(Crowd.Role.FARMER, Crowd.Routine.WORK, mangzhong)
+        )
+        assertEquals(
+            "芒种·抢收抢种",
+            Crowd.routineLabel(Crowd.Role.WOMAN, Crowd.Routine.WORK, mangzhong)
+        )
+        // 非农户 / 非劳作不被节气改写。
+        assertEquals(
+            "摆摊",
+            Crowd.routineLabel(Crowd.Role.VENDOR, Crowd.Routine.MARKET, mangzhong)
+        )
+        assertEquals(
+            "睡觉",
+            Crowd.routineLabel(Crowd.Role.FARMER, Crowd.Routine.SLEEP, mangzhong)
+        )
+        assertTrue(Seasons.summary(GameState(month = 7, day = 1)).contains("芒种"))
+    }
+
+    @Test
     fun summaryMentionsSeasonPhaseAndMarket() {
         val market = GameState(month = 9, day = 5)
         val text = Seasons.summary(market)

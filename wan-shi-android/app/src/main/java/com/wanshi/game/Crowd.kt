@@ -138,6 +138,17 @@ object Crowd {
         }
     }
 
+    /**
+     * 作息标签的节气消费端：农户/农妇劳作时，标签由当前节气农事
+     * 决定（如「芒种·抢收抢种」），不再全年一个「劳作」；其余职业
+     * 与非劳作时段保持原标签。动作仍走 [Routine.action]，气泡侧
+     * Village3DScene 对未知标签有 LABOR 兜底，不改其门禁。
+     */
+    fun routineLabel(role: Role, routine: Routine, info: Seasons.Info): String =
+        if (routine == Routine.WORK && (role == Role.FARMER || role == Role.WOMAN))
+            info.solarTerm + "·" + info.farmTask
+        else routine.label
+
     enum class DayEvent(val label: String) {
         NONE(""), WEDDING("婚嫁"), FUNERAL("送葬"), BIRTH("添丁"), FAIR("赶集")
     }
@@ -313,7 +324,8 @@ object Crowd {
                 phase = h(11) * 6.28f,
                 bodyWidth = 0.8f + h(12) * 0.5f,
                 hasBaby = role == Role.WOMAN && h(13) < 0.18f,
-                routine = if (action == CrowdAction.LIE) "病卧" else routine.label
+                routine = if (action == CrowdAction.LIE) "病卧"
+                    else routineLabel(role, routine, season)
             )
         }
         // 当日生老病死事件小队：婚嫁红队 / 送葬白队 / 添丁抱婴。
@@ -385,7 +397,9 @@ object Crowd {
                     .coerceIn(0.05f, 0.95f),
                 speed = 0.020f + (i % 3) * 0.006f,
                 phase = (seed % 628) / 100f, bodyWidth = 0.92f + (seed % 5) * 0.07f,
-                eventTag = "命名", routine = routine.label, affinity = person.affinity,
+                eventTag = "命名",
+                routine = routineLabel(role, routine, Seasons.of(state)),
+                affinity = person.affinity,
                 occupation = person.occupation,
                 personality = DialogueLibrary.personalityOf(person),
                 wealthTier = DialogueCorpusPack.wealthTier(person.wealth)

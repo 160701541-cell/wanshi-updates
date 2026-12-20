@@ -27,7 +27,11 @@ object Seasons {
         val festival: String?,
         val isMarketDay: Boolean,
         /** 距下一个集市日的天数，0 表示今日开集。 */
-        val daysToMarket: Int
+        val daysToMarket: Int,
+        /** 当前节气名（二十四节气，360 天游戏历映射，见 [solarTermOf]）。 */
+        val solarTerm: String,
+        /** 该节气的农事（农户作息标签消费，见 Crowd.routineLabel）。 */
+        val farmTask: String
     )
 
     /** 集市周期：每五日一集。 */
@@ -60,6 +64,37 @@ object Seasons {
 
     fun festivalOf(month: Int, day: Int): String? = festivals[month to day]
 
+    /**
+     * 二十四节气（传统次序，立春起）与对应农事。游戏历 360 天、
+     * 每节恰 15 天；立春落在 3 月 1 日，与 [seasonOf] 的春（3-5 月）
+     * 起点对齐，故立夏/立秋/立冬亦分别落在 6/9/12 月 1 日，
+     * 四季与节气不打架。这是游戏历映射，不是农历/真实天文时刻，
+     * 不冒充农历闰月与干支（本期不做，见 dispatch-0003 草案）。
+     */
+    val solarTerms: List<Pair<String, String>> = listOf(
+        "立春" to "备耕耙田", "雨水" to "蓄水整渠", "惊蛰" to "下种育苗",
+        "春分" to "扶苗分秧", "清明" to "插秧种瓜", "谷雨" to "播种移栽",
+        "立夏" to "锄草护苗", "小满" to "灌浆防旱", "芒种" to "抢收抢种",
+        "夏至" to "耘田防涝", "小暑" to "除草追肥", "大暑" to "防暑护田",
+        "立秋" to "备收晒场", "处暑" to "收割秋粮", "白露" to "收晒防潮",
+        "秋分" to "秋收秋种", "寒露" to "播麦收薯", "霜降" to "收薯藏菜",
+        "立冬" to "冬藏修仓", "小雪" to "腌菜储粮", "大雪" to "修具积肥",
+        "冬至" to "积肥修渠", "小寒" to "备种修具", "大寒" to "备耕待春"
+    )
+
+    /** 每节天数：360 / 24。 */
+    const val DAYS_PER_SOLAR_TERM = 15
+
+    /** 某月日的节气（名 to 农事）。月/日越界先钳回游戏历范围。 */
+    fun solarTermOf(month: Int, day: Int): Pair<String, String> {
+        val m = ((month - 1) % 12 + 12) % 12 + 1
+        val d = day.coerceIn(1, 30)
+        // 立春 = 3 月 1 日 = 年内第 61 天（0 基 60）。
+        val dayOfYear = (m - 1) * 30 + (d - 1)
+        val index = ((dayOfYear - 60 + 360) % 360) / DAYS_PER_SOLAR_TERM
+        return solarTerms[index]
+    }
+
     /** 与 Relationships.absoluteDay 相同的绝对天数（1286 年为元年）。 */
     fun absoluteDay(year: Int, month: Int, day: Int): Long =
         (year - 1286) * 360L + (month - 1) * 30L + day
@@ -80,7 +115,9 @@ object Seasons {
             phase = phaseOf(season),
             festival = festivalOf(month, day),
             isMarketDay = isMarketDay(absolute),
-            daysToMarket = daysToMarket(absolute)
+            daysToMarket = daysToMarket(absolute),
+            solarTerm = solarTermOf(month, day).first,
+            farmTask = solarTermOf(month, day).second
         )
     }
 
@@ -133,6 +170,8 @@ object Seasons {
         val festivalText = info.festival?.let { "，今日" + it } ?: ""
         val marketText = if (info.isMarketDay) "今日开集"
             else "距集市日还有" + info.daysToMarket + "天"
-        return "时令：" + info.season.label + "季 · " + info.phase + festivalText + "；" + marketText + "。"
+        return "时令：" + info.season.label + "季 · " + info.phase +
+            " · " + info.solarTerm + "（" + info.farmTask + "）" +
+            festivalText + "；" + marketText + "。"
     }
 }
