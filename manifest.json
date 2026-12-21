@@ -6,22 +6,21 @@
   "minimum_client_version": 1,
   "maximum_client_version": 9999,
   "release_notes": [
-    "真3D回退隔离:单个资产坏只降级它自己不再整局手绘,FPS行自报回退原因",
-    "人物倒地修复:夜里无椅床不再躺地,蒙皮失败自动重试",
-    "夜景修复:光球缩小钳制,21时真夜,屋顶去紫",
-    "绘制批次417降至约70,HUD调试收起不挡画面",
+    "真3D回退诊断:FPS行常显回退原因全文",
+    "模拟器误判判定收紧,重试先停旧引擎,出错标注死在哪一步",
+    "手绘缓存重建风暴修复,后段掉帧改善",
     "固定签名直接覆盖勿卸载"
   ],
   "packages": [],
   "signature": {
     "key_id": "wanshi-release-1",
-    "value": "MEYCIQDxkf4o6aToTxRZTeEDiSqKCOlPu8XCZh4TUSlhLFbd4AIhAMFWxUPmjoYGQdQsQCRWZBls5J7SQUx46E/uyeWOmCDd"
+    "value": "MEYCIQClyJYDIbpVYHWnU3Dsbo3oLmppuf1CuJjKRwgeP0Q5TgIhAKlr5yyOx9RP+eWq0d01YxHTiV+bxKh3KAHvndKzGRlH"
   },
   "apk": {
-    "version_code": 64,
-    "version_name": "0.4.42",
-    "url": "https://gh-proxy.com/https://github.com/160701541-cell/wanshi-updates/releases/download/v0.4.42/wanshi-debug-v0.4.42.apk",
+    "version_code": 65,
+    "version_name": "0.4.43",
+    "url": "https://gh-proxy.com/https://github.com/160701541-cell/wanshi-updates/releases/download/v0.4.43/wanshi-debug-v0.4.43.apk",
     "size": 46839862,
-    "sha256": "664943a6741e20cb7e8bd77ece1086615f0ded8155ebbd2ef54ea1ca8086a22d"
+    "sha256": "34601c46723da3ce9e6faf47ad61a69b93052d65d88ecf73244297779e5434e7"
   }
 }
