@@ -1,0 +1,74 @@
+diff -ruN a/app/src/main/java/com/wanshi/game/ui/QiInfusionVfx.kt b/app/src/main/java/com/wanshi/game/ui/QiInfusionVfx.kt
+--- a/app/src/main/java/com/wanshi/game/ui/QiInfusionVfx.kt	2026-12-21 19:30:35.039147627 +0800
++++ b/app/src/main/java/com/wanshi/game/ui/QiInfusionVfx.kt	2026-12-21 19:30:35.043147641 +0800
+@@ -51,6 +51,7 @@
+  *   灵气丝流光行波（v1.5：每丝 2 道高光段沿丝向丹田流动，头亮尾淡，随丝的前后遮挡变淡）
+  *   入定暗角聚焦（v1.6：以丹田为圆心的径向渐暗暗角，中心透明、四缘压暗，呼吸微起伏，让场边退后、人物与灵光更突出）
+  *   绕身灵气环（v1.7：腰际一圈水平光环按等距投影成透视椭圆，前半亮/后半淡模拟遮挡，两道光头拖尾反向环行）
++ *   外重阵环（v1.8：内阵之外再叠一重同心大阵环——24 段短弧反向慢转 + 极淡底线 + 8 枚阵眼光点，阵中阵层次）
+  *   五行/变异灵根专属粒子形态：金针芒/木流萤/水垂珠/火焰烬/土砂旋尘/雷折屑/冰晶/风弧丝
+  *   周天脉冲：丹田与脚下扩散光环 + 一瞬竖直光柱
+  *
+@@ -308,6 +309,9 @@
+ /** 本轮 v1.7 单变量：绕身灵气环强度倍率（0=关闭退回 v1.6；底环+前后遮挡+两道光头拖尾都在这一层里）。 */
+ internal const val QI_ORBIT_RING = 1.0f
+ 
++/** 本轮 v1.8 单变量：外重阵环强度倍率（0=关闭退回 v1.7；只加内阵外一重同心大阵环，不改内阵几何）。 */
++internal const val QI_OUTER_ARRAY = 1.0f
++
+ /** 灵气丝当前截面的漏斗半径（随 s 单调收束，末端汇入丹田）。 */
+ internal fun ribbonRadius(r: QiRibbon, s: Float, br: Float): Float {
+     val h0 = hash01(r.index * 13 + 5, 23)
+@@ -490,6 +494,52 @@
+             strokeWidth = max(1.3f, 0.010f * k), cap = StrokeCap.Round,
+             blendMode = BlendMode.Plus)
+     }
++    // v1.8 单变量：外重阵环——在内阵（外环 rx≈1.09k）之外再叠一重同心大阵环（rx≈1.79k，1.64×）：
++    // 一圈极淡细椭圆底线 + 24 段短弧（反向慢转、相位错开呼吸明灭）+ 8 枚阵眼光点（柔晕+亮点，呼吸闪烁）。
++    // 只加外层一重，不改内阵 8+12 段弧、符纹刻度与柔光底盘；远近层次靠内外双环不同转速与亮度。
++    if (QI_OUTER_ARRAY > 0.001f) {
++        val rx3 = 0.78f * QI_FUNNEL_SCALE * 1.64f * k
++        val ry3 = rx3 * 0.36f
++        val tl3 = Offset(cx - rx3, cy - ry3); val sz3 = Size(rx3 * 2f, ry3 * 2f)
++        val a3 = a0 * 1.05f * QI_OUTER_ARRAY
++        // 极淡整圈底线：提示阵法边界，不抢内阵
++        drawOval(
++            color = tint.copy(alpha = 0.22f * a3),
++            topLeft = tl3, size = sz3,
++            style = Stroke(width = max(1.2f, 0.009f * k)),
++            blendMode = BlendMode.Plus)
++        // 24 段短弧：与内阵反向慢转，每段 7.5°、段间留 7.5° 空隙
++        val rot3 = -rot * 0.72f
++        for (i in 0 until 24) {
++            val lit = 0.42f + 0.58f * (0.5f + 0.5f * sin(t * 1.25f + i * 2.6f))
++            drawArc(
++                color = mixQ(tint, hot, 0.30f).copy(alpha = 0.55f * a3 * lit),
++                startAngle = rot3 + i * 15f, sweepAngle = 7.5f, useCenter = false,
++                topLeft = tl3, size = sz3,
++                style = Stroke(width = max(1.5f, 0.012f * k), cap = StrokeCap.Round),
++                blendMode = BlendMode.Plus)
++        }
++        // 8 枚阵眼：压在外环 8 个方位上，柔晕 + 小亮点，各自错相闪烁
++        for (i in 0 until 8) {
++            val h = hash01(i, 53)
++            val ang = rot3 * PI.toFloat() / 180f + i * PI.toFloat() / 4f + 0.4f
++            val nx = cx + cos(ang) * rx3 * 0.985f
++            val ny = cy + sin(ang) * ry3 * 0.985f
++            val puls = 0.50f + 0.50f * (0.5f + 0.5f * sin(t * 1.5f + i * 1.7f + h * 2f))
++            val nodeR = max(3.2f, 0.050f * k)
++            drawCircle(
++                brush = Brush.radialGradient(
++                    0f to hot.copy(alpha = 0.46f * a3 * puls),
++                    0.40f to tint.copy(alpha = 0.22f * a3 * puls),
++                    1f to tint.copy(alpha = 0f),
++                    center = Offset(nx, ny), radius = nodeR),
++                radius = nodeR, center = Offset(nx, ny), blendMode = BlendMode.Plus)
++            drawCircle(
++                color = mixQ(hot, tint, 0.20f).copy(alpha = 0.78f * a3 * puls),
++                radius = max(1.1f, 0.012f * k), center = Offset(nx, ny),
++                blendMode = BlendMode.Plus)
++        }
++    }
+ }
+ 
+ private fun DrawScope.drawBackHalo(
