@@ -1,0 +1,49 @@
+diff -ruN a/app/src/main/java/com/wanshi/game/ui/QiInfusionVfx.kt b/app/src/main/java/com/wanshi/game/ui/QiInfusionVfx.kt
+--- a/app/src/main/java/com/wanshi/game/ui/QiInfusionVfx.kt	2026-12-21 20:25:54.793840908 +0800
++++ b/app/src/main/java/com/wanshi/game/ui/QiInfusionVfx.kt	2026-12-21 20:25:54.797840920 +0800
+@@ -52,6 +52,7 @@
+  *   入定暗角聚焦（v1.6：以丹田为圆心的径向渐暗暗角，中心透明、四缘压暗，呼吸微起伏，让场边退后、人物与灵光更突出）
+  *   绕身灵气环（v1.7：腰际一圈水平光环按等距投影成透视椭圆，前半亮/后半淡模拟遮挡，两道光头拖尾反向环行）
+  *   外重阵环（v1.8：内阵之外再叠一重同心大阵环——24 段短弧反向慢转 + 极淡底线 + 8 枚阵眼光点，阵中阵层次）
++ *   气丝色晕底衬（v1.9：气丝外段先垫一层压暗饱和的灵根色 SrcOver 底带再叠加色光，亮背景上不洗白、冷色灵根读得出本色）
+  *   五行/变异灵根专属粒子形态：金针芒/木流萤/水垂珠/火焰烬/土砂旋尘/雷折屑/冰晶/风弧丝
+  *   周天脉冲：丹田与脚下扩散光环 + 一瞬竖直光柱
+  *
+@@ -312,6 +313,9 @@
+ /** 本轮 v1.8 单变量：外重阵环强度倍率（0=关闭退回 v1.7；只加内阵外一重同心大阵环，不改内阵几何）。 */
+ internal const val QI_OUTER_ARRAY = 1.0f
+ 
++/** 本轮 v1.9 单变量：气丝色晕底衬强度倍率（0=关闭退回 v1.8；只在气丝外段用 SrcOver 垫一层压暗饱和灵根色，抵消亮背景上加色发白）。 */
++internal const val QI_RIBBON_UNDERGLAZE = 1.0f
++
+ /** 灵气丝当前截面的漏斗半径（随 s 单调收束，末端汇入丹田）。 */
+ internal fun ribbonRadius(r: QiRibbon, s: Float, br: Float): Float {
+     val h0 = hash01(r.index * 13 + 5, 23)
+@@ -603,6 +607,27 @@
+     }
+     val tail = pts[0]; val head = pts[n]
+     val wMul = wScale * (0.72f + 0.28f * br)
++    // v1.9 单变量：气丝色晕底衬——外段（s≈0.15~0.85）先以 SrcOver 垫一条比亮晕略宽的压暗饱和灵根色
++    // （tint×0.50）色带，再叠三层加色光；亮背景（粉墙/雪地）上不再被加色冲成纯白，冷色灵根（水/雷/冰/风）
++    // 读得出本色；近丹田端淡出为 0，不压丹田白热、不改丝形/丝宽/亮珠/流光行波。
++    if (QI_RIBBON_UNDERGLAZE > 0.001f) {
++        val underCol = Color(tint.red * 0.50f, tint.green * 0.50f, tint.blue * 0.50f)
++        val ua = 0.52f * a * QI_RIBBON_UNDERGLAZE
++        val underBrush = Brush.linearGradient(
++            0f to underCol.copy(alpha = 0f),
++            0.24f to underCol.copy(alpha = ua),
++            0.58f to underCol.copy(alpha = 0.82f * ua),
++            0.86f to underCol.copy(alpha = 0.34f * ua),
++            1f to underCol.copy(alpha = 0f),
++            start = tail, end = head)
++        drawPath(
++            path = path,
++            brush = underBrush,
++            style = Stroke(width = max(3.4f, 0.125f * wMul * k),
++                cap = StrokeCap.Round, join = StrokeJoin.Round),
++            blendMode = BlendMode.SrcOver)
++    }
++
+     // 三段式：宽柔晕 → 灵光带 → 细亮芯（全部加色）
+     drawPath(
+         path = path,
