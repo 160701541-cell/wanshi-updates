@@ -6,21 +6,20 @@
   "minimum_client_version": 1,
   "maximum_client_version": 9999,
   "release_notes": [
-    "真3D回退诊断:FPS行常显回退原因全文",
-    "模拟器误判判定收紧,重试先停旧引擎,出错标注死在哪一步",
-    "手绘缓存重建风暴修复,后段掉帧改善",
-    "固定签名直接覆盖勿卸载"
+    "真3D初始化修复:后期特效逐项降级不拖死整局",
+    "重试阶梯:Vulkan失败切OpenGL,再失败切安全模式",
+    "回退原因全文显示,固定签名直接覆盖勿卸载"
   ],
   "packages": [],
   "signature": {
     "key_id": "wanshi-release-1",
-    "value": "MEYCIQClyJYDIbpVYHWnU3Dsbo3oLmppuf1CuJjKRwgeP0Q5TgIhAKlr5yyOx9RP+eWq0d01YxHTiV+bxKh3KAHvndKzGRlH"
+    "value": "MEUCIBB1rbwcOn3XkFUl8O36uvISyFsDtXYJGHs7nnIlA36EAiEAuv2YFdjhTSNwuplvQPkohkBomJhjRXa96FpRB8cqlko="
   },
   "apk": {
-    "version_code": 65,
-    "version_name": "0.4.43",
-    "url": "https://gh-proxy.com/https://github.com/160701541-cell/wanshi-updates/releases/download/v0.4.43/wanshi-debug-v0.4.43.apk",
+    "version_code": 66,
+    "version_name": "0.4.44",
+    "url": "https://gh-proxy.com/https://github.com/160701541-cell/wanshi-updates/releases/download/v0.4.44/wanshi-debug-v0.4.44.apk",
     "size": 46839862,
-    "sha256": "34601c46723da3ce9e6faf47ad61a69b93052d65d88ecf73244297779e5434e7"
+    "sha256": "4ce1c59cf3be4fb371e9a327a20ce83b6db5c26ced7ee534bc02d128dbbb37be"
   }
 }
