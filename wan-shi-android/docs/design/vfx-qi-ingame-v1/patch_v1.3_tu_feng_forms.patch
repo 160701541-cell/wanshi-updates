@@ -1,0 +1,94 @@
+--- a/wan-shi-android/app/src/main/java/com/wanshi/game/ui/QiInfusionVfx.kt
++++ b/wan-shi-android/app/src/main/java/com/wanshi/game/ui/QiInfusionVfx.kt
+@@ -816,15 +816,34 @@
+     }
+ }
+ 
+-/** 土：砂粒沉旋（钝金褐菱形砂粒，低速贴地绕旋 + 偶发大颗） */
++/** 土：砂旋尘（钝金褐主砂粒 + 两颗伴砂绕旋 + 半圈旋尘弧，低速贴地打旋；本轮 v1.3 形态重绘） */
+ private fun DrawScope.drawTuMote(x: Float, y: Float, sz: Float, a: Float, t: Float, i: Int, st: QiStyle) {
+     val spin = t * (0.8f + 0.7f * hash01(i, 29)) + i * 1.1f
+     val big = if (i % 5 == 0) 1.55f else 1f
+-    halo(x, y, sz * 2.3f * big, st.tint, 0.30f * a)
+-    drawPath(rotatedDiamond(x, y, sz * 0.62f * big, sz * 0.92f * big, spin),
+-        color = mixQ(st.tint, st.hot, 0.35f).copy(alpha = 0.88f * a), blendMode = BlendMode.Plus)
+-    drawPath(rotatedDiamond(x, y, sz * 0.24f * big, sz * 0.34f * big, spin),
+-        color = st.core.copy(alpha = 0.72f * a), blendMode = BlendMode.Plus)
++    val s = sz * big
++    // 旋尘弧：砂簇身后拖出的半圈土色尘旋（先画在最底层，弱于主砂粒）
++    val whorlR = s * 2.15f
++    drawArc(
++        color = st.tint.copy(alpha = 0.36f * a),
++        startAngle = spin * 57.2958f, sweepAngle = 150f, useCenter = false,
++        topLeft = Offset(x - whorlR, y - whorlR * 0.70f), size = Size(whorlR * 2f, whorlR * 1.40f),
++        style = Stroke(width = max(1.5f, s * 0.46f), cap = StrokeCap.Round),
++        blendMode = BlendMode.Plus)
++    halo(x, y, s * 2.9f, st.tint, 0.42f * a)
++    // 主砂粒：钝角菱形（短粗，区别于金的细长针芒）
++    drawPath(rotatedDiamond(x, y, s * 0.84f, s * 1.04f, spin),
++        color = mixQ(st.tint, st.hot, 0.40f).copy(alpha = 0.92f * a), blendMode = BlendMode.Plus)
++    drawPath(rotatedDiamond(x, y, s * 0.34f, s * 0.44f, spin),
++        color = st.core.copy(alpha = 0.82f * a), blendMode = BlendMode.Plus)
++    // 两颗伴砂：绕主粒反向打旋的小钝方粒（砂簇感，不再是单粒）
++    for (j in 0 until 2) {
++        val oa = -spin * 1.35f + j * PI.toFloat() + i * 0.7f
++        val ox = x + cos(oa) * s * 1.55f
++        val oy = y + sin(oa) * s * 0.95f
++        val gr = s * (0.38f - 0.10f * j)
++        drawPath(rotatedDiamond(ox, oy, gr, gr * 1.15f, spin * 1.7f + j),
++            color = st.hot.copy(alpha = 0.88f * a), blendMode = BlendMode.Plus)
++    }
+ }
+ 
+ /** 雷：折线电屑（4 段随机锯齿闪电短弧，高频通断） */
+@@ -878,24 +897,40 @@
+         center = Offset(x, y), blendMode = BlendMode.Plus)
+ }
+ 
+-/** 风：弧丝（短弧风痕成对同向掠过，青白亮丝） */
++/** 风：三道风痕（同向三层嵌套弧丝：宽风带→主丝→亮芯 + 弧端风眼；本轮 v1.3 形态重绘） */
+ private fun DrawScope.drawFengMote(x: Float, y: Float, sz: Float, a: Float, t: Float, i: Int, st: QiStyle) {
+-    val sweep = 64f + 26f * hash01(i, 71)
+-    val start = (t * 190f + i * 67f) % 360f
+-    val w = sz * 5.2f; val h = sz * 2.6f
+-    halo(x, y, sz * 2.8f, st.tint, 0.22f * a)
++    val dir = if (i % 2 == 0) 1f else -1f
++    val start = (t * 210f * dir + i * 67f) % 360f
++    val w = sz * 6.8f; val h = sz * 3.4f
++    halo(x, y, sz * 3.1f, st.tint, 0.26f * a)
++    // 外层：宽而淡的风带（整道掠过，104°）
+     drawArc(
+         color = st.tint.copy(alpha = 0.30f * a),
+-        startAngle = start, sweepAngle = sweep, useCenter = false,
++        startAngle = start, sweepAngle = 104f, useCenter = false,
+         topLeft = Offset(x - w * 0.5f, y - h * 0.5f), size = Size(w, h),
+-        style = Stroke(width = max(3.0f, sz * 0.85f), cap = StrokeCap.Round),
++        style = Stroke(width = max(2.8f, sz * 0.86f), cap = StrokeCap.Round),
+         blendMode = BlendMode.Plus)
++    // 主风丝：收窄成亮弧（同向，略短略后）
+     drawArc(
+         color = st.hot.copy(alpha = 0.88f * a),
+-        startAngle = start + 4f, sweepAngle = sweep * 0.86f, useCenter = false,
+-        topLeft = Offset(x - w * 0.5f, y - h * 0.5f), size = Size(w, h),
+-        style = Stroke(width = max(1.1f, sz * 0.26f), cap = StrokeCap.Round),
++        startAngle = start + 8f, sweepAngle = 84f, useCenter = false,
++        topLeft = Offset(x - w * 0.42f, y - h * 0.42f), size = Size(w * 0.84f, h * 0.84f),
++        style = Stroke(width = max(1.3f, sz * 0.30f), cap = StrokeCap.Round),
++        blendMode = BlendMode.Plus)
++    // 内层副风痕：更短更细（拖丝层次，三道同向成束）
++    drawArc(
++        color = st.core.copy(alpha = 0.66f * a),
++        startAngle = start + 22f, sweepAngle = 56f, useCenter = false,
++        topLeft = Offset(x - w * 0.30f, y - h * 0.30f), size = Size(w * 0.60f, h * 0.60f),
++        style = Stroke(width = max(1.0f, sz * 0.20f), cap = StrokeCap.Round),
+         blendMode = BlendMode.Plus)
++    // 风眼：外层风带末端一颗亮点（掠过方向感）
++    val ea = (start + 104f) * PI.toFloat() / 180f
++    val ex = x + cos(ea) * w * 0.5f
++    val ey = y + sin(ea) * h * 0.5f
++    halo(ex, ey, sz * 1.6f, st.hot, 0.60f * a)
++    drawCircle(color = st.core.copy(alpha = 0.94f * a), radius = max(0.9f, sz * 0.26f),
++        center = Offset(ex, ey), blendMode = BlendMode.Plus)
+ }
+ 
+ /** 未知/混沌等：灵气光点（灵根色柔晕 + 白芯） */
