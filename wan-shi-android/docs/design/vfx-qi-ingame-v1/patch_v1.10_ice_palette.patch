@@ -1,0 +1,15 @@
+diff -ruN a/app/src/main/java/com/wanshi/game/ui/QiInfusionVfx.kt b/app/src/main/java/com/wanshi/game/ui/QiInfusionVfx.kt
+--- a/app/src/main/java/com/wanshi/game/ui/QiInfusionVfx.kt	2026-12-21 21:18:05.507352883 +0800
++++ b/app/src/main/java/com/wanshi/game/ui/QiInfusionVfx.kt	2026-12-21 21:18:05.511352927 +0800
+@@ -173,7 +173,10 @@
+         mk("土", QiForm.TU, c(0.84f, 0.66f, 0.38f), c(1.00f, 0.87f, 0.60f), c(1f, 0.95f, 0.82f), 0.55f, 0.55f, 1.15f),
+         // 变异三属
+         mk("雷", QiForm.LEI, c(0.62f, 0.46f, 1.00f), c(0.92f, 0.86f, 1.00f), c(0.99f, 0.97f, 1f), 1.6f, 1.0f, 0.55f),
+-        mk("冰", QiForm.BING, c(0.58f, 0.88f, 0.98f), c(0.86f, 0.97f, 1.00f), c(0.98f, 1f, 1f), 0.62f, 1.0f, 1.0f),
++        // v1.10 单变量：冰灵根配色加深（只改冰灵根一项的 tint/hot：tint 0.58,0.88,0.98 → 0.32,0.72,0.96；
++        // hot 0.86,0.97,1.00 → 0.70,0.90,1.00；core/形态/速度/粒子数全不变）。压掉加色累计过曝白，
++        // 亮背景上读出冰青本色、人物不再被洗成一团白；仍偏青亮，与水的深蓝（0.28,0.62,0.98）区分。
++        mk("冰", QiForm.BING, c(0.32f, 0.72f, 0.96f), c(0.70f, 0.90f, 1.00f), c(0.98f, 1f, 1f), 0.62f, 1.0f, 1.0f),
+         mk("风", QiForm.FENG, c(0.52f, 0.88f, 0.76f), c(0.84f, 1.00f, 0.90f), c(0.96f, 1f, 0.97f), 1.45f, 0.95f, 1.2f),
+         // 其余属性按气质归形态（色区分）
+         mk("光", QiForm.JIN, c(1.00f, 0.92f, 0.62f), c(1.00f, 0.99f, 0.88f)),
