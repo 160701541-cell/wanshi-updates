@@ -6,21 +6,22 @@
   "minimum_client_version": 1,
   "maximum_client_version": 9999,
   "release_notes": [
-    "蒙皮人物进包:男女53骨真骨骼动画待机走跑攻击坐跪盘腿打坐",
-    "亵衣层形体肩垫尖角衣身方盒领口滑肩为已知缺陷外袍未到",
-    "真加载朝向身高落地高待真机判定",
+    "真3D回退隔离:单个资产坏只降级它自己不再整局手绘,FPS行自报回退原因",
+    "人物倒地修复:夜里无椅床不再躺地,蒙皮失败自动重试",
+    "夜景修复:光球缩小钳制,21时真夜,屋顶去紫",
+    "绘制批次417降至约70,HUD调试收起不挡画面",
     "固定签名直接覆盖勿卸载"
   ],
   "packages": [],
   "signature": {
     "key_id": "wanshi-release-1",
-    "value": "MEUCIQCmcCnujTSpt2An/3RRJVY1Lvu1HSCVhvlYPRAQ11xaggIgdH2eYFWx0LxzQuYPGjc1tppd/a43EwXoEB+/pg/8tCc="
+    "value": "MEYCIQDxkf4o6aToTxRZTeEDiSqKCOlPu8XCZh4TUSlhLFbd4AIhAMFWxUPmjoYGQdQsQCRWZBls5J7SQUx46E/uyeWOmCDd"
   },
   "apk": {
-    "version_code": 63,
-    "version_name": "0.4.41",
-    "url": "https://gh-proxy.com/https://github.com/160701541-cell/wanshi-updates/releases/download/v0.4.41/wanshi-debug-v0.4.41.apk",
-    "size": 46512182,
-    "sha256": "48f6fbd7c25b6d6b467ef1db14b617984cdff5ddced4150f3e428c278660a027"
+    "version_code": 64,
+    "version_name": "0.4.42",
+    "url": "https://gh-proxy.com/https://github.com/160701541-cell/wanshi-updates/releases/download/v0.4.42/wanshi-debug-v0.4.42.apk",
+    "size": 46839862,
+    "sha256": "664943a6741e20cb7e8bd77ece1086615f0ded8155ebbd2ef54ea1ca8086a22d"
   }
 }
