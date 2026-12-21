@@ -1,0 +1,65 @@
+diff -ruN a/app/src/main/java/com/wanshi/game/ui/QiInfusionVfx.kt b/app/src/main/java/com/wanshi/game/ui/QiInfusionVfx.kt
+--- a/app/src/main/java/com/wanshi/game/ui/QiInfusionVfx.kt	2026-12-21 17:39:44.529991274 +0800
++++ b/app/src/main/java/com/wanshi/game/ui/QiInfusionVfx.kt	2026-12-21 17:39:44.560991416 +0800
+@@ -49,6 +49,7 @@
+  *   丹田光团（隔衣透出的核心高光 + 十字镜头光 + 呼吸/脉冲放大）
+  *   丹田径向体积光（v1.4：11 道不规则光柱扇，宽柔/中/亮芯三层羽化，慢转+呼吸伸缩+脉冲外张）
+  *   灵气丝流光行波（v1.5：每丝 2 道高光段沿丝向丹田流动，头亮尾淡，随丝的前后遮挡变淡）
++ *   入定暗角聚焦（v1.6：以丹田为圆心的径向渐暗暗角，中心透明、四缘压暗，呼吸微起伏，让场边退后、人物与灵光更突出）
+  *   五行/变异灵根专属粒子形态：金针芒/木流萤/水垂珠/火焰烬/土砂旋尘/雷折屑/冰晶/风弧丝
+  *   周天脉冲：丹田与脚下扩散光环 + 一瞬竖直光柱
+  *
+@@ -300,6 +301,9 @@
+ /** 本轮 v1.5 单变量：灵气丝流光行波强度倍率（0=关闭，只保留 v1.4 的静态渐变气丝）。 */
+ internal const val QI_RIBBON_FLOW = 1.0f
+ 
++/** 本轮 v1.6 单变量：入定暗角聚焦强度（画面四缘最大压暗 alpha；0=关闭退回 v1.5）。 */
++internal const val QI_VIGNETTE = 0.34f
++
+ /** 灵气丝当前截面的漏斗半径（随 s 单调收束，末端汇入丹田）。 */
+ internal fun ribbonRadius(r: QiRibbon, s: Float, br: Float): Float {
+     val h0 = hash01(r.index * 13 + 5, 23)
+@@ -368,6 +372,9 @@
+     val danX = cx
+     val danY = py(0.97f)
+ 
++    // ---- 0. 入定暗角：以丹田为圆心的径向渐暗（先压暗场边，其余加色层再叠在上面）
++    drawCinematicVignette(danX, danY, br, pk, fade)
++
+     // ---- 1. 地层阵法符环（脚下贴地透视椭圆，反向双环 + 符纹刻度）
+     drawGroundFormation(cx, cy, k, t, br, fade, tint, hot)
+ 
+@@ -393,6 +400,33 @@
+     if (pk > 0.01f) drawPulse(cx, cy, danX, danY, k, br, pk, fade, tint, hot, core)
+ }
+ 
++private fun DrawScope.drawCinematicVignette(
++    danX: Float, danY: Float, br: Float, pk: Float, fade: Float
++) {
++    // v1.6 单变量：入定暗角聚焦——以丹田为圆心的径向暗角，0~0.46 半径全透明（人物与丹田不压暗），
++    // 外圈向四角渐暗至 QI_VIGNETTE；随呼吸微起伏、脉冲略加深。用普通 SrcOver 压暗场景（不加色），
++    // 只影响游戏场景层（叠加层在 HUD 之下，HUD 不被压暗）。
++    if (QI_VIGNETTE <= 0.001f) return
++    val w = size.width; val h = size.height
++    if (w < 4f || h < 4f) return
++    val strength = fade * (0.80f + 0.20f * br) * (1f + 0.16f * pk) * QI_VIGNETTE
++    if (strength <= 0.005f) return
++    val dMax = max(
++        max(sqrt(danX * danX + danY * danY), sqrt((w - danX) * (w - danX) + danY * danY)),
++        max(sqrt(danX * danX + (h - danY) * (h - danY)),
++            sqrt((w - danX) * (w - danX) + (h - danY) * (h - danY)))
++    ) * 1.04f
++    drawRect(
++        brush = Brush.radialGradient(
++            0f to Color.Black.copy(alpha = 0f),
++            0.46f to Color.Black.copy(alpha = 0f),
++            0.74f to Color.Black.copy(alpha = 0.32f * strength),
++            0.90f to Color.Black.copy(alpha = 0.72f * strength),
++            1f to Color.Black.copy(alpha = strength),
++            center = Offset(danX, danY), radius = dMax),
++        topLeft = Offset.Zero, size = Size(w, h))
++}
++
+ private fun DrawScope.drawGroundFormation(
+     cx: Float, cy: Float, k: Float, t: Float, br: Float, fade: Float,
+     tint: Color, hot: Color
