@@ -1,0 +1,81 @@
+diff -ruN a/app/src/main/java/com/wanshi/game/ui/QiInfusionVfx.kt b/app/src/main/java/com/wanshi/game/ui/QiInfusionVfx.kt
+--- a/app/src/main/java/com/wanshi/game/ui/QiInfusionVfx.kt	2026-12-21 16:15:19.273956452 +0800
++++ b/app/src/main/java/com/wanshi/game/ui/QiInfusionVfx.kt	2026-12-21 16:15:19.277956427 +0800
+@@ -48,6 +48,7 @@
+  *     （遮挡/纵深/透视模拟，不是平面贴纸）
+  *   丹田光团（隔衣透出的核心高光 + 十字镜头光 + 呼吸/脉冲放大）
+  *   丹田径向体积光（v1.4：11 道不规则光柱扇，宽柔/中/亮芯三层羽化，慢转+呼吸伸缩+脉冲外张）
++ *   灵气丝流光行波（v1.5：每丝 2 道高光段沿丝向丹田流动，头亮尾淡，随丝的前后遮挡变淡）
+  *   五行/变异灵根专属粒子形态：金针芒/木流萤/水垂珠/火焰烬/土砂旋尘/雷折屑/冰晶/风弧丝
+  *   周天脉冲：丹田与脚下扩散光环 + 一瞬竖直光柱
+  *
+@@ -296,6 +297,9 @@
+ /** 本轮 v1.2 单变量：灵根粒子形态整体尺度（只放大粒子几何与柔晕；位置/数量/配色不动）。 */
+ internal const val QI_MOTE_SCALE = 2.4f
+ 
++/** 本轮 v1.5 单变量：灵气丝流光行波强度倍率（0=关闭，只保留 v1.4 的静态渐变气丝）。 */
++internal const val QI_RIBBON_FLOW = 1.0f
++
+ /** 灵气丝当前截面的漏斗半径（随 s 单调收束，末端汇入丹田）。 */
+ internal fun ribbonRadius(r: QiRibbon, s: Float, br: Float): Float {
+     val h0 = hash01(r.index * 13 + 5, 23)
+@@ -528,6 +532,59 @@
+             cap = StrokeCap.Round, join = StrokeJoin.Round),
+         blendMode = BlendMode.Plus)
+ 
++    // v1.5 单变量：流光行波——沿丝向丹田（s 0→1）流动的高光段，每丝 2 道错相；头亮尾淡，
++    // 只加在原有三段气丝之上，不改丝形/丝宽/渐变/亮珠。前后遮挡沿用 depths 同一口径。
++    if (QI_RIBBON_FLOW > 0.001f) {
++        val flowSpd = if (r.lower) 0.46f else 0.54f
++        val span = 0.20f
++        val wHalo = max(2.6f, 0.062f * wMul * k)
++        val wCore = max(1.2f, 0.022f * wMul * k)
++        for (w in 0 until 2) {
++            val sw = frac(t * flowSpd + r.index * 0.173f + w * 0.52f + (if (r.lower) 0f else 0.27f))
++            val s1 = (sw * (1f + span)).coerceAtMost(1f)
++            val s0 = (s1 - span).coerceAtLeast(0f)
++            if (s1 - s0 < 0.03f) continue
++            val j0 = (s0 * n).toInt().coerceIn(0, n)
++            val j1 = (s1 * n).toInt().coerceIn(0, n)
++            var fSum = 0f
++            for (j in j0..j1) fSum += smooth(-0.5f, 0.5f, depths[j])
++            val fW = 0.30f + 0.70f * (fSum / (j1 - j0 + 1))
++            val aw = alphaAll * fW * (if (r.accent) 0.55f else 1f) * QI_RIBBON_FLOW
++            val wave = Path()
++            var pA = Offset.Zero
++            var pB = Offset.Zero
++            val seg = 6
++            for (q in 0..seg) {
++                val s = s0 + (s1 - s0) * q / seg
++                val p = ribbonPoint(r, s, t, br)
++                val persp = 1f + 0.17f * p[2]
++                val x = cx + p[0] * k * persp
++                val y = cy - p[1] * k - 0.055f * p[2] * k
++                if (q == 0) { wave.moveTo(x, y); pA = Offset(x, y) } else {
++                    wave.lineTo(x, y)
++                    if (q == seg) pB = Offset(x, y)
++                }
++            }
++            val waveCol = mixQ(hot, core, 0.45f)
++            val haloBrush = Brush.linearGradient(
++                0f to tint.copy(alpha = 0f),
++                0.45f to waveCol.copy(alpha = 0.08f * aw),
++                1f to waveCol.copy(alpha = 0.16f * aw),
++                start = pA, end = pB)
++            val coreBrush = Brush.linearGradient(
++                0f to tint.copy(alpha = 0f),
++                0.45f to waveCol.copy(alpha = 0.18f * aw),
++                1f to mixQ(hot, core, 0.70f).copy(alpha = 0.42f * aw),
++                start = pA, end = pB)
++            drawPath(wave, brush = haloBrush,
++                style = Stroke(width = wHalo, cap = StrokeCap.Round, join = StrokeJoin.Round),
++                blendMode = BlendMode.Plus)
++            drawPath(wave, brush = coreBrush,
++                style = Stroke(width = wCore, cap = StrokeCap.Round, join = StrokeJoin.Round),
++                blendMode = BlendMode.Plus)
++        }
++    }
++
+     // 沿丝亮珠：每股 1 颗，从外端被吸入丹田（s 0→1 循环），到头闪一下
+     val sb = frac(t * (if (r.lower) 0.58f else 0.66f) + r.index * 0.237f + if (r.lower) 0f else 0.41f)
+     if (sb > 0.02f) {
