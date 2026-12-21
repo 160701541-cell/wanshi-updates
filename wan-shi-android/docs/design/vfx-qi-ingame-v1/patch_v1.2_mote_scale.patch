@@ -1,0 +1,21 @@
+--- a/wan-shi-android/app/src/main/java/com/wanshi/game/ui/QiInfusionVfx.kt
++++ b/wan-shi-android/app/src/main/java/com/wanshi/game/ui/QiInfusionVfx.kt
+@@ -292,6 +292,9 @@
+ /** 本轮单变量：天地灵气漏斗整体尺度（只放大外张半径与天顶高度，丹田收束点不变）。 */
+ internal const val QI_FUNNEL_SCALE = 1.4f
+ 
++/** 本轮 v1.2 单变量：灵根粒子形态整体尺度（只放大粒子几何与柔晕；位置/数量/配色不动）。 */
++internal const val QI_MOTE_SCALE = 2.4f
++
+ /** 灵气丝当前截面的漏斗半径（随 s 单调收束，末端汇入丹田）。 */
+ internal fun ribbonRadius(r: QiRibbon, s: Float, br: Float): Float {
+     val h0 = hash01(r.index * 13 + 5, 23)
+@@ -695,7 +698,7 @@
+         // 呼气末/吸气时粒子亮度随呼吸起伏
+         val a = envP * front * fade * (0.55f + 0.45f * env) * (0.72f + 0.28f * h3)
+         if (a < 0.02f) continue
+-        val sz = (0.019f + 0.022f * h3) * k * (0.85f + 0.35f * br)
++        val sz = (0.019f + 0.022f * h3) * k * (0.85f + 0.35f * br) * QI_MOTE_SCALE
+         when (st.form) {
+             QiForm.JIN -> drawJinMote(x, y, sz, a, t, i, st)
+             QiForm.MU -> drawMuMote(x, y, sz, a, t, i, st)
