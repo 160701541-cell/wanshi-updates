@@ -1,0 +1,14 @@
+--- a/app/src/main/java/com/wanshi/game/ui/QiInfusionVfx.kt
++++ b/app/src/main/java/com/wanshi/game/ui/QiInfusionVfx.kt
+@@ -167,7 +167,10 @@
+     val ALL: List<QiStyle> = listOf(
+         // 五行：形态与色都不同
+         mk("金", QiForm.JIN, c(0.98f, 0.80f, 0.38f), c(1.00f, 0.96f, 0.82f), c(1f, 0.995f, 0.95f), 1.15f, 1.0f, 0.95f),
+-        mk("木", QiForm.MU, c(0.38f, 0.84f, 0.46f), c(0.82f, 1.00f, 0.66f), c(0.96f, 1f, 0.88f), 0.72f, 1.0f, 1.0f),
++        // v1.12 单变量：木灵根配色加深（只改木灵根一项的 tint/hot：tint 0.38,0.84,0.46 → 0.22,0.74,0.36；
++        // hot 0.82,1.00,0.66 → 0.60,0.95,0.54；core/形态/速度/粒子数与 ribbonK 1.0 全不变）。青木本色被加色与亮底冲成
++        // 黄绿泛白（v1.11 核心框白像素 min>225 29.08% 八灵根第二高、R 0.38 偏高），加深刻出翠青木色；sat 升，与风青绿、水冰蓝、生浅绿区分。
++        mk("木", QiForm.MU, c(0.22f, 0.74f, 0.36f), c(0.60f, 0.95f, 0.54f), c(0.96f, 1f, 0.88f), 0.72f, 1.0f, 1.0f),
+         mk("水", QiForm.SHUI, c(0.28f, 0.62f, 0.98f), c(0.74f, 0.92f, 1.00f), c(0.94f, 0.99f, 1f), 0.82f, 0.95f, 1.1f),
+         mk("火", QiForm.HUO, c(1.00f, 0.40f, 0.16f), c(1.00f, 0.80f, 0.38f), c(1f, 0.96f, 0.82f), 1.35f, 1.05f, 1.0f),
+         mk("土", QiForm.TU, c(0.84f, 0.66f, 0.38f), c(1.00f, 0.87f, 0.60f), c(1f, 0.95f, 0.82f), 0.55f, 0.55f, 1.15f),
