@@ -621,6 +621,12 @@ class VillageFilamentController(private val context: Context, private val surfac
                     end = { r.endFrame() },
                 )
                 if (presented) {
+                    // code67: 首帧真呈现即清 attempt 标记 (防正常杀进程
+                    // 误判闪退永久禁用真3D); 只防初始化段 native 崩循环。
+                    if (lastPresentedMs == 0L) runCatching {
+                        context.getSharedPreferences("render_guard", Context.MODE_PRIVATE)
+                            .edit().remove("filament_attempt").commit()
+                    }
                     frameErrorStreak = 0; firstFrameError = null
                     lastPresentedMs = System.currentTimeMillis()
                     if (villageAsset != null) presentedGeneration = swapGeneration
@@ -1635,6 +1641,15 @@ class VillageFilamentController(private val context: Context, private val surfac
                 "swapchain churn circuit-breaker: force OpenGL detaches=" +
                     SwapChainGuard.processWide.totalDetaches)
         }
+        // code67 闪退熔断标记: 创建 engine 前落盘 attempt, 干净 stop 才清。
+        // native abort 无法 catch, 下次启动见标记未清即知上次死在
+        // Filament 路径, Village3DScene 据此直接走 HD-2D/回退不再闪退循环。
+        runCatching {
+            context.getSharedPreferences("render_guard", Context.MODE_PRIVATE)
+                .edit().putString("filament_attempt",
+                    (backendOverride?.name ?: "auto") + ":" + System.currentTimeMillis())
+                .commit()
+        }
         val e = (if (backendOverride != null) {
             try { Engine.create(backendOverride) } catch (t: Throwable) {
                 android.util.Log.w("Wanshi3D", "override backend create failed", t); null
@@ -1825,6 +1840,11 @@ class VillageFilamentController(private val context: Context, private val surfac
     fun stop() {
         if (!running && engine == null) return
         running = false
+        // code67: 走到 stop 说明没 native 崩, 清 attempt 标记。
+        runCatching {
+            context.getSharedPreferences("render_guard", Context.MODE_PRIVATE)
+                .edit().remove("filament_attempt").commit()
+        }
         persistPhase(SceneLoadGuard.Phase.IDLE)
         Choreographer.getInstance().removeFrameCallback(frameCallback)
         // code66: 初始化中途失败时 uiHelper 可能从未 attach, detach 抛错
@@ -1878,20 +1898,28 @@ class VillageFilamentController(private val context: Context, private val surfac
             }
         }
         sunEntity = 0; ambientEntity = 0; moonEntity = 0; lanternEntities.clear()
+        // code67: 先摘 view/scene 对 colorGrading/skybox/indirectLight 的引用,
+        // 再销毁本体; 旧序在 view 仍引用时 destroyColorGrading, 半初始化
+        // teardown 时 native 可能 abort (runCatching 拦不住 SIGABRT)。
+        runCatching { view?.setColorGrading(null) }
+        runCatching { scene?.skybox = null }
+        runCatching { scene?.indirectLight = null }
         indirectLight?.let { e.destroyIndirectLight(it) }; indirectLight = null
         iblReflections?.destroy(); iblReflections = null
-        colorGrading?.let { e.destroyColorGrading(it) }; colorGrading = null
         lastLightHour = -1f; lastLightWeather = -1; lastIblIntensity = -1f
         lastIblSkyColor = floatArrayOf(-1f, -1f, -1f); sunShadowOn = true; moonShadowOn = false
-        skyBox?.let { e.destroySkybox(it) }; skyBox = null
         assetLoader?.destroy(); assetLoader = null
         resourceLoader?.destroy(); resourceLoader = null
         materialProvider?.destroyMaterials()
         materialProvider?.destroy(); materialProvider = null
+        // code67: swapChain 先于 renderer 销毁; view/scene 先于
+        // colorGrading/skybox 本体销毁 (引用已在上方摘除)。
         destroySwapChainSafely()
-        renderer?.let { e.destroyRenderer(it) }; renderer = null
         view?.let { e.destroyView(it) }; view = null
         scene?.let { e.destroyScene(it) }; scene = null
+        renderer?.let { e.destroyRenderer(it) }; renderer = null
+        colorGrading?.let { e.destroyColorGrading(it) }; colorGrading = null
+        skyBox?.let { e.destroySkybox(it) }; skyBox = null
         camera?.let {
             e.destroyCameraComponent(it.entity)
             EntityManager.get().destroy(it.entity)

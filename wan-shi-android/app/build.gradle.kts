@@ -98,8 +98,8 @@ android {
         applicationId = "com.wanshi.game"
         minSdk = 26
         targetSdk = 36 // Android 16: 边到边强制/预测返回默认开/大屏方向限制忽略
-        versionCode = 66
-        versionName = "0.4.44"
+        versionCode = 67
+        versionName = "0.4.45"
         // P0.5 构建发布标识：CI 注入提交与 run，本地构建显示 local。
         // Debug APK 只是测试构建，不是正式 Release。
         val gitCommit = System.getenv("GITHUB_SHA")?.trim().orEmpty().ifEmpty { "local" }
@@ -320,6 +320,50 @@ val decodePersonAssets by tasks.registering {
 tasks.configureEach {
     if (name.startsWith("merge") && name.contains("Assets")) dependsOn(decodePersonAssets)
     if (name == "preBuild") dependsOn(decodePersonAssets)
+}
+// ---- code67 HD-2D 精灵资产 (同民居链: assets-archive/hd2d/*.webp.b64 文本仓存,
+// 解码进同一 generated/houseAssets/hd2d/, sha256 逐张校验, 缺失/损坏阻断构建) ----
+val hd2dArchiveDir = layout.projectDirectory.dir("../assets-archive/hd2d").asFile
+val hd2dSpriteSha = mapOf(
+    "cow" to "cc0ff292e72389fec3da9c703e3eeed8ed0cebf1ebc378915ed5e2655805958a",
+    "dog" to "d122ba299d28dbaed088bd5684f7af39c982ea46b9ff98c4cdd445f9cf760444",
+    "house_mid" to "68face1f8743de082243e7115fe84a7cc17ba6045e1a1aecf1d13a21704b7d3c",
+    "house_poor" to "c90644bc6ec29aa05eeaba4cbaa435a5fe84bd700cc03bb0c3965355c53e2a91",
+    "house_rich" to "37bf4cdfbd9f934c32d00be10e7e0da453d9187db74ffd4f40c106a24f498ac1",
+    "person_e" to "9dfa05e89d7f6b5b31803742538d6c27e1b50d929c0b8b6d5f188ea61712a160",
+    "person_n" to "cbb82897f16a6d624d0e7a8546fb5a7957c387b0664f533537181c5a8b93f23f",
+    "person_s" to "e8a9bba274c4b4ea1e6ad5a7f8917650d2eacf186ab445ec6e24874acdf5ab25",
+    "person_w" to "737c2edf8c4c6281b11eb6f876d914560d1c75f8cf00fef0b16c3cfe7094d4e9",
+    "tile_dirt" to "c4cebebfd0869827e01c07c373a5a4f152eea7acd0922192dada35d69e357ef4",
+    "tile_grass" to "9fe41687aed68d40610307dc8a7db6602d3c31fed614a6bf44a649ac59954af4",
+    "tile_road" to "f13f1b10e7e9be687b2a3d74c4e17ccb972a6fba4f0d62efe83e2325770f813a",
+    "tile_water" to "49da0125cb5e3131c45b2c7d4cee9ebb9d8c25109fe7037b9a99af12caf2ddb1",
+)
+val decodeHd2dAssets by tasks.registering {
+    inputs.dir(hd2dArchiveDir)
+    outputs.dir(houseGeneratedDir)
+    doLast {
+        for ((name, expectSha) in hd2dSpriteSha) {
+            val src = File(hd2dArchiveDir, "$name.webp.b64")
+            check(src.isFile) { "HD-2D 精灵归档缺失: $src (必需资产, 阻断构建)" }
+            val bytes = Base64.getMimeDecoder().decode(src.readText())
+            check(bytes.size > 1_000) { "$name.webp 过小 ${bytes.size}B, 疑占位/损坏" }
+            check(String(bytes, 0, 4) == "RIFF" && String(bytes, 8, 4) == "WEBP") {
+                "$name.webp magic 不是 WebP"
+            }
+            val sha = MessageDigest.getInstance("SHA-256")
+                .digest(bytes).joinToString("") { "%02x".format(it) }
+            check(sha == expectSha) { "$name.webp sha256 不符: $sha != $expectSha" }
+            val out = houseGeneratedDir.get().file("hd2d/$name.webp").asFile
+            out.parentFile.mkdirs()
+            out.writeBytes(bytes)
+            logger.lifecycle("decodeHd2dAssets: hd2d/$name.webp ${bytes.size}B sha256=$sha")
+        }
+    }
+}
+tasks.configureEach {
+    if (name.startsWith("merge") && name.contains("Assets")) dependsOn(decodeHd2dAssets)
+    if (name == "preBuild") dependsOn(decodeHd2dAssets)
 }
 // APK 资产完整性门禁: assembleDebug 后对真实 APK 跑 asset_gate.py,
 // 必需资产 (models/house.glb) 缺失/损坏直接构建失败。

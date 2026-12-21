@@ -65,10 +65,13 @@ object RenderEnv {
             Build.FINGERPRINT, Build.MODEL, Build.MANUFACTURER,
             Build.HARDWARE, Build.PRODUCT, Build.BRAND, Build.DEVICE
         )
-        return emu to if (emu)
+        // code67 HD-2D 主线: 真3D 档真机闪退倒下 (v0.4.44 点开闪退),
+        // 默认路径直走 HD-2D 精灵层, 不再赌 Filament 初始化 native 崩;
+        // 保留强制开关 mode=filament 可试真3D (crashGuard 仍兜底)。
+        return true to if (emu)
             "emulatorLike(fp=${Build.FINGERPRINT?.take(40)},model=${Build.MODEL}," +
                 "hw=${Build.HARDWARE},prod=${Build.PRODUCT},dev=${Build.DEVICE})"
-            else "normal"
+            else "hd2dMainline"
     }
 
     /** 是否禁用 Filament 走 Canvas。强制开关优先于自动判定。 */

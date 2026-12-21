@@ -116,7 +116,7 @@ fun formatDebugCompact(fpsText: String, touchText: String,
     // 截断保留前 48 字, 枚举前缀 (forcedCanvas/emulatorLike/
     // filamentFailed:...) 在最前面, 截断不丢判定类别。
     return if (renderReason == "normal" || renderReason.isEmpty())
-        "$head ▸" else "$head · $renderReason ▸"
+        "$head ▸" else "$head · ${renderReason.take(300)} ▸"
 }
 
 @OptIn(ExperimentalFoundationApi::class)

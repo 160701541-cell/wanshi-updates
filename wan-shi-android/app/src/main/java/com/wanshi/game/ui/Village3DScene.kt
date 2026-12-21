@@ -108,7 +108,10 @@ fun Village3DScene(
     // Filament 失败不再一锤定音 (fix-0827): 3s 后自动重试至多 2 次,
     // SurfaceView/控制器随重组重建; 仍失败才停 Canvas 且原因 HUD 可见。
     LaunchedEffect(failed) {
-        if (failed != null && filamentRetries < 2) {
+        // code67: 同进程至多重建 1 次 engine (Vulkan->OpenGL);
+        // 第二次重建 (safeMode) 收益低而 engine 反复创建/销毁
+        // 正是 native 闪退嫌疑, 失败直接回退等 HD-2D。
+        if (failed != null && filamentRetries < 1) {
             kotlinx.coroutines.delay(3000)
             // code65: 重试前先停旧控制器并清引用, 防旧 engine/
             // Choreographer 回调与新控制器并存抢 native 资源,
@@ -124,20 +127,29 @@ fun Village3DScene(
     // code65: 单次 decision, 防 shouldDisableFilament/disableReason
     // 两次读 prefs 开关被改时路径与原因自相矛盾。
     val renderDecision = remember { RenderEnv.decision(context) }
-    val disableFilament = renderDecision.first
+    // code67: 上次 Filament attempt 标记未清 = 上次 native 闪退死在
+    // 真3D路径, 本次不再赌, 直接回退 (HD-2D 接线后此处切 HD-2D)。
+    val crashGuarded = remember {
+        runCatching {
+            context.getSharedPreferences("render_guard", android.content.Context.MODE_PRIVATE)
+                .getString("filament_attempt", null) != null
+        }.getOrDefault(false)
+    }
+    val disableFilament = renderDecision.first || crashGuarded
     val renderReasonBase = renderDecision.second
     FrameDiag.renderReason = failed?.let {
         // code66: 异常全文进 reason (旧 take(60) 把类名后消息截掉,
         // 真机截图只剩 initStep 无法定案); HUD 多行显示见 FpsHud。
         "filamentFailed(retry=$filamentRetries/2):" + it.replace(' ', '_')
-    } ?: renderReasonBase
+    } ?: if (crashGuarded) "crashGuard:prevFilamentNativeCrash" else renderReasonBase
     // 回退手绘路径没有 Filament 里程碑: 直接报入世撤开场层, 不许卡死盖屏。
     LaunchedEffect(disableFilament, failed) {
         if (disableFilament || failed != null) onBootProgress(BootProgress.PRESENTED)
     }
     if (disableFilament || failed != null) {
-        // GPU 路径失败回退手绘, 游戏可玩优先; 失败原因进日志不冒充真3D。
-        IsoProceduralScene(state, tSec, modifier, crowdTier, highlightSeed, onCrowdTap,
+        // HD-2D 主线 (2026-12-21 真3D档倒下): 回退不再手绘, 改真资产
+        // 离线渲染精灵层; 同签名同真值, 玩法/HUD/手势不变。
+        Hd2dVillageScene(state, tSec, modifier, crowdTier, highlightSeed, onCrowdTap,
             playerAgent, playerX, playerY, playerFacing, onGroundTap, pathIso,
             playerSpeedMs, camZoom, camPanX, camPanY, camAzimuthDeg, camPitch,
             playerAltM, onTransform, hudPanelOpen)
