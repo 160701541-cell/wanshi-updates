@@ -127,8 +127,9 @@ fun Village3DScene(
     val disableFilament = renderDecision.first
     val renderReasonBase = renderDecision.second
     FrameDiag.renderReason = failed?.let {
-        "filamentFailed(retry=$filamentRetries/2):" +
-            it.take(60).replace(' ', '_')
+        // code66: 异常全文进 reason (旧 take(60) 把类名后消息截掉,
+        // 真机截图只剩 initStep 无法定案); HUD 多行显示见 FpsHud。
+        "filamentFailed(retry=$filamentRetries/2):" + it.replace(' ', '_')
     } ?: renderReasonBase
     // 回退手绘路径没有 Filament 里程碑: 直接报入世撤开场层, 不许卡死盖屏。
     LaunchedEffect(disableFilament, failed) {
@@ -658,7 +659,13 @@ fun Village3DScene(
                 try {
                     // 构造也在 try 内: UiHelper/原生库在异常环境构造即抛
                     // UnsupportedOperationException, 旧版在 try 外导致整页崩。
-                    val c = VillageFilamentController(ctx, surface, profile)
+                    // code66 重试阶梯: 首试 Vulkan 优先; retry1 强制
+                    // OpenGL (引擎建得起渲染器建不起的机型有路退);
+                    // retry2 OpenGL+安全模式关全部可选后期。
+                    val c = VillageFilamentController(ctx, surface, profile,
+                        backendOverride = if (filamentRetries >= 1)
+                            com.google.android.filament.Engine.Backend.OPENGL else null,
+                        safeMode = filamentRetries >= 2)
                     controller[0] = c
                     c.start()
                     // 补喂竞态期已生成的村落/外观, 防空场景纯色地面
@@ -671,7 +678,15 @@ fun Village3DScene(
                         // 占位: 等待后台生成, 不阻塞首帧
                     }
                 } catch (t: Throwable) {
-                    failed = "initStep=${controller[0]?.initStep ?: "ctor"} ${t.javaClass.simpleName}: ${t.message ?: "Filament init failed"}"
+                    failed = "initStep=${controller[0]?.initStep ?: "ctor"} " +
+                        "backend=${controller[0]?.backendName ?: "?"} " +
+                        "${t.javaClass.name}: ${t.message ?: "Filament init failed"}" +
+                        (controller[0]?.initWarnings?.takeIf { it.isNotEmpty() }
+                            ?.let { " warnings=$it" } ?: "")
+                    // code66: 失败即 teardown 释放 engine 再等重试,
+                    // 防半初始化 engine 泄漏毒化下一次创建。
+                    runCatching { controller[0]?.stop() }
+                    controller[0] = null
                     android.util.Log.e("Wanshi3D", "Filament init failed", t)
                 }
                 surface

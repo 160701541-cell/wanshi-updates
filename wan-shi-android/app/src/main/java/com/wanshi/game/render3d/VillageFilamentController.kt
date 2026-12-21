@@ -43,7 +43,12 @@ import kotlin.math.sin
  * 位置/镜头/时辰由 Compose 层每帧喂入 [frame] 快照。
  */
 class VillageFilamentController(private val context: Context, private val surfaceView: SurfaceView,
-                               val profile: QualityProfile = QualityProfile.HIGH) {
+                               val profile: QualityProfile = QualityProfile.HIGH,
+                               // code66 重试阶梯: retry1 强制 OpenGL, retry2 OpenGL+安全模式。
+                               // 真机实证 Vulkan Engine.create 成功却死在 rendererView,
+                               // 旧回退只包 Engine.create, 渲染器建不起时无路可退。
+                               private val backendOverride: Engine.Backend? = null,
+                               private val safeMode: Boolean = false) {
     /** 实际生效的图形后端名（Vulkan 失败回退时如实记录，供 HUD/反馈核验）。 */
     @Volatile var backendName: String = "?"
 
@@ -1584,6 +1589,22 @@ class VillageFilamentController(private val context: Context, private val surfac
     /** code65: start() 当前步, 初始化抛错时 reason 明说死在哪步。 */
     @Volatile var initStep: String = "none"
 
+    /** code66: 可选后期步失败只降级该项并登记, 不再拖死整个真3D。
+     *  真机 rendererView 段含色调映射/景深/SSR/PCSS/MSAA/SSAO 等
+     *  十余个可选调用, 任一在某机型抛错旧版整局回退手绘。 */
+    @Volatile var initWarnings: String = ""
+        private set
+
+    private fun optionalStep(name: String, block: () -> Unit) {
+        initStep = name
+        if (safeMode) return
+        try { block() } catch (t: Throwable) {
+            val w = "$name:${t.javaClass.simpleName}:${t.message ?: ""}"
+            initWarnings = if (initWarnings.isEmpty()) w else "$initWarnings;$w"
+            android.util.Log.w("Wanshi3D", "optional init step degraded: $w", t)
+        }
+    }
+
     fun start() {
         if (running) return
         frameGuard.reset()
@@ -1614,7 +1635,11 @@ class VillageFilamentController(private val context: Context, private val surfac
                 "swapchain churn circuit-breaker: force OpenGL detaches=" +
                     SwapChainGuard.processWide.totalDetaches)
         }
-        val e = (if (profile.preferVulkan && !churnForceOpenGl && !circuit.forceOpenGl) {
+        val e = (if (backendOverride != null) {
+            try { Engine.create(backendOverride) } catch (t: Throwable) {
+                android.util.Log.w("Wanshi3D", "override backend create failed", t); null
+            }
+        } else if (profile.preferVulkan && !churnForceOpenGl && !circuit.forceOpenGl) {
             try { Engine.create(Engine.Backend.VULKAN) } catch (t: Throwable) {
                 android.util.Log.w("Wanshi3D", "Vulkan create failed, fallback OpenGL", t); null
             }
@@ -1624,15 +1649,18 @@ class VillageFilamentController(private val context: Context, private val surfac
         initStep = "engine"
         engine = e
         backendName = try { e.backend.name } catch (t: Throwable) { "?" }
-        initStep = "rendererView"
+        initStep = "rendererCreate"
         renderer = e.createRenderer()
         // 首帧清屏恒深墨色: 村落未入场景前呈现的帧也是深底, 不白不花。
         renderer?.setClearOptions(Renderer.ClearOptions().apply {
             clear = true
             clearColor = floatArrayOf(0.051f, 0.071f, 0.063f, 1f)
         })
+        initStep = "sceneCreate"
         scene = e.createScene()
+        initStep = "viewCreate"
         view = e.createView()
+        initStep = "cameraCreate"
         camera = e.createCamera(EntityManager.get().create())
         view?.scene = scene
         view?.camera = camera
@@ -1641,35 +1669,41 @@ class VillageFilamentController(private val context: Context, private val surfac
             // 技术补齐: 显式 ACES 色调映射+色彩分级 (饱和/鲜艳/对比治灰黑),
             // 暗角+景深(HIGH/ULTRA)+屏幕空间反射(ULTRA), 见 RenderPostFx。
             // 曝光仍靠 NightLighting 预算表, 分级 exposure=1 不叠第二层。
-            colorGrading = RenderPostFx.buildColorGrading(e, profile.tier)
-            v.setColorGrading(colorGrading)
-            RenderPostFx.applyVignette(v)
-            RenderPostFx.applyDepthOfField(v, profile.tier)
-            RenderPostFx.applyScreenSpaceReflections(v, profile.tier)
+            optionalStep("colorGrading") {
+                colorGrading = RenderPostFx.buildColorGrading(e, profile.tier)
+                v.setColorGrading(colorGrading)
+            }
+            optionalStep("vignette") { RenderPostFx.applyVignette(v) }
+            optionalStep("depthOfField") { RenderPostFx.applyDepthOfField(v, profile.tier) }
+            optionalStep("screenSpaceReflections") {
+                RenderPostFx.applyScreenSpaceReflections(v, profile.tier)
+            }
             v.antiAliasing = View.AntiAliasing.FXAA
             v.setShadowingEnabled(true)
             // 阴影按档：满配 PCSS 软阴影 / 高画质 DPCF / 其余 PCF
             // (Filament 1.65 View 只有 setShadowType 无 getter, 不能用属性赋值)
-            v.setShadowType(when (profile.tier) {
-                QualityTier.ULTRA -> View.ShadowType.PCSS
-                QualityTier.HIGH -> View.ShadowType.DPCF
-                else -> View.ShadowType.PCF
-            })
-            if (profile.msaaSamples > 0) {
+            optionalStep("shadowType") {
+                v.setShadowType(when (profile.tier) {
+                    QualityTier.ULTRA -> View.ShadowType.PCSS
+                    QualityTier.HIGH -> View.ShadowType.DPCF
+                    else -> View.ShadowType.PCF
+                })
+            }
+            if (profile.msaaSamples > 0) optionalStep("msaa") {
                 v.setMultiSampleAntiAliasingOptions(
                     View.MultiSampleAntiAliasingOptions().apply {
                         enabled = true; sampleCount = profile.msaaSamples
                     })
             }
-            v.setRenderQuality(View.RenderQuality().apply {
+            optionalStep("renderQuality") { v.setRenderQuality(View.RenderQuality().apply {
                 hdrColorBuffer = when (profile.tier) {
                     QualityTier.ULTRA -> View.QualityLevel.ULTRA
                     QualityTier.HIGH -> View.QualityLevel.HIGH
                     QualityTier.MEDIUM -> View.QualityLevel.MEDIUM
                     QualityTier.LOW -> View.QualityLevel.LOW
                 }
-            })
-            run {
+            }) }
+            optionalStep("ssao") {
                 // SSAO 单一真值 (line-light): 旧版 profile.ambientOcclusion 与
                 // SSAO 表打架 (MEDIUM 表内 enabled=true 却被 profile=false 挡掉)。
                 val ssao = GlobalIllumination.SSAO.first { it.tier == profile.tier.name }
@@ -1684,7 +1718,7 @@ class VillageFilamentController(private val context: Context, private val surfac
                     quality = View.QualityLevel.valueOf(ssao.quality)
                 })
             }
-            if (profile.bloom) {
+            if (profile.bloom) optionalStep("bloom") {
                 // 默认 strength=0.1 灯晕几乎不可见; 0.3 + threshold 只让
                 // emissive>1 的灯芯/窗纸进 bloom, 白天屋面不泛光。
                 v.setBloomOptions(View.BloomOptions().apply {
@@ -1692,11 +1726,13 @@ class VillageFilamentController(private val context: Context, private val surfac
                 })
             }
             // 动态分辨率：满配 minScale=1.0 原生不降；中低档允许降分辨率保帧
-            v.setDynamicResolutionOptions(View.DynamicResolutionOptions().apply {
-                enabled = profile.dynamicResMinScale < 1.0f
-                minScale = profile.dynamicResMinScale; maxScale = 1.0f
-                quality = View.QualityLevel.HIGH
-            })
+            optionalStep("dynamicResolution") {
+                v.setDynamicResolutionOptions(View.DynamicResolutionOptions().apply {
+                    enabled = profile.dynamicResMinScale < 1.0f
+                    minScale = profile.dynamicResMinScale; maxScale = 1.0f
+                    quality = View.QualityLevel.HIGH
+                })
+            }
         }
         initStep = "skyboxLights"
         skyBox = Skybox.Builder().color(0.62f, 0.74f, 0.86f, 1f).build(e)
@@ -1791,7 +1827,9 @@ class VillageFilamentController(private val context: Context, private val surfac
         running = false
         persistPhase(SceneLoadGuard.Phase.IDLE)
         Choreographer.getInstance().removeFrameCallback(frameCallback)
-        uiHelper.detach()
+        // code66: 初始化中途失败时 uiHelper 可能从未 attach, detach 抛错
+        // 会中断 teardown 泄漏 engine, 毒化后续重试 (旧 engine 抢 native)。
+        runCatching { uiHelper.detach() }
         val e = engine ?: return
         // WS-CRASH-61040E66: 资产/材质/engine 销毁同理不等驱动线程,
         // teardown 前排空在飞帧, 防切页 stop 与 GPU 提交竞态 abort。

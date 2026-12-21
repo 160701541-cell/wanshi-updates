@@ -116,7 +116,7 @@ fun formatDebugCompact(fpsText: String, touchText: String,
     // 截断保留前 48 字, 枚举前缀 (forcedCanvas/emulatorLike/
     // filamentFailed:...) 在最前面, 截断不丢判定类别。
     return if (renderReason == "normal" || renderReason.isEmpty())
-        "$head ▸" else "$head · ${renderReason.take(48)} ▸"
+        "$head ▸" else "$head · $renderReason ▸"
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -148,7 +148,7 @@ fun FpsHudOverlay(
                         // 回退原因 HUD 必可见 (fix-0827): 旧版只进 diag 文件且
                         // FrameDiag 真机默认关, 用户截图无从知道为何 Canvas。
                         if (FrameDiag.renderReason != "normal")
-                            " · " + FrameDiag.renderReason.take(64) else ""
+                            " · " + FrameDiag.renderReason else ""
                     color = fpsHudColor(snap.fps, batches, budget)
                     FpsHudState.lastText = text
                 }
@@ -161,7 +161,9 @@ fun FpsHudOverlay(
         color = color,
         fontSize = if (expanded) 11.sp else 9.sp,
         fontFamily = FontFamily.Monospace,
-        maxLines = 1,
+        // code66: 异常时多行换行全文可见; normal 仍一行不变。
+        maxLines = if (FrameDiag.renderReason == "normal") 1
+            else if (expanded) 4 else 3,
         modifier = modifier
             .semantics { contentDescription = "帧率显示 $shown，点按展开或收起调试信息，长按复制bug码" }
             .background(
