@@ -229,7 +229,8 @@ object PbrAtlas {
 
     /** 格的轻微色偏（乘在顶点色上，接近白，不改色相）。 */
     private fun tint(tile: Int): FloatArray = when (tile) {
-        ROOF_TILE, WATER, SNOW -> floatArrayOf(0.94f, 0.98f, 1.04f)
+        ROOF_TILE -> floatArrayOf(0.99f, 0.99f, 1.0f)
+        WATER, SNOW -> floatArrayOf(0.94f, 0.98f, 1.04f)
         WOOD, BARK, THATCH, DIRT_ROAD -> floatArrayOf(1.04f, 0.99f, 0.92f)
         GRASS, LEAF, FIELD -> floatArrayOf(0.96f, 1.04f, 0.94f)
         else -> floatArrayOf(1f, 1f, 1f)

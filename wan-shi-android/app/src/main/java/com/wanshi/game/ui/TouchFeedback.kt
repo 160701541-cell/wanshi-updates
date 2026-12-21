@@ -281,7 +281,8 @@ fun TouchFeedbackOverlay(
     enabled: Boolean,
     fpsText: String?,
     modifier: Modifier = Modifier,
-    showZones: Boolean = false
+    showZones: Boolean = false,
+    showPanel: Boolean = true
 ) {
     if (!enabled && !showZones) return
     LaunchedEffect(holder) {
@@ -358,7 +359,8 @@ fun TouchFeedbackOverlay(
                 )
             }
         }
-        if (enabled) Text(
+        // 收起态只藏数字面板，holder 照常采样，bug码里的触摸数不 stale。
+        if (enabled && showPanel) Text(
             text = holder.panelText,
             color = holder.panelColor,
             fontSize = 10.sp,

@@ -64,8 +64,8 @@ object WanshiPalette {
     const val RAMMED_DARK = 0xB08D5E  // 贫户旧夯土
     const val BRICK = 0x6B7280        // 青砖
     const val BRICK_DARK = 0x565E68   // 官署/城墙深青砖
-    const val TILE = 0x4A5560         // 黛瓦（旧 3E4A56 过暗发黑，回归圣经）
-    const val TILE_LIGHT = 0x5C6A76   // 新瓦/宗门瓦面提亮
+    const val TILE = 0x4E5257         // 黛瓦（旧 3E4A56 过暗发黑，回归圣经）
+    const val TILE_LIGHT = 0x64686E   // 新瓦/宗门瓦面提亮
     const val THATCH = 0xB09A68       // 茅草
     const val THATCH_OLD = 0x9A8558   // 旧茅草
 

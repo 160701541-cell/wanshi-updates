@@ -3,6 +3,7 @@ package com.wanshi.game
 import com.wanshi.game.settings.GameSettings
 import com.wanshi.game.ui.FpsMeter
 import com.wanshi.game.render3d.RenderDrawStats
+import com.wanshi.game.ui.formatDebugCompact
 import com.wanshi.game.ui.formatFpsHud
 import com.wanshi.game.ui.fpsHudColor
 import androidx.compose.ui.graphics.Color
@@ -92,5 +93,13 @@ class FpsHudTest {
         assertTrue(GameSettings.decode(emptyMap()).showTouchFeedback)
         val on = GameSettings(showTouchZones = true, showTouchFeedback = true)
         assertEquals(on, GameSettings.decode(on.encode()))
+    }
+
+    @Test
+    fun debugCompactKeepsFpsAndTouchInOneLine() {
+        assertEquals("FPS 29 · 触 72ms ▸", formatDebugCompact(
+            "FPS 29 · 34.4ms · 绘 32.9ms · 批 417/50",
+            "触→帧 72ms · 均10 · p95 36 · 点0 · 无触点"))
+        assertEquals("FPS -- ▸", formatDebugCompact("FPS --", "触→帧 --ms"))
     }
 }

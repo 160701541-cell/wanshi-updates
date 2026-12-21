@@ -361,7 +361,8 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}) {
     var showFreeInput by remember { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
     var showControlPanel by remember { mutableStateOf(false) } // 紧急整改B: 视角/旋转/起飞默认折叠
-    var showActionTray by remember { mutableStateOf(false) } // UI重构: 修炼/休息收进行止展开, 探索不常驻
+    var showActionTray by remember { mutableStateOf(false) }
+    var debugExpanded by remember { mutableStateOf(false) } // 调试条默认收起一行小字,点按展开 // UI重构: 修炼/休息收进行止展开, 探索不常驻
     // Android 16 预测返回: targetSdk36 起 onBackPressed/KEYCODE_BACK 不再派发,
     // 必须经 OnBackPressedDispatcher(Compose BackHandler)接管, 系统给预测动画。
     // 优先级: 关面板/菜单/详情 -> 回世界页 -> 不拦截(系统预测返回退出)。
@@ -886,7 +887,7 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}) {
                 "pos=${"%.2f".format(playerX)},${"%.2f".format(playerY)} " +
                 "zoom=${"%.2f".format(camZoom)} az=${camAzimuth.toInt()} " +
                 "pitch=${"%.2f".format(camPitch)} scale=fixed " +
-                "fly=$flying rev=$revision fps=[${FpsHudState.lastText}] " +
+                "fly=$flying rev=$revision renderReason=${com.wanshi.game.render3d.FrameDiag.renderReason} fps=[${FpsHudState.lastText}] " +
                 "touch=[${TouchFeedbackState.lastText}] " +
                 "last=${latestResult.take(60)} ${InputDiagnostics.snapshot()} bubbleLv=${DialogueCorpusPack.bubbleLevelCounts()}"
             val bugCode = BugReport.copyToClipboard(context, screenState)
@@ -1253,11 +1254,39 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}) {
                 }
                 // 空间版首屏：无对话卡、无按钮墙。结果只作一条小字浮签，
                 // 交谈靠点场景里的人/互动键，行动靠摇杆走动触发。
+                // 结果横幅改顶部浮签（状态胶囊下方居中）：旧版底84dp正压玩家
+                // 本体与名牌（2026-12-21真机截图轮回横幅压人）。输入框仍留底部。
                 if (selectedTab == AppTab.LIFE && !showLifeDetail &&
                     HUDLayout.visibility(
                         ContextActions.contextOf(selectedTargetName, false), immersiveHud
                     ).resultLine &&
-                    (showFreeInput || moveLabel.isNotEmpty() || latestResult.isNotEmpty())) {
+                    (moveLabel.isNotEmpty() || latestResult.isNotEmpty())) {
+                    Column(
+                        Modifier.align(Alignment.TopCenter)
+                            .padding(top = 56.dp)
+                            .widthIn(max = 420.dp)
+                            .consumeHudTouches(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (moveLabel.isNotEmpty()) Text(moveLabel,
+                            color = Color(0xFFFFD76A),
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.background(Color(0x800D1210), RoundedCornerShape(10.dp))
+                                .padding(horizontal = 8.dp, vertical = 3.dp))
+                        if (latestResult.isNotEmpty()) Text(latestResult, color = HudC(HudTokens.TEXT_MAIN),
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            modifier = Modifier.background(Color(0x800D1210), RoundedCornerShape(12.dp))
+                                .padding(horizontal = 10.dp, vertical = 5.dp))
+                    }
+                }
+                if (selectedTab == AppTab.LIFE && !showLifeDetail &&
+                    HUDLayout.visibility(
+                        ContextActions.contextOf(selectedTargetName, false), immersiveHud
+                    ).resultLine &&
+                    showFreeInput) {
                     Column(
                         Modifier.align(Alignment.BottomCenter)
                             .offset(x = HudLayoutV2.resultCenterOffsetDp(screenWDp).dp)
@@ -1280,17 +1309,6 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}) {
                             )
                             WanshiActionButton("执行", Modifier.width(64.dp), debounceMs = 0L) { runAction() }
                         }
-                        if (moveLabel.isNotEmpty()) Text(moveLabel,
-                            color = Color(0xFFFFD76A),
-                            style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier.background(Color(0x990D1210), RoundedCornerShape(10.dp))
-                                .padding(horizontal = 8.dp, vertical = 3.dp))
-                        if (latestResult.isNotEmpty()) Text(latestResult, color = HudC(HudTokens.TEXT_MAIN),
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 1,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                            modifier = Modifier.background(Color(0x990D1210), RoundedCornerShape(12.dp))
-                                .padding(horizontal = 10.dp, vertical = 5.dp))
                     }
                 }
                 if (selectedTab == AppTab.LIFE && !showLifeDetail) {
@@ -1349,9 +1367,13 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}) {
                     FpsHudOverlay(
                         enabled = gameSettings.showFpsHud && !cleanHud,
                         modifier = Modifier.align(Alignment.TopStart)
-                            .padding(start = 12.dp, top = 64.dp) // delta(ui): 小地图移右上后FPS回左上状态下,旧154悬空
+                            .padding(start = 12.dp, top = 64.dp),
+                        expanded = debugExpanded,
+                        touchText = touchFeedbackHolder.panelText,
+                        onToggle = { debugExpanded = !debugExpanded },
+                        onLongPress = copyBugReport
                     )
-                    // B3 ui接线: 84dp 圆形小地图 = 大地图直达按钮, 排菜单左侧;
+                    // B3 ui接线: 64dp 圆形小地图 = 大地图直达按钮, 排菜单左侧;
                     // 任务条排小地图下方右对齐。矩形读 NormalGameHudLayout。
                     if (NormalGameHudLayout.Element.MINIMAP in hudVisible)
                     hudRects[NormalGameHudLayout.Element.MINIMAP]?.let { r ->
@@ -2016,7 +2038,8 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}) {
                         holder = touchFeedbackHolder,
                         enabled = gameSettings.showTouchFeedback && !cleanHud,
                         fpsText = if (gameSettings.showFpsHud) FpsHudState.lastText else null,
-                        showZones = gameSettings.showTouchZones
+                        showZones = gameSettings.showTouchZones,
+                        showPanel = debugExpanded
                     )
                 }
             }

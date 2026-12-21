@@ -58,6 +58,8 @@ object IsoDrawStats {
     @Volatile var lastFrameBatches: Int = 0
     @Volatile var lastFrameCulled: Int = 0
     @Volatile var lastByLayer: Map<Int, Int> = emptyMap()
+    /** fix-0827: 批数按图元类拆分 (Fill/Stroke/Oval/Rect/Sprite), 真机对账构成。 */
+    @Volatile var lastBatchesByType: Map<String, Int> = emptyMap()
     @Volatile var frames: Long = 0
     /** v0.4.0 帧时间 overlay：场景生成+绘制耗时 EMA（ms），真机截图可读数。 */
     @Volatile var frameMsEma: Float = 0f
@@ -80,7 +82,9 @@ private sealed class Prim {
     class Sprite(val bitmap: ImageBitmap, val x: Float, val y: Float) : Prim()
 }
 
-private class Item(val layer: Int, val depth: Float, val prim: Prim)
+private class Item(val layer: Int, val depth: Float, val prim: Prim,
+                   /** fix-0827: 动态图元(人物/动物/路径)不进静态带位图。 */
+                   val dynamic: Boolean = false)
 
 /** v0.4.1 静态层/建筑精灵缓存（不砍内容：同一批图元预渲染贴图回放）。 */
 private val npcRouteCache = HashMap<Triple<Int, Int, Boolean>, com.wanshi.game.PathSpeed.Route?>() // 施工线12: 键含winter
@@ -92,6 +96,11 @@ private object IsoCache {
     var staticHits: Long = 0
     val buildingSprites = LinkedHashMap<String, Pair<ImageBitmap, Offset>>(64, 0.75f, true)
     var spriteHits: Long = 0
+    // fix-0827: 静态精灵(树/建筑/灯/摊)深度带位图: 每棵树每栋楼各 1 批是
+    // 417 批的大头之一; 按深度 3 带预合成位图后静态精灵恒 ≤3 批,
+    // 人物图元按同深度带穿插绘制, 遮挡关系只在带边界 ±4u 内近似。
+    var bandKey: String? = null
+    var bandBitmaps: List<ImageBitmap?> = listOf(null, null, null)
 }
 
 private class Iso(val w: Float, val h: Float, val ambient: Float,
@@ -120,6 +129,11 @@ private class Iso(val w: Float, val h: Float, val ambient: Float,
     val oy: Float = h * (0.68f + (0.38f - pitch).coerceIn(0f, 0.38f) / 0.38f * 0.27f)
     // 分层：1地形/远山 2地面细节(投影/河道/田垄) 3雾带 4物件
     private val items = ArrayList<Item>(4096)
+    /** fix-0827: 本帧批数按图元类累计 (flush 清零, drawItems/带位图记账)。 */
+    val batchesByType = HashMap<String, Int>()
+    /** fix-0827: 生成动态图元期间置 true (person/animal/路径段), Item 记账。 */
+    var dynamicMark: Boolean = false
+    fun countBatch(type: String) { batchesByType[type] = (batchesByType[type] ?: 0) + 1 }
     var culled: Int = 0
     private fun offscreen(pts: FloatArray): Boolean {
         val m = 90f
@@ -177,7 +191,14 @@ private class Iso(val w: Float, val h: Float, val ambient: Float,
     // 颜色量化到 1/8 步长：同材质面合并批处理，draw 调用继续下降。
     private fun q(c: Color): Color {
         fun qv(v: Float) = (kotlin.math.round(v * 8f) / 8f).coerceIn(0f, 1f) // v0.3.6 保持1/8合并(1/16实测batches977->1540),淡紫改源色中性化
-        return Color(qv(c.red), qv(c.green), qv(c.blue), qv(c.alpha)) // v0.4.3 alpha同量化,半透明图元可合并
+        // fix-0827: alpha 粗量化到 {0.125,0.25,0.5,0.75,1} 五档, 夜晚辉光
+        // (灯晕/窗光多种 alpha) 同色可合并; 不透明恒 1 不受影响。
+        val qa = when {
+            c.alpha >= 0.99f -> 1f; c.alpha <= 0.03f -> c.alpha
+            c.alpha < 0.19f -> 0.125f; c.alpha < 0.38f -> 0.25f
+            c.alpha < 0.63f -> 0.5f; else -> 0.75f
+        }
+        return Color(qv(c.red), qv(c.green), qv(c.blue), qa)
     }
 
     fun poly(pts: List<V3>, color: Color, depth: Float? = null, raw: Boolean = false, layer: Int = 4) {
@@ -199,7 +220,7 @@ private class Iso(val w: Float, val h: Float, val ambient: Float,
         }
         val cxm = pts.map { it.x }.average().toFloat(); val cym = pts.map { it.y }.average().toFloat()
         val dep = depthEff(cxm, cym, depth ?: pts.map { it.x + it.y + 2f * it.z }.average().toFloat())
-        items += Item(layer, dep, Prim.Fill(screen, q(fill)))
+        items += Item(layer, dep, Prim.Fill(screen, q(fill)), dynamicMark)
     }
 
     fun line(a: V3, b: V3, color: Color, width: Float = 2f, depth: Float? = null, layer: Int = 4) {
@@ -211,7 +232,7 @@ private class Iso(val w: Float, val h: Float, val ambient: Float,
             green = (color.green * ambient).coerceIn(0f, 1f),
             blue = (color.blue * ambient).coerceIn(0f, 1f))
         if (offscreen(floatArrayOf(oa.x, oa.y, ob.x, ob.y))) { culled++; return }
-        items += Item(layer, depthEff((a.x + b.x) / 2, (a.y + b.y) / 2, dep), Prim.StrokeLine(oa.x, oa.y, ob.x, ob.y, q(col), width * figK * s / 46f))
+        items += Item(layer, depthEff((a.x + b.x) / 2, (a.y + b.y) / 2, dep), Prim.StrokeLine(oa.x, oa.y, ob.x, ob.y, q(col), width * figK * s / 46f), dynamicMark)
     }
 
     fun dot(c: V3, rx: Float, ry: Float, color: Color, depth: Float? = null, layer: Int = 4) {
@@ -219,7 +240,7 @@ private class Iso(val w: Float, val h: Float, val ambient: Float,
         val o = p(c); val rrx = rx * figK * s / 46f; val rry = ry * figK * s / 46f
         val dep = depth ?: (c.x + c.y)
         if (o.x < -rrx - 40f || o.x > w + rrx + 40f || o.y < -rry - 40f || o.y > h + rry + 40f) { culled++; return }
-        items += Item(layer, depthEff(c.x, c.y, dep), Prim.Oval(o.x, o.y, rrx, rry, q(color)))
+        items += Item(layer, depthEff(c.x, c.y, dep), Prim.Oval(o.x, o.y, rrx, rry, q(color)), dynamicMark)
     }
 
     /** 地面投影（地面层：地形之上、物件之下，东南偏移）。 */
@@ -304,23 +325,33 @@ private class Iso(val w: Float, val h: Float, val ambient: Float,
         }
     }
 
+    /** 线宽 3 档桶 (fix-0827): 连续线宽让同色描边碎成多批, 档位中心即实际线宽。 */
+    private fun widthBucket(w: Float): Int = if (w < 2.2f) 0 else if (w < 3.6f) 1 else 2
+    private fun bucketWidth(b: Int): Float = when (b) { 0 -> 1.7f; 1 -> 2.9f; else -> 4.4f }
+
     /** 批量绘制一组图元到 ComposeCanvas（同色同类合并 Path，Path/Paint 复用）。 */
     private fun drawItems(canvas: ComposeCanvas, list: List<Item>): Int {
+        // fix-0827: 深度桶 0.5u->3.0u。旧桶把同色图元按每 0.5 深度切碎,
+        // 可见深度跨度约 40u 即约 80 桶 × 每桶颜色数 = 批数爆炸主因
+        // (真机 417 批)。3.0u 桶内画家序近似: 同色合并跨越 ≤3u 深度,
+        // 遮挡误差限于相邻物件边缘, 换批数约降至 1/6。排序键与合并
+        // 条件必须同口径, 否则合并跨桶画家序更乱。
         val sorted = list.sortedWith(compareBy({ it.layer },
-            { kotlin.math.floor(it.depth * 0.5f).toInt() },
+            { kotlin.math.floor(it.depth / 3.0f).toInt() },
             { when (it.prim) { is Prim.Fill -> 0; is Prim.Oval -> 1; is Prim.StrokeLine -> 2; is Prim.RectFill -> 3; is Prim.Sprite -> 4 } },
-            { when (val pr = it.prim) { is Prim.Fill -> pr.color.hashCode(); is Prim.Oval -> pr.color.hashCode(); is Prim.StrokeLine -> pr.color.hashCode() * 31 + (pr.width * 2).toInt(); is Prim.RectFill -> pr.color.hashCode(); is Prim.Sprite -> 0 } },
+            { when (val pr = it.prim) { is Prim.Fill -> pr.color.hashCode(); is Prim.Oval -> pr.color.hashCode(); is Prim.StrokeLine -> pr.color.hashCode() * 31 + widthBucket(pr.width); is Prim.RectFill -> pr.color.hashCode(); is Prim.Sprite -> 0 } },
             { it.depth }))
         var batches = 0
         var i = 0
         val path = Path()
         val paint = ComposePaint().apply { isAntiAlias = true }
         while (i < sorted.size) {
+            val i0 = i
             path.reset()
             when (val prim = sorted[i].prim) {
                 is Prim.Fill -> {
                     var j = i
-                    while (j < sorted.size && j - i < 256) {
+                    while (j < sorted.size && j - i < 1024) { // fix-0827: 合并上限 256->1024, 树冠/地面同色长串不再切批
                         val q = sorted[j].prim as? Prim.Fill ?: break
                         if (q.color != prim.color || sorted[j].layer != sorted[i].layer) break
                         var k = 0
@@ -335,16 +366,16 @@ private class Iso(val w: Float, val h: Float, val ambient: Float,
                     canvas.drawPath(path, paint); i = j
                 }
                 is Prim.StrokeLine -> {
-                    val wBucket = (prim.width * 2).toInt()
+                    val wBucket = widthBucket(prim.width)
                     var j = i
-                    while (j < sorted.size && j - i < 256) {
+                    while (j < sorted.size && j - i < 1024) {
                         val q = sorted[j].prim as? Prim.StrokeLine ?: break
-                        if (q.color != prim.color || (q.width * 2).toInt() != wBucket ||
+                        if (q.color != prim.color || widthBucket(q.width) != wBucket ||
                             sorted[j].layer != sorted[i].layer) break
                         path.moveTo(q.ax, q.ay); path.lineTo(q.bx, q.by); j++
                     }
                     paint.color = prim.color; paint.style = PaintingStyle.Stroke
-                    paint.strokeWidth = prim.width
+                    paint.strokeWidth = bucketWidth(wBucket) // fix-0827: 与合并桶同口径
                     paint.strokeCap = androidx.compose.ui.graphics.StrokeCap.Round
                     canvas.drawPath(path, paint); i = j
                 }
@@ -359,8 +390,15 @@ private class Iso(val w: Float, val h: Float, val ambient: Float,
                     canvas.drawPath(path, paint); i = j
                 }
                 is Prim.RectFill -> {
+                    // fix-0827: 同色矩形(雾带/地面块)合并一条 Path, 旧版逐个 1 批。
+                    var j = i
+                    while (j < sorted.size) {
+                        val q = sorted[j].prim as? Prim.RectFill ?: break
+                        if (q.color != prim.color || sorted[j].layer != sorted[i].layer) break
+                        path.addRect(Rect(q.x, q.y, q.x + q.w, q.y + q.h)); j++
+                    }
                     paint.color = prim.color; paint.style = PaintingStyle.Fill
-                    canvas.drawRect(Rect(prim.x, prim.y, prim.x + prim.w, prim.y + prim.h), paint); i++
+                    canvas.drawPath(path, paint); i = j
                 }
                 is Prim.Sprite -> {
                     paint.color = Color.White; paint.style = PaintingStyle.Fill
@@ -368,6 +406,9 @@ private class Iso(val w: Float, val h: Float, val ambient: Float,
                 }
             }
             batches++
+            countBatch(when (sorted[i0].prim) {
+                is Prim.Fill -> "Fill"; is Prim.StrokeLine -> "Stroke"
+                is Prim.Oval -> "Oval"; is Prim.RectFill -> "Rect"; is Prim.Sprite -> "Sprite" })
         }
         return batches
     }
@@ -383,7 +424,7 @@ private class Iso(val w: Float, val h: Float, val ambient: Float,
         val effDepth = depthEff(anchorX, anchorY, depth)
         IsoCache.buildingSprites[key]?.let { (bmp, rel) ->
             IsoCache.spriteHits++
-            items += Item(4, effDepth, Prim.Sprite(bmp, anchor.x + rel.x, anchor.y + rel.y))
+            items += Item(4, effDepth, Prim.Sprite(bmp, anchor.x + rel.x, anchor.y + rel.y), dynamicMark)
             return
         }
         val before = items.size
@@ -416,37 +457,79 @@ private class Iso(val w: Float, val h: Float, val ambient: Float,
         while (IsoCache.buildingSprites.size > 220) // v0.4.3 LRU淘汰最旧,不再整表清空
             IsoCache.buildingSprites.remove(IsoCache.buildingSprites.keys.first())
         IsoCache.buildingSprites[key] = bmp to Offset(minX - anchor.x, minY - anchor.y)
-        items += Item(4, effDepth, Prim.Sprite(bmp, minX, minY))
+        items += Item(4, effDepth, Prim.Sprite(bmp, minX, minY), dynamicMark)
     }
 
     fun flush(scope: DrawScope) {
         val canvas = scope.drawContext.canvas
         var batches = 0
         var primCount = items.size
+        batchesByType.clear()
         // 静态图四周留 160px 余量，相机量化格内平移补偿不露边
+        val dynamicItems: List<Item>
         if (staticKey != null && staticCached) {
             IsoCache.staticHits++
             canvas.drawImage(IsoCache.staticBitmap!!, Offset(staticOffX - 160f, staticOffY - 160f), ComposePaint())
-            batches += 1
+            batches += 1; countBatch("StaticBmp")
             primCount += IsoCache.staticPrims
-            batches += drawItems(canvas, items)
+            dynamicItems = items
         } else if (staticKey != null) {
             val staticItems = items.filter { it.layer <= 3 }
-            val dynamicItems = items.filter { it.layer > 3 }
+            dynamicItems = items.filter { it.layer > 3 }
             val bmp = ImageBitmap(w.toInt() + 320, h.toInt() + 320)
             val c = ComposeCanvas(bmp)
             c.translate(160f, 160f)
-            drawItems(c, staticItems)
+            drawItems(c, staticItems) // 预渲染成本不计批 (与旧口径一致), 类型账随后清掉
+            batchesByType.clear()
             IsoCache.staticKey = staticKey; IsoCache.staticBitmap = bmp
             IsoCache.staticPrims = staticItems.size
             canvas.drawImage(bmp, Offset(staticOffX - 160f, staticOffY - 160f), ComposePaint())
-            batches += 1 + drawItems(canvas, dynamicItems)
+            batches += 1; countBatch("StaticBmp")
         } else {
-            batches += drawItems(canvas, items)
+            dynamicItems = items
+        }
+        if (staticKey == null) {
+            batches += drawItems(canvas, dynamicItems)
+        } else {
+            // fix-0827: 静态精灵(树/建筑/灯/摊, 全部 Prim.Sprite)按深度
+            // 3 带预合成位图, 恒 ≤3 批 (旧版每棵树每栋楼各 1 批)。
+            // 带界 depth -4/+4 (depthEff 以玩家为 0): 人物等动态图元按
+            // 同带穿插, 带内遮挡近似、带间严格。缓存键=staticKey
+            // (含相机格/时段/天气/缩放), 与静态层同失效节奏; 位图
+            // 160px 余量+staticOff 平移补偿同静态层。
+            // 静态图元全进带位图 (精灵+物件Fill/Stroke/辉光Oval),
+            // 只剩人物/动物/路径动态图元逐帧合并绘制。
+            val sprites = dynamicItems.filter { !it.dynamic }
+            val rest = dynamicItems.filter { it.dynamic }
+            if (IsoCache.bandKey != staticKey) {
+                val bands = ArrayList<ImageBitmap?>()
+                for (band in 0..2) {
+                    val inBand = sprites.filter { bandOf(it.depth) == band }
+                        .sortedBy { it.depth }
+                    if (inBand.isEmpty()) { bands.add(null); continue }
+                    val bmp = ImageBitmap(w.toInt() + 320, h.toInt() + 320)
+                    val c = ComposeCanvas(bmp)
+                    c.translate(160f, 160f)
+                    drawItems(c, inBand) // 预合成成本不计批; 类型账随后清
+                    bands.add(bmp)
+                }
+                IsoCache.bandKey = staticKey
+                IsoCache.bandBitmaps = bands
+                batchesByType.clear() // 预合成记账清掉, 只留本帧真批
+                countBatch("StaticBmp")
+            }
+            for (band in 0..2) {
+                IsoCache.bandBitmaps.getOrNull(band)?.let { bmp ->
+                    canvas.drawImage(bmp, Offset(staticOffX - 160f, staticOffY - 160f), ComposePaint())
+                    batches += 1; countBatch("SpriteBand")
+                }
+                batches += drawItems(canvas, rest.filter { bandOf(it.depth) == band })
+            }
         }
         IsoDrawStats.lastFramePrimitives = primCount
         IsoDrawStats.lastFrameCulled = culled
         IsoDrawStats.lastByLayer = items.groupingBy { it.layer }.eachCount()
+        IsoDrawStats.lastBatchesByType = HashMap(batchesByType)
         IsoDrawStats.frames++
         IsoDrawStats.lastFrameBatches = batches
         IsoDrawStats.staticCacheHits = IsoCache.staticHits
@@ -459,9 +542,14 @@ private class Iso(val w: Float, val h: Float, val ambient: Float,
             "batches=$batches budget=50 buildings=na actorsParts=na vfx=na " +
             "prims=$primCount culled=$culled " +
             "layers=" + IsoDrawStats.lastByLayer.entries.sortedBy { it.key }
-                .joinToString(",") { "${it.key}:${it.value}" } +
-            " isoOverlay=${if (IsoDrawStats.showOverlay) "on" else "off"}")
+                .joinToString(",") { "${it.key}:${it.value}" } + " " +
+            "batchTypes=" + IsoDrawStats.lastBatchesByType.entries.sortedBy { it.key }
+                .joinToString(",") { "${it.key}:${it.value}" } + " " +
+            "isoOverlay=${if (IsoDrawStats.showOverlay) "on" else "off"}")
     }
+
+    /** fix-0827: 深度带 (depthEff 玩家=0): 远/中/近。 */
+    private fun bandOf(depth: Float): Int = if (depth < -4f) 0 else if (depth <= 4f) 1 else 2
 }
 
 private fun shade(c: Color, f: Float) = Color(
@@ -1059,6 +1147,7 @@ private fun Iso.treeBody(x: Float, y: Float, h: Float, pine: Boolean, seed: Int,
 }
 
 private fun Iso.person(agent: Crowd.Agent, wx: Float, wy: Float, tSec: Float, facing: Float, highlight: Boolean, speedMs: Float = 1.17f) {
+    dynamicMark = true // fix-0827: 人物全图元动态, 不进静态带位图
     // v0.4.3 人物精灵缓存: 动作相位量化1/8s,同相位帧整人一次贴图(不砍骨骼细节)
     val genes0 = WorldGen.genes(agent.seed, agent.stage)
     val scale0 = agent.stage.heightScale * genes0.heightScale * 0.60f
@@ -1090,6 +1179,7 @@ private fun Iso.person(agent: Crowd.Agent, wx: Float, wy: Float, tSec: Float, fa
         personBody(agent, wx, wy, tBucket / 8f, facing, speedMs)
         figK = 1f; figKz = 1f
     }
+    dynamicMark = false
 }
 
 private fun Iso.personBody(agent: Crowd.Agent, wx: Float, wy: Float, tSec: Float, facing: Float, speedMs: Float = 1.17f) {
@@ -1297,6 +1387,7 @@ private fun Iso.hairCap(hx: Float, wy: Float, hz: Float, hr: Float, hair: Color,
 
 /** 野兽低多边形：四足兽身/头/耳/尾/腿，候鸟双翼，水生涟漪。体型随年龄。 */
 private fun Iso.animal(a: Ecology.AnimalAgent, x: Float, y: Float, tSec: Float, pose: EcoBehavior.Pose? = null) {
+    dynamicMark = true // fix-0827: 动物动态, 不进静态带位图
     val body = argb(a.def.bodyArgb)
     val sc = a.scale
     when (a.def.trophic) {
@@ -1347,6 +1438,7 @@ private fun Iso.animal(a: Ecology.AnimalAgent, x: Float, y: Float, tSec: Float, 
                     shade(body, 0.78f), 2.8f, depth = x + y + 0.04f)
         }
     }
+    dynamicMark = false
 }
 
 @Composable
@@ -2365,6 +2457,7 @@ fun IsoProceduralScene(
             iso.zLift = 0f
         }
         // 玩家寻路路径线+终点脉冲标记
+        iso.dynamicMark = true // fix-0827: 路径/脉冲动态
         if (pathIso.size > 1) {
             for (i in 0 until pathIso.size - 1) {
                 val (ax, ay) = pathIso[i]; val (bx, by) = pathIso[i + 1]
@@ -2378,6 +2471,7 @@ fun IsoProceduralScene(
             iso.dot(V3(ex, ey, 0.06f), 20f * pulse, 10f * pulse,
                 Color(0.95f, 0.78f, 0.35f, 0.35f), depth = ex + ey + 0.07f)
         }
+        iso.dynamicMark = false
         iso.flush(this)
         // v0.4.4 真纹理地面细节（assets 地面纹理低透明平铺，季节切换雪/草）
         com.wanshi.game.AssetPack.texture(

@@ -289,13 +289,13 @@ object VillageMesh {
             if (width > 2.2f) {
                 var rx0 = -hw + 0.18f; var ribI = 0
                 while (rx0 < hw - 0.2f) {
-                    val rx1 = minOf(rx0 + 0.19f, hw - 0.1f)
-                    val rib = shade(color, if (ribI % 2 == 0) 0.78f else 1.14f)
+                    val rx1 = minOf(rx0 + 0.14f, hw - 0.1f)
+                    val rib = shade(color, if (ribI % 2 == 0) 0.90f else 1.05f)
                     quad(p(rx0, 0.035f, hd * 0.995f, nS, rib), p(rx1, 0.035f, hd * 0.995f, nS, rib),
                          p(rx1, rise + 0.035f, 0.04f, nS, shade(rib, 1.05f)), p(rx0, rise + 0.035f, 0.04f, nS, shade(rib, 1.05f)))
                     quad(p(rx1, 0.035f, -hd * 0.995f, nN, shade(rib, 0.94f)), p(rx0, 0.035f, -hd * 0.995f, nN, shade(rib, 0.94f)),
                          p(rx0, rise + 0.035f, -0.04f, nN, rib), p(rx1, rise + 0.035f, -0.04f, nN, rib))
-                    rx0 += 0.56f; ribI++
+                    rx0 += 0.30f; ribI++
                 }
                 // 檐口瓦当收边 (南北檐一条深色边)
                 for (sz in listOf(hd, -hd)) {

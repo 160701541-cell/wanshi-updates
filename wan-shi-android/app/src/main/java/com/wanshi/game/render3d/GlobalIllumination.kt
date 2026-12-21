@@ -53,19 +53,19 @@ object GlobalIllumination {
     )
 
     private val KEYS = listOf(
-        Key(0f,    0f,     1700f, 2600f,  8000f,  12f, 130f, floatArrayOf(0.05f, 0.08f, 0.18f)),
-        Key(4.5f,  0f,     1700f, 2600f,  8000f,  12f, 130f, floatArrayOf(0.05f, 0.08f, 0.18f)),
-        Key(5f,    600f,   1200f, 3000f,  7500f,  12f, 130f, floatArrayOf(0.12f, 0.13f, 0.25f)),
-        Key(5.5f,  1800f,  900f,  3400f,  7000f,  12f, 125f, floatArrayOf(0.20f, 0.17f, 0.32f)),
+        Key(0f,    0f,     520f,  950f,   3600f,  14f, 100f, floatArrayOf(0.035f, 0.055f, 0.105f)),
+        Key(4.5f,  0f,     520f,  950f,   3600f,  14f, 100f, floatArrayOf(0.035f, 0.055f, 0.105f)),
+        Key(5f,    600f,   650f,  1600f,  4000f,  13f, 110f, floatArrayOf(0.10f, 0.11f, 0.20f)),
+        Key(5.5f,  1800f,  600f,  2200f,  4200f,  13f, 110f, floatArrayOf(0.16f, 0.13f, 0.24f)),
         Key(6.5f,  16000f, 300f,  11000f, 3000f,  14f, 100f, floatArrayOf(0.55f, 0.42f, 0.45f)),
         Key(8f,    56000f, 0f,    44000f, 0f,     16f, 100f, floatArrayOf(0.42f, 0.58f, 0.78f)),
         Key(12f,   56000f, 0f,    44000f, 0f,     16f, 100f, floatArrayOf(0.42f, 0.58f, 0.78f)),
         Key(16f,   56000f, 0f,    44000f, 0f,     16f, 100f, floatArrayOf(0.42f, 0.58f, 0.78f)),
         Key(17.5f, 36000f, 0f,    24000f, 1500f,  16f, 100f, floatArrayOf(0.55f, 0.42f, 0.45f)),
         Key(18.5f, 11000f, 600f,  8000f,  4000f,  14f, 100f, floatArrayOf(0.55f, 0.42f, 0.45f)),
-        Key(19.5f, 2800f,  1200f, 4600f,  8000f,  12f, 125f, floatArrayOf(0.20f, 0.17f, 0.32f)),
-        Key(20.5f, 0f,     1700f, 2600f,  8000f,  12f, 130f, floatArrayOf(0.05f, 0.08f, 0.18f)),
-        Key(24f,   0f,     1700f, 2600f,  8000f,  12f, 130f, floatArrayOf(0.05f, 0.08f, 0.18f))
+        Key(19.5f, 2800f,  700f,  2600f,  4200f,  13f, 110f, floatArrayOf(0.16f, 0.13f, 0.24f)),
+        Key(20.5f, 0f,     520f,  950f,   3600f,  14f, 100f, floatArrayOf(0.035f, 0.055f, 0.105f)),
+        Key(24f,   0f,     520f,  950f,   3600f,  14f, 100f, floatArrayOf(0.035f, 0.055f, 0.105f))
     )
 
     // 天气修正 0晴 1阴 2雨 3雪 4雾（同 NightLighting）
@@ -162,7 +162,7 @@ object GlobalIllumination {
             moonIntensity = moon,
             iblIntensity = ibl, iblSh = irradianceSh(sky),
             fillIntensity = fill,
-            fillColor = floatArrayOf(lerp(0.75f, 0.55f, dusk), lerp(0.82f, 0.65f, dusk), 0.95f),
+            fillColor = floatArrayOf(lerp(0.75f, 0.60f, dusk), lerp(0.82f, 0.68f, dusk), lerp(0.95f, 0.86f, dusk)),
             skyColor = sky, lanternCd = lantern,
             aperture = aperture, iso = iso, exposureGain = gain,
             effectiveLux = eff, isNight = elev < -4f, duskFactor = dusk
@@ -287,7 +287,7 @@ object GlobalIllumination {
             }
             // 夜可读下限、正午基准
             val night = params(22f, w).effectiveLux
-            if (night < 4000f || night > 32000f) v += "w=$w 夜eff=$night 不在4000..32000"
+            if (night < 900f || night > 9000f) v += "w=$w 夜eff=$night 不在900..9000"
             val noon = params(12f, 0).effectiveLux
             if (kotlin.math.abs(noon - NOON_BASELINE_LUX) > 3000f)
                 v += "正午eff=$noon 偏离基准$NOON_BASELINE_LUX"

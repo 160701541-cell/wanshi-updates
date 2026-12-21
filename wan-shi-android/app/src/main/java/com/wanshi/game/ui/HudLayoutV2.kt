@@ -9,18 +9,18 @@ import kotlin.math.sqrt
  *
  * 设计依据 docs/design/UX_HUD_V2_2026-12-18.md：
  * 右下操作簇分固定槽位，按钮只换内容不换位置：
- * - 主操作槽 P：60dp，右 16dp 底 16dp；
+ * - 主操作槽 P：54dp，右 16dp 底 16dp；
  * - 副操作槽 S：46dp，右 88dp 底 16dp（与 P 水平间距 12dp）；
- * - 行止开关 T：56×44dp（视觉胶囊 36dp，热区 44dp），P 上方 12dp；
+ * - 行止开关 T：52×44dp（视觉胶囊 36dp，热区 44dp），P 上方 12dp；
  * - 行止托盘：修炼/休息 46dp，在 T 左侧同一行展开，间距 10dp；
- * - 顶栏四件 + 84dp 圆形小地图 + 左下摇杆感应区，全部不得与按钮簇重叠（间隙≥8dp）。
+ * - 顶栏四件 + 64dp 圆形小地图 + 左下摇杆感应区，全部不得与按钮簇重叠（间隙≥8dp）。
  *
  * MainActivity 后续接线只需按 layout() 返回的矩形放置节点，禁止再在页面里散写 offset。
  */
 object HudLayoutV2 {
-    const val PRIMARY_DP = 60f
+    const val PRIMARY_DP = 54f
     const val SECONDARY_DP = 46f
-    const val TRAY_TOGGLE_W_DP = 56f
+    const val TRAY_TOGGLE_W_DP = 52f
     const val TRAY_TOGGLE_H_DP = 44f
     const val TRAY_BUTTON_DP = 46f
     const val GAP_DP = 12f
@@ -31,22 +31,23 @@ object HudLayoutV2 {
     const val STATUS_MAX_W_DP = 232f
     const val STATUS_H_DP = 44f
     const val QUEST_H_DP = 32f
-    const val CLOCK_MAX_W_DP = 160f
+    const val CLOCK_MAX_W_DP = 132f
     const val MENU_DP = 44f
-    const val MINIMAP_DP = 84f
+    const val MINIMAP_DP = 64f
     const val DIALOGUE_MAX_W_DP = 620f
     const val DIALOGUE_H_DP = 112f
     const val CULTIVATE_MAX_W_DP = 220f
     const val CULTIVATE_H_DP = 44f
 
-    // 调试条（帧率+触摸数字常显铁律）：小地图 top64+84=底148，
-    // 帧率框 top154 高约18，触摸框必须在其下方 top176，禁止旧版 top142
-    // 压小地图底边与帧率框（2026-12-18 真机九图双框重叠根因）。
+    // 调试条（帧率+触摸数字常显铁律，只收小不删）：小地图已移右上，
+    // 帧率框在状态胶囊下方 top64（MainActivity 同口径）；展开时触摸框
+    // 紧贴其下 top88。旧常量 154/176 是小地图在左上时的残留，2026-12-21
+    // 真机截图触摸条因此悬在左中（屏高约47%处）压场景，整类修掉。
     const val MINIMAP_TOP_DP = 64f
-    const val DEBUG_FPS_TOP_DP = 154f
+    const val DEBUG_FPS_TOP_DP = 64f
     const val DEBUG_LINE_H_DP = 18f
-    const val DEBUG_TOUCH_TOP_WITH_FPS_DP = 176f
-    const val DEBUG_TOUCH_TOP_ALONE_DP = 154f
+    const val DEBUG_TOUCH_TOP_WITH_FPS_DP = 88f
+    const val DEBUG_TOUCH_TOP_ALONE_DP = 64f
 
     /** 触摸数字框 top：帧率开时排在帧率框下方，关时顶替其位置，永不重叠。 */
     fun debugTouchTopDp(fpsShown: Boolean): Float =

@@ -61,7 +61,10 @@ object RenderEnv {
             Build.FINGERPRINT, Build.MODEL, Build.MANUFACTURER,
             Build.HARDWARE, Build.PRODUCT, Build.BRAND, Build.DEVICE
         )
-        return emu to if (emu) "emulatorLike" else "normal"
+        return emu to if (emu)
+            "emulatorLike(fp=${Build.FINGERPRINT?.take(40)},model=${Build.MODEL}," +
+                "hw=${Build.HARDWARE},prod=${Build.PRODUCT},dev=${Build.DEVICE})"
+            else "normal"
     }
 
     /** 是否禁用 Filament 走 Canvas。强制开关优先于自动判定。 */

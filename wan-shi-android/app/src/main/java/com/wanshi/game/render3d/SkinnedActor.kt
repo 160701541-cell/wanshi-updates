@@ -149,6 +149,8 @@ class SkinnedActor private constructor(
     }
 
     companion object {
+        /** 最近一次 load 失败原因 (诊断/HUD 可读), 成功不清除供对账。 */
+        @Volatile var lastLoadError: String = "none"
         /**
          * 从 GLB 字节加载。失败返回 null 并打日志, 调用方回退旧部件人,
          * 永不静默空场景 (与 loadAssetFile 现有口径一致)。
@@ -159,16 +161,27 @@ class SkinnedActor private constructor(
             bytes: ByteArray, label: String,
         ): SkinnedActor? {
             if (bytes.isEmpty()) {
+                lastLoadError = "empty bytes $label"
                 android.util.Log.e("Wanshi3D", "gltfio empty bytes: $label")
                 return null
             }
-            val buffer = ByteBuffer.allocateDirect(bytes.size).put(bytes).apply { flip() }
-            val asset = assetLoader.createAsset(buffer) ?: run {
-                android.util.Log.e("Wanshi3D", "gltfio parse failed: $label ${bytes.size}B")
+            // 单资产隔离 (fix-0827): meshopt/KTX2 解码或 loadResources 抛错
+            // 只废这一个蒙皮人回退旧部件, 禁止冒泡整场景 Canvas。
+            val asset = try {
+                val buffer = ByteBuffer.allocateDirect(bytes.size).put(bytes).apply { flip() }
+                val created = assetLoader.createAsset(buffer) ?: run {
+                    lastLoadError = "createAsset null $label ${bytes.size}B"
+                    android.util.Log.e("Wanshi3D", "gltfio parse failed: $label ${bytes.size}B")
+                    return null
+                }
+                resourceLoader.loadResources(created)
+                created.releaseSourceData()
+                created
+            } catch (t: Throwable) {
+                lastLoadError = "$label ${t.javaClass.simpleName}:${t.message ?: ""}"
+                android.util.Log.e("Wanshi3D", "skinned load degraded $label", t)
                 return null
             }
-            resourceLoader.loadResources(asset)
-            asset.releaseSourceData()
             val rm = engine.renderableManager
             for (entity in asset.entities) {
                 val inst = rm.getInstance(entity)
@@ -199,7 +212,15 @@ class SkinnedActor private constructor(
             android.util.Log.i("Wanshi3D",
                 "skinned loaded $label ${bytes.size}B entities=${asset.entities.size} " +
                     "clips=${index.keys}")
-            return SkinnedActor(asset, animator, AnimPlayback(durations), index)
+            val actor = SkinnedActor(asset, animator, AnimPlayback(durations), index)
+            // idle 必播: 加载当帧进 idle 刷骨矩阵, 首帧不停 bind/A 姿;
+            // 解析失败出声打 clip 表, 不许静默站桩。
+            if (!actor.playback.play("idle")) {
+                android.util.Log.e("Wanshi3D",
+                    "skinned idle unresolved: $label clips=${index.keys}")
+            }
+            actor.update(0f)
+            return actor
         }
     }
 }

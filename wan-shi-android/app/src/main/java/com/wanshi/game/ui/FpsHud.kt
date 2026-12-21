@@ -1,6 +1,8 @@
 package com.wanshi.game.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -99,8 +101,26 @@ fun fpsHudColor(fps: Float, batches: Int, budget: Int = 50): Color = when {
     else -> Color(0xFFFF8A7A)
 }
 
+/**
+ * 调试收起态一行小字：帧率与触→帧延迟同行（用户铁律常显，只收小不删）。
+ * 从两条完整文本抽关键数，抽不到如实显示 --，不造假。
+ */
+fun formatDebugCompact(fpsText: String, touchText: String): String {
+    val fps = Regex("FPS (\\d+)").find(fpsText)?.groupValues?.get(1) ?: "--"
+    val touch = Regex("触→帧 (\\d+)ms").find(touchText)?.groupValues?.get(1)
+    return if (touch != null) "FPS $fps · 触 ${touch}ms ▸" else "FPS $fps ▸"
+}
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun FpsHudOverlay(enabled: Boolean, modifier: Modifier = Modifier) {
+fun FpsHudOverlay(
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    expanded: Boolean = true,
+    touchText: String = "",
+    onToggle: () -> Unit = {},
+    onLongPress: () -> Unit = {}
+) {
     if (!enabled) return
     val meter = remember { FpsMeter() }
     var text by remember { mutableStateOf(FpsHudState.lastText) }
@@ -116,23 +136,31 @@ fun FpsHudOverlay(enabled: Boolean, modifier: Modifier = Modifier) {
                     val (batches, budget) =
                         RenderDrawStats.fresh(System.currentTimeMillis())
                             ?: (IsoDrawStats.lastFrameBatches to 50)
-                    text = formatFpsHud(snap, IsoDrawStats.frameMsEma, batches, budget)
+                    text = formatFpsHud(snap, IsoDrawStats.frameMsEma, batches, budget) +
+                        // 回退原因 HUD 必可见 (fix-0827): 旧版只进 diag 文件且
+                        // FrameDiag 真机默认关, 用户截图无从知道为何 Canvas。
+                        if (FrameDiag.renderReason != "normal")
+                            " · " + FrameDiag.renderReason.take(64) else ""
                     color = fpsHudColor(snap.fps, batches, budget)
                     FpsHudState.lastText = text
                 }
             }
         }
     }
+    val shown = if (expanded) text else formatDebugCompact(text, touchText)
     Text(
-        text,
+        shown,
         color = color,
-        fontSize = 11.sp,
+        fontSize = if (expanded) 11.sp else 9.sp,
         fontFamily = FontFamily.Monospace,
         maxLines = 1,
         modifier = modifier
-            .semantics { contentDescription = "帧率显示 $text" }
-            .background(Color(0xB30D1210), RoundedCornerShape(6.dp))
+            .semantics { contentDescription = "帧率显示 $shown，点按展开或收起调试信息，长按复制bug码" }
+            .background(
+                Color(if (expanded) 0xB30D1210 else 0x800D1210),
+                RoundedCornerShape(6.dp))
             .border(1.dp, Color(0x66D8B878), RoundedCornerShape(6.dp))
+            .combinedClickable(onClick = onToggle, onLongClick = onLongPress)
             .padding(horizontal = 6.dp, vertical = 2.dp)
     )
 }

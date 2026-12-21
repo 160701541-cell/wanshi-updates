@@ -55,10 +55,11 @@ enum class NpcAnimState(val gaitAction: Int) {
                 Crowd.CrowdAction.TALK -> TALK
                 Crowd.CrowdAction.HELD -> SIT
                 Crowd.CrowdAction.REST -> when {
-                    // 修士/僧人歇息即打坐修炼; 老者躺坐; 其余坐姿歇息。
+                    // 修士/僧人歇息即打坐修炼 (盘腿自带落地, 无需家具锚点)。
                     agent.role == Crowd.Role.CULTIVATOR || agent.role == Crowd.Role.MONK -> CULTIVATE
-                    agent.stage == Crowd.LifeStage.OLD || agent.role == Crowd.Role.ELDER -> LIE
-                    else -> SIT
+                    // fix-0827 真机: 户外无椅/床锚点禁无家具坐躺半埋呈倒地,
+                    // 座位/床位锚点接线前歇息站立呼吸 (蒙皮/旧部件同口径)。
+                    else -> STAND
                 }
                 Crowd.CrowdAction.WALK -> when {
                     speedMs >= STOP_SPEED_MS -> WALK

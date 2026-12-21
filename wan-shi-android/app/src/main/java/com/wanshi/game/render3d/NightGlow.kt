@@ -58,12 +58,12 @@ object NightGlow {
     ) {
         // cd 口径与 GlobalIllumination.lanternCd 夜锚 8000 同量级,
         // 单盏略低, 靠 rank 叠加守恒防多盏叠爆 (见 overlapScale)。
-        LANTERN(1f, 0.706f, 0.361f, 7200f, 20f, 2.2f, 0.06f), // #FFB45C ~2700K
-        WINDOW(1f, 0.788f, 0.475f, 4000f, 14f, 1.6f, 0f),      // #FFC978 整屋一盏
-        HEARTH(1f, 0.478f, 0.2f, 8800f, 22f, 2.8f, 0.12f),     // #FF7A33
+        LANTERN(1f, 0.706f, 0.361f, 3400f, 15f, 1.3f, 0.06f), // #FFB45C ~2700K
+        WINDOW(1f, 0.788f, 0.475f, 1900f, 11f, 1.15f, 0f),      // #FFC978 整屋一盏
+        HEARTH(1f, 0.478f, 0.2f, 4200f, 16f, 1.5f, 0.12f),     // #FF7A33
         // 玩家随身火把/灯笼: 离村 >26m 时唯一近身真点光 (黑板#3残缺)。
         // 5200cd/16m 弱于檐灯, 只照脚下路与近身人物, 不抢村落灯火层级。
-        TORCH(1f, 0.62f, 0.28f, 5200f, 16f, 2.4f, 0.10f)
+        TORCH(1f, 0.62f, 0.28f, 2800f, 13f, 1.35f, 0.10f)
     }
 
     /** 随身光源: id=-1/houseId=-2 不与建筑源冲突, rank 恒占 1 槽。 */
@@ -247,15 +247,20 @@ object NightGlow {
 
     /**
      * 生成发光层 GLB: 只含当前 lit>0.05 的源。
-     * 灯笼/灶火 = 小球 (r=0.20/0.16, 略小于灯笼壳 r=0.24 防穿出),
+     * 灯笼/灶火 = 小球 (r=0.105/0.085, 近距 dist/7 钳张角, 48m 外摘除),
      * 窗光 = 窗纸面 (1.1x1.0m, 贴南墙外 0.06m, doubleSided)。
-     * 两材质: 灯火 emissiveFactor [1.7,1.05,0.42] / 窗纸 [1.35,0.95,0.5],
+     * 两材质: 灯火 emissiveFactor [1.30,0.66,0.20] / 窗纸 [1.15,0.72,0.30] (fix-0827 降过曝保橙),
      * baseColorFactor 黑 + KHR_materials_unlit, 亮度不随环境光消失,
      * >1 分量进 bloom (高档) 形成灯晕; 低档无 bloom 仍是亮面。
      * 返回 null = 无灯亮 (白天), 控制器摘除资产省 draw。
      */
-    fun buildGlowGlb(sources: List<GlowSource>, hourFloat: Float): ByteArray? {
-        val lit = sources.filter { litFactor(hourFloat, it) > 0.05f }
+    fun buildGlowGlb(sources: List<GlowSource>, hourFloat: Float,
+                     camX: Float = Float.NaN, camZ: Float = Float.NaN): ByteArray? {
+        // 距离门 (fix-0827): 48m 外辉光摘除; 近距按 dist/7 缩芯钳张角,
+        // 防灯笼贴近相机时 r=0.20 芯球+bloom 涨成悬空粉白大光球。
+        fun distOf(s: GlowSource): Float =
+            if (camX.isNaN()) 12f else hypot(s.x - camX, s.z - camZ)
+        val lit = sources.filter { litFactor(hourFloat, it) > 0.05f && distOf(it) <= 48f }
         if (lit.isEmpty()) return null
         // 两组几何: 0=球体(灯笼/灶), 1=窗纸面
         val pos = Array(2) { ArrayList<Float>() }
@@ -281,8 +286,11 @@ object NightGlow {
                     idx[1].addAll(listOf(ids[0], ids[1], ids[2], ids[0], ids[2], ids[3]))
                 }
                 else -> {
-                    val r = (if (s.kind == GlowKind.HEARTH) 0.16f else 0.20f) *
-                        (0.55f + 0.45f * f)
+                    val dist = distOf(s)
+                    val nearClamp = (dist / 7f).coerceIn(0.30f, 1f)
+                    val farFade = if (dist > 25f) maxOf(0.62f, 25f / dist) else 1f
+                    val r = (if (s.kind == GlowKind.HEARTH) 0.085f else 0.105f) *
+                        (0.55f + 0.45f * f) * nearClamp * farFade
                     val segU = 8; val segV = 5
                     val grid = Array(segV + 1) { IntArray(segU + 1) }
                     for (j in 0..segV) {
@@ -355,11 +363,11 @@ object NightGlow {
         val materials =
             "{\"name\":\"night-lantern-glow\",\"pbrMetallicRoughness\":" +
             "{\"baseColorFactor\":[0,0,0,1],\"metallicFactor\":0,\"roughnessFactor\":1}," +
-            "\"emissiveFactor\":[1.7,1.05,0.42],\"doubleSided\":true," +
+            "\"emissiveFactor\":[1.30,0.66,0.20],\"doubleSided\":true," +
             "\"extensions\":{\"KHR_materials_unlit\":{}}}," +
             "{\"name\":\"night-window-glow\",\"pbrMetallicRoughness\":" +
             "{\"baseColorFactor\":[0,0,0,1],\"metallicFactor\":0,\"roughnessFactor\":1}," +
-            "\"emissiveFactor\":[1.35,0.95,0.5],\"doubleSided\":true," +
+            "\"emissiveFactor\":[1.15,0.72,0.30],\"doubleSided\":true," +
             "\"extensions\":{\"KHR_materials_unlit\":{}}}"
         val json = "{\"asset\":{\"version\":\"2.0\",\"generator\":\"wanshi-night-glow\"}," +
             "\"extensionsUsed\":[\"KHR_materials_unlit\"]," +
@@ -383,6 +391,7 @@ object NightGlow {
     }
 
     /** 发光层重建键: 0.25 游戏小时桶 + 源数, lit 集合不变不重建。 */
-    fun glowKey(hourFloat: Float, sourceCount: Int): String =
-        "${(hourFloat * 4).toInt()}/$sourceCount"
+    fun glowKey(hourFloat: Float, sourceCount: Int,
+                playerX: Float = 0f, playerZ: Float = 0f): String =
+        "${(hourFloat * 4).toInt()}/$sourceCount/${(playerX / 8f).toInt()}/${(playerZ / 8f).toInt()}"
 }

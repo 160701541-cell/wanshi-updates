@@ -95,6 +95,11 @@ class VillageFilamentController(private val context: Context, private val surfac
 
     @Volatile var frame: Frame? = null
     @Volatile var failed: String? = null
+    /** 非致命降级原因 (单资产失败/flush 失败): 只进诊断, 禁止触发整场景 Canvas 回退。 */
+    @Volatile var lastDegrade: String = "none"
+        private set
+    private var frameErrorStreak = 0
+    private var firstFrameError: String? = null
 
     private var engine: Engine? = null
     private var renderer: Renderer? = null
@@ -158,6 +163,11 @@ class VillageFilamentController(private val context: Context, private val surfac
     private val skinnedActors = HashMap<Int, SkinnedActor>()
     private val skinnedKeys = HashMap<Int, String>()
     private val skinnedFailed = HashSet<Int>()
+    // fix-0827: 失败不永久封死, 记帧号+原因, 600帧后重试自愈。
+    private val skinnedFailFrame = HashMap<Int, Long>()
+    private var skinnedFrameNo = 0L
+    @Volatile var skinnedFailReason: String = ""
+        private set
     private var personMaleBytes: ByteArray? = null
     private var personFemaleBytes: ByteArray? = null
     private var skinnedNewThisFrame = 0
@@ -233,7 +243,7 @@ class VillageFilamentController(private val context: Context, private val surfac
     // line-light: NightGlow 接线 (旧版落仓零调用, 夜里民居黑剪影/灯罩不发光)
     private var glowSources: List<NightGlow.GlowSource> = emptyList()
     private var glowAsset: FilamentAsset? = null
-    private var glowBucket = -1
+    private var glowBucket: String? = null
     // 体积光近似 (LightShafts 光柱面片): Filament 无真体积散射,
     // 窗光/檐口光束 + 已接线指数雾/bloom 配合, 低太阳时辰联动
     private var shaftAsset: FilamentAsset? = null
@@ -283,7 +293,8 @@ class VillageFilamentController(private val context: Context, private val surfac
             "batchZeroAlarm=$batchZeroAlarmed study=$studyLoadState " +
             "studyQueue=${studyQueue.size} baseRetry=$baseRetryAttempt " +
             "phase=$loadPhaseName villageQueue=${villageQueue.size} " +
-            "failed=${failed ?: "none"}"
+            "failed=${failed ?: "none"} renderReason=${FrameDiag.renderReason} " +
+            "lastDegrade=$lastDegrade frameErrStreak=$frameErrorStreak"
     }
 
     private fun persistDiag(commit: Boolean = false) {
@@ -306,7 +317,9 @@ class VillageFilamentController(private val context: Context, private val surfac
         swapChain = null
         val e = engine ?: return
         runCatching { e.flushAndWait() }.onFailure {
-            failed = "flushAndWait before destroySwapChain: ${it.message ?: it.javaClass.simpleName}"
+            // 非致命: 泄漏比崩溃可接受, 只记降级诊断; 旧版置 failed 会让
+            // 一次 detach flush 异常把整场景永久打回 Canvas (fix-0827)。
+            lastDegrade = "flushAndWait: ${it.javaClass.simpleName}:${it.message ?: ""}"
             persistDiag(commit = true)
         }
         e.destroySwapChain(sc)
@@ -333,6 +346,8 @@ class VillageFilamentController(private val context: Context, private val surfac
         const val SKINNED_PEOPLE_ENABLED = true
         /** 每帧至多新建蒙皮演员数 (WS-CRASH-6E0B0D3B 同类: 禁全村同帧 createAsset)。 */
         const val SKINNED_NEW_PER_FRAME = 2
+        const val SKINNED_GROUND_LIFT_M = 0.02f
+        const val SKINNED_RETRY_FRAMES = 600L
         /** 资产缓存键: 含 variantSeed 与已消费 genes 字段 (量化 0.01 防浮点抖动),
          *  同职业同段不再共网格吞差异; robePattern 未消费故意不入键。 */
         internal fun appearanceKey(app: Appearance): String {
@@ -397,7 +412,7 @@ class VillageFilamentController(private val context: Context, private val surfac
                         buildingStates.clear(); smoothCam = null; smoothOffset = null; lastCamT = -1f
                         destroyStudySet()
                         glowAsset?.let { scene?.removeEntities(it.entities); assetLoader?.destroyAsset(it) }
-                        glowAsset = null; glowBucket = -1; prevGlowIds = emptySet()
+                        glowAsset = null; glowBucket = null; prevGlowIds = emptySet()
                         shaftAsset?.let { scene?.removeEntities(it.entities); assetLoader?.destroyAsset(it) }
                         shaftAsset = null; shaftKey = null
                         // 基础层独占一帧; 失败退避后把本步塞回队首重试,
@@ -414,8 +429,15 @@ class VillageFilamentController(private val context: Context, private val surfac
                                     android.util.Log.e("Wanshi3D",
                                         "village base load failed key=$key attempt=$baseRetryAttempt retryInFrames=$delay")
                                 } else {
-                                    failed = "village base load failed key=$key attempts=$baseRetryAttempt"
-                                    villageQueue.clear(); villageQueueKey = null
+                                    // 基础层单资产失败只降级该层: 降速重试 (约10s),
+                                    // 禁止整场景回退 Canvas (fix-0827); 天空/人物/建筑
+                                    // 队列照常推进, 基础层回来自动补上。
+                                    lastDegrade = "villageBase key=$key attempts=$baseRetryAttempt"
+                                    baseRetryAttempt = 0
+                                    baseRetryCountdown = 600
+                                    villageQueue.addFirst(true to baseStep)
+                                    android.util.Log.e("Wanshi3D",
+                                        "village base load failed key=$key, slow retry, scene stays Filament")
                                 }
                                 persistDiag(commit = true)
                             } else baseRetryAttempt = 0
@@ -497,21 +519,28 @@ class VillageFilamentController(private val context: Context, private val surfac
                             1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f,
                             0f, 0f, 1f, 0f, dx, 0f, dz, 1f))
                     }
-                    processStudyQueue()
-                    syncStudy(e, f)
-                    syncActors(e, f)
-                    syncBeasts(e, f)
+                    // 子系统隔离 (fix-0827): 任一 sync 抛错只废该子系统本帧并记
+                    // lastDegrade, 禁止冒泡到帧 catch 把整场景打回 Canvas。
+                    fun guard(name: String, block: () -> Unit) {
+                        try { block() } catch (t: Throwable) {
+                            lastDegrade = "$name: ${t.javaClass.simpleName}:${t.message ?: ""}"
+                            android.util.Log.e("Wanshi3D", "subsystem $name failed, degraded", t)
+                        }
+                    }
+                    guard("study") { processStudyQueue(); syncStudy(e, f) }
+                    guard("actors") { syncActors(e, f) }
+                    guard("beasts") { syncBeasts(e, f) }
                     updateCamera(f)
                     // 真3D粒子先占合并限额 (玩家灵根/阵法优先), 序列帧用剩余额度;
                     // 阵法只留粒子 FORMATION, 序列帧禁再喂 (syncVfx 硬过滤).
-                    syncVfxParticles(e, f)
+                    guard("vfxP") { syncVfxParticles(e, f) }
                     // 序列帧特效同场景合演: 打坐引气/攻击飞剑/显式雷法,
                     // 须在 updateCamera 后 (公告板朝向读 smoothCam).
-                    syncVfx(e, f, (profile.vfxCap - particleSlots.size).coerceAtLeast(0))
+                    guard("vfx") { syncVfx(e, f, (profile.vfxCap - particleSlots.size).coerceAtLeast(0)) }
                     // 光照线: 昼夜连续渐变, 每帧按 hourFloat 推进 (节流见 updateLighting),
                     // 不再整点跳档 (旧 updateSun 整点一帧切换 = 天突然黑)。
-                    updateLighting(f)
-                    updateSky(e, f)
+                    guard("lighting") { updateLighting(f) }
+                    guard("sky") { updateSky(e, f) }
                 }
                 // 发布真实 draw 资产数给 HUD: 基础层 + 建筑(不透明/半透明每栋计1)
                 // + 演员部件, 与 estimatedBatches 同口径; 预算随画质档位。
@@ -582,6 +611,7 @@ class VillageFilamentController(private val context: Context, private val surfac
                     end = { r.endFrame() },
                 )
                 if (presented) {
+                    frameErrorStreak = 0; firstFrameError = null
                     lastPresentedMs = System.currentTimeMillis()
                     if (villageAsset != null) presentedGeneration = swapGeneration
                 } else if (frameGuard.tripped && failed == null) {
@@ -589,9 +619,16 @@ class VillageFilamentController(private val context: Context, private val surfac
                     persistDiag(commit = true)
                 }
             } catch (t: Throwable) {
-                failed = "${t.javaClass.simpleName}: ${t.message ?: ""}"
+                // 单帧异常不永久回退 (fix-0827): 连续 120 帧 (~2s) 全失败才
+                // 判定 Filament 不可用走 Canvas; 期间 lastDegrade 如实自报。
+                frameErrorStreak++
+                val msg = "${t.javaClass.simpleName}: ${t.message ?: ""}"
+                if (firstFrameError == null) firstFrameError = msg
+                lastDegrade = "frame#$frameErrorStreak $msg"
+                if (frameErrorStreak >= 120 && failed == null)
+                    failed = "frame errors x$frameErrorStreak first=$firstFrameError"
                 persistDiag(commit = true)
-                android.util.Log.e("Wanshi3D", "village frame failed", t)
+                android.util.Log.e("Wanshi3D", "village frame failed streak=$frameErrorStreak", t)
             }
         }
     }
@@ -940,10 +977,21 @@ class VillageFilamentController(private val context: Context, private val surfac
     private fun loadAsset(bytes: ByteArray, addToScene: Boolean = true,
                           castShadow: Boolean = true,
                           receiveShadows: Boolean = true): FilamentAsset? {
-        val buffer = ByteBuffer.allocateDirect(bytes.size).put(bytes).apply { flip() }
-        val a = assetLoader!!.createAsset(buffer) ?: return null
-        resourceLoader!!.loadResources(a)
-        a.releaseSourceData()
+        // 单资产隔离 (fix-0827): gltfio 解析/上传抛错只返回 null 降级该资产,
+        // 旧版无 try, 任一资产异常冒泡帧 catch -> 整场景永久 Canvas。
+        val a = try {
+            val buffer = ByteBuffer.allocateDirect(bytes.size).put(bytes).apply { flip() }
+            val created = assetLoader!!.createAsset(buffer) ?: run {
+                lastDegrade = "createAsset null ${bytes.size}B"; return null
+            }
+            resourceLoader!!.loadResources(created)
+            created.releaseSourceData()
+            created
+        } catch (t: Throwable) {
+            lastDegrade = "loadAsset ${bytes.size}B ${t.javaClass.simpleName}:${t.message ?: ""}"
+            android.util.Log.e("Wanshi3D", "loadAsset degraded ${bytes.size}B", t)
+            return null
+        }
         // 真阴影: 建筑/树冠/人物投影落地、地面屋面接影 (参考图阴影, Filament 1.65 API 复数名)
         engine?.let { e ->
             val rm = e.renderableManager
@@ -995,7 +1043,7 @@ class VillageFilamentController(private val context: Context, private val surfac
                 scene?.removeEntities(old.entities); assetLoader?.destroyAsset(old)
             }
             skinnedActors.remove(id)?.destroy(scene, assetLoader)
-            skinnedKeys.remove(id); skinnedFailed.remove(id)
+            skinnedKeys.remove(id); skinnedFailed.remove(id); skinnedFailFrame.remove(id)
             actorKeys.remove(id); actorHeading.remove(id); actorPose.remove(id)
             actorGait.remove(id)
         }
@@ -1004,10 +1052,16 @@ class VillageFilamentController(private val context: Context, private val surfac
         val frameDt = if (lastFrameT < 0f) 0.016f
             else (f.tSec - lastFrameT).coerceIn(0f, 0.1f)
         skinnedNewThisFrame = 0
+        skinnedFrameNo++
         for ((id, actor) in wanted) {
             val app = appearances[id] ?: continue
             // 蒙皮分支在 size<5 守卫前: 成功 continue; 加载失败已登记落回旧路
-            if (SKINNED_PEOPLE_ENABLED && id !in skinnedFailed) {
+            if (SKINNED_PEOPLE_ENABLED &&
+                (id !in skinnedFailed ||
+                    skinnedFrameNo - (skinnedFailFrame[id] ?: 0L) >= SKINNED_RETRY_FRAMES)) {
+                if (id in skinnedFailed) {
+                    skinnedFailed.remove(id); skinnedFailFrame.remove(id)
+                }
                 if (syncSkinnedActor(e, id, actor, app, frameDt)) continue
             } else if (skinnedActors.containsKey(id)) {
                 // 开关关/失败后残留蒙皮资产必须销毁, 防双人重影
@@ -1121,14 +1175,18 @@ class VillageFilamentController(private val context: Context, private val surfac
                     }
                 }
                 if (bytes == null) {
-                    skinnedFailed.add(id); updateSkinnedLoadState(); return false
+                    lastDegrade = "skinned $modelKey bytes/preflight failed"
+                    markSkinnedFailed(id, "model bytes missing/rejected $modelKey")
+                    return false
                 }
                 if (app.female) personFemaleBytes = bytes else personMaleBytes = bytes
             }
             skinnedNewThisFrame++
             skinned = SkinnedActor.load(e, scene, loader, resLoader, bytes, "$modelKey#$id")
             if (skinned == null) {
-                skinnedFailed.add(id); updateSkinnedLoadState(); return false
+                lastDegrade = "skinned $modelKey ${SkinnedActor.lastLoadError}"
+                markSkinnedFailed(id, "gltfio load null $modelKey ${SkinnedActor.lastLoadError}")
+                return false
             }
             skinnedActors[id] = skinned; skinnedKeys[id] = modelKey
             // 切蒙皮成功即销毁旧部件形体, 防双人重影
@@ -1145,26 +1203,39 @@ class VillageFilamentController(private val context: Context, private val surfac
             actor.speedMs >= GaitPose.STOP_SPEED_MS -> "walk"
             actor.action == GaitPose.ACTION_ATTACK -> "attack"
             actor.action == GaitPose.ACTION_CULTIVATE -> "meditate"
-            actor.action == GaitPose.ACTION_SIT -> "sit"
+            // 无椅锚点禁播 sit 悬空半埋; 座位锚点接线后恢复。
+            actor.action == GaitPose.ACTION_SIT -> "idle"
             actor.action == GaitPose.ACTION_BOW -> "kneel"
             else -> "idle"
         }
-        skinned.playback.play(clip)
+        if (!skinned.playback.play(clip) && !skinned.playback.play("idle")) {
+            skinnedFailReason = "clip unresolved $clip/idle $modelKey"
+            updateSkinnedLoadState()
+        }
         val heading = GaitPose.lerpHeading(
             actorHeading[id] ?: actor.headingRad, actor.headingRad, GaitPose.turnK(frameDt))
         actorHeading[id] = heading
         val hs = app.heightScale
         val root = matMul(
-            GaitPose.rootMatPitch(actor.x, actor.altM, actor.z, heading, 0f),
+            GaitPose.rootMatPitch(actor.x, actor.altM + SKINNED_GROUND_LIFT_M,
+                actor.z, heading, 0f),
             floatArrayOf(hs, 0f, 0f, 0f, 0f, hs, 0f, 0f, 0f, 0f, hs, 0f, 0f, 0f, 0f, 1f))
         setRoot(e, skinned.asset, root)
         skinned.update(frameDt)
         return true
     }
 
+    private fun markSkinnedFailed(id: Int, reason: String) {
+        skinnedFailed.add(id); skinnedFailFrame[id] = skinnedFrameNo
+        skinnedFailReason = reason
+        android.util.Log.e("Wanshi3D", "skinned failed id=$id: $reason")
+        updateSkinnedLoadState()
+    }
+
     private fun updateSkinnedLoadState() {
         skinnedLoadState = if (!SKINNED_PEOPLE_ENABLED) "disabled"
-            else "loaded ${skinnedActors.size} failed ${skinnedFailed.size}"
+            else "loaded ${skinnedActors.size} failed ${skinnedFailed.size} lastDegrade=$lastDegrade" +
+                if (skinnedFailReason.isEmpty()) "" else " lastErr=$skinnedFailReason"
     }
 
     /**
@@ -1415,11 +1486,11 @@ class VillageFilamentController(private val context: Context, private val surfac
             pool.slotCount, prevGlowIds, nowMs)
         prevGlowIds = assignments.map { it.source.id }.toSet()
         pool.updateGlow(assignments)
-        val bucket = NightGlow.glowBucket(f.hourFloat)
+        val bucket = NightGlow.glowKey(f.hourFloat, glowSources.size, f.player.x, f.player.z)
         if (bucket != glowBucket) {
             glowBucket = bucket
             glowAsset?.let { scene?.removeEntities(it.entities); assetLoader?.destroyAsset(it) }
-            glowAsset = NightGlow.buildGlowGlb(glowSources, f.hourFloat)
+            glowAsset = NightGlow.buildGlowGlb(glowSources, f.hourFloat, f.player.x, f.player.z)
                 ?.let { loadAsset(it, castShadow = false, receiveShadows = false) }
         }
     }
@@ -1606,7 +1677,7 @@ class VillageFilamentController(private val context: Context, private val surfac
                 // 默认 strength=0.1 灯晕几乎不可见; 0.3 + threshold 只让
                 // emissive>1 的灯芯/窗纸进 bloom, 白天屋面不泛光。
                 v.setBloomOptions(View.BloomOptions().apply {
-                    enabled = true; strength = 0.3f; threshold = true
+                    enabled = true; strength = 0.16f; threshold = true
                 })
             }
             // 动态分辨率：满配 minScale=1.0 原生不降；中低档允许降分辨率保帧
@@ -1727,7 +1798,7 @@ class VillageFilamentController(private val context: Context, private val surfac
         actorAssets.values.forEach { parts -> parts.forEach { destroyAsset(it) } }
         actorAssets.clear(); actorKeys.clear(); actorHeading.clear(); actorPose.clear(); actorGait.clear()
         skinnedActors.values.forEach { it.destroy(scene, assetLoader) }
-        skinnedActors.clear(); skinnedKeys.clear(); skinnedFailed.clear()
+        skinnedActors.clear(); skinnedKeys.clear(); skinnedFailed.clear(); skinnedFailFrame.clear()
         personMaleBytes = null; personFemaleBytes = null; skinnedLoadState = "none"
         beastAssets.values.forEach { parts -> parts.forEach { destroyAsset(it) } }
         beastAssets.clear(); beastKeys.clear(); beastPivots.clear(); beastHeading.clear()
@@ -1737,7 +1808,7 @@ class VillageFilamentController(private val context: Context, private val surfac
         destroyAsset(haloAsset); haloAsset = null
         destroyAsset(cloudAsset); cloudAsset = null
         destroyAsset(precipAsset); precipAsset = null
-        destroyAsset(glowAsset); glowAsset = null; glowBucket = -1
+        destroyAsset(glowAsset); glowAsset = null; glowBucket = null
         destroyAsset(shaftAsset); shaftAsset = null; shaftKey = null
         glowSources = emptyList(); prevGlowIds = emptySet()
         nightLightPool?.destroy(); nightLightPool = null

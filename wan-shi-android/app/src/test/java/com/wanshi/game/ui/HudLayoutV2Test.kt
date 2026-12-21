@@ -74,13 +74,16 @@ class HudLayoutV2Test {
     }
 
     @Test fun debugStripNeverOverlapsMinimapOrFps() {
-        // 真机九图根因回归：触摸框旧 top142 压小地图底148 与帧率框154。
-        val minimapBottom = HudLayoutV2.MINIMAP_TOP_DP + HudLayoutV2.MINIMAP_DP
-        assertTrue(HudLayoutV2.DEBUG_FPS_TOP_DP >= minimapBottom + 6f)
+        // 2026-12-21真机回归：小地图已移右上，帧率框回状态胶囊下方top64；
+        // 触摸框旧常量176悬在左中压场景，展开时必须紧贴帧率框下方。
+        assertEquals(64f, HudLayoutV2.DEBUG_FPS_TOP_DP, 0.01f)
         assertTrue(HudLayoutV2.debugTouchTopDp(true) >=
             HudLayoutV2.DEBUG_FPS_TOP_DP + HudLayoutV2.DEBUG_LINE_H_DP + 4f)
+        assertTrue(HudLayoutV2.debugTouchTopDp(true) <= 96f)
         assertEquals(HudLayoutV2.DEBUG_FPS_TOP_DP,
             HudLayoutV2.debugTouchTopDp(false), 0.01f)
+        assertTrue(HudLayoutV2.MINIMAP_DP <= 64f)
+        assertTrue(HudLayoutV2.PRIMARY_DP >= HudLayoutV2.MIN_TOUCH_DP)
     }
 
     @Test fun dialogueAndCultivateHideClutter() {

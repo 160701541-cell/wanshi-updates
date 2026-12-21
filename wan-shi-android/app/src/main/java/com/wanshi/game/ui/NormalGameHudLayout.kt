@@ -122,7 +122,7 @@ object NormalGameHudLayout {
         // 4dp<8。修法（机制类推全尺寸）：横向与目标条相邻时先下推到
         // 目标条底+8；最终纵向带与中央带相交时宽度封顶到中央右界右侧
         // （留 1dp 防浮点贴边误判），竖屏任务带在中央上方则不收窄。
-        var questW = min(300f, w * 0.34f)
+        var questW = min(220f, w * 0.27f) // 2026-12-21真机: 任务条收分,不再遮右上建筑
         var questTop = minimap.bottom + MIN_GAP_DP
         if (Element.TARGET_BAR in vis &&
             w - safeR - questW < targetBar.right + MIN_GAP_DP &&

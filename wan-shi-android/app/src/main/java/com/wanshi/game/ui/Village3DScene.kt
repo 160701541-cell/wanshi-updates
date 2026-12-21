@@ -103,6 +103,16 @@ fun Village3DScene(
 ) {
     val context = LocalContext.current
     var failed by remember { mutableStateOf<String?>(null) }
+    var filamentRetries by remember { mutableStateOf(0) }
+    // Filament 失败不再一锤定音 (fix-0827): 3s 后自动重试至多 2 次,
+    // SurfaceView/控制器随重组重建; 仍失败才停 Canvas 且原因 HUD 可见。
+    LaunchedEffect(failed) {
+        if (failed != null && filamentRetries < 2) {
+            kotlinx.coroutines.delay(3000)
+            filamentRetries++
+            failed = null
+        }
+    }
     // 模拟器/Robolectric/软件渲染: Filament 原生库不可用会拖死模拟器,
     // 直接 Canvas 回退(玩法/HUD/手势不变), 验收能截到真界面。真机不受影响。
     val disableFilament = remember { RenderEnv.shouldDisableFilament(context) }
@@ -653,7 +663,8 @@ fun Village3DScene(
                         // 占位: 等待后台生成, 不阻塞首帧
                     }
                 } catch (t: Throwable) {
-                    failed = t.message ?: "Filament init failed"
+                    failed = "${t.javaClass.simpleName}: ${t.message ?: "Filament init failed"}"
+                    android.util.Log.e("Wanshi3D", "Filament init failed", t)
                 }
                 surface
             },

@@ -98,7 +98,7 @@ object HudTokens {
     /** 菜单键视觉尺寸（可点区域仍为 44dp）。 */
     const val MENU_VISUAL_DP = 30f
     /** 小地图直径。 */
-    const val MINIMAP_DP = 84f
+    const val MINIMAP_DP = 64f
     /** 气血条宽×高。 */
     const val HP_BAR_W_DP = 88f
     const val HP_BAR_H_DP = 6f
