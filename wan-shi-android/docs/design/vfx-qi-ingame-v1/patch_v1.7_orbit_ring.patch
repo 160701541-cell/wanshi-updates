@@ -1,0 +1,132 @@
+diff -ruN a/app/src/main/java/com/wanshi/game/ui/QiInfusionVfx.kt b/app/src/main/java/com/wanshi/game/ui/QiInfusionVfx.kt
+--- a/app/src/main/java/com/wanshi/game/ui/QiInfusionVfx.kt	2026-12-21 18:28:12.308096449 +0800
++++ b/app/src/main/java/com/wanshi/game/ui/QiInfusionVfx.kt	2026-12-21 18:28:12.338096533 +0800
+@@ -50,6 +50,7 @@
+  *   丹田径向体积光（v1.4：11 道不规则光柱扇，宽柔/中/亮芯三层羽化，慢转+呼吸伸缩+脉冲外张）
+  *   灵气丝流光行波（v1.5：每丝 2 道高光段沿丝向丹田流动，头亮尾淡，随丝的前后遮挡变淡）
+  *   入定暗角聚焦（v1.6：以丹田为圆心的径向渐暗暗角，中心透明、四缘压暗，呼吸微起伏，让场边退后、人物与灵光更突出）
++ *   绕身灵气环（v1.7：腰际一圈水平光环按等距投影成透视椭圆，前半亮/后半淡模拟遮挡，两道光头拖尾反向环行）
+  *   五行/变异灵根专属粒子形态：金针芒/木流萤/水垂珠/火焰烬/土砂旋尘/雷折屑/冰晶/风弧丝
+  *   周天脉冲：丹田与脚下扩散光环 + 一瞬竖直光柱
+  *
+@@ -304,6 +305,9 @@
+ /** 本轮 v1.6 单变量：入定暗角聚焦强度（画面四缘最大压暗 alpha；0=关闭退回 v1.5）。 */
+ internal const val QI_VIGNETTE = 0.34f
+ 
++/** 本轮 v1.7 单变量：绕身灵气环强度倍率（0=关闭退回 v1.6；底环+前后遮挡+两道光头拖尾都在这一层里）。 */
++internal const val QI_ORBIT_RING = 1.0f
++
+ /** 灵气丝当前截面的漏斗半径（随 s 单调收束，末端汇入丹田）。 */
+ internal fun ribbonRadius(r: QiRibbon, s: Float, br: Float): Float {
+     val h0 = hash01(r.index * 13 + 5, 23)
+@@ -389,6 +393,9 @@
+     for (i in 0 until accentN) ribbons.add(QiRibbon(lower = i % 2 == 0, index = i + 4, accent = true) to 0.62f)
+     for ((rib, wScale) in ribbons) drawRibbon(rib, cx, cy, k, t, br, fade * env, tint, hot, core, wScale)
+ 
++    // ---- 3.5 绕身灵气环（腰际水平光环：前半亮/后半淡遮挡 + 两道光头拖尾反向环行）
++    drawOrbitRing(cx, cy, k, t, br, pk, fade, tint, hot, core)
++
+     // ---- 4. 丹田光团（隔衣透出：径向体积光扇 + 核心白热 + 灵根色晕 + 十字镜头光）
+     drawDantianRays(danX, danY, k, t, br, pk, fade, tint, hot, core)
+     drawDantian(danX, danY, k, t, br, pk, fade, tint, hot, core, st.form)
+@@ -651,6 +658,100 @@
+         1f to hot.copy(alpha = alpha),
+         start = tail, end = head)
+ 
++private fun DrawScope.drawOrbitRing(
++    cx: Float, cy: Float, k: Float, t: Float, br: Float, pk: Float, fade: Float,
++    tint: Color, hot: Color, core: Color
++) {
++    // v1.7 单变量：绕身灵气环——腰际（约 0.62m）一圈水平光环，按等距投影成透视椭圆；
++    // 前半圈（屏幕下弧、离镜头近）亮，后半圈（上弧、被身体挡住）淡，靠明暗差做前后遮挡纵深；
++    // 两道「光头拖尾」流光沿环反向环行（头亮尾淡，经过后半圈整体减淡）；呼吸环径微收、脉冲外张。
++    if (QI_ORBIT_RING <= 0.001f) return
++    val ringCy = cy - 0.62f * k
++    val a = fade * (0.42f + 0.58f * br + 0.55f * pk) * QI_ORBIT_RING
++    if (a <= 0.01f) return
++    // 环径刻意大于人物半宽（人物半宽≈0.62k），让左右两翼落在人物轮廓外的背景上，不被绕身气丝吞没
++    val r = 1.12f * k * (0.90f + 0.10f * br + 0.18f * pk)
++    val ry = r * 0.34f
++    fun ringPoint(theta: Float): Offset {
++        val d = sin(theta)
++        val persp = 1f + 0.07f * d
++        return Offset(cx + cos(theta) * r * persp, ringCy + d * ry)
++    }
++    // 底环：整圈细线，上弧淡→下弧亮（线性渐变从后到前）；再叠一层宽柔晕做半透明光气感
++    val top = Offset(cx, ringCy - ry); val bot = Offset(cx, ringCy + ry)
++    val baseBrush = Brush.linearGradient(
++        0f to tint.copy(alpha = 0.05f * a),
++        0.45f to tint.copy(alpha = 0.16f * a),
++        0.75f to mixQ(tint, hot, 0.45f).copy(alpha = 0.40f * a),
++        1f to mixQ(hot, core, 0.25f).copy(alpha = 0.60f * a),
++        start = top, end = bot)
++    val haloBrush = Brush.linearGradient(
++        0f to tint.copy(alpha = 0.02f * a),
++        0.55f to tint.copy(alpha = 0.05f * a),
++        1f to mixQ(tint, hot, 0.5f).copy(alpha = 0.14f * a),
++        start = top, end = bot)
++    val ringPath = Path()
++    val segN = 40
++    for (j in 0..segN) {
++        val th = j * (2f * PI.toFloat() / segN)
++        val p = ringPoint(th)
++        if (j == 0) ringPath.moveTo(p.x, p.y) else ringPath.lineTo(p.x, p.y)
++    }
++    ringPath.close()
++    drawPath(ringPath, brush = haloBrush,
++        style = Stroke(width = max(4.0f, 0.065f * k), cap = StrokeCap.Round, join = StrokeJoin.Round),
++        blendMode = BlendMode.Plus)
++    drawPath(ringPath, brush = baseBrush,
++        style = Stroke(width = max(1.5f, 0.022f * k), cap = StrokeCap.Round, join = StrokeJoin.Round),
++        blendMode = BlendMode.Plus)
++    // 两道光头拖尾：拖尾约 97°，一道顺行一道逆行，相位错开
++    val cometLen = 1.70f
++    for (c in 0 until 2) {
++        val dir = if (c == 0) 1f else -1f
++        val headTh = t * (1.15f - 0.30f * c) * dir + c * 2.3f + 0.6f
++        val fHead = 0.26f + 0.74f * smooth(-0.55f, 0.45f, sin(headTh))
++        val aw = a * fHead
++        if (aw <= 0.01f) continue
++        val seg = 12
++        val path = Path()
++        var tailPt = Offset.Zero; var headPt = Offset.Zero
++        for (q in 0..seg) {
++            val th = headTh - dir * cometLen * (1f - q.toFloat() / seg)
++            val p = ringPoint(th)
++            if (q == 0) { path.moveTo(p.x, p.y); tailPt = p }
++            else if (q == seg) { path.lineTo(p.x, p.y); headPt = p }
++            else path.lineTo(p.x, p.y)
++        }
++        val cometHalo = Brush.linearGradient(
++            0f to tint.copy(alpha = 0f),
++            0.55f to mixQ(tint, hot, 0.5f).copy(alpha = 0.12f * aw),
++            1f to hot.copy(alpha = 0.30f * aw),
++            start = tailPt, end = headPt)
++        val cometCore = Brush.linearGradient(
++            0f to tint.copy(alpha = 0f),
++            0.50f to mixQ(tint, hot, 0.60f).copy(alpha = 0.36f * aw),
++            1f to mixQ(hot, core, 0.50f).copy(alpha = 0.96f * aw),
++            start = tailPt, end = headPt)
++        drawPath(path, brush = cometHalo,
++            style = Stroke(width = max(3.6f, 0.062f * k), cap = StrokeCap.Round, join = StrokeJoin.Round),
++            blendMode = BlendMode.Plus)
++        drawPath(path, brush = cometCore,
++            style = Stroke(width = max(1.6f, 0.023f * k), cap = StrokeCap.Round, join = StrokeJoin.Round),
++            blendMode = BlendMode.Plus)
++        // 光头：小亮点 + 柔晕
++        val hr = max(2.6f, 0.105f * k)
++        drawCircle(
++            brush = Brush.radialGradient(
++                0f to core.copy(alpha = 0.85f * aw),
++                0.35f to hot.copy(alpha = 0.48f * aw),
++                1f to tint.copy(alpha = 0f),
++                center = headPt, radius = hr),
++            radius = hr, center = headPt, blendMode = BlendMode.Plus)
++        drawCircle(color = core.copy(alpha = 0.96f * aw),
++            radius = max(1.0f, 0.026f * k), center = headPt, blendMode = BlendMode.Plus)
++    }
++}
++
+ private fun DrawScope.drawDantianRays(
+     danX: Float, danY: Float, k: Float, t: Float, br: Float, pk: Float, fade: Float,
+     tint: Color, hot: Color, core: Color
