@@ -105,10 +105,18 @@ fun fpsHudColor(fps: Float, batches: Int, budget: Int = 50): Color = when {
  * 调试收起态一行小字：帧率与触→帧延迟同行（用户铁律常显，只收小不删）。
  * 从两条完整文本抽关键数，抽不到如实显示 --，不造假。
  */
-fun formatDebugCompact(fpsText: String, touchText: String): String {
+fun formatDebugCompact(fpsText: String, touchText: String,
+                       renderReason: String = "normal"): String {
     val fps = Regex("FPS (\\d+)").find(fpsText)?.groupValues?.get(1) ?: "--"
     val touch = Regex("触→帧 (\\d+)ms").find(touchText)?.groupValues?.get(1)
-    return if (touch != null) "FPS $fps · 触 ${touch}ms ▸" else "FPS $fps ▸"
+    val head = if (touch != null) "FPS $fps · 触 ${touch}ms" else "FPS $fps"
+    // code65: 回退原因收起态也必须常显 (code64 两 patch 合并缺陷:
+    // filament 线把 reason 拼进展开文本, hud 线收起行 regex 只抽
+    // FPS/触, reason 被挤掉, 真机截图无从知道为何手绘)。
+    // 截断保留前 48 字, 枚举前缀 (forcedCanvas/emulatorLike/
+    // filamentFailed:...) 在最前面, 截断不丢判定类别。
+    return if (renderReason == "normal" || renderReason.isEmpty())
+        "$head ▸" else "$head · ${renderReason.take(48)} ▸"
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -147,7 +155,7 @@ fun FpsHudOverlay(
             }
         }
     }
-    val shown = if (expanded) text else formatDebugCompact(text, touchText)
+    val shown = if (expanded) text else formatDebugCompact(text, touchText, FrameDiag.renderReason)
     Text(
         shown,
         color = color,

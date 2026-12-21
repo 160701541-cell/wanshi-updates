@@ -105,6 +105,12 @@ class EmulatorSubstituteQaTest {
         val burger = composeRule.onAllNodesWithText("☰").fetchSemanticsNodes()
         if (burger.isNotEmpty()) {
             composeRule.onAllNodesWithText("☰")[0].performClick(); settle()
+            // 首点被场景 tap 误关时菜单不展开(同 openControlPanel 已验证坑):
+            // 目标页签不在语义树就再点一次 ☰, 不直接抛 not found 掩盖真因。
+            if (composeRule.onAllNodesWithText(menuLabel)
+                    .fetchSemanticsNodes().isEmpty()) {
+                composeRule.onAllNodesWithText("☰")[0].performClick(); settle()
+            }
             screenshot("19-menu-open.png")
             composeRule.onNodeWithText(menuLabel).performClick(); settle()
             screenshot("20-after-menu-click.png")
@@ -320,22 +326,26 @@ class EmulatorSubstituteQaTest {
     fun newLifeOpeningFlow() {
         launch().use {
             clickBottomTab("设置")
-            // 设置页有新人生入口；找不到则退回详情页入口，任一可达即算开局链路通。
-            // 设置页是 LazyColumn，入口在折叠下方：有界上滑查找
-            // （performScrollToNode 在本页语义树上会长时间遍历，不用）。
+            // 入口在设置页 LazyColumn 第二项(置顶)且带 contentDescription
+            // 「开启全新人生入口」(SettingsScreen), 用语义描述定位,
+            // 不再靠文本+硬编码 720px 阈值+上滑猜测(旧写法在横屏
+            // 412dp/xhdpi 下 bounds 口径一变就假红「开局入口不可达」)。
+            // 仍保留有界上滑兜底: 节点已组合但在折叠下方时滚到可见。
             var opened = false
+            var lastBounds = "none"
             repeat(24) {
                 if (!opened) {
                     val nodes = composeRule
-                        .onAllNodesWithText("开启一段全新人生")
+                        .onAllNodesWithContentDescription("开启全新人生入口")
                         .fetchSemanticsNodes()
-                    if (nodes.isNotEmpty() && nodes[0].boundsInRoot.bottom <= 720f) {
-                        // 横屏: 语义节点可能在折叠下方已组合,坐标屏外点击会误触底栏
-                        composeRule.onNodeWithText("开启一段全新人生").performClick()
+                    if (nodes.isNotEmpty()) lastBounds = nodes[0].boundsInRoot.toString()
+                    val rootH = composeRule.onRoot().fetchSemanticsNode().boundsInRoot.height
+                    if (nodes.isNotEmpty() && nodes[0].boundsInRoot.bottom <= rootH) {
+                        composeRule.onNodeWithContentDescription("开启全新人生入口")
+                            .performClick()
                         settle()
                         opened = true
                     } else {
-                        // 取最高的滚动容器（设置页列表），避开顶部动态条横滚。
                         val scrollers = composeRule.onAllNodes(hasScrollAction())
                             .fetchSemanticsNodes()
                         val target = scrollers.maxByOrNull { it.boundsInRoot.height }
@@ -344,12 +354,15 @@ class EmulatorSubstituteQaTest {
                                 .performTouchInput { swipeUp() }
                         }
                         settle()
-                        screenshot("14-new-life-opening.png")
                     }
                 }
             }
             screenshot("14-new-life-opening.png")
-            assertTrue("开局入口不可达", opened)
+            assertTrue(
+                "开局入口不可达 bounds=" + lastBounds +
+                    " settingsTitle=" + anyTextContains("画面、玩法、API 接口与存档管理"),
+                opened
+            )
             assertTrue(
                 "开局身份池未打开",
                 anyTextContains("身份池") || anyTextContains("选择身份")

@@ -498,7 +498,12 @@ class VillageFilamentController(private val context: Context, private val surfac
                     var steps = 0
                     while (villageQueue.isNotEmpty() && steps < 2) {
                         val (exclusive, step) = villageQueue.removeFirst()
-                        step()
+                        // code65: 队列步隔离, 单步抛错只废该步记
+                        // lastDegrade, 禁冒泡帧 catch 连击整局回退。
+                        try { step() } catch (t: Throwable) {
+                            lastDegrade = "villageStep: ${t.javaClass.simpleName}:${t.message ?: ""}"
+                            android.util.Log.e("Wanshi3D", "village queue step failed, degraded", t)
+                        }
                         steps++
                         if (exclusive) break
                         if (baseRetryCountdown > 0) break
@@ -530,7 +535,7 @@ class VillageFilamentController(private val context: Context, private val surfac
                     guard("study") { processStudyQueue(); syncStudy(e, f) }
                     guard("actors") { syncActors(e, f) }
                     guard("beasts") { syncBeasts(e, f) }
-                    updateCamera(f)
+                    guard("camera") { updateCamera(f) } // code65: 旧版未guard, 抛错冒泡帧catch连击120整局回退
                     // 真3D粒子先占合并限额 (玩家灵根/阵法优先), 序列帧用剩余额度;
                     // 阵法只留粒子 FORMATION, 序列帧禁再喂 (syncVfx 硬过滤).
                     guard("vfxP") { syncVfxParticles(e, f) }
@@ -1576,9 +1581,13 @@ class VillageFilamentController(private val context: Context, private val surfac
         }
     }
 
+    /** code65: start() 当前步, 初始化抛错时 reason 明说死在哪步。 */
+    @Volatile var initStep: String = "none"
+
     fun start() {
         if (running) return
         frameGuard.reset()
+        initStep = "nativeInit"
         Filament.init(); Gltfio.init(); Utils.init()
         // Vulkan 优先（满配/高画质档）：旗舰机低开销多线程提交；创建失败回退
         // OpenGL 再回退默认后端，绝不因 Vulkan 黑屏。
@@ -1612,8 +1621,10 @@ class VillageFilamentController(private val context: Context, private val surfac
         } else null) ?: try { Engine.create(Engine.Backend.OPENGL) } catch (t: Throwable) {
             Engine.create()
         }
+        initStep = "engine"
         engine = e
         backendName = try { e.backend.name } catch (t: Throwable) { "?" }
+        initStep = "rendererView"
         renderer = e.createRenderer()
         // 首帧清屏恒深墨色: 村落未入场景前呈现的帧也是深底, 不白不花。
         renderer?.setClearOptions(Renderer.ClearOptions().apply {
@@ -1687,6 +1698,7 @@ class VillageFilamentController(private val context: Context, private val surfac
                 quality = View.QualityLevel.HIGH
             })
         }
+        initStep = "skyboxLights"
         skyBox = Skybox.Builder().color(0.62f, 0.74f, 0.86f, 1f).build(e)
         scene?.skybox = skyBox
         sunEntity = EntityManager.get().create()
@@ -1738,6 +1750,7 @@ class VillageFilamentController(private val context: Context, private val surfac
             nightLightPool = NightLightPool(
                 e, sc, BlackboardWiring.nightLightBudget(profile.tier.name))
         }
+        initStep = "loaders"
         materialProvider = UbershaderProvider(e)
         assetLoader = AssetLoader(e, materialProvider!!, EntityManager.get())
         resourceLoader = ResourceLoader(e)
@@ -1759,6 +1772,7 @@ class VillageFilamentController(private val context: Context, private val surfac
                 camera?.setProjection(ThirdPersonCamera.FOV_DEG, aspect, 0.1, profile.farPlaneM, Camera.Fov.VERTICAL)
             }
         }
+        initStep = "uiHelperAttach"
         uiHelper.attachTo(surfaceView)
         // 特效图集后台预热 (每套约百万像素生成): 不堵首帧, 就绪后 syncVfx 自动上画
         Thread {
@@ -1767,6 +1781,7 @@ class VillageFilamentController(private val context: Context, private val surfac
                 if (kind != VfxSequence.Kind.FORMATION)
                     runCatching { VfxSequence.atlasPng(kind) }
         }.apply { isDaemon = true; name = "vfx-atlas-prewarm" }.start()
+        initStep = "done"
         running = true
         Choreographer.getInstance().postFrameCallback(frameCallback)
     }

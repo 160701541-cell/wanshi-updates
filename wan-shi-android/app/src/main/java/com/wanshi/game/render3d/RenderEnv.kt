@@ -31,15 +31,19 @@ object RenderEnv {
         val pr = product.orEmpty().lowercase()
         val br = brand.orEmpty().lowercase()
         val dv = device.orEmpty().lowercase()
+        // code65: unknown 只认整段 (fingerprint 以 unknown 开头或
+        // /unknown/ 段), 防真机 build id 含 unknown 子串被误判模拟器
+        // 整局手绘; 同理 device generic 只认整段相等/前缀。
         return fp.contains("robolectric") || md.contains("robolectric") ||
-            fp.startsWith("generic") || fp.contains("unknown") ||
+            fp.startsWith("generic") || fp.startsWith("unknown") ||
+            fp.contains("/unknown/") || fp.contains(":unknown/") ||
             md.contains("google_sdk") || md.contains("emulator") ||
             md.contains("android sdk built for") || md.contains("sdk_gphone") ||
             mf.contains("genymotion") ||
             hw.contains("goldfish") || hw.contains("ranchu") ||
             pr.contains("sdk_gphone") || pr.contains("sdk_google") ||
             pr.contains("google_sdk") || pr.contains("sdk") && br.startsWith("generic") ||
-            dv.contains("generic")
+            dv == "generic" || dv.startsWith("generic_") || dv.startsWith("generic-")
     }
 
     /**

@@ -104,22 +104,31 @@ fun Village3DScene(
     val context = LocalContext.current
     var failed by remember { mutableStateOf<String?>(null) }
     var filamentRetries by remember { mutableStateOf(0) }
+    val controller = remember { arrayOfNulls<VillageFilamentController>(1) }
     // Filament 失败不再一锤定音 (fix-0827): 3s 后自动重试至多 2 次,
     // SurfaceView/控制器随重组重建; 仍失败才停 Canvas 且原因 HUD 可见。
     LaunchedEffect(failed) {
         if (failed != null && filamentRetries < 2) {
             kotlinx.coroutines.delay(3000)
+            // code65: 重试前先停旧控制器并清引用, 防旧 engine/
+            // Choreographer 回调与新控制器并存抢 native 资源,
+            // 也防帧循环读旧 c.failed 立刻把重试打回 (重试被烧)。
+            runCatching { controller[0]?.stop() }
+            controller[0] = null
             filamentRetries++
             failed = null
         }
     }
     // 模拟器/Robolectric/软件渲染: Filament 原生库不可用会拖死模拟器,
     // 直接 Canvas 回退(玩法/HUD/手势不变), 验收能截到真界面。真机不受影响。
-    val disableFilament = remember { RenderEnv.shouldDisableFilament(context) }
-    // diag 分流自报: 判定点本身报 renderReason, 不再靠 HUD 批数新鲜度反推路径。
-    val renderReasonBase = remember { RenderEnv.disableReason(context) }
+    // code65: 单次 decision, 防 shouldDisableFilament/disableReason
+    // 两次读 prefs 开关被改时路径与原因自相矛盾。
+    val renderDecision = remember { RenderEnv.decision(context) }
+    val disableFilament = renderDecision.first
+    val renderReasonBase = renderDecision.second
     FrameDiag.renderReason = failed?.let {
-        "filamentFailed:" + it.take(60).replace(' ', '_')
+        "filamentFailed(retry=$filamentRetries/2):" +
+            it.take(60).replace(' ', '_')
     } ?: renderReasonBase
     // 回退手绘路径没有 Filament 里程碑: 直接报入世撤开场层, 不许卡死盖屏。
     LaunchedEffect(disableFilament, failed) {
@@ -150,7 +159,6 @@ fun Village3DScene(
         (WorldGen.worldSeed(state.name + state.lifeNumber) xor state.location.hashCode())
             .let { ((it % 100000) + 100000) % 100000 + 1 }
     }
-    val controller = remember { arrayOfNulls<VillageFilamentController>(1) }
     // 开场门禁: 真里程碑进度, 首帧真呈现前开场层盖住 Surface(治白/花)。
     var bootProgress by remember { mutableStateOf(0.05f) }
     // 竞态防护 (F7 场景消失): 村落/外观在后台生成, 若完成时控制器尚未创建
@@ -663,7 +671,7 @@ fun Village3DScene(
                         // 占位: 等待后台生成, 不阻塞首帧
                     }
                 } catch (t: Throwable) {
-                    failed = "${t.javaClass.simpleName}: ${t.message ?: "Filament init failed"}"
+                    failed = "initStep=${controller[0]?.initStep ?: "ctor"} ${t.javaClass.simpleName}: ${t.message ?: "Filament init failed"}"
                     android.util.Log.e("Wanshi3D", "Filament init failed", t)
                 }
                 surface
@@ -782,7 +790,7 @@ fun Village3DScene(
         }
     }
     DisposableEffect(Unit) {
-        onDispose { controller[0]?.stop(); controller[0] = null }
+        onDispose { runCatching { controller[0]?.stop() }; controller[0] = null }
     }
 }
 

@@ -287,16 +287,21 @@ for tab in WORLD PEOPLE BAG JOURNAL CHARACTER QUEST COMBAT SETTINGS; do
 done
 shot 16-menu-back-life
 # 底栏九页逐项 (先经菜单进 WORLD 使底栏出现, 再逐项点底栏, 最后回 LIFE)
+# LIFE 必须排最后: LIFE 首屏按设计无底栏 (MainActivity bottomBar
+# selectedTab==LIFE && !showLifeDetail 时 return@Scaffold), 先点 LIFE
+# 底栏即消失, 其余八页 tab-* 全部 tap_desc not found (#507 实证:
+# 17-bottom-tab-LIFE 存在、其余八页 *-missing)。九页仍逐项真点,
+# *-missing 门不变, 不是放水。
 tap_desc "打开功能菜单（地图/角色/行囊/纪事/设置）" || true
 tap_desc "tab-WORLD" || true
-for tab in LIFE WORLD PEOPLE BAG JOURNAL CHARACTER QUEST COMBAT SETTINGS; do
+for tab in WORLD PEOPLE BAG JOURNAL CHARACTER QUEST COMBAT SETTINGS LIFE; do
   if tap_desc "tab-$tab"; then
     shot "17-bottom-tab-$tab"
   else
     shot "17-bottom-tab-$tab-missing"
   fi
 done
-tap_desc "tab-LIFE" || true
+# 环末已在 LIFE 首屏 (无底栏), 不再 tap tab-LIFE 制造假 not-found 日志。
 shot 18-bottom-back-life
 
 wait_device

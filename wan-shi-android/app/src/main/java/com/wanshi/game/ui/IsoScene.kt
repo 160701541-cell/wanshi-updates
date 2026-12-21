@@ -1686,9 +1686,14 @@ fun IsoProceduralScene(
         val sEst = (if (h > w) w / 10.5f else minOf(w / 11.0f, h / 5.9f)) * camZoom // 与 Iso.s 同步
         val qCamX = kotlin.math.round(camWx / 2f) * 2f
         val qCamY = kotlin.math.round(camWy / 2f) * 2f
+        // code65: 量化放粗防位图重建风暴 (旧 ambient*20/azimuth整数/
+        // pitch*20/zoom*20 移动转镜头时每帧变键, 全屏+320 位图 x4
+        // (静态+3带) 重绘+静态图元全量重生成, 真机后段 FPS 3-6)。
+        // ambient*6/azimuth每3度/pitch*8/zoom*8: 画面近似误差
+        // 由 staticOff 平移补偿吸收, 键变频率降约 3 倍。
         val staticKey = "$kind|${state.location}|$l1Seed|${w.toInt()}x${h.toInt()}|" +
-            "$qCamX,$qCamY|${(ambient * 20).toInt()}|$season|$weather|$lit|${(camZoom * 20).toInt()}|" +
-            "${camAzimuthDeg.toInt()}|${(camPitch * 20).toInt()}"
+            "$qCamX,$qCamY|${(ambient * 6).toInt()}|$season|$weather|$lit|${(camZoom * 8).toInt()}|" +
+            "${(camAzimuthDeg / 3f).toInt()}|${(camPitch * 8).toInt()}"
         val radA = camAzimuthDeg * PI.toFloat() / 180f
         val ddx = camWx - qCamX; val ddy = camWy - qCamY
         val drx = ddx * cos(radA) - ddy * sin(radA); val dry = ddx * sin(radA) + ddy * cos(radA)
