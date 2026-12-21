@@ -6,20 +6,20 @@
   "minimum_client_version": 1,
   "maximum_client_version": 9999,
   "release_notes": [
-    "真3D初始化修复:后期特效逐项降级不拖死整局",
-    "重试阶梯:Vulkan失败切OpenGL,再失败切安全模式",
-    "回退原因全文显示,固定签名直接覆盖勿卸载"
+    "HD-2D接管:精灵村落默认呈现,不再手绘不再闪退",
+    "闪退熔断防循环,真3D保留开关",
+    "固定签名直接覆盖勿卸载"
   ],
   "packages": [],
   "signature": {
     "key_id": "wanshi-release-1",
-    "value": "MEUCIBB1rbwcOn3XkFUl8O36uvISyFsDtXYJGHs7nnIlA36EAiEAuv2YFdjhTSNwuplvQPkohkBomJhjRXa96FpRB8cqlko="
+    "value": "MEYCIQD+y9i3x+dOP/7Na0cqKwK2sKTRlSQWLILmZoGZ3HHZiAIhAJgKF0uzqI9DNihTz/70+2o8hao4GcnxUe9k8MRFxu6n"
   },
   "apk": {
-    "version_code": 66,
-    "version_name": "0.4.44",
-    "url": "https://gh-proxy.com/https://github.com/160701541-cell/wanshi-updates/releases/download/v0.4.44/wanshi-debug-v0.4.44.apk",
-    "size": 46839862,
-    "sha256": "4ce1c59cf3be4fb371e9a327a20ce83b6db5c26ced7ee534bc02d128dbbb37be"
+    "version_code": 67,
+    "version_name": "0.4.45",
+    "url": "https://gh-proxy.com/https://github.com/160701541-cell/wanshi-updates/releases/download/v0.4.45/wanshi-debug-v0.4.45.apk",
+    "size": 47019038,
+    "sha256": "3a08632b4e9720c5aecfcaa2db94cbd0012e6d35de76c2cffd9cb6ac30c32504"
   }
 }
