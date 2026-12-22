@@ -169,4 +169,111 @@ class JianghuTest {
         assertEquals(0, old.hazardWar)
         assertEquals(-1L, old.lastDisasterDay)
     }
+
+    @Test fun sectTaskJianghuReputationNearMaxSaturatesWithoutWrap() {
+        // 1639:门派任务江湖声望+5脏档近MAX饱和不翻负,正常值逐点不变。
+        for ((before, after) in listOf(
+            Int.MAX_VALUE to Int.MAX_VALUE,
+            Int.MAX_VALUE - 4 to Int.MAX_VALUE,
+            Int.MAX_VALUE - 5 to Int.MAX_VALUE,
+            20 to 25, 0 to 5)) {
+            val state = GameState()
+            state.martialSectId = "gaibang"
+            state.jianghuReputation = before
+            assertTrue(WorldEngine.perform(state, "门派任务").success)
+            assertEquals(after, state.jianghuReputation)
+        }
+        // 负值仅内存脏态:有门派身份过门,-50+5=-45不钳0下限。
+        val neg = GameState()
+        neg.martialSectId = "gaibang"; neg.jianghuReputation = -50
+        assertTrue(WorldEngine.perform(neg, "门派任务").success)
+        assertEquals(-45, neg.jianghuReputation)
+    }
+
+    @Test fun reportCultJianghuReputationNearMaxSaturatesWithoutWrap() {
+        // 1643:举报血莲教江湖声望+3脏档近MAX饱和不翻负,正常值逐点不变。
+        for ((before, after) in listOf(
+            Int.MAX_VALUE to Int.MAX_VALUE,
+            Int.MAX_VALUE - 2 to Int.MAX_VALUE,
+            Int.MAX_VALUE - 3 to Int.MAX_VALUE,
+            20 to 23, 0 to 3)) {
+            val state = GameState()
+            state.hazardCult = 60
+            state.jianghuReputation = before
+            assertTrue(WorldEngine.perform(state, "举报血莲教").success)
+            assertEquals(after, state.jianghuReputation)
+            assertEquals(35, state.hazardCult)
+        }
+        // 负值仅内存脏态:隐患过门,-50+3=-47不钳0下限。
+        val neg = GameState()
+        neg.hazardCult = 60; neg.jianghuReputation = -50
+        assertTrue(WorldEngine.perform(neg, "举报血莲教").success)
+        assertEquals(-47, neg.jianghuReputation)
+    }
+
+    @Test fun evacuateJianghuReputationNearMaxSaturatesWithoutWrap() {
+        // 1647:疏散乡民江湖声望+4脏档近MAX饱和不翻负,正常值逐点不变。
+        for ((before, after) in listOf(
+            Int.MAX_VALUE to Int.MAX_VALUE,
+            Int.MAX_VALUE - 3 to Int.MAX_VALUE,
+            Int.MAX_VALUE - 4 to Int.MAX_VALUE,
+            20 to 24, 0 to 4)) {
+            val state = GameState()
+            state.hazardCult = 60
+            state.jianghuReputation = before
+            assertTrue(WorldEngine.perform(state, "疏散乡民").success)
+            assertEquals(after, state.jianghuReputation)
+            assertEquals(30, state.disasterMitigation)
+        }
+        // 负值仅内存脏态:隐患过门,-50+4=-46不钳0下限。
+        val neg = GameState()
+        neg.hazardCult = 60; neg.jianghuReputation = -50
+        assertTrue(WorldEngine.perform(neg, "疏散乡民").success)
+        assertEquals(-46, neg.jianghuReputation)
+    }
+
+    @Test fun enlistJianghuReputationNearMaxSaturatesWithoutWrap() {
+        // 1651:参军江湖声望+10脏档近MAX饱和不翻负,正常值逐点不变。
+        for ((before, after) in listOf(
+            Int.MAX_VALUE to Int.MAX_VALUE,
+            Int.MAX_VALUE - 9 to Int.MAX_VALUE,
+            Int.MAX_VALUE - 10 to Int.MAX_VALUE,
+            20 to 30, 0 to 10)) {
+            val state = GameState()
+            state.warUntilDay = Relationships.absoluteDay(state) + 180
+            state.jianghuReputation = before
+            val martialBefore = state.martialPower
+            assertTrue(WorldEngine.perform(state, "参军").success)
+            assertEquals(after, state.jianghuReputation)
+            assertEquals(martialBefore + 20, state.martialPower)
+        }
+        // 负值仅内存脏态:大战期过门,-50+10=-40不钳0下限。
+        val neg = GameState()
+        neg.warUntilDay = Relationships.absoluteDay(neg) + 180
+        neg.jianghuReputation = -50
+        assertTrue(WorldEngine.perform(neg, "参军").success)
+        assertEquals(-40, neg.jianghuReputation)
+    }
+
+    @Test fun enlistMartialPowerNearMaxSaturatesWithoutWrap() {
+        // 1659:参军内力+20脏档近MAX饱和不翻负,正常值逐点不变。
+        for ((before, after) in listOf(
+            Int.MAX_VALUE to Int.MAX_VALUE,
+            Int.MAX_VALUE - 19 to Int.MAX_VALUE,
+            Int.MAX_VALUE - 20 to Int.MAX_VALUE,
+            20 to 40, 0 to 20)) {
+            val state = GameState()
+            state.warUntilDay = Relationships.absoluteDay(state) + 180
+            state.martialPower = before
+            assertTrue(WorldEngine.perform(state, "参军").success)
+            assertEquals(after, state.martialPower)
+            assertEquals(10, state.jianghuReputation)
+        }
+        // 负值仅内存脏态:大战期过门,-50+20=-30不钳0下限。
+        val neg = GameState()
+        neg.warUntilDay = Relationships.absoluteDay(neg) + 180
+        neg.martialPower = -50
+        assertTrue(WorldEngine.perform(neg, "参军").success)
+        assertEquals(-30, neg.martialPower)
+    }
 }

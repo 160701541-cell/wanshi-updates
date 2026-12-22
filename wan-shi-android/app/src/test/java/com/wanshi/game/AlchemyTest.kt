@@ -94,6 +94,20 @@ class AlchemyTest {
         assertEquals(6, eater.pillToxicity)
     }
 
+    @Test fun lowTierNurtureCarriesAcrossRefine() {
+        // 低阶温养灵性升阶保留,供灵器升本命30门槛消费,不再清零丢弃。
+        val state = GameState(stamina = 90)
+        state.artifactTier = 1
+        state.artifactNurture = 17
+        state.sideDoors["lianqi"] = 10
+        state.inventory["符文剑"] = 1
+        state.inventory["钢锭"] = 1
+        state.inventory["妖兽骨"] = 1
+        assertTrue(WorldEngine.perform(state, "祭炼法宝").success)
+        assertEquals(2, state.artifactTier)
+        assertEquals(17, state.artifactNurture)
+    }
+
     @Test fun artifactRefineChainConserves() {
         val state = GameState()
         assertFalse(WorldEngine.perform(state, "祭炼法宝").success)
@@ -110,6 +124,20 @@ class AlchemyTest {
         assertEquals(0, state.inventory["铁剑"])
         assertEquals(1, state.inventory["符文剑"])
         assertEquals(0, state.inventory["朱砂"])
+    }
+
+    @Test fun nurtureBeyondGateRefusedNotCharged() {
+        // 灵器温养已达30门槛:余量升阶清零无消费,拒绝不耗体力不记日。
+        val state = GameState(stamina = 90)
+        state.artifactTier = 3
+        state.artifactNurture = 30
+        assertFalse(WorldEngine.perform(state, "温养法宝").success)
+        assertEquals(30, state.artifactNurture)
+        assertEquals(90, state.stamina)
+        // 未达门槛照常温养积灵性。
+        state.artifactNurture = 29
+        assertTrue(WorldEngine.perform(state, "温养法宝").success)
+        assertTrue(state.artifactNurture > 29)
     }
 
     @Test fun nurtureAndNatalGate() {
@@ -135,6 +163,19 @@ class AlchemyTest {
         assertEquals(0, state.inventory["上品灵石"])
     }
 
+    @Test fun nurtureMaxTierRefusedNotCharged() {
+        // 本命满阶:温养灵性无消费端,拒绝且不记日不增灵性。
+        val state = GameState(stamina = 90)
+        state.artifactTier = 4
+        assertFalse(WorldEngine.perform(state, "温养法宝").success)
+        assertEquals(0, state.artifactNurture)
+        assertEquals(90, state.stamina)
+        // 灵器未满阶:照常温养积灵性(升本命门槛消费)。
+        state.artifactTier = 3
+        assertTrue(WorldEngine.perform(state, "温养法宝").success)
+        assertTrue(state.artifactNurture > 0)
+    }
+
     @Test fun saveRoundTripAndOldSaveDefaults() {
         val state = GameState()
         state.furnaceTier = 2
@@ -150,5 +191,14 @@ class AlchemyTest {
         assertEquals(0, old.furnaceTier)
         assertEquals(0, old.pillToxicity)
         assertEquals(-1, old.artifactTier)
+    }
+
+    @Test fun nurtureSaturatesAtMaxNotWrap() {
+        // 脏档灵性MAX温养饱和不回绕为负,30门槛口径不被反判。
+        val state = GameState(stamina = 90)
+        state.artifactTier = 0
+        state.artifactNurture = Int.MAX_VALUE
+        assertTrue(WorldEngine.perform(state, "温养法宝").success)
+        assertEquals(Int.MAX_VALUE, state.artifactNurture)
     }
 }

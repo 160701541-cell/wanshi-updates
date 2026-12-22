@@ -71,4 +71,58 @@ class PathsTest {
         assertEquals("zheng", old.cultivationPath)
         assertEquals(0, old.karma)
     }
+
+    @Test fun fortunePillSaturatesAtMaxNotWrap() {
+        // 1287-09-01种子roll=2必中灵药奇遇(kind2);脏档养元丹MAX
+        // 再+2仍MAX不回绕为负,否则360日冷却已耗不可重领。
+        fun fortuneState(pills: Int): GameState {
+            val state = GameState()
+            state.year = 1287; state.month = 9; state.day = 1
+            state.inventory["养元丹"] = pills
+            return state
+        }
+        val saturated = fortuneState(Int.MAX_VALUE)
+        assertTrue(Paths.settleDay(saturated).single().contains("养元丹×2"))
+        assertEquals(Int.MAX_VALUE, saturated.inventory["养元丹"])
+        val nearMax = fortuneState(Int.MAX_VALUE - 1)
+        Paths.settleDay(nearMax)
+        assertEquals(Int.MAX_VALUE, nearMax.inventory["养元丹"])
+        val normal = fortuneState(5)
+        Paths.settleDay(normal)
+        assertEquals(7, normal.inventory["养元丹"])
+    }
+
+    @Test fun fortuneSilverSaturatesAtMaxNotWrap() {
+        // 默认名1286年9月8日roll=1命中贵人支;脏档银两MAX赠200
+        // 仍MAX不回绕为负,正常照增,负脏值按原口径照增不钳0。
+        fun fortuneState(silver: Int): GameState {
+            val state = GameState(silver = silver)
+            state.year = 1286; state.month = 9; state.day = 8
+            val entries = Paths.settleDay(state)
+            assertTrue(entries.single().contains("赠银200"))
+            return state
+        }
+        assertEquals(Int.MAX_VALUE, fortuneState(Int.MAX_VALUE).silver)
+        assertEquals(Int.MAX_VALUE, fortuneState(Int.MAX_VALUE - 199).silver)
+        assertEquals(230, fortuneState(30).silver)
+        assertEquals(195, fortuneState(-5).silver)
+    }
+
+    @Test fun fortuneReputationSaturatesAtMaxNotWrap() {
+        // 默认名1286年9月8日roll=1命中贵人支;脏档声望MAX再+5
+        // 仍MAX不回绕为负,MAX-4饱和、MAX-5恰满、正常照增,
+        // 负脏值按原口径照增不钳0,赠银200口径不变。
+        fun fortuneState(reputation: Int): GameState {
+            val state = GameState(jianghuReputation = reputation)
+            state.year = 1286; state.month = 9; state.day = 8
+            val entries = Paths.settleDay(state)
+            assertTrue(entries.single().contains("赠银200"))
+            return state
+        }
+        assertEquals(Int.MAX_VALUE, fortuneState(Int.MAX_VALUE).jianghuReputation)
+        assertEquals(Int.MAX_VALUE, fortuneState(Int.MAX_VALUE - 4).jianghuReputation)
+        assertEquals(Int.MAX_VALUE, fortuneState(Int.MAX_VALUE - 5).jianghuReputation)
+        assertEquals(35, fortuneState(30).jianghuReputation)
+        assertEquals(0, fortuneState(-5).jianghuReputation)
+    }
 }

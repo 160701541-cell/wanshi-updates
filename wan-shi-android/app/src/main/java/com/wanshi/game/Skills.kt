@@ -119,7 +119,9 @@ object Skills {
             base <= 0 || already >= DAILY_GAIN_CAP -> 0
             already < FULL_GAIN_PER_DAY -> base
             else -> max(1, (base + 1) / 2)
-        }.coerceAtMost(DAILY_GAIN_CAP - already)
+        // 熟练日限下钳(1655):脏档skillGainToday>日限时上限差为负,
+        // 0.coerceAtMost(负差)变负effective反扣熟练度至负;下钳0。
+        }.coerceAtMost(DAILY_GAIN_CAP - already).coerceAtLeast(0)
         val before = points(state, skill)
         val after = (before + effective).coerceAtMost(MAX_POINTS)
         state.skills[skill] = after

@@ -258,7 +258,10 @@ object Professions {
                 0, false)
         }
         employer.wealth -= wage
-        state.silver += wage
+        // 打工工钱饱和(1659):silver解码无钳,脏档近MAX裸加回绕为负、
+        // 雇主已扣账而玩家银翻负守恒破;Long加钳MAX,溢出余量丢弃。
+        state.silver = (state.silver.toLong() + wage)
+            .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         return ActionOutcome(
             "你在" + job.workplace + "做半日" + job.keyword + "（" + job.occupation +
                 "的活计），雇主" + employer.name + "付讫工钱 +" + wage + "两。" +
@@ -284,7 +287,13 @@ object Professions {
             .maxByOrNull { it.wealth } ?: return 0
         val paid = minOf(due, payer.wealth.coerceAtLeast(0))
         payer.wealth -= paid
-        person.wealth += paid
+        // 1571:时薪入受薪者wealth饱和不回绕(合1021/1039/
+        // 1555/1559/1563/1567口径),paid=min(due,付款方财富)>=0
+        // 但wealth解码无钳:近MAX旧+=paid翻负,受薪者反成负翁
+        // 且付款方已扣账双边不一致。改Long加钳MAX,负wealth
+        // 不钳0,付款/返回值逐字不变(饱和余数无账另刀)。
+        person.wealth = (person.wealth.toLong() + paid)
+            .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         return paid
     }
 

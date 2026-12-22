@@ -113,4 +113,105 @@ class PowerTest {
         assertEquals(2, restored.researchLevels["iron"])
         assertEquals(30, restored.researchProgress["iron"])
     }
+
+    @Test fun rebellionNotorietyNearMaxSaturatesWithoutWrap() {
+        // 1611:起义恶名+30,脏档notoriety近MAX旧+=
+        // 翻负,悬赏/围剿阈值失效。钳MAX,正常逐点不变。
+        fun rise(notoriety: Int): GameState {
+            val s = GameState(reputation = 70, nationalFortune = 40,
+                notoriety = notoriety)
+            val out = WorldEngine.perform(s, "起义", seed = 1)
+            assertTrue(out.success)
+            assertEquals("起义", s.powerPath)
+            assertEquals(1, s.bountyOrders.size)
+            return s
+        }
+        assertEquals(Int.MAX_VALUE, rise(Int.MAX_VALUE - 1).notoriety)
+        assertEquals(Int.MAX_VALUE, rise(Int.MAX_VALUE - 30).notoriety)
+        assertEquals(Int.MAX_VALUE, rise(Int.MAX_VALUE).notoriety)
+        assertEquals(30, rise(0).notoriety)
+        assertEquals(-20, rise(-50).notoriety)
+    }
+
+    @Test fun secessionNotorietyNearMaxSaturatesWithoutWrap() {
+        // 1615:割据恶名+20,脏档notoriety近MAX旧+=
+        // 翻负,悬赏/围剿阈值失效。钳MAX,正常逐点不变。
+        fun secede(notoriety: Int): GameState {
+            val s = GameState(notoriety = notoriety)
+            s.territories += "t1"; s.armyUnits += "步兵:100"
+            val out = WorldEngine.perform(s, "自立为王", seed = 2)
+            assertTrue(out.success)
+            assertEquals("割据", s.powerPath)
+            assertEquals(1, s.bountyOrders.size)
+            return s
+        }
+        assertEquals(Int.MAX_VALUE, secede(Int.MAX_VALUE - 1).notoriety)
+        assertEquals(Int.MAX_VALUE, secede(Int.MAX_VALUE - 20).notoriety)
+        assertEquals(Int.MAX_VALUE, secede(Int.MAX_VALUE).notoriety)
+        assertEquals(20, secede(0).notoriety)
+        assertEquals(-30, secede(-50).notoriety)
+    }
+
+    @Test fun coupNotorietyNearMaxSaturatesWithoutWrap() {
+        // 1619:政变成功恶名+25,脏档notoriety近MAX旧+=
+        // 翻负,悬赏/围剿阈值失效。钳MAX,正常逐点不变。
+        fun coup(notoriety: Int): GameState {
+            for (seed in 1..100) {
+                val s = GameState(background = "皇室宗亲", merit = 400,
+                    reputation = 90, notoriety = notoriety)
+                if (WorldEngine.perform(s, "玄武门政变", seed = seed).success) {
+                    assertEquals("政变", s.powerPath); assertEquals(8, s.courtRank)
+                    return s
+                }
+            }
+            error("政变应有成功种子")
+        }
+        assertEquals(Int.MAX_VALUE, coup(Int.MAX_VALUE - 1).notoriety)
+        assertEquals(Int.MAX_VALUE, coup(Int.MAX_VALUE - 25).notoriety)
+        assertEquals(Int.MAX_VALUE, coup(Int.MAX_VALUE).notoriety)
+        assertEquals(25, coup(0).notoriety)
+        assertEquals(-25, coup(-50).notoriety)
+    }
+
+    @Test fun coupFailNotorietyNearMaxSaturatesWithoutWrap() {
+        // 1623:政变失败恶名+50,脏档notoriety近MAX旧+=
+        // 翻负,悬赏/围剿阈值失效。钳MAX,正常逐点不变。
+        fun coupFail(notoriety: Int): GameState {
+            for (seed in 1..100) {
+                val s = GameState(background = "皇室宗亲", merit = 400,
+                    reputation = 90, health = 100, notoriety = notoriety)
+                WorldEngine.perform(s, "玄武门政变", seed = seed)
+                if (s.bountyOrders.isNotEmpty()) {
+                    assertEquals(65, s.health); return s
+                }
+            }
+            error("政变应有失败种子")
+        }
+        assertEquals(Int.MAX_VALUE, coupFail(Int.MAX_VALUE - 1).notoriety)
+        assertEquals(Int.MAX_VALUE, coupFail(Int.MAX_VALUE - 50).notoriety)
+        assertEquals(Int.MAX_VALUE, coupFail(Int.MAX_VALUE).notoriety)
+        assertEquals(50, coupFail(0).notoriety)
+        assertEquals(0, coupFail(-50).notoriety)
+    }
+
+    @Test fun regencyFailNotorietyNearMaxSaturatesWithoutWrap() {
+        // 1627:垂帘称帝失败恶名+30,脏档notoriety近MAX
+        // 旧+=翻负,悬赏/围剿阈值失效。钳MAX,正常不变。
+        fun regencyFail(notoriety: Int): GameState {
+            for (seed in 1..100) {
+                val s = GameState(reputation = 85,
+                    notoriety = notoriety)
+                s.gender = "女"; s.powerPath = "垂帘"
+                s.courtRank = 7
+                WorldEngine.perform(s, "垂帘听政称帝", seed = seed)
+                if (s.courtRank == 7) return s
+            }
+            error("垂帘称帝应有失败种子")
+        }
+        assertEquals(Int.MAX_VALUE, regencyFail(Int.MAX_VALUE - 1).notoriety)
+        assertEquals(Int.MAX_VALUE, regencyFail(Int.MAX_VALUE - 30).notoriety)
+        assertEquals(Int.MAX_VALUE, regencyFail(Int.MAX_VALUE).notoriety)
+        assertEquals(30, regencyFail(0).notoriety)
+        assertEquals(-20, regencyFail(-50).notoriety)
+    }
 }

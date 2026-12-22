@@ -86,4 +86,30 @@ class CourtTest {
         assertEquals(500, decoded.merit)
         assertEquals("临江府", decoded.fief)
     }
+
+    @Test fun failedCoupNotorietyNearMaxSaturatesWithoutWrap() {
+        // 1599:篡位失败恶名+60,脏档notoriety近MAX旧+=
+        // 翻负,悬赏/围剿阈值失效。钳MAX,正常逐点不变。
+        // 强行篡位成功率0.3须扫种子找失败分支。
+        fun fail(notoriety: Int): GameState {
+            for (seed in 1..60) {
+                val s = GameState(courtRank = 7, reputation = 0,
+                    nationalFortune = 80, health = 100,
+                    notoriety = notoriety)
+                val out = Court.command(s, "称帝", seed = seed)
+                if (out.message.contains("篡位失败")) {
+                    assertEquals(60, s.health)
+                    assertEquals(7, s.courtRank)
+                    assertEquals(1, s.bountyOrders.size)
+                    return s
+                }
+            }
+            throw AssertionError("篡位失败种子未找到")
+        }
+        assertEquals(Int.MAX_VALUE, fail(Int.MAX_VALUE - 1).notoriety)
+        assertEquals(Int.MAX_VALUE, fail(Int.MAX_VALUE - 60).notoriety)
+        assertEquals(Int.MAX_VALUE, fail(Int.MAX_VALUE).notoriety)
+        assertEquals(60, fail(0).notoriety)
+        assertEquals(10, fail(-50).notoriety)
+    }
 }

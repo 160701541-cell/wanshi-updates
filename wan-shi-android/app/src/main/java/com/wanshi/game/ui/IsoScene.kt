@@ -121,6 +121,12 @@ private class Iso(val w: Float, val h: Float, val ambient: Float,
     /** 静态层缓存命中：layer<=3 图元生成直接跳过，flush 贴缓存图。 */
     val staticCached: Boolean = staticKey != null && IsoCache.staticKey == staticKey &&
         IsoCache.staticBitmap != null
+    // 精灵捕获中: sprite()整段捕获含layer2影/院地/菜畦/院树接触影, 静态命中帧
+    // 首创(LRU淘汰/新入300半径)若仍按staticCached早退, 这份layer2既不在静态
+    // 位图(捕获时被摘出items)也不在精灵位图, 整段缺失至下一影桶(雨夜最长
+    // 约8游戏时)。捕获期放行layer<=3, 捕获后摘出items不双绘; 嵌套精灵
+    // (院树)保存/恢复外层旗。
+    var capturingSprite: Boolean = false
     // 空间版同步：近景相机（原 w/18 远景俯瞰全村，房子挤成一团），跟随玩家。
     val s: Float = (if (h > w) w / 10.5f else minOf(w / 11.0f, h / 5.9f)) * zoom // camera-third: 视野收窄, 人不再显小 // v0.4.4 紧急整改:照活世界近相机跟随,横屏s放大约1.35倍
     val ox: Float = w * 0.5f
@@ -202,7 +208,7 @@ private class Iso(val w: Float, val h: Float, val ambient: Float,
     }
 
     fun poly(pts: List<V3>, color: Color, depth: Float? = null, raw: Boolean = false, layer: Int = 4) {
-        if (layer <= 3 && staticCached) return
+        if (layer <= 3 && staticCached && !capturingSprite) return
         if (farFromCam(pts)) { culled++; return }
         val screen = FloatArray(pts.size * 2)
         for (i in pts.indices) { val o = p(pts[i]); screen[i * 2] = o.x; screen[i * 2 + 1] = o.y }
@@ -224,7 +230,7 @@ private class Iso(val w: Float, val h: Float, val ambient: Float,
     }
 
     fun line(a: V3, b: V3, color: Color, width: Float = 2f, depth: Float? = null, layer: Int = 4) {
-        if (layer <= 3 && staticCached) return
+        if (layer <= 3 && staticCached && !capturingSprite) return
         val oa = p(a); val ob = p(b)
         val dep = depth ?: (a.x + a.y + 0.01f)
         val col = color.copy(
@@ -236,7 +242,7 @@ private class Iso(val w: Float, val h: Float, val ambient: Float,
     }
 
     fun dot(c: V3, rx: Float, ry: Float, color: Color, depth: Float? = null, layer: Int = 4) {
-        if (layer <= 3 && staticCached) return
+        if (layer <= 3 && staticCached && !capturingSprite) return
         val o = p(c); val rrx = rx * figK * s / 46f; val rry = ry * figK * s / 46f
         val dep = depth ?: (c.x + c.y)
         if (o.x < -rrx - 40f || o.x > w + rrx + 40f || o.y < -rry - 40f || o.y > h + rry + 40f) { culled++; return }
@@ -253,9 +259,19 @@ private class Iso(val w: Float, val h: Float, val ambient: Float,
             Color(0.13f, 0.17f, 0.22f, shadowAlpha), depth = x + y, raw = true, layer = 2) // v0.4.2 阴影明确化去漂浮
     }
 
-    fun shadowEllipse(x: Float, y: Float, rx: Float, ry: Float) {
-        dot(V3(x + 0.10f, y + 0.08f, 0.012f), rx * 0.86f, ry * 0.86f,
-            Color(0.13f, 0.17f, 0.22f, 0.30f), depth = x + y, layer = 2) // v0.4.2 接触阴影加深
+    fun shadowEllipse(x: Float, y: Float, rx: Float, ry: Float, dynamic: Boolean = false) {
+        // dynamic(人/兽移动体): layer2会被staticCached早退吞、重烘帧又烤进
+        // 静态位图成鬼影(本体走开影留原地至下次重烘); 走layer4动态层逐帧
+        // 跟随, depth=x+y不变仍压在本体精灵(depth+0.05)之下。静态调用点
+        // (树/井/草垛/石缸/鸡)默认layer2随静态键1583重烘口径不变。
+        // 接触影与shadow()同口径: 旧版alpha恒0.30/偏移恒(+0.10,+0.08)东南,
+        // 雨午建筑影alpha0.061而人/树/兽椭圆影仍0.30(4.9倍)、18时建筑影
+        // Dx-0.48向西而椭圆影仍向东两套真值; 改alpha=shadowAlpha*0.30/0.32
+        // (晴正午0.30逐值不变)、偏移=影向量*0.21(6时+0.101/+0.081≈旧值,
+        // 正午收脚下/昏向西/雨收接触影), 9调用点自动随。
+        dot(V3(x + shadowDx * 0.21f, y + shadowDy * 0.21f, 0.012f), rx * 0.86f, ry * 0.86f,
+            Color(0.13f, 0.17f, 0.22f, shadowAlpha * 0.9375f), depth = x + y,
+            layer = if (dynamic) 4 else 2)
     }
 
     fun fogBand(y0: Float, height: Float, color: Color) {
@@ -428,7 +444,8 @@ private class Iso(val w: Float, val h: Float, val ambient: Float,
             return
         }
         val before = items.size
-        block()
+        val prevCapturing = capturingSprite; capturingSprite = true
+        try { block() } finally { capturingSprite = prevCapturing }
         val mine = items.subList(before, items.size).toList()
         repeat(items.size - before) { items.removeAt(items.lastIndex) }
         if (mine.isEmpty()) return
@@ -1162,7 +1179,7 @@ private fun Iso.person(agent: Crowd.Agent, wx: Float, wy: Float, tSec: Float, fa
                 Color(0.78f, 0.70f, 0.58f, 0.30f * (1f - fr)), depth = wx + wy + 0.005f)
         }
     }
-    shadowEllipse(wx, wy, 23f * scale0, 10f * scale0)
+    shadowEllipse(wx, wy, 23f * scale0, 10f * scale0, dynamic = true)
     zLift = savedLift
     val tBucket = kotlin.math.floor(tSec * 8f).toInt()
     // 相位桶按步态周期取模(8相位循环复用,不随时间无限生成位图)
@@ -1394,14 +1411,14 @@ private fun Iso.animal(a: Ecology.AnimalAgent, x: Float, y: Float, tSec: Float, 
         Ecology.Trophic.AQUATIC -> {
             val r = (0.16f + 0.10f * sin(tSec * 1.6f + a.seed % 7)) * sc + 0.12f
             dot(V3(x, y, 0.035f), r * 46f, r * 20f, rgb(210, 232, 242).copy(alpha = 0.55f),
-                depth = x + y, layer = 2)
+                depth = x + y, layer = 4) // 涟漪半径随tSec呼吸+随体移动,同dynamic影走动态层防静态吞/烤死
             box(x - 0.16f * sc, y - 0.05f * sc, 0.02f, 0.34f * sc, 0.10f * sc, 0.05f, body,
                 depth = x + y + 0.01f)
         }
         Ecology.Trophic.AVIAN -> {
             val z = 2.6f + 0.35f * sin(tSec * 0.7f + a.seed % 11)
             val flap = sin(tSec * 5f + a.seed % 5) * 0.22f
-            shadowEllipse(x, y, 13f * sc, 6f * sc)
+            shadowEllipse(x, y, 13f * sc, 6f * sc, dynamic = true)
             box(x - 0.20f * sc, y - 0.06f * sc, z, 0.42f * sc, 0.13f * sc, 0.10f * sc, body)
             for (sd in listOf(-1f, 1f)) poly(listOf(
                 V3(x, y, z + 0.06f), V3(x - 0.08f * sc, y + sd * 0.55f * sc, z + flap),
@@ -1412,7 +1429,7 @@ private fun Iso.animal(a: Ecology.AnimalAgent, x: Float, y: Float, tSec: Float, 
         else -> {
             val legSwing = sin(tSec * (2.6f + (pose?.speedMult ?: 0f) * 2.2f) + a.seed % 9) *
                 0.05f * (0.4f + (pose?.speedMult ?: 0.4f))
-            shadowEllipse(x, y, 17f * sc, 8f * sc)
+            shadowEllipse(x, y, 17f * sc, 8f * sc, dynamic = true)
             val bh = 0.30f * sc + 0.10f
             box(x - 0.30f * sc, y - 0.13f * sc, bh, 0.62f * sc, 0.27f * sc, 0.30f * sc, body)
             // v0.4.2 头部下探: 觅食啄食/饮水低头/育幼护崽
@@ -1644,14 +1661,58 @@ fun IsoProceduralScene(
         val season = Seasons.of(state).season
         val kind = sceneKindOf(state.location)
         val lit = light.lantern > 0.25f
-        val ambient = (1.10f - light.tintAlpha * 0.72f).coerceIn(0.58f, 1.10f) // 真机整改:冬日14时不再灰暗压屏
-        // 天空
-        val skyTop = argb(SceneDynamics.lerpArgb(0xFF7AB0D8, 0xFF2E4066,
-            (light.tintAlpha * 1.9f).coerceIn(0f, 1f)))
-        val skyBot = argb(SceneDynamics.lerpArgb(0xFFF0DCC0, 0xFF6A6E8C,
-            (light.tintAlpha * 1.7f).coerceIn(0f, 1f)))
+        // ambient天气门禁与主画面同口径: BlackboardSky ambient∝(1-cloudCover*0.45),
+        // 归一晴天(cloudCover晴0.12/阴0.72/雨0.92/雪0.85/雾0.45); 旧版只看时辰,
+        // 雨天正午回退地面/建筑与晴天同亮与主画面两套真值(1531影长同类续收)。
+        val ambF = when (weather) {
+            Weather.Kind.SUNNY -> 1f; Weather.Kind.CLOUDY -> 0.71f
+            Weather.Kind.RAIN -> 0.62f; Weather.Kind.SNOW -> 0.65f
+            Weather.Kind.FOG -> 0.84f
+        }
+        val ambient = ((1.10f - light.tintAlpha * 0.72f) * ambF).coerceIn(0.58f, 1.10f) // 真机整改:冬日14时不再灰暗压屏
+        // 天空渐变天气门禁与主画面同口径: BlackboardSky zenith=grey(cc*0.75)*
+        // (1-cc*0.28)/horizon=grey(cc*0.7)*(1-cc*0.18)/雪horizon*1.12, 归一晴天
+        // (cc晴0.12)晴逐值不变; 旧版只看tintAlpha, 雨午回退天空仍晴空蓝与
+        // 主画面灰压两套真值(1535 ambient同类续收, 远山带/月相罩随skyTop/Bot)。
+        val cloudCover = when (weather) {
+            Weather.Kind.SUNNY -> 0.12f; Weather.Kind.CLOUDY -> 0.72f
+            Weather.Kind.RAIN -> 0.92f; Weather.Kind.SNOW -> 0.85f
+            Weather.Kind.FOG -> 0.45f
+        }
+        fun skyGate(c: Color, greyK: Float, darkK: Float, snowBoost: Float): Color {
+            val g = 0.299f * c.red + 0.587f * c.green + 0.114f * c.blue
+            val t = ((cloudCover - 0.12f) * greyK).coerceIn(0f, 1f)
+            val s = (1f - cloudCover * darkK) / (1f - 0.12f * darkK) *
+                if (weather == Weather.Kind.SNOW) snowBoost else 1f
+            return shade(Color(c.red + (g - c.red) * t, c.green + (g - c.green) * t,
+                c.blue + (g - c.blue) * t, c.alpha), s)
+        }
+        val skyTopG = skyGate(argb(SceneDynamics.lerpArgb(0xFF7AB0D8, 0xFF2E4066,
+            (light.tintAlpha * 1.9f).coerceIn(0f, 1f))), 0.75f, 0.28f, 1f)
+        val skyBotG = skyGate(argb(SceneDynamics.lerpArgb(0xFFF0DCC0, 0xFF6A6E8C,
+            (light.tintAlpha * 1.7f).coerceIn(0f, 1f))), 0.7f, 0.18f, 1.12f)
+        // 雾天推雾色特例与主画面同口径: BlackboardSky fogC=lerp(horizon,
+        // 0xC8CDD2,0.75)/horizon=fogC/zenith=lerp(zenith,fogC,0.55); 1539门禁
+        // 后雾午渐变仍蓝顶暖底(色散0.245/0.124), 全屏雾罩0.20盖不住天空两套
+        // 真值, 非雾逐值不变(远山带/月相罩随skyTop/Bot, 量级真机校准另刀)。
+        fun mixSky(a: Color, b: Color, t: Float) = Color(
+            a.red + (b.red - a.red) * t, a.green + (b.green - a.green) * t,
+            a.blue + (b.blue - a.blue) * t, a.alpha)
+        val skyBot = if (weather == Weather.Kind.FOG)
+            mixSky(skyBotG, rgb(200, 205, 210), 0.75f) else skyBotG
+        val skyTop = if (weather == Weather.Kind.FOG)
+            mixSky(skyTopG, skyBot, 0.55f) else skyTopG
         drawRect(Brush.verticalGradient(listOf(skyTop, skyBot)), size = size)
-        // v0.4.4 顶部远山渐变带: 两层平滑山脊填满屏顶,地形锯齿边压在其下不再露黑
+        // v0.4.4 顶部远山渐变带: 两层平滑山脊填满屏顶,地形锯齿边压在其下不再露黑;
+        // 脊带抬升偏移随ambient门禁与1607雾带同类: 脊色0.45skyTop+0.30skyBot
+        // 已随1539/1547门禁, 但+0.10/0.11/0.13恒定偏移不随, 脊带亮度/天顶
+        // 晴午1.04倍而夜1.47倍/雨夜1.66倍成屏顶浮亮带; 偏移*=min(ambient,1),
+        // 晴昼ambient>=1逐值不变, 夜/雨随天空同比例退让(alpha量级校准另刀)。
+        // 脊带alpha同乘ridgeLift与1607雾带alpha同式: 旧版两层alpha恒
+        // 0.38/0.52只偏移退让, 雨午ambient0.669/朔夜0.726时脊带覆盖
+        // 仍晴午全量、相对已压暗天空浮成屏顶硬带; alpha*=ridgeLift,
+        // 晴昼逐值不变(0.38/0.52量级本身/落地远山alpha真机校准另刀)。
+        val ridgeLift = ambient.coerceAtMost(1f)
         for ((baseY, amp, alpha, seedOff) in listOf(
             floatArrayOf(0.30f, 0.075f, 0.38f, 0f), floatArrayOf(0.38f, 0.06f, 0.52f, 2.1f))) {
             val ridge = Path().apply {
@@ -1665,14 +1726,17 @@ fun IsoProceduralScene(
                 lineTo(w, h * 0.55f); lineTo(0f, h * 0.55f); close()
             }
             drawPath(ridge, Color(
-                skyTop.red * 0.45f + skyBot.red * 0.30f + 0.10f,
-                skyTop.green * 0.45f + skyBot.green * 0.30f + 0.11f,
-                skyTop.blue * 0.45f + skyBot.blue * 0.30f + 0.13f, alpha))
+                skyTop.red * 0.45f + skyBot.red * 0.30f + 0.10f * ridgeLift,
+                skyTop.green * 0.45f + skyBot.green * 0.30f + 0.11f * ridgeLift,
+                skyTop.blue * 0.45f + skyBot.blue * 0.30f + 0.13f * ridgeLift, alpha * ridgeLift))
         }
-        // v0.4.4 真纹理天空（assets/textures/sky_*.png 按时段），缺失回退渐变
+        // v0.4.4 真纹理天空（assets/textures/sky_*.png 按时段），缺失回退渐变；
+        // 纹理alpha天气门禁: 只按时段选图(skyName无天气)恒0.55时雨午仍五成半
+        // 晴空纹理盖住1539已门禁渐变, 按未遮分数(1-cloudCover)归一晴天(cc0.12)
+        // 逐值不变, 阴雨雪雾纹理退让让灰压渐变主导(量级真机校准另刀)。
         com.wanshi.game.AssetPack.texture(com.wanshi.game.AssetPack.skyName(fracHour))?.let { sky ->
             drawImage(sky, dstSize = androidx.compose.ui.unit.IntSize(w.toInt(), h.toInt()),
-                alpha = 0.55f)
+                alpha = 0.55f * (1f - cloudCover) / (1f - 0.12f))
         }
         if (light.stars > 0.05f) {
             for (i in 0 until 60) {
@@ -1704,11 +1768,32 @@ fun IsoProceduralScene(
         iso.winterTrees = season == Seasons.Season.WINTER || weather == Weather.Kind.SNOW
         // v0.4.2 清晨低角度暖光长影：7时影长向西北拉长，正午收短，傍晚反向
         val sunFrac = ((fracHour - 6f) / 12f).coerceIn(0f, 1f)
-        val shadowLen = if (fracHour in 5.5f..18.5f)
-            (1.6f - kotlin.math.sin(sunFrac * 3.14159f) * 1.15f) else 0.5f
-        iso.shadowDx = shadowLen * 0.30f * if (fracHour < 12f) 1f else -1f
-        iso.shadowDy = shadowLen * 0.24f
-        iso.shadowAlpha = if (lit) 0.20f else 0.32f
+        // 影向量连续与1563影浓同类: 旧影长5.5/18.5时在0.5<->1.6瞬跳3.20倍,
+        // 影向正午/午夜二值翻转Dx瞬跳0.27/0.30; 改晨昏半时线性过渡+
+        // Dx按cos((h-6)pi/12)连续转, 6/12/18时影长与6/18时Dx逐值不变。
+        val dayLen = 1.6f - kotlin.math.sin(sunFrac * 3.14159f) * 1.15f
+        val twilight = when {
+            fracHour in 5.5f..6f -> (fracHour - 5.5f) * 2f
+            fracHour in 18f..18.5f -> (18.5f - fracHour) * 2f
+            fracHour in 6f..18f -> 1f
+            else -> 0f
+        }
+        val shadowLen = 0.5f + (dayLen - 0.5f) * twilight
+        // 影浓/影长天气门禁与主画面同口径: sunLux/moonLux均*(1-sunDim), 归一晴天;
+        // 旧版影浓只看lit、影长只看时辰, 雨天清晨仍拉1.6长锐影与主画面两套真值
+        // (1527影浓同类续收影长: 阴雨漫射光下影偏移收向接触影, 晴天逐值不变)。
+        val shadowF = when (weather) {
+            Weather.Kind.SUNNY -> 1f; Weather.Kind.CLOUDY -> 0.47f
+            Weather.Kind.RAIN -> 0.19f; Weather.Kind.SNOW -> 0.34f
+            Weather.Kind.FOG -> 0.29f
+        }
+        iso.shadowDx = shadowLen * shadowF * 0.30f * cos((fracHour - 6f) * 3.14159f / 12f)
+        iso.shadowDy = shadowLen * shadowF * 0.24f
+        // 影浓昼夜连续与1559远山同类: 1527天气门禁后底值仍只看lit二值,
+        // lantern>0.25晨7.23时/昏17.29时翻转影浓0.20<->0.32瞬跳1.60倍;
+        // 改按light.lantern连续插值, 正午(lantern=0)/深夜(=1)逐值不变,
+        // 静态缓存键1559已量化lantern防缓存吞连续量。灯笼/窗光lit开关不动。
+        iso.shadowAlpha = (0.32f - 0.12f * light.lantern.coerceIn(0f, 1f)) * shadowF
         val winter = season == Seasons.Season.WINTER || weather == Weather.Kind.SNOW
         if (!iso.staticCached) { // 静态命中跳过远山/地形/田条/主街/散布/雾带整段生成
         // 远山落地雾化（基座 z=0，近地块按深度盖住山脚，峰顶可见）
@@ -1888,13 +1973,6 @@ fun IsoProceduralScene(
             strip(0.95f, 0.008f, if (winter) rgb(216, 220, 222) else rgb(196, 178, 140)) // v0.3.6 冬河源色中性化防量化淡紫
             strip(0.78f, 0.016f, if (winter) rgb(204, 212, 216) else rgb(62, 120, 154))
             strip(0.55f, 0.022f, if (winter) rgb(210, 216, 220) else rgb(78, 136, 170))
-            if (!winter) for (k in 0 until 42) {
-                val t = -6f + SceneDynamics.hash01(k * 17 + 3) * 22f
-                val wx = t + riverCenter(t) + (SceneDynamics.hash01(k * 29) - 0.5f) * 0.6f
-                val drift = (tSec * 0.04f + k * 0.13f) % 0.3f
-                iso.line(V3(wx + drift, t, 0.03f), V3(wx + drift + 0.34f, t + 0.10f, 0.03f),
-                    rgb(200, 230, 246), 2f, depth = 1f, layer = 2)
-            }
             for (k in 0 until 90) { // 河岸芦苇丛+滩石，沿弯道分布
                 val t = -7f + SceneDynamics.hash01(k * 41 + 5) * 24f
                 val side = if (k % 2 == 0) 0.58f else -0.58f
@@ -1937,10 +2015,29 @@ fun IsoProceduralScene(
         // 顶部雾带（远山与物件之间）
         val fogBandC = if (lit) rgb(192, 200, 204) else rgb(206, 213, 215) // v0.3.8 雾带中性化,旧蓝雾带把顶部染青
         for (k in 0 until 12) {
-            val alpha = maxOf(0, 34 - k * 3) / 255f // v0.3.8 雾带减薄 // 雾带加厚，柔化山体硬边
+            // 雾带alpha随ambient门禁与1603地面纹理同类: 雾带色1559只随
+            // lantern连续、alpha恒定, 天空/远山/地面已随ambient(1535天气
+            // +时辰)压暗而亮灰雾带不随, 雨午/夜相对抬升1.49-1.86倍成
+            // 顶部亮带; alpha*=min(ambient,1), 晴昼ambient>=1逐值不变,
+            // 雨/夜随场景同比例退让(雾天增厚/alpha量级真机校准另刀)。
+            val alpha = maxOf(0, 34 - k * 3) / 255f * ambient.coerceAtMost(1f) // v0.3.8 雾带减薄 // 雾带加厚，柔化山体硬边
             if (alpha > 0f) iso.fogBand(k * h * 0.014f, h * 0.016f, fogBandC.copy(alpha = alpha))
         }
         } // !staticCached 地面段结束
+        // 河面波光随tSec漂移: 原在静态段内layer2, 命中帧整段跳过、重烘帧烤进
+        // 静态位图冻死(至下次重烘才跳一格), 水面永不流动; 移出静态段走layer4
+        // 逐帧漂移, 位置/颜色/depth逐值不变, 冬日冰面仍无波光。
+        if (!winter && (kind == SceneKind.WATER || kind == SceneKind.TOWN ||
+                kind == SceneKind.CITY || kind == SceneKind.MARKET)) {
+            fun riverCenter(t: Float) = 5f + 1.35f * sin(t * 0.27f) + 0.55f * sin(t * 0.11f + 1.3f)
+            for (k in 0 until 42) {
+                val t = -6f + SceneDynamics.hash01(k * 17 + 3) * 22f
+                val wx = t + riverCenter(t) + (SceneDynamics.hash01(k * 29) - 0.5f) * 0.6f
+                val drift = (tSec * 0.04f + k * 0.13f) % 0.3f
+                iso.line(V3(wx + drift, t, 0.03f), V3(wx + drift + 0.34f, t + 0.10f, 0.03f),
+                    rgb(200, 230, 246), 2f, depth = 1f, layer = 4)
+            }
+        }
         // 建筑：聚落依临水/肥田/平坦涌现（Ecology），非固定槽位摆放；
         // 宅基新旧/贫富/废弃由聚落年龄与旱涝周期决定，户型参数走 WorldGen。
         val ecoSeed = ecoSeedKey; val ecoDay = ecoDayKey
@@ -2048,8 +2145,15 @@ fun IsoProceduralScene(
             for (p in l1Assembly) {
                 val ddx = p.centerX.toFloat() - camWx; val ddy = p.centerY.toFloat() - camWy
                 if (ddx * ddx + ddy * ddy >= 300f) continue
+                // 建筑影入精灵键与1583静态键同类: l1Building的shadow()/院地/
+                // 菜畦是layer2, 但sprite()整段捕获进建筑位图, 旧bKey只有
+                // lit/ambient桶, 昼9.56-15.47时键恒定而影Dx+0.12转-0.21,
+                // 1583静态重烘也救不回精灵里烤死的那份; 且精灵若在静态命中
+                // 帧创建, layer2被跳过致影/院地整段缺失。改影三量round*20
+                // 入键与静态键同桶同帧失效(步长0.05u), 影值逐值不变。
                 val bKey = "b|$l1Seed|${p.kind}|${p.variant}|${p.x}|${p.y}|$lit|$winter|" +
-                    "${(ambient * 20).toInt()}|${(iso.s * 2).toInt()}|${camAzimuthDeg.toInt()}|${(camPitch * 20).toInt()}"
+                    "${(ambient * 20).toInt()}|${(iso.s * 2).toInt()}|${camAzimuthDeg.toInt()}|${(camPitch * 20).toInt()}|" +
+                    "${kotlin.math.round(shadowDx * 20)},${kotlin.math.round(shadowDy * 20)},${kotlin.math.round(shadowAlpha * 20)}"
                 iso.sprite(bKey, p.x.toFloat(), p.y.toFloat(),
                     (p.x + p.y + p.dx + p.dy).toFloat()) { l1Building(p, lit, winter) }
             }
@@ -2454,8 +2558,15 @@ fun IsoProceduralScene(
         if (playerAgent != null) {
             val wx = 1.4f + playerX * 33f
             val wy = 3.8f + (playerY - 0.58f) * 57f
+            // 腾空落点影与接触影1571同口径: alpha=shadowAlpha*0.9375
+            // (晴正午0.32*0.9375=0.30逐值不变); 旧版恒0.30是把晴正午
+            // 值冻死, 雨正午建筑/接触影0.057而落点影0.30(5.26倍)、
+            // 晴朔夜接触影0.013而落点影仍0.30(22.9倍)成夜里浮黑斑
+            // 两套真值。位置仍正下方判落点不动(影向量偏移另刀),
+            // 尺寸随高度/alpha地板真机校准另刀, 金圈高亮仍标玩家。
             if (playerAltM > 0.1f) iso.dot(V3(wx, wy, 0.02f), 16f, 7f,
-                Color(0.1f, 0.12f, 0.1f, 0.30f), depth = wx + wy - 0.1f) // 地面投影判落点
+                Color(0.1f, 0.12f, 0.1f, shadowAlpha * 0.9375f),
+                depth = wx + wy - 0.1f) // 地面投影判落点
             iso.zLift = playerAltM / 2.615f
             iso.person(playerAgent, wx, wy, tSec, playerFacing, true,
                 if (playerSpeedMs > 0f) playerSpeedMs else 1.17f)
@@ -2478,7 +2589,11 @@ fun IsoProceduralScene(
         }
         iso.dynamicMark = false
         iso.flush(this)
-        // v0.4.4 真纹理地面细节（assets 地面纹理低透明平铺，季节切换雪/草）
+        // v0.4.4 真纹理地面细节（assets 地面纹理低透明平铺，季节切换雪/草）；
+        // 地面纹理alpha随ambient门禁与1543天空纹理同类: 旧版恒0.045, 地面/
+        // 建筑已随ambient(1535天气+时辰)压暗而纹理不随, 夜/雨相对对比涨
+        // 1.49-1.86倍成浮在暗地面上的亮平铺; alpha*=min(ambient,1), 晴昼
+        // ambient>=1逐值不变, 夜/雨随地面同比例退让(量级真机校准另刀)。
         com.wanshi.game.AssetPack.texture(
             if (season == Seasons.Season.WINTER || weather == Weather.Kind.SNOW)
                 "ground_snow" else "ground_grass")?.let { gnd ->
@@ -2488,12 +2603,17 @@ fun IsoProceduralScene(
                 var tx = 0
                 while (tx < w.toInt()) {
                     drawImage(gnd, dstOffset = androidx.compose.ui.unit.IntOffset(tx, ty),
-                        dstSize = androidx.compose.ui.unit.IntSize(tile, tile), alpha = 0.045f) // 降透明免平铺棋盘接缝
+                        dstSize = androidx.compose.ui.unit.IntSize(tile, tile), alpha = 0.045f * ambient.coerceAtMost(1f)) // 降透明免平铺棋盘接缝
                     tx += tile
                 }
                 ty += tile
             }
         }
+        // 直绘色ambient门禁与1615 dot同类: 雨雪两份(天象220/170+spec90/70,1619)
+        // +全屏雾罩/spec雾团/春瓣秋叶(1623)色恒定不随ambient, 夜雾ambient0.61
+        // 雾色浮1.48倍/春夜瓣浮1.31倍; 色*=min(ambient,1)与dot/脊带同口径, alpha/
+        // 数量/几何不变(双份密度/雾罩alpha量级另刀, 萤火自发光例外不收)。
+        val directScale = ambient.coerceAtMost(1f)
         // 天象：太阳/月亮随昼夜轨迹、云层漂移、雨雪粒子（密度随天气）
         run {
             val dayFrac = ((fracHour - 6f) / 12f).coerceIn(0f, 1f)
@@ -2515,13 +2635,35 @@ fun IsoProceduralScene(
                 Weather.Kind.CLOUDY, Weather.Kind.FOG -> 0.42f
                 else -> 0.12f
             }
+            // 云色天气门禁与主画面同口径: BlackboardSky cloudBase=lerp(白,
+            // 0x8A929C,cloudDarkness)(晴.08/阴.38/雨.62/雪.30/雾.10); 旧版只看
+            // lit二值, 雨午纯白云0.96盖灰压天空两套真值, 晴昼差<=0.006/晴夜
+            // 逐值不变(夜缩放.436/.456/.516保旧夜云色, 云团数/alpha量级另刀)。
+            val cloudDark = when (weather) {
+                Weather.Kind.SUNNY -> 0.08f; Weather.Kind.CLOUDY -> 0.38f
+                Weather.Kind.RAIN -> 0.62f; Weather.Kind.SNOW -> 0.30f
+                Weather.Kind.FOG -> 0.10f
+            }
+            val cbR = 1f + (0.541f - 1f) * cloudDark
+            val cbG = 1f + (0.573f - 1f) * cloudDark
+            val cbB = 1f + (0.612f - 1f) * cloudDark
+            // 云色昼夜连续缩放与主画面同口径: BlackboardSky cloudTint=
+            // scaleC(cloudBase,0.34+0.66*max(dayF,nightF*0.12)); 旧版lit二值
+            // 晨7.23时/昏17.29时云亮度瞬跳2.19倍, dayF以同作用域dayFrac正弦
+            // (太阳sy同式)代, 正午逐值不变/夜0.34, 月光项无月高在域另刀。
+            // 夜项补齐: 1555时discT未入域故只落dayF项, 深夜云恒0.34而
+            // 主画面nightF=1时0.34+0.66*0.12=0.4192两套真值; 1575 discT
+            // 入同作用域后以(1-discT)代nightF(深夜1/正午0两端点逐值同,
+            // 晨昏半时近似), 正午/晨昏端点逐值不变, 深夜云随夜光抬升。
+            val cloudScale = 0.34f + 0.66f * maxOf(sin(dayFrac * PI.toFloat()),
+                (1f - discT) * 0.12f)
             for (k in 0 until 7) {
                 val cxp = ((SceneDynamics.hash01(k * 31 + 7) * 1.3f +
                     tSec * 0.004f * (1 + k % 3)) % 1.3f - 0.15f) * w
                 val cyp = h * (0.02f + SceneDynamics.hash01(k * 17 + 3) * 0.08f) // v0.4.2 云只在顶部
                 val cr = 20f + SceneDynamics.hash01(k * 13) * 26f // v0.4.2 云团收小
-                val cc = if (lit) Color(0.42f, 0.44f, 0.50f, cloudAlpha)
-                    else Color(0.96f, 0.96f, 0.97f, cloudAlpha)
+                val cc = Color(cbR * cloudScale, cbG * cloudScale,
+                    cbB * cloudScale, cloudAlpha)
                 drawCircle(cc, cr, Offset(cxp, cyp))
                 drawCircle(cc, cr * 0.7f, Offset(cxp + cr * 0.8f, cyp + 6f))
                 drawCircle(cc, cr * 0.6f, Offset(cxp - cr * 0.8f, cyp + 8f))
@@ -2532,7 +2674,7 @@ fun IsoProceduralScene(
                     val rx = (SceneDynamics.hash01(k * 41) * w +
                         tSec * 130f) % (w + 60f) - 30f
                     val ry = (SceneDynamics.hash01(k * 53) * h + tSec * 620f) % h
-                    drawLine(Color(0.75f, 0.85f, 0.95f, 0.45f),
+                    drawLine(Color(0.75f * directScale, 0.85f * directScale, 0.95f * directScale, 0.45f),
                         Offset(rx, ry), Offset(rx - 5f, ry + 17f), 1.6f)
                 }
             } else if (weather == Weather.Kind.SNOW) {
@@ -2540,11 +2682,11 @@ fun IsoProceduralScene(
                     val rx = (SceneDynamics.hash01(k * 41) * w +
                         kotlin.math.sin(tSec * 0.9f + k) * 22f + tSec * 26f) % (w + 40f) - 20f
                     val ry = (SceneDynamics.hash01(k * 53) * h + tSec * 74f) % h
-                    drawCircle(Color(1f, 1f, 1f, 0.8f),
+                    drawCircle(Color(directScale, directScale, directScale, 0.8f),
                         1.8f + SceneDynamics.hash01(k * 7) * 2.4f, Offset(rx, ry))
                 }
             } else if (weather == Weather.Kind.FOG) {
-                drawRect(Color(0.88f, 0.90f, 0.90f, 0.20f), size = size)
+                drawRect(Color(0.88f * directScale, 0.90f * directScale, 0.90f * directScale, 0.20f), size = size)
             }
         }
         // 命名 NPC 名牌：量宽 -> 钳位 -> 避让 -> 绘制（hud B 段，s≈183@2400x1080 复算）。
@@ -2626,25 +2768,26 @@ fun IsoProceduralScene(
         when (spec.kind) {
             SceneDynamics.ParticleKind.RAIN -> for (i in 0 until spec.count) {
                 val (px, py) = SceneDynamics.particlePos(i, tSec, spec.speed)
-                drawLine(Color(0xFFBFD8E8).copy(alpha = spec.alpha),
+                drawLine(Color(0.749f * directScale, 0.847f * directScale, 0.910f * directScale, spec.alpha),
                     Offset(px * w, py * h), Offset(px * w - 5f, py * h + h * 0.035f),
                     strokeWidth = spec.size, cap = StrokeCap.Round)
             }
             SceneDynamics.ParticleKind.SNOW -> for (i in 0 until spec.count) {
                 val (px, py) = SceneDynamics.particlePos(i, tSec, spec.speed)
-                drawCircle(Color.White.copy(alpha = spec.alpha),
+                drawCircle(Color(directScale, directScale, directScale, spec.alpha),
                     spec.size * (0.6f + SceneDynamics.hash01(i + 50)), Offset(px * w, py * h))
             }
             SceneDynamics.ParticleKind.FOG -> for (i in 0 until spec.count) {
                 val fx = SceneDynamics.mistX(state.location.hashCode() + i * 31, tSec)
                 val fy = h * (0.30f + SceneDynamics.hash01(i + 60) * 0.5f)
-                drawOval(Color(0xFFE4E8E2).copy(alpha = spec.alpha),
+                drawOval(Color(0.894f * directScale, 0.910f * directScale, 0.886f * directScale, spec.alpha),
                     topLeft = Offset(fx * w - w * 0.35f, fy),
                     size = androidx.compose.ui.geometry.Size(w * 0.7f, h * 0.10f))
             }
             SceneDynamics.ParticleKind.PETAL, SceneDynamics.ParticleKind.LEAF -> {
                 val color = if (spec.kind == SceneDynamics.ParticleKind.PETAL)
-                    Color(0xFFF2C4D4) else Color(0xFFD89A4A)
+                    Color(0.949f * directScale, 0.769f * directScale, 0.831f * directScale)
+                else Color(0.847f * directScale, 0.604f * directScale, 0.290f * directScale)
                 for (i in 0 until spec.count) {
                     val (px, py) = SceneDynamics.particlePos(i, tSec, spec.speed)
                     drawOval(color.copy(alpha = spec.alpha), topLeft = Offset(px * w, py * h),

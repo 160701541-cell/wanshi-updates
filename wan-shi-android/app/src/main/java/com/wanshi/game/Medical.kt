@@ -261,6 +261,11 @@ object Medical {
         if (level < 3 && state.herbalism < 20) return ActionOutcome(
             "针灸需医馆以上水平或自身药学20（当前药学" + state.herbalism +
                 "、本地医疗" + level + "级）。", 0, false)
+        // 针灸零效果守卫(1531):各伤病病程已至下限且疗程已满时
+        // 再针无任何变化,拒绝不收银不耗时,防没效果还扣费。
+        if (list.all { it.daysLeft <= 1 && it.courseLeft >= 2 })
+            return ActionOutcome(
+                "伤病已至恢复下限，再针灸也无增益，先按疗程休养。", 0, false)
         val cost = 15 * list.maxOf { it.severity }
         if (state.silver < cost) return ActionOutcome("针灸需" + cost + "两，银钱不足。", 0, false)
         state.silver -= cost

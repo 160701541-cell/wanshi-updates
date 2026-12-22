@@ -92,7 +92,7 @@ object Stealth {
      * Pure function of world state, so every boundary is unit-testable.
      */
     fun exposure(state: GameState, route: Route): Int {
-        val bulky = if (state.inventory.values.sum() > 12) 5 else 0
+        val bulky = if (state.inventory.values.sumOf { it.coerceAtLeast(0).toLong() } > 12) 5 else 0
         val composure = minOf(10, state.cultivation / 10)
         return (timeExposure(state.hour) + route.exposure + route.noise +
             coverExposure(state.location) + alertAt(state, state.location) / 2 +

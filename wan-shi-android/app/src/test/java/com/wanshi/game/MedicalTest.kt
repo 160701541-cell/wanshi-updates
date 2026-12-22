@@ -52,6 +52,24 @@ class MedicalTest {
     }
 
     @Test
+    fun acupunctureZeroEffectRefusedNotCharged() {
+        // 病程下限+疗程已满:再针零效果,拒绝不收银。
+        val state = GameState(location = "医馆", silver = 200, stamina = 90)
+        state.injuryLevel = 1
+        state.medicalConditions.add(
+            Medical.Condition(Medical.Kind.LIGHT_WOUND, 1, 1, 2).encode())
+        assertFalse(WorldEngine.perform(state, "针灸", seed = 1).success)
+        assertEquals(200, state.silver)
+        // 病程未至下限:照常针灸扣费缩病程。
+        state.medicalConditions.clear()
+        state.medicalConditions.add(
+            Medical.Condition(Medical.Kind.LIGHT_WOUND, 1, 5, 2).encode())
+        assertTrue(WorldEngine.perform(state, "针灸", seed = 1).success)
+        assertEquals(185, state.silver)
+        assertEquals(3, Medical.conditions(state).first().daysLeft)
+    }
+
+    @Test
     fun medicineAcupunctureSelfHealAndFamilyCare() {
         val state = GameState(location = "医馆", silver = 200, stamina = 90)
         Medical.afflict(state, Medical.Kind.POISON, 2)

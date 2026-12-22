@@ -238,4 +238,48 @@ class ProfessionsTest {
         assertEquals("更夫", restored.villagePost)
         assertEquals(7, restored.payArrears["VILLAGE"])
     }
+
+    @Test fun hourlyIncomeRecipientWealthNearMaxSaturatesWithoutWrap() {
+        // 1571:农户时薪paid=1入受薪者旧wealth+=paid未饱和,
+        // 脏档wealth近MAX翻负。钳MAX,正常/负逐两入账。
+        fun settle(wealth: Int): Triple<PersonState, GameState, Int> {
+            val s = GameState()
+            val farmer = s.people.first { it.occupation == "农户" }
+            farmer.wealth = wealth
+            s.people.filter { it.occupation.contains("商贩") }
+                .forEach { it.wealth = 100 }
+            val paid = Professions.settleHourlyIncome(s, farmer)
+            return Triple(farmer, s, paid)
+        }
+        // 恰达MAX/满MAX钳MAX不翻负,付款商贩照扣1两。
+        val (p1, s1, paid1) = settle(Int.MAX_VALUE - 1)
+        assertEquals(1, paid1)
+        assertEquals(Int.MAX_VALUE, p1.wealth)
+        assertEquals(s1.people.count { it.occupation.contains("商贩") } * 100 - 1,
+            s1.people.filter { it.occupation.contains("商贩") }
+                .sumOf { it.wealth })
+        assertEquals(Int.MAX_VALUE, settle(Int.MAX_VALUE).first.wealth)
+        // 正常400->401,负-50->-49不钳0,零->1。
+        assertEquals(401, settle(400).first.wealth)
+        assertEquals(-49, settle(-50).first.wealth)
+        assertEquals(1, settle(0).first.wealth)
+    }
+
+    @Test fun dayLaborWageSaturatesAtMaxNotWrap() {
+        // 脏档silver=MAX/MAX-3:农活工钱4入账饱和MAX不回绕为负,
+        // 雇主照扣4;正常10->14、恰满MAX-4->MAX逐值不变。
+        fun work(silver: Int): Triple<Boolean, Int, Int> {
+            val s = GameState(location = "镇外田地", silver = silver, stamina = 85)
+            val employer = s.people.filter { it.occupation == "农户" }
+                .maxByOrNull { it.wealth }!!
+            val before = employer.wealth
+            val ok = Professions.command(s, "打工农活").success
+            return Triple(ok, s.silver, before - employer.wealth)
+        }
+        assertEquals(Triple(true, Int.MAX_VALUE, 4), work(Int.MAX_VALUE))
+        assertEquals(Triple(true, Int.MAX_VALUE, 4), work(Int.MAX_VALUE - 3))
+        assertEquals(Triple(true, Int.MAX_VALUE, 4), work(Int.MAX_VALUE - 4))
+        assertEquals(Triple(true, 14, 4), work(10))
+        assertEquals(Triple(true, 4, 4), work(0))
+    }
 }

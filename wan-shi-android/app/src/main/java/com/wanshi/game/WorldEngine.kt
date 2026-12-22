@@ -573,6 +573,15 @@ object WorldEngine {
         return null
     }
 
+    // 采集计数饱和(1595):脏档采集物MAX再增量回绕为负,产能池已扣、
+    // 体力时间已耗且成功文本采得/汲得/猎得与行囊矛盾;六写点饱和于
+    // MAX,正常值与负脏值逐值不变,不设库存上限钳(上限无锚)。
+    private fun addGathered(state: GameState, item: String, amount: Int) {
+        val owned = state.inventory[item] ?: 0
+        state.inventory[item] =
+            if (owned > Int.MAX_VALUE - amount) Int.MAX_VALUE else owned + amount
+    }
+
     fun perform(state: GameState, raw: String, seed: Int = state.day * 31 + state.hour): ActionOutcome {
         val input = raw.trim()
         if (state.dead) {
@@ -696,7 +705,7 @@ object WorldEngine {
                     val wanted = rng.nextInt(1, 3) + Seasons.gatherBonus(Seasons.of(state).season, "herb") +
                         Skills.gatherBonus(state) + Weather.gatherDelta("herb", Weather.of(state))
                     val found = SiteCapacity.harvest(state, "herb", state.location, wanted.coerceAtLeast(0))
-                    if (found > 0) state.inventory["常见草药"] = (state.inventory["常见草药"] ?: 0) + found
+                    if (found > 0) addGathered(state, "常见草药", found)
                     state.herbalism += 1
                     ActionOutcome((if (found > 0) "你在" + state.location + "辨认草木，采得常见草药" + found + "份。"
                         else "此地药草已被采得稀疏，今日无获，休养几日再来。") +
@@ -712,7 +721,7 @@ object WorldEngine {
                 else {
                     // 与 NPC 日产同一水源存量池：抽多少扣多少，枯竭无获。
                     val amount = SiteCapacity.harvest(state, "water", state.location, 2)
-                    if (amount > 0) state.inventory["清水"] = (state.inventory["清水"] ?: 0) + amount
+                    if (amount > 0) addGathered(state, "清水", amount)
                     ActionOutcome((if (amount > 0) "你在" + state.location + "汲得清水" + amount + "份。"
                         else "水源已被汲得见底，须等降雨补给。"), 30, amount > 0, -6)
                 }
@@ -728,7 +737,7 @@ object WorldEngine {
                     val wantedFish = if (baseFound > 0) baseFound + Seasons.gatherBonus(Seasons.of(state).season, "fish") +
                         Skills.gatherBonus(state) + Weather.gatherDelta("fish", Weather.of(state)) else 0
                     val found = SiteCapacity.harvest(state, "fish", state.location, wantedFish.coerceAtLeast(0))
-                    if (found > 0) state.inventory["鲜鱼"] = (state.inventory["鲜鱼"] ?: 0) + found
+                    if (found > 0) addGathered(state, "鲜鱼", found)
                     ActionOutcome((if (found > 0) "你在" + state.location + "耐心守候，收获鲜鱼" + found + "条。" else "水面平静，你没有收获。") +
                         Skills.gainText(state, Skills.GATHER, 2), 120, found > 0, -15)
                 }
@@ -743,7 +752,7 @@ object WorldEngine {
                     val wantedWood = Random(seed + 71).nextInt(2, 6) + Seasons.gatherBonus(Seasons.of(state).season, "wood") +
                         Skills.gatherBonus(state) + Weather.gatherDelta("wood", Weather.of(state))
                     val amount = SiteCapacity.harvest(state, "wood", state.location, wantedWood.coerceAtLeast(0))
-                    if (amount > 0) state.inventory["木料"] = (state.inventory["木料"] ?: 0) + amount
+                    if (amount > 0) addGathered(state, "木料", amount)
                     ActionOutcome((if (amount > 0) "你在林缘砍伐枯木，整理出木料" + amount + "份。"
                         else "林缘枯木已被伐尽，今日无获。") +
                         Skills.gainText(state, Skills.GATHER, 2), 90, true, -18)
@@ -768,8 +777,8 @@ object WorldEngine {
                         Skills.gatherBonus(state) + Weather.gatherDelta("hunt", Weather.of(state)) else 0
                     val amount = SiteCapacity.harvest(state, "hunt", state.location, wantedGame.coerceAtLeast(0))
                     if (amount > 0) {
-                        state.inventory["兽肉"] = (state.inventory["兽肉"] ?: 0) + amount
-                        state.inventory["兽皮"] = (state.inventory["兽皮"] ?: 0) + 1
+                        addGathered(state, "兽肉", amount)
+                        addGathered(state, "兽皮", 1)
                     }
                     ActionOutcome((if (amount > 0) "你在" + state.location + "猎得兽肉" + amount + "份，并取得兽皮一张。" else "此行没有猎获。") +
                         Skills.gainText(state, Skills.GATHER, 3), 180, amount > 0, -28)

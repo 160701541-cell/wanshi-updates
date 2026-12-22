@@ -112,8 +112,10 @@ object SecretRealms {
         return factions.maxByOrNull { name ->
             val seed = (name.hashCode() + realm.id.hashCode() +
                 cycle.toInt() * 17) % 50
-            var score = ((seed % 50) + 50) % 50
-            if (name == mine) score += progress(state, realm)[1]
+            // 秘境贡献饱和(1647):争夺分用Long,脏档贡献MAX
+            // 加基础分不回绕为负,正常排序逐值不变。
+            var score = (((seed % 50) + 50) % 50).toLong()
+            if (name == mine) score += progress(state, realm)[1].toLong()
             score
         } ?: "散修联盟"
     }
@@ -198,13 +200,26 @@ object SecretRealms {
             else -> state.hazardSectWar =
                 (state.hazardSectWar + 3).coerceAtMost(100)
         }
-        saveProgress(state, realm, nextLayer, contribution + 10)
+        // 秘境贡献饱和(1647):脏档贡献MAX再+10回绕为负,下读
+        // coerceAtLeast(0)清零且层数/当日名额已耗、文本贡献+10
+        // 与编码矛盾;饱和于MAX,正常值逐值不变,不设上限钳(无锚)。
+        saveProgress(state, realm, nextLayer,
+            if (contribution > Int.MAX_VALUE - 10) Int.MAX_VALUE
+            else contribution + 10)
         val lootItem = realm.loot[(nextLayer - 1) % realm.loot.size]
         val deepBonus = nextLayer >= realm.layers
-        state.inventory[lootItem] = (state.inventory[lootItem] ?: 0) + 1
+        // 秘境战利品饱和(1587):脏档战利品MAX再+1回绕为负,层数进度
+        // 与当日名额已耗不可重领且文本得x1与行囊矛盾;两写点饱和于
+        // MAX,正常值与负脏值逐值不变,不设库存上限钳(上限无锚)。
+        fun addLoot(item: String) {
+            val owned = state.inventory[item] ?: 0
+            state.inventory[item] =
+                if (owned == Int.MAX_VALUE) Int.MAX_VALUE else owned + 1
+        }
+        addLoot(lootItem)
         if (deepBonus) {
             val extra = realm.loot[nextLayer % realm.loot.size]
-            state.inventory[extra] = (state.inventory[extra] ?: 0) + 1
+            addLoot(extra)
         }
         val hurt = if (roll < danger) {
             val dmg = 5 + nextLayer * 3
@@ -238,8 +253,13 @@ object SecretRealms {
                     "入口在" + realm.entrance + "，开启" +
                     realm.openDays + "日。")
                 val key = "修仙坊市::" + realm.loot.first()
+                // 1643 秘境入市整处:specialtyMarketStock经restoreMarket
+                // 解码未钳,满额+3旧回绕为负(坊市库存变负、供需价塌)。
+                // Long加后钳[0,MAX],负脏钳0;开启日/+3/文案不变。
                 state.specialtyMarketStock[key] =
-                    (state.specialtyMarketStock[key] ?: 0) + 3
+                    ((state.specialtyMarketStock[key] ?: 0)
+                        .coerceAtLeast(0).toLong() + 3)
+                        .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
             }
         }
         return entries

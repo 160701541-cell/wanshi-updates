@@ -75,7 +75,7 @@ fun BagScreen(state: GameState, animationsEnabled: Boolean = true) {
                 }
             }
         }
-        item { SectionTitle("随身行囊", if (goods.isEmpty()) "目前没有携带物品" else "共 ${goods.sumOf { it.value }} 件") }
+        item { SectionTitle("随身行囊", if (goods.isEmpty()) "目前没有携带物品" else "共 ${goods.sumOf { it.value.toLong() }} 件") }
         if (goods.isEmpty()) {
             item { Text("行囊空空。你可以采集、购买或制作物品。") }
         } else {

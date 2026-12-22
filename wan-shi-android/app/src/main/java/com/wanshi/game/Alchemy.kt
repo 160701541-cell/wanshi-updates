@@ -127,13 +127,22 @@ object Alchemy {
             recipe.product.hashCode() + state.alchemyAttempts * 101
         val roll = ((seed % 100) + 100) % 100
         val rate = successRate(state, recipe)
-        state.sideDoors["dandao"] = (state.sideDoors["dandao"] ?: 5) +
-            if (roll < rate) 6 else 2
+        // 旁门熟练饱和(1551):脏档MAX再+6/+2回绕为负,已学反判未学;
+        // 饱和于MAX,正常值逐值不变。
+        val daoGain = if (roll < rate) 6 else 2
+        val daoPoints = state.sideDoors["dandao"] ?: 5
+        state.sideDoors["dandao"] =
+            if (daoPoints > Int.MAX_VALUE - daoGain) Int.MAX_VALUE
+            else daoPoints + daoGain
         return if (roll < rate) {
             // 品质：大成功出双丹（火候极佳），仍由材料转化。
             val count = if (roll < rate / 5) 2 else 1
+            // 旁门产物饱和(1555):脏档产物MAX再+count回绕为负,成丹反消失;
+            // 饱和于MAX,正常值逐值不变。
+            val ownedPill = state.inventory[recipe.product] ?: 0
             state.inventory[recipe.product] =
-                (state.inventory[recipe.product] ?: 0) + count
+                if (ownedPill > Int.MAX_VALUE - count) Int.MAX_VALUE
+                else ownedPill + count
             ActionOutcome(
                 "炉火正旺，你炼成「" + recipe.product + "」×" + count +
                     (if (count > 1) "（火候极佳，成丹双份）" else "") +
@@ -227,14 +236,24 @@ object Alchemy {
         }
         if (ARTIFACT_ITEMS[next] != body) {
             state.inventory[body] = (state.inventory[body] ?: 0) - 1
+            // 旁门产物饱和(1555):同上,祭炼新法宝+1不回绕为负。
+            val ownedNext = state.inventory[ARTIFACT_ITEMS[next]] ?: 0
             state.inventory[ARTIFACT_ITEMS[next]] =
-                (state.inventory[ARTIFACT_ITEMS[next]] ?: 0) + 1
+                if (ownedNext > Int.MAX_VALUE - 1) Int.MAX_VALUE
+                else ownedNext + 1
         }
         state.artifactTier = next
-        state.artifactNurture = 0
+        // 低阶温养保留(1543):灵性唯一消费是灵器升本命的温养30门槛,
+        // 低阶温养若升阶清零则每日120分-10体力全丢弃;仅升本命清零。
+        if (next == ARTIFACT_TIERS.lastIndex) {
+            state.artifactNurture = 0
+        }
         if ((state.sideDoors["lianqi"] ?: 0) > 0) {
+            // 旁门熟练饱和(1551):同上,祭炼+6不回绕为负。
+            val lianqiPoints = state.sideDoors["lianqi"] ?: 0
             state.sideDoors["lianqi"] =
-                (state.sideDoors["lianqi"] ?: 0) + 6
+                if (lianqiPoints > Int.MAX_VALUE - 6) Int.MAX_VALUE
+                else lianqiPoints + 6
         }
         state.journal.add(0, "法宝祭炼升至" + ARTIFACT_TIERS[next] +
             "「" + ARTIFACT_ITEMS[next] + "」。")
@@ -251,6 +270,12 @@ object Alchemy {
         if (state.artifactTier < 0) {
             return ActionOutcome("你尚无法宝，先持铁剑「祭炼法宝」认主。", 0, false)
         }
+        // 温养满阶零消费守卫(1535):灵性唯一消费是灵器升本命的
+        // 温养30门槛,本命已成后再温养无任何消费,拒绝不耗时耗体力。
+        if (state.artifactTier >= ARTIFACT_TIERS.lastIndex) {
+            return ActionOutcome(
+                "本命法宝已成，与你心神相连，无需再温养积灵性。", 0, false)
+        }
         val today = Relationships.absoluteDay(state)
         if (state.nurtureDay == today) {
             return ActionOutcome("今日已温养法宝，灵性需时日沉淀。", 0, false)
@@ -258,9 +283,21 @@ object Alchemy {
         if (state.stamina < 10) {
             return ActionOutcome("体力不足（需10）。", 0, false)
         }
+        // 温养超门槛零消费守卫(1539):灵性唯一消费是灵器升本命的
+        // 温养30门槛且升阶清零,灵器已达30再温养余量无消费,拒绝不耗时。
+        if (state.artifactTier == ARTIFACT_TIERS.lastIndex - 1 &&
+            state.artifactNurture >= 30) {
+            return ActionOutcome(
+                "灵器灵性已足（温养" + state.artifactNurture +
+                    "/30），可「祭炼法宝」升本命，无需再温养。", 0, false)
+        }
         state.nurtureDay = today
         val gained = 3 + Cultivation.realmIndex(state)
-        state.artifactNurture += gained
+        // 温养灵性饱和(1547):脏档MAX再增量Int回绕为负,灵器30门槛
+        // 反判未足且summary显负;饱和于MAX,正常值逐值不变。
+        state.artifactNurture =
+            if (state.artifactNurture > Int.MAX_VALUE - gained) Int.MAX_VALUE
+            else state.artifactNurture + gained
         return ActionOutcome(
             "你以真气徐徐温养「" + ARTIFACT_ITEMS[state.artifactTier] +
                 "」，灵性+" + gained + "（现" + state.artifactNurture + "）。",

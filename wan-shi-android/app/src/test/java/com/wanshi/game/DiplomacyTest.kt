@@ -204,4 +204,41 @@ class DiplomacyTest {
         Diplomacy.adjust(state, "court", "north", 60, propagate = false)
         assertEquals(0, Diplomacy.courtReinforcement(state))
     }
+
+    @Test fun tradeJianghuReputationNearMaxSaturatesWithoutWrap() {
+        // 1631:通商江湖声望+1脏档近MAX饱和不翻负,正常值逐点不变。
+        for ((before, after) in listOf(
+            Int.MAX_VALUE to Int.MAX_VALUE,
+            Int.MAX_VALUE - 1 to Int.MAX_VALUE,
+            20 to 21, 10 to 11)) {
+            val state = GameState()
+            state.jianghuReputation = before
+            assertTrue(WorldEngine.perform(state, "通商少林寺与武当派").success)
+            assertEquals(after, state.jianghuReputation)
+        }
+        // 负值仅内存脏态:有门派身份过资格门,-50+1=-49不钳0下限。
+        val neg = GameState()
+        neg.martialSectId = "gaibang"; neg.jianghuReputation = -50
+        assertTrue(WorldEngine.perform(neg, "通商少林寺与武当派").success)
+        assertEquals(-49, neg.jianghuReputation)
+    }
+
+    @Test fun mediateJianghuReputationNearMaxSaturatesWithoutWrap() {
+        // 1635:斡旋江湖声望+2脏档近MAX饱和不翻负,正常值逐点不变。
+        for ((before, after) in listOf(
+            Int.MAX_VALUE to Int.MAX_VALUE,
+            Int.MAX_VALUE - 1 to Int.MAX_VALUE,
+            Int.MAX_VALUE - 2 to Int.MAX_VALUE,
+            20 to 22, 10 to 12)) {
+            val state = GameState()
+            state.jianghuReputation = before
+            assertTrue(WorldEngine.perform(state, "斡旋少林寺与武当派").success)
+            assertEquals(after, state.jianghuReputation)
+        }
+        // 负值仅内存脏态:有门派身份过资格门,-50+2=-48不钳0下限。
+        val neg = GameState()
+        neg.martialSectId = "gaibang"; neg.jianghuReputation = -50
+        assertTrue(WorldEngine.perform(neg, "斡旋少林寺与武当派").success)
+        assertEquals(-48, neg.jianghuReputation)
+    }
 }

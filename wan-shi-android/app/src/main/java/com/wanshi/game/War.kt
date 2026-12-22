@@ -16,8 +16,12 @@ object War {
         val name: String, val type: String, val row: Int,
         var count: Int, val power: Int, var morale: Int = 70
     ) {
+        // 1551 count/power经decodeUnit解码未钳:Int乘积先回绕
+        // 再转Double,大军战力变负、伤害钳成最低1。Long乘积
+        // 后乘士气/排位系数,正常域逐值恒等。
         fun strength(): Double =
-            count * power * (0.5 + morale / 100.0) * (if (row == 0) 1.0 else 0.85)
+            count.toLong() * power * (0.5 + morale / 100.0) *
+                (if (row == 0) 1.0 else 0.85)
     }
 
     data class BattleResult(

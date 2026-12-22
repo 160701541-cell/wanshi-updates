@@ -72,7 +72,7 @@ fun BagGalleryScreen(state: GameState, onAction: (String) -> Unit) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     BagSummaryTile("现银", Money.formatSilver(state.silver), Modifier.weight(1f))
                     BagSummaryTile("物品种类", "${goods.size}", Modifier.weight(1f))
-                    BagSummaryTile("物品总数", "${goods.sumOf { it.value }}", Modifier.weight(1f))
+                    BagSummaryTile("物品总数", "${goods.sumOf { it.value.toLong() }}", Modifier.weight(1f))
                 }
                 Text("灵石 · " + Money.formatSpiritStones(state.inventory.filterKeys { it in Money.spiritStoneGrades }),
                     color = Color(0xFFD8B878), style = MaterialTheme.typography.bodySmall)

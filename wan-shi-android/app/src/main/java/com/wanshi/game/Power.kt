@@ -93,7 +93,12 @@ return ActionOutcome(
 "此时起义是送死。等国运衰微、民怨沸腾，或先积攒名声≥60。",
 0, false)
 state.powerPath = "起义"
-state.notoriety += 30
+// 1611:起义恶名入账饱和不回绕(合1607口径),
+// 脏档notoriety解码仅钳>=0近MAX旧+=30翻负,悬赏/
+// 围剿/招揽阈值判定全错位。改Long加钳MAX,负值不
+// 钳0,路线/悬赏单/文案逐字不变。
+state.notoriety = (state.notoriety.toLong() + 30)
+.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 state.bountyOrders += Consequences.Bounty(
 "官府", 2000, "谋反起义", Relationships.absoluteDay(state)).encode()
 return ActionOutcome(
@@ -164,7 +169,12 @@ return ActionOutcome(
 0, false)
 state.powerPath = "割据"
 if (state.courtRank < 6) state.courtRank = 6
-state.notoriety += 20
+// 1615:割据恶名入账饱和不回绕(合1611口径),
+// 脏档notoriety解码仅钳>=0近MAX旧+=20翻负,悬赏/
+// 围剿/招揽阈值判定全错位。改Long加钳MAX,负值不
+// 钳0,路线/悬赏单/文案逐字不变。
+state.notoriety = (state.notoriety.toLong() + 20)
+.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 state.bountyOrders += Consequences.Bounty(
 "官府", 3000, "割据叛逆", Relationships.absoluteDay(state)).encode()
 return ActionOutcome(
@@ -188,13 +198,23 @@ return if (rng.nextDouble() < chance) {
 state.courtRank = 8
 state.powerPath = "政变"
 state.dynastyFoundedYear = state.year
-state.notoriety += 25
+// 1619:政变成功恶名入账饱和不回绕(合1615口径),
+// 脏档notoriety解码仅钳>=0近MAX旧+=25翻负,悬赏/
+// 围剿/招揽阈值判定全错位。改Long加钳MAX,负值不
+// 钳0,路线/文案逐字不变。
+state.notoriety = (state.notoriety.toLong() + 25)
+.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 ActionOutcome(
 "玄武门之变！你伏兵宫门，诛太子、逼父皇退位，登基称帝。" +
 "李世民之后，史书又添一笔——功过，后人评说。", 300, true)
 } else {
 state.health = (state.health - 35).coerceAtLeast(0)
-state.notoriety += 50
+// 1623:政变失败恶名入账饱和不回绕(合1619口径),
+// 脏档notoriety解码仅钳>=0近MAX旧+=50翻负,悬赏/
+// 围剿/招揽阈值判定全错位。改Long加钳MAX,负值不
+// 钳0,健康/悬赏单/文案逐字不变。
+state.notoriety = (state.notoriety.toLong() + 50)
+.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 state.bountyOrders += Consequences.Bounty(
 "官府", 5000, "夺嫡谋反", Relationships.absoluteDay(state)).encode()
 ActionOutcome(
@@ -253,7 +273,12 @@ ActionOutcome(
 "你改唐为周，登基称帝，国号大周！武则天之后，又一位女帝。" +
 "无字碑立于朝堂，功过任人评说。", 300, true)
 } else {
-state.notoriety += 30
+// 1627:垂帘称帝失败恶名入账饱和不回绕(合1623口径),
+// 脏档notoriety解码仅钳>=0近MAX旧+=30翻负,悬赏/
+// 围剿/招揽阈值判定全错位。改Long加钳MAX,负值不
+// 钳0,称帝成功率/文案逐字不变。
+state.notoriety = (state.notoriety.toLong() + 30)
+.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 ActionOutcome(
 "称帝之议激起宗室哗变，你暂退一步，继续垂帘听政，" +
 "徐徐图之。", 300, false)

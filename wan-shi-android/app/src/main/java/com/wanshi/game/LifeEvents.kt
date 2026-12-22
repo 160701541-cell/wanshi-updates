@@ -46,13 +46,20 @@ object LifeEvents {
         }
         fire("life_scholar_sister_paper", settled && state.background == "读书人家" &&
             state.literacy >= 20 && (member(state, "姐姐")?.affinity ?: 0) >= 75) {
-            state.inventory["宣纸"] = (state.inventory["宣纸"] ?: 0) + 2
+            // 人生事件赠物饱和(1575):脏档宣纸MAX再+2回绕为负,
+            // 一次性事件已耗赠物反消失;饱和于MAX,正常值与负脏值逐值不变。
+            val ownedPaper = state.inventory["宣纸"] ?: 0
+            state.inventory["宣纸"] =
+                if (ownedPaper > Int.MAX_VALUE - 2) Int.MAX_VALUE else ownedPaper + 2
             "姐姐抄完一卷书，把剩下的宣纸分了你两张：" +
                 "「你的字有长进，别浪费了这纸。」获得宣纸×2。"
         }
         fire("life_hunter_brother_game", settled && state.background == "猎户之家" &&
             (member(state, "弟弟")?.visits ?: 0) >= 1) {
-            state.inventory["兽肉"] = (state.inventory["兽肉"] ?: 0) + 1
+            // 人生事件赠物饱和(1575):脏档兽肉MAX再+1回绕为负,同上饱和。
+            val ownedMeat = state.inventory["兽肉"] ?: 0
+            state.inventory["兽肉"] =
+                if (ownedMeat > Int.MAX_VALUE - 1) Int.MAX_VALUE else ownedMeat + 1
             "弟弟兴冲冲地跑回来，肩上扛着一只野兔，非要分你一半：" +
                 "「哥/姐你看，我也能打猎了！」获得兽肉×1。"
         }

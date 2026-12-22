@@ -203,8 +203,12 @@ object FiveSects {
             )
         }
         state.fiveSectContribution -= sect.exchangeCost
+        // 旁门产物饱和(1555):脏档兑换物MAX再+1回绕为负,兑换反消失;
+        // 饱和于MAX,正常值逐值不变。
+        val ownedExchange = state.inventory[sect.exchangeItem] ?: 0
         state.inventory[sect.exchangeItem] =
-            (state.inventory[sect.exchangeItem] ?: 0) + 1
+            if (ownedExchange > Int.MAX_VALUE - 1) Int.MAX_VALUE
+            else ownedExchange + 1
         return ActionOutcome(
             "你以贡献" + sect.exchangeCost + "兑换" + sect.exchangeItem +
                 "×1（贡献余" + state.fiveSectContribution + "）。",
@@ -273,10 +277,18 @@ object FiveSects {
             door.id.hashCode()) % 100
         val roll = ((seed % 100) + 100) % 100
         val success = roll < 60 + level * 5
-        state.sideDoors[door.id] = points + if (success) 6 else 2
+        // 旁门熟练饱和(1551):脏档MAX再+6/+2回绕为负,已学反判未学;
+        // 饱和于MAX,正常值逐值不变。
+        val gain = if (success) 6 else 2
+        state.sideDoors[door.id] =
+            if (points > Int.MAX_VALUE - gain) Int.MAX_VALUE
+            else points + gain
         return if (success) {
+            // 旁门产物饱和(1555):同上,习练成品+1不回绕为负。
+            val ownedProduct = state.inventory[door.product] ?: 0
             state.inventory[door.product] =
-                (state.inventory[door.product] ?: 0) + 1
+                if (ownedProduct > Int.MAX_VALUE - 1) Int.MAX_VALUE
+                else ownedProduct + 1
             ActionOutcome(
                 "你习练" + door.name + "，耗" + door.material +
                     "×1，成「" + door.product + "」×1。" + door.name +

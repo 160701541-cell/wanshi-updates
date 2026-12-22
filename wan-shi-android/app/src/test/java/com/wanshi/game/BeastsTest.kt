@@ -112,4 +112,22 @@ class BeastsTest {
         assertTrue(
             Diplomacy.personalStanceText(state, yao).contains("妖族"))
     }
+
+    @Test fun huntLootCountSaturatesAtMaxNotWrap() {
+        // 脏档战利品MAX猎妖成功后仍MAX不回绕为负,斩获不反消失。
+        val deep = GameState(location = "南疆药谷", stamina = 90)
+        deep.realmBreakthroughs = 2
+        listOf("妖兽皮", "妖兽骨", "妖丹").forEach {
+            deep.inventory[it] = Int.MAX_VALUE
+        }
+        assertTrue(WorldEngine.perform(deep, "猎妖").success)
+        listOf("妖兽皮", "妖兽骨", "妖丹").forEach {
+            assertEquals(Int.MAX_VALUE, deep.inventory[it])
+        }
+        val normal = GameState(location = "山林", stamina = 90)
+        normal.realmBreakthroughs = 2
+        normal.inventory["妖兽皮"] = 5
+        assertTrue(WorldEngine.perform(normal, "猎妖").success)
+        assertEquals(6, normal.inventory["妖兽皮"])
+    }
 }

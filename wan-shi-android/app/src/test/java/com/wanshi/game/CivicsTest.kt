@@ -202,4 +202,38 @@ class CivicsTest {
         assertEquals(0, old.taxDebt)
         assertEquals("", old.willHeir)
     }
+
+    @Test
+    fun familyEstateNearMaxSaturatesWithoutWrap() {
+        // 1559:遗产税旧Int乘法回绕(estate>107374182税变负
+        // 凭空造钱,MAX时税归零)且net入继承人未饱和翻负。
+        // 税Long算+入账钳MAX,正常值与文案逐字不变。
+        fun estate(deceasedWealth: Int, heirWealth: Int):
+            Pair<FamilyMember, String?> {
+            val s = GameState(background = "柳溪镇普通人家")
+            val deceased = s.family.first { it.alive }
+            deceased.wealth = deceasedWealth
+            val heir = s.family.first { it.alive && it != deceased }
+            heir.wealth = heirWealth
+            s.willHeir = heir.relation + ":" + heir.name
+            return heir to Civics.familyEstateEvent(s, deceased)
+        }
+        // MAX遗产:税429496729,net1717986918逐两入账。
+        val (h1, e1) = estate(Int.MAX_VALUE, 1000)
+        assertEquals(1000 + 1717986918, h1.wealth)
+        assertTrue(e1!!.contains("征遗产税429496729两"))
+        // 继承人近MAX/满MAX钳MAX不翻负。
+        assertEquals(Int.MAX_VALUE,
+            estate(Int.MAX_VALUE, Int.MAX_VALUE - 1).first.wealth)
+        assertEquals(Int.MAX_VALUE,
+            estate(100, Int.MAX_VALUE).first.wealth)
+        // 2亿遗产旧税回绕负数造钱,新税40000000 net160000000。
+        val (h2, e2) = estate(200000000, 0)
+        assertEquals(160000000, h2.wealth)
+        assertTrue(e2!!.contains("征遗产税40000000两"))
+        // 正常100税20net80,负wealth不钳0;零/负遗产无事件。
+        assertEquals(30, estate(100, -50).first.wealth)
+        assertNull(estate(0, 1000).second)
+        assertNull(estate(-50, 1000).second)
+    }
 }

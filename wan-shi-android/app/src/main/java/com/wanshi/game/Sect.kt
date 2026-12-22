@@ -351,7 +351,12 @@ object Sect {
             )
         }
         state.sectContribution -= price
-        state.inventory[item] = (state.inventory[item] ?: 0) + 1
+        // 1635 宗门贡献兑换物入库存整处:inventory经decodeIntMap
+        // 解码未钳,满额再兑换旧回绕为负(贡献已扣、整堆变负)。
+        // Long加后钳MAX,负脏钳0;贡献价/兑换表/文案口径不变。
+        state.inventory[item] =
+            ((state.inventory[item] ?: 0).coerceAtLeast(0).toLong() + 1)
+                .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         return ActionOutcome(
             "你在" + sect.name + "以贡献" + price + "兑换" + item +
                 "×1（剩余贡献" + state.sectContribution + "）。",

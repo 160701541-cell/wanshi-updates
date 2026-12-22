@@ -6,6 +6,15 @@ package com.wanshi.game
  * the character or silently grants clues.
  */
 object MainQuestEngine {
+    // 主线剧情物品饱和(1579):脏档剧情物品MAX再+1回绕为负,阶段已推进
+    // 不可重领且货单残页负值过不了stage8凭据门主线永久卡死;饱和于MAX,
+    // 正常值与负脏值逐值不变,不设库存上限钳(上限无锚)。
+    private fun addQuestItem(state: GameState, item: String) {
+        val owned = state.inventory[item] ?: 0
+        state.inventory[item] =
+            if (owned > Int.MAX_VALUE - 1) Int.MAX_VALUE else owned + 1
+    }
+
     const val VOL1_FINAL_STAGE = 6
     const val FINAL_STAGE = 10
 
@@ -131,7 +140,7 @@ object MainQuestEngine {
                 if (state.location != "溪边") ActionOutcome("线索指向溪边旧渡口。你需要亲自去那里查看。", 0, false)
                 else {
                     state.mainQuestStage = 3
-                    state.inventory["烧焦符纸残片"] = (state.inventory["烧焦符纸残片"] ?: 0) + 1
+                    addQuestItem(state, "烧焦符纸残片")
                     state.journal.add(0, "主线·你在溪边石缝中找到烧焦符纸残片，上面有半枚玄色印记。")
                     ActionOutcome("你在旧渡口石缝里找到烧焦的符纸残片。纸边有一道不属于凡俗符箓的玄色印记，附近还留着几枚新鲜脚印，朝山林延伸。获得：烧焦符纸残片×1。", 45, true, -5)
                 }
@@ -140,7 +149,7 @@ object MainQuestEngine {
                 if (state.location != "山林") ActionOutcome("脚印已经进入山林。先前往山林再追踪。", 0, false)
                 else {
                     state.mainQuestStage = 4
-                    state.inventory["带印记的药材清单"] = (state.inventory["带印记的药材清单"] ?: 0) + 1
+                    addQuestItem(state, "带印记的药材清单")
                     state.journal.add(0, "主线·你沿脚印找到一处临时藏身点，拾获带有玄色印记的药材清单。")
                     ActionOutcome("你沿脚印穿过林间旧道，在一处废弃猎棚里发现药材清单。清单上的几味药都被标了玄色印记，末尾写着交货地点：青河县玄市。获得：带印记的药材清单×1。", 75, true, -12)
                 }
@@ -181,18 +190,22 @@ object MainQuestEngine {
                     }
                     val outcome = when (approach) {
                         "潜入" -> {
-                            state.inventory["古观账册"] = (state.inventory["古观账册"] ?: 0) + 1
+                            addQuestItem(state, "古观账册")
                             stealth!!.message + "你在偏殿找到账册，记载有人以灵石收购凡人药农采得的稀有药材。你还发现林砚被关在柴房，成功将他救出。" +
                                 if (stealth.result == Stealth.Result.CLEAN)
                                     "无人察觉，你还顺手记下了账册边角的收货暗号。" else ""
                         }
                         "交涉" -> {
-                            state.silver += 20
+                            // 主线封口银饱和(1607):脏档银两MAX再收20回绕为负,
+                            // 二十两封口费文本与银两矛盾且阶段已推进不可重领;
+                            // 饱和于MAX,正常值与负脏值逐值不变,不设上限钳(无锚)。
+                            state.silver =
+                                if (state.silver > Int.MAX_VALUE - 20) Int.MAX_VALUE else state.silver + 20
                             "你没有贸然动手，而是以药材清单和符纸残片当面质问守观人。对方担心事情闹大，交出账册并放走林砚，还给了你二十两封口费。"
                         }
                         else -> {
                             state.health = (state.health - 12).coerceAtLeast(0)
-                            state.inventory["古观账册"] = (state.inventory["古观账册"] ?: 0) + 1
+                            addQuestItem(state, "古观账册")
                             "你强行闯入古观，与守观人发生冲突。你受了些伤，但夺得账册并找到被关押的林砚。"
                         }
                     }
@@ -210,7 +223,11 @@ object MainQuestEngine {
                     ActionOutcome("林婶现在不在药圃，听说她去了" + (herbalist?.location ?: "不知去向") + "。你可以稍后再来。", 0, false)
                 } else {
                     state.mainQuestStage = 7
-                    state.silver += 15
+                    // 主线谢礼银饱和(1611):脏档银两MAX再收十五两谢礼回绕为负,
+                    // 十五两谢礼日志与银两矛盾且阶段已推进至7不可重领;
+                    // 饱和于MAX,正常值与负脏值逐值不变,不设上限钳(无锚)。
+                    state.silver =
+                        if (state.silver > Int.MAX_VALUE - 15) Int.MAX_VALUE else state.silver + 15
                     Relationships.changePerson(state, herbalist, closenessDelta = 5, trustDelta = 3, respectDelta = 2)
                     NpcMemories.remember(herbalist, "拜托你帮忙寻找林砚，已经平安归来", state.dateText(), state.location)
                     state.journal.add(0, "主线·你向林婶复命：林砚平安。林婶塞给你十五两谢礼，又说集市药材包上也见过玄色印记。")
@@ -231,7 +248,7 @@ object MainQuestEngine {
                     ActionOutcome("周掌柜瞥了你一眼，含糊道：「什么印记不印记的，我这小摊子哪懂这些。」他还不够信任你——多和他聊聊、熟络些再来问。", 10, false)
                 } else {
                     state.mainQuestStage = 8
-                    state.inventory["玄市货单残页"] = (state.inventory["玄市货单残页"] ?: 0) + 1
+                    addQuestItem(state, "玄市货单残页")
                     NpcMemories.remember(vendor, "玄色印记药材的来历", state.dateText(), state.location)
                     state.journal.add(0, "主线·周掌柜供出带玄色印记的药材来自临江府商行，并交给你一张玄市货单残页。")
                     ActionOutcome("周掌柜把你拉到摊后，低声说那批药材是临江府一家商行托人寄卖的，货单上就有玄色印记。他塞给你一张货单残页：「柳溪镇只是个过路站，源头在临江府。你若要追，先把自己练扎实。」获得：玄市货单残页×1。", 30, true, -2)
@@ -270,7 +287,7 @@ object MainQuestEngine {
                         )
                     }
                     val outcome = if (approach == "潜入货仓") {
-                        state.inventory["商行账本"] = (state.inventory["商行账本"] ?: 0) + 1
+                        addQuestItem(state, "商行账本")
                         if (stealth!!.result == Stealth.Result.CLEAN &&
                             state.questClues.none { it.id == "inv_warehouse_names" }
                         ) {
@@ -286,8 +303,12 @@ object MainQuestEngine {
                             if (stealth.result == Stealth.Result.CLEAN)
                                 "无人察觉，你还记下了整份收货名单（记录线索：「货仓收货名单」）。" else ""
                     } else {
-                        state.silver += 30
-                        state.inventory["商行账本"] = (state.inventory["商行账本"] ?: 0) + 1
+                        // 主线商行封口银饱和(1615):脏档银两MAX再收三十两封口费回绕为负,
+                        // 三十两封口费文本与银两矛盾且阶段已推进至FINAL_STAGE不可重领;
+                        // 饱和于MAX,正常值与负脏值逐值不变,不设上限钳(无锚)。
+                        state.silver =
+                            if (state.silver > Int.MAX_VALUE - 30) Int.MAX_VALUE else state.silver + 30
+                        addQuestItem(state, "商行账本")
                         "你带着货单残页找上商行东家，点明要报官。东家权衡再三，交出账本并给了你三十两封口费，只求不牵连商行。"
                     }
                     state.mainQuestChoice = approach

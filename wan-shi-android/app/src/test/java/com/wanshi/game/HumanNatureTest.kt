@@ -247,4 +247,55 @@ class HumanNatureTest {
         )
         assertFalse(fresh.karmaLedger.isEmpty())
     }
+
+    @Test
+    fun rescueRecipientWealthNearMaxSaturatesWithoutWrap() {
+        // 1563:救助cost=30入受助者旧wealth+=cost未饱和,
+        // 脏档wealth近MAX翻负。钳MAX,正常/负值逐两入账。
+        fun rescue(wealth: Int): Pair<PersonState, GameState> {
+            val s = GameState(silver = 200)
+            val p = personAt(s, "npc_farmer")
+            p.wealth = wealth
+            val o = WorldEngine.perform(s, "救助赵伯", seed = 1)
+            assertTrue(o.message, o.success)
+            return p to s
+        }
+        // 近MAX/恰达/满MAX钳MAX不翻负,玩家银照扣30。
+        val (p1, s1) = rescue(Int.MAX_VALUE - 1)
+        assertEquals(Int.MAX_VALUE, p1.wealth)
+        assertEquals(170, s1.silver)
+        assertEquals(Int.MAX_VALUE, rescue(Int.MAX_VALUE - 30).first.wealth)
+        assertEquals(Int.MAX_VALUE, rescue(Int.MAX_VALUE).first.wealth)
+        // 正常400->430,负-50->-20不钳0,零->30。
+        assertEquals(430, rescue(400).first.wealth)
+        assertEquals(-20, rescue(-50).first.wealth)
+        assertEquals(30, rescue(0).first.wealth)
+    }
+    @Test
+    fun betrayalThiefWealthNearMaxSaturatesWithoutWrap() {
+        // 1567:恩将仇报stolen=30入卷银者旧wealth+=stolen未
+        // 饱和,脏档wealth近MAX翻负。钳MAX,正常/负逐两入账。
+        fun betray(wealth: Int): Pair<PersonState, GameState> {
+            val s = GameState(silver = 200)
+            val p = personAt(s, "npc_farmer")
+            p.wealth = wealth
+            HumanNature.setTraits(s, p.id, traits(
+                gratitude = 5, loyalty = 10, greed = 92, honesty = 15))
+            HumanNature.recordFromPlayer(s, p, "救命之恩", 50, "救他")
+            val lines = advanceDays(s, 4)
+            assertTrue(lines.toString(),
+                lines.any { it.contains("恩将仇报") })
+            return p to s
+        }
+        // 近MAX/恰达/满MAX钳MAX不翻负,玩家银照扣30。
+        val (p1, s1) = betray(Int.MAX_VALUE - 1)
+        assertEquals(Int.MAX_VALUE, p1.wealth)
+        assertEquals(170, s1.silver)
+        assertEquals(Int.MAX_VALUE, betray(Int.MAX_VALUE - 30).first.wealth)
+        assertEquals(Int.MAX_VALUE, betray(Int.MAX_VALUE).first.wealth)
+        // 正常400->430,负-50->-20不钳0,零->30。
+        assertEquals(430, betray(400).first.wealth)
+        assertEquals(-20, betray(-50).first.wealth)
+        assertEquals(30, betray(0).first.wealth)
+    }
 }

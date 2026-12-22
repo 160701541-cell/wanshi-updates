@@ -98,4 +98,19 @@ class FamilyInteractionTest {
         assertEquals(0, mother.visits)
         assertFalse(mother.closenessRewarded)
     }
+
+    @Test
+    fun closenessGiftSaturatesAtMaxNotWrap() {
+        // 脏档白米MAX,农户母亲亲近赠礼x2成功后仍MAX不回绕为负。
+        val saturated = GameState(name = "沈知远", background = "农户人家", location = "住处", hour = 10)
+        saturated.inventory["白米"] = Int.MAX_VALUE
+        val outcome = WorldEngine.perform(saturated, "探望母亲", seed = 7)
+        assertTrue(outcome.message, outcome.success)
+        assertEquals(Int.MAX_VALUE, saturated.inventory["白米"])
+        // 正常值照增:白米5探望后7。
+        val normal = GameState(name = "沈知远", background = "农户人家", location = "住处", hour = 10)
+        normal.inventory["白米"] = 5
+        assertTrue(WorldEngine.perform(normal, "探望母亲", seed = 7).success)
+        assertEquals(7, normal.inventory["白米"])
+    }
 }

@@ -75,10 +75,19 @@ object FamilyInteractions {
             else -> "粗粮饼" to 2
         }
         val eventText = if (gift == null) {
-            state.silver += 20
+            // 家人行商赠银饱和(1619):脏档银两MAX再收行商亲近二十两回绕为负,
+            // 二十两银子文本与银两矛盾且closenessRewarded已置不可重领;
+            // 饱和于MAX,正常值与负脏值逐值不变,不设上限钳(无锚)。
+            state.silver =
+                if (state.silver > Int.MAX_VALUE - 20) Int.MAX_VALUE else state.silver + 20
             member.name + "拉着你坐下，塞给你二十两银子：「在外头别亏着自己，家里有我。」"
         } else {
-            state.inventory[gift.first] = (state.inventory[gift.first] ?: 0) + gift.second
+            // 家人赠礼饱和(1571):脏档赠物MAX再+1/+2回绕为负,
+            // 一次性亲近事件赠礼反消失;饱和于MAX,正常值与负脏值逐值不变。
+            val ownedGift = state.inventory[gift.first] ?: 0
+            state.inventory[gift.first] =
+                if (ownedGift > Int.MAX_VALUE - gift.second) Int.MAX_VALUE
+                else ownedGift + gift.second
             member.name + "转身取来" + gift.first + "×" + gift.second +
                 "塞到你手里：「拿着，家里惦记你。」"
         }
@@ -206,7 +215,12 @@ object FamilyActions {
                     return reject("你已经欠" + member.name + member.debt + "两了，先还清旧账再说。")
                 }
                 member.debt += BORROW_AMOUNT
-                state.silver += BORROW_AMOUNT
+                // 家人借银饱和(1623):脏档银两MAX再借二十两回绕为负,
+                // 欠账照记20而银两消失、数出二十两文本与银两矛盾;
+                // 饱和于MAX,正常值与负脏值逐值不变,不设上限钳(无锚)。
+                state.silver =
+                    if (state.silver > Int.MAX_VALUE - BORROW_AMOUNT) Int.MAX_VALUE
+                    else state.silver + BORROW_AMOUNT
                 Relationships.changeFamily(state, member, closenessDelta = -1, resentmentDelta = 1)
                 journal(state, "你向" + member.relation + member.name + "借了" + BORROW_AMOUNT +
                     "两银子，累计欠" + member.debt + "两。")

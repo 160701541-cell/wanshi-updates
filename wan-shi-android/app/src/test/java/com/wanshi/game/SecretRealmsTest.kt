@@ -107,6 +107,39 @@ class SecretRealmsTest {
         assertTrue((state.specialtyMarketStock[key] ?: 0) > before)
     }
 
+    @Test fun settleDayMarketStockSaturatesNeverWrapsNegative() {
+        // 1643:开启首日入市+3,脏档坊市库存满额旧回绕为负,新饱和MAX。
+        fun opening(held: Int?): GameState {
+            val s = GameState()
+            val dongfu = SecretRealms.REALMS.first { it.id == "dongfu" }
+            var guard = 0
+            while (SecretRealms.dayInCycle(s, dongfu) != 0 &&
+                guard < 400) {
+                s.day += 1
+                if (s.day > 30) { s.day = 1; s.month += 1 }
+                if (s.month > 12) { s.month = 1; s.year += 1 }
+                guard++
+            }
+            assertEquals(0, SecretRealms.dayInCycle(s, dongfu))
+            if (held != null) {
+                s.specialtyMarketStock["修仙坊市::下品灵石"] = held
+            }
+            SecretRealms.settleDay(s)
+            return s
+        }
+        assertEquals(5,
+            opening(2).specialtyMarketStock["修仙坊市::下品灵石"])
+        assertEquals(Int.MAX_VALUE,
+            opening(Int.MAX_VALUE - 3)
+                .specialtyMarketStock["修仙坊市::下品灵石"])
+        assertEquals(Int.MAX_VALUE,
+            opening(Int.MAX_VALUE)
+                .specialtyMarketStock["修仙坊市::下品灵石"])
+        // 负脏值钳0后+3。
+        assertEquals(3,
+            opening(-5).specialtyMarketStock["修仙坊市::下品灵石"])
+    }
+
     @Test fun saveRoundTripAndOldSaveDefaults() {
         val state = GameState()
         state.location = "山林"
@@ -117,5 +150,61 @@ class SecretRealmsTest {
         val old = SaveCodec.decode(mapOf("name" to "旧档")).state
         assertTrue(old.secretRealms.isEmpty())
         assertEquals(-1L, old.secretRealmDay)
+    }
+
+    @Test fun lootSaturatesAtMaxNotWrap() {
+        // 脏档下品灵石MAX探索废弃洞府一层仍MAX不回绕为负,
+        // 否则层数与当日名额已耗不可重领;正常值照增。
+        val saturated = GameState()
+        saturated.location = "山林"
+        saturated.inventory["下品灵石"] = Int.MAX_VALUE
+        assertTrue(SecretRealms.explore(
+            saturated, SecretRealms.REALMS.first { it.id == "dongfu" }
+        ).success)
+        assertEquals(Int.MAX_VALUE, saturated.inventory["下品灵石"])
+        val normal = GameState()
+        normal.location = "山林"
+        normal.inventory["下品灵石"] = 5
+        SecretRealms.explore(
+            normal, SecretRealms.REALMS.first { it.id == "dongfu" })
+        assertEquals(6, normal.inventory["下品灵石"])
+        // 深处机缘第二写点:已探二层再探三层,低阶灵草与
+        // 深处下品灵石双MAX均饱和。
+        val deep = GameState()
+        deep.location = "山林"
+        val dongfu = SecretRealms.REALMS.first { it.id == "dongfu" }
+        deep.secretRealms.add(
+            "dongfu~" + SecretRealms.cycleOf(deep, dongfu) + "~2~20")
+        deep.inventory["低阶灵草"] = Int.MAX_VALUE
+        deep.inventory["下品灵石"] = Int.MAX_VALUE
+        assertTrue(SecretRealms.explore(deep, dongfu).success)
+        assertEquals(Int.MAX_VALUE, deep.inventory["低阶灵草"])
+        assertEquals(Int.MAX_VALUE, deep.inventory["下品灵石"])
+    }
+
+    @Test fun contributionSaturatesAtMaxNotWrap() {
+        // 脏档贡献MAX探索仍MAX不回绕清零,MAX-9饱和、
+        // MAX-10恰满、正常0->10;争夺分Long不回绕,本方占先。
+        fun explored(contribution: Int): GameState {
+            val state = GameState()
+            state.location = "山林"
+            val dongfu = SecretRealms.REALMS.first { it.id == "dongfu" }
+            state.secretRealms.add("dongfu~" +
+                SecretRealms.cycleOf(state, dongfu) + "~0~" + contribution)
+            assertTrue(SecretRealms.explore(state, dongfu).success)
+            assertEquals(1, SecretRealms.layerOf(state, dongfu))
+            return state
+        }
+        assertTrue(explored(Int.MAX_VALUE).secretRealms.single()
+            .endsWith("~" + Int.MAX_VALUE))
+        assertTrue(explored(Int.MAX_VALUE - 9).secretRealms.single()
+            .endsWith("~" + Int.MAX_VALUE))
+        assertTrue(explored(Int.MAX_VALUE - 10).secretRealms.single()
+            .endsWith("~" + Int.MAX_VALUE))
+        assertTrue(explored(0).secretRealms.single().endsWith("~10"))
+        val mine = explored(Int.MAX_VALUE)
+        mine.sectId = "qingyun"
+        val dongfu = SecretRealms.REALMS.first { it.id == "dongfu" }
+        assertEquals("青云宗", SecretRealms.leadingFaction(mine, dongfu))
     }
 }

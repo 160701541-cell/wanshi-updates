@@ -163,7 +163,12 @@ object Court {
                         "天下藩王蠢蠢欲动，史官的笔比刀还利。", 300, true)
             }
             state.health = (state.health - 40).coerceAtLeast(0)
-            state.notoriety += 60
+            // 1599:篡位失败恶名入账饱和不回绕(合1595口径),
+            // 脏档notoriety解码仅钳>=0近MAX旧+=60翻负,
+            // 悬赏/围剿/招揽阈值判定全错位。改Long加钳
+            // MAX,负值不钳0,气血/悬赏/文案逐字不变。
+            state.notoriety = (state.notoriety.toLong() + 60)
+                .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
             state.bountyOrders += Consequences.Bounty(
                 "官府", 5000, "谋反", Relationships.absoluteDay(state)).encode()
             return ActionOutcome(

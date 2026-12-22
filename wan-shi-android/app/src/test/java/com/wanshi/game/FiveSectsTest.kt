@@ -100,4 +100,56 @@ class FiveSectsTest {
         assertEquals("", old.fiveSectId)
         assertTrue(old.sideDoors.isEmpty())
     }
+
+    @Test fun sideDoorProficiencySaturatesAtMaxNotWrap() {
+        // 脏档熟练MAX三处增量饱和不回绕为负,已学不反判未学。
+        val practice = GameState(stamina = 90)
+        practice.sideDoors["zhifu"] = Int.MAX_VALUE
+        practice.inventory["普通符纸"] = 1
+        assertTrue(WorldEngine.perform(practice, "习练制符").success)
+        assertEquals(Int.MAX_VALUE, practice.sideDoors["zhifu"])
+        val pill = GameState(stamina = 90)
+        pill.sideDoors["dandao"] = Int.MAX_VALUE
+        pill.inventory["低阶灵草"] = 2
+        assertTrue(WorldEngine.perform(pill, "炼丹聚气散").success)
+        assertEquals(Int.MAX_VALUE, pill.sideDoors["dandao"])
+        val refine = GameState(stamina = 90)
+        refine.artifactTier = 0
+        refine.sideDoors["lianqi"] = Int.MAX_VALUE
+        refine.inventory["铁剑"] = 1
+        refine.inventory["朱砂"] = 2
+        refine.inventory["下品灵石"] = 1
+        assertTrue(WorldEngine.perform(refine, "祭炼法宝").success)
+        assertEquals(Int.MAX_VALUE, refine.sideDoors["lianqi"])
+    }
+
+    @Test fun sideDoorProductCountSaturatesAtMaxNotWrap() {
+        // 脏档产物MAX四处增量饱和不回绕为负,成功产物不反消失。
+        val practice = GameState(stamina = 90)
+        practice.sideDoors["zhifu"] = 270
+        practice.inventory["普通符纸"] = 1
+        practice.inventory["低阶符箓"] = Int.MAX_VALUE
+        assertTrue(WorldEngine.perform(practice, "习练制符").success)
+        assertEquals(Int.MAX_VALUE, practice.inventory["低阶符箓"])
+        val exchange = GameState(stamina = 90)
+        exchange.fiveSectId = "dangu"
+        exchange.fiveSectContribution = 25
+        exchange.inventory["养气丹"] = Int.MAX_VALUE
+        assertTrue(WorldEngine.perform(exchange, "门派兑换").success)
+        assertEquals(Int.MAX_VALUE, exchange.inventory["养气丹"])
+        val pill = GameState(stamina = 90)
+        pill.sideDoors["dandao"] = 270
+        pill.inventory["低阶灵草"] = 2
+        pill.inventory["聚气散"] = Int.MAX_VALUE
+        assertTrue(WorldEngine.perform(pill, "炼丹聚气散").success)
+        assertEquals(Int.MAX_VALUE, pill.inventory["聚气散"])
+        val refine = GameState(stamina = 90)
+        refine.artifactTier = 0
+        refine.inventory["铁剑"] = 1
+        refine.inventory["朱砂"] = 2
+        refine.inventory["下品灵石"] = 1
+        refine.inventory["符文剑"] = Int.MAX_VALUE
+        assertTrue(WorldEngine.perform(refine, "祭炼法宝").success)
+        assertEquals(Int.MAX_VALUE, refine.inventory["符文剑"])
+    }
 }

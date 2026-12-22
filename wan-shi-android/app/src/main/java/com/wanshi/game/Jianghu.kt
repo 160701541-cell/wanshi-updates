@@ -132,7 +132,12 @@ object Jianghu {
             return ActionOutcome("今日门派任务已做完，明日再来。", 0, false)
         }
         state.martialSectTaskDay = today
-        state.jianghuReputation += 5
+        // 1639:江湖声望解码仅钳>=0近MAX旧+=5翻负,
+        // 使者资格/眼界/建派阈值(>=10/20/30)全失效;Long饱和钳MAX,
+        // 负值不钳0下限(负值仅内存脏态),正常值逐点不变。
+        state.jianghuReputation =
+            (state.jianghuReputation.toLong() + 5)
+                .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         state.martialPower += 3
         // 门派巡查压制邪教隐患：正道门派任务的江湖作用。
         state.hazardCult = (state.hazardCult - 2).coerceAtLeast(0)
@@ -220,7 +225,12 @@ object Jianghu {
         state.hazardCult = (state.hazardCult - 25).coerceAtLeast(0)
         faction(state, "官府", 5)
         faction(state, "血莲教", -10)
-        state.jianghuReputation += 3
+        // 1643:江湖声望解码仅钳>=0近MAX旧+=3翻负,
+        // 使者资格/眼界/建派阈值(>=10/20/30)全失效;Long饱和钳MAX,
+        // 负值不钳0下限(负值仅内存脏态),正常值逐点不变。
+        state.jianghuReputation =
+            (state.jianghuReputation.toLong() + 3)
+                .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         return ActionOutcome(
             "你向官府举报血莲教传教据点，官府连夜查封，教众四散。" +
                 "邪教隐患大降，江湖声望+3。",
@@ -235,7 +245,12 @@ object Jianghu {
             return ActionOutcome("未见大灾征兆，疏散乡民只会徒增恐慌。", 0, false)
         }
         state.disasterMitigation = (state.disasterMitigation + 30).coerceAtMost(80)
-        state.jianghuReputation += 4
+        // 1647:江湖声望解码仅钳>=0近MAX旧+=4翻负,
+        // 使者资格/眼界/建派阈值(>=10/20/30)全失效;Long饱和钳MAX,
+        // 负值不钳0下限(负值仅内存脏态),正常值逐点不变。
+        state.jianghuReputation =
+            (state.jianghuReputation.toLong() + 4)
+                .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         return ActionOutcome(
             "你劝说乡民暂避亲友、转移老弱与存粮。真到爆发时，损失当可减轻。" +
                 "江湖声望+4。",
@@ -444,8 +459,18 @@ object Jianghu {
         if (today > state.warUntilDay) {
             return ActionOutcome("如今并无大战，官府未在征兵。", 0, false)
         }
-        state.jianghuReputation += 10
-        state.martialPower += 20
+        // 1651:江湖声望解码仅钳>=0近MAX旧+=10翻负,
+        // 使者资格/眼界/建派阈值(>=10/20/30)全失效;Long饱和钳MAX,
+        // 负值不钳0下限(负值仅内存脏态),正常值逐点不变。
+        state.jianghuReputation =
+            (state.jianghuReputation.toLong() + 10)
+                .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        // 1659:内力解码仅钳>=0近MAX旧+=20翻负,
+        // 武道层数/突破门槛/powerOf全失效;Long饱和钳MAX,
+        // 负值不钳0下限(负值仅内存脏态),正常值逐点不变。
+        state.martialPower =
+            (state.martialPower.toLong() + 20)
+                .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         faction(state, "官府", 10)
         state.health = (state.health - 10).coerceAtLeast(0)
         state.journal.add(0, "大战期间参军报国。")

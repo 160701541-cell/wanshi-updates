@@ -177,7 +177,12 @@ object Consequences {
                 state.inventory[loot.key] = loot.value - 1
                 if ((state.inventory[loot.key] ?: 0) <= 0) state.inventory.remove(loot.key)
                 state.silver += price
-                state.notoriety += 3
+                // 1583:黑市销赃恶名入账饱和不回绕(合1579口径),
+                // 脏档notoriety解码仅钳>=0近MAX旧+=3翻负,
+                // 悬赏/围剿/招揽阈值判定全错位。改Long加钳
+                // MAX,负值不钳0,得银/扣货/文案逐字不变。
+                state.notoriety = (state.notoriety.toLong() + 3)
+                    .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
                 ActionOutcome("黑市销赃：" + loot.key + "卖得" + price +
                     "两（明面至多一半）。来路不问，风险自担。", 60, true)
             }
@@ -186,7 +191,12 @@ object Consequences {
                 if (state.silver < price) return ActionOutcome(
                     "禁物价高：需银" + price + "两，你只有" + state.silver + "两。", 30, false)
                 state.silver -= price
-                state.inventory["下品灵石"] = (state.inventory["下品灵石"] ?: 0) + 2
+                // 黑市禁物灵石饱和(1563):脏档下品灵石MAX再+2回绕为负,
+                // 付银200却灵石反消失;饱和于MAX,正常值与负脏值逐值不变。
+                val ownedStones = state.inventory["下品灵石"] ?: 0
+                state.inventory["下品灵石"] =
+                    if (ownedStones > Int.MAX_VALUE - 2) Int.MAX_VALUE
+                    else ownedStones + 2
                 state.notoriety += 5
                 ActionOutcome("黑市买入禁物：下品灵石×2，花银" + price +
                     "两。官府查到，便是罪证。", 60, true)
@@ -256,7 +266,12 @@ object Consequences {
             val power = Cultivation.realmIndex(state) * 30 + state.martialPower / 2
             if (power >= 60 || rng.nextDouble() < 0.4) {
                 messages += "赏金猎人夜袭，你仗着修为将其击退。悬赏榜上，你的名字又添了一笔血债。"
-                state.notoriety += 5
+                // 1595:赏金猎人击退恶名入账饱和不回绕(合1591口径),
+                // 脏档notoriety解码仅钳>=0近MAX旧+=5翻负,
+                // 悬赏/围剿/招揽阈值判定全错位。改Long加钳
+                // MAX,负值不钳0,文案/概率/分支逐字不变。
+                state.notoriety = (state.notoriety.toLong() + 5)
+                    .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
             } else {
                 val loss = minOf(state.silver.coerceAtLeast(0), bounty / 4).coerceAtLeast(0)
                 state.silver -= loss

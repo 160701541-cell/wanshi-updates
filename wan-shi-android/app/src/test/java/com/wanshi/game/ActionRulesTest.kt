@@ -245,4 +245,23 @@ class ActionRulesTest {
         assertEquals(8, state.hour)
         assertEquals(50, state.stamina)
     }
+
+    @Test
+    fun gatheringSaturatesAtMaxNotWrap() {
+        // 脏档清水MAX打水仍MAX不回绕为负,否则产能池已扣、体力
+        // 时间已耗且文本汲得与行囊矛盾;正常值照增,其余五写点
+        // (草药/鲜鱼/木料/兽肉/兽皮)共用同一饱和式。
+        val saturated = GameState(location = "溪边", hour = 10, stamina = 90)
+        saturated.inventory["清水"] = Int.MAX_VALUE
+        assertTrue(WorldEngine.perform(saturated, "打水", seed = 26).success)
+        assertEquals(Int.MAX_VALUE, saturated.inventory["清水"])
+        val nearMax = GameState(location = "溪边", hour = 10, stamina = 90)
+        nearMax.inventory["清水"] = Int.MAX_VALUE - 1
+        WorldEngine.perform(nearMax, "打水", seed = 27)
+        assertEquals(Int.MAX_VALUE, nearMax.inventory["清水"])
+        val normal = GameState(location = "溪边", hour = 10, stamina = 90)
+        normal.inventory["清水"] = 5
+        WorldEngine.perform(normal, "打水", seed = 28)
+        assertEquals(7, normal.inventory["清水"])
+    }
 }

@@ -139,7 +139,10 @@ object ItemUse {
             return ActionOutcome(name + "要装备在身上才起作用，点「装备」试试。", 0, false)
         if (owned(state, name) <= 0)
             return ActionOutcome("你行囊里没有" + name + "。", 0, false)
-        if (spec.slot == "eat" && state.hunger <= 0)
+        // 满腹带回血吃食守卫(1527):满腹只拦零效果吃食;带回血的
+        // 饮品/馒头未满血时照常可用,满血时仍拒不白耗。
+        if (spec.slot == "eat" && state.hunger <= 0 &&
+            (spec.healthDelta <= 0 || state.health >= 100))
             return ActionOutcome("你已经吃饱了，先留着" + name + "吧。", 0, false)
         if (spec.slot == "medicine" && state.health >= 100 && state.injuryLevel <= 0)
             return ActionOutcome("你气血充盈、无伤无痛，用不上" + name + "。", 0, false)

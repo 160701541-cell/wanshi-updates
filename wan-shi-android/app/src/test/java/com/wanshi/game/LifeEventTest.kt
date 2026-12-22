@@ -67,4 +67,24 @@ class LifeEventTest {
         assertTrue(outcome.message, outcome.message.contains("宣纸"))
         assertTrue((state.inventory["宣纸"] ?: 0) >= 2)
     }
+
+    @Test
+    fun originGiftSaturatesAtMaxNotWrap() {
+        // 脏档宣纸MAX,读书人家姐姐赠纸x2后仍MAX不回绕为负。
+        val saturated = GameState(name = "沈知远", background = "读书人家", day = 3, literacy = 20)
+        saturated.inventory["宣纸"] = Int.MAX_VALUE
+        assertTrue(LifeEvents.check(saturated).any { it.contains("宣纸×2") })
+        assertEquals(Int.MAX_VALUE, saturated.inventory["宣纸"])
+        // 正常值照增:宣纸5赠后7。
+        val normal = GameState(name = "沈知远", background = "读书人家", day = 3, literacy = 20)
+        normal.inventory["宣纸"] = 5
+        assertTrue(LifeEvents.check(normal).any { it.contains("宣纸×2") })
+        assertEquals(7, normal.inventory["宣纸"])
+        // 猎户之家弟弟赠兽肉x1:MAX-1恰满MAX,MAX饱和不回绕。
+        val hunter = GameState(name = "沈知远", background = "猎户之家", day = 3)
+        hunter.family.first { it.relation == "弟弟" }.visits = 1
+        hunter.inventory["兽肉"] = Int.MAX_VALUE
+        assertTrue(LifeEvents.check(hunter).any { it.contains("兽肉×1") })
+        assertEquals(Int.MAX_VALUE, hunter.inventory["兽肉"])
+    }
 }

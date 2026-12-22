@@ -71,4 +71,79 @@ class ConsequencesTest {
         assertEquals(50, legacy.reputation)
         assertTrue(legacy.bountyOrders.isEmpty())
     }
+
+    @Test fun blackMarketStonesSaturateAtMaxNotWrap() {
+        // 脏档下品灵石MAX买禁物成功后仍MAX不回绕为负,付银不反消失。
+        var saturated: GameState? = null
+        for (seed in 1..40) {
+            val t = GameState(silver = 500)
+            t.inventory["下品灵石"] = Int.MAX_VALUE
+            if (Consequences.blackMarket(t, "黑市买禁物", seed).success) {
+                saturated = t; break
+            }
+        }
+        assertTrue(saturated != null)
+        assertEquals(Int.MAX_VALUE, saturated!!.inventory["下品灵石"])
+        assertEquals(300, saturated.silver)
+        var normal: GameState? = null
+        for (seed in 1..40) {
+            val t = GameState(silver = 500)
+            t.inventory["下品灵石"] = 5
+            if (Consequences.blackMarket(t, "黑市买禁物", seed).success) {
+                normal = t; break
+            }
+        }
+        assertTrue(normal != null)
+        assertEquals(7, normal!!.inventory["下品灵石"])
+        assertEquals(300, normal.silver)
+    }
+
+    @Test fun blackMarketSaleNotorietyNearMaxSaturatesWithoutWrap() {
+        // 1583:黑市销赃恶名+3,脏档notoriety近MAX旧+=
+        // 翻负,悬赏/围剿阈值失效。钳MAX,正常逐点不变。
+        // 黑吃黑18%须扫种子找销赃成功,每种子新状态。
+        fun sale(notoriety: Int): GameState {
+            for (seed in 1..100) {
+                val s = GameState(notoriety = notoriety, silver = 500)
+                s.inventory["兽皮"] = 1
+                val out = Consequences.blackMarket(s, "黑市销赃", seed)
+                if (out.message.contains("黑市销赃")) {
+                    assertTrue(out.success)
+                    assertTrue(s.silver > 500)
+                    assertTrue(s.inventory.isEmpty())
+                    return s
+                }
+            }
+            throw AssertionError("销赃成功种子未找到")
+        }
+        assertEquals(Int.MAX_VALUE, sale(Int.MAX_VALUE - 1).notoriety)
+        assertEquals(Int.MAX_VALUE, sale(Int.MAX_VALUE - 3).notoriety)
+        assertEquals(Int.MAX_VALUE, sale(Int.MAX_VALUE).notoriety)
+        assertEquals(3, sale(0).notoriety)
+        assertEquals(-47, sale(-50).notoriety)
+    }
+
+    @Test fun settleDayHunterRepelNotorietyNearMaxSaturatesWithoutWrap() {
+        // 1595:settleDay赏金猎人击退恶名+5,脏档notoriety
+        // 近MAX旧+=翻负,悬赏/围剿阈值失效。钳MAX,
+        // 正常逐点不变。猎杀概率上限0.35须扫日期找击退。
+        fun repel(notoriety: Int): GameState {
+            for (day in 1..60) {
+                val s = GameState(notoriety = notoriety, silver = 500,
+                    martialPower = 200, day = day)
+                s.bountyOrders.add("官府|100000|杀人|0")
+                val msgs = Consequences.settleDay(s)
+                if (msgs.any { it.contains("赏金猎人夜袭") }) {
+                    assertEquals(500, s.silver)
+                    return s
+                }
+            }
+            throw AssertionError("赏金猎人击退日期未找到")
+        }
+        assertEquals(Int.MAX_VALUE, repel(Int.MAX_VALUE - 1).notoriety)
+        assertEquals(Int.MAX_VALUE, repel(Int.MAX_VALUE - 5).notoriety)
+        assertEquals(Int.MAX_VALUE, repel(Int.MAX_VALUE).notoriety)
+        assertEquals(5, repel(0).notoriety)
+        assertEquals(-45, repel(-50).notoriety)
+    }
 }

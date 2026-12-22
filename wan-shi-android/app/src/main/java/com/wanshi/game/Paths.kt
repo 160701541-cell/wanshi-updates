@@ -155,13 +155,27 @@ object Paths {
                     gained + "。"
             }
             1 -> {
-                state.silver += 200
-                state.jianghuReputation += 5
+                // 贵人银饱和(1603):脏档银两MAX再赠200回绕为负,
+                // 赠银文本与银两矛盾且机缘冷却已记不可退;饱和于MAX,
+                // 正常值与负脏值逐值不变,不设银两上限钳(无锚)。
+                state.silver =
+                    if (state.silver > Int.MAX_VALUE - 200) Int.MAX_VALUE else state.silver + 200
+                // 贵人声望饱和(1643):脏档声望MAX再+5回绕为负,
+                // 引荐文本与声望矛盾且机缘冷却已记不可退;饱和于MAX,
+                // 正常值与负脏值逐值不变,不设声望上限钳(无锚)。
+                state.jianghuReputation =
+                    if (state.jianghuReputation > Int.MAX_VALUE - 5) Int.MAX_VALUE
+                    else state.jianghuReputation + 5
                 "机缘·贵人相助：一位贵人赏识你的品性，赠银200两并引荐江湖人脉。"
             }
             2 -> {
+                // 机缘养元丹饱和(1583):脏档养元丹MAX/MAX-1再+2回绕为负,
+                // 机缘360日冷却已耗不可重领且文本养元丹×2与行囊矛盾;
+                // 饱和于MAX,正常值与负脏值逐值不变,不设库存上限钳(上限无锚)。
+                val ownedPills = state.inventory["养元丹"] ?: 0
                 state.inventory["养元丹"] =
-                    (state.inventory["养元丹"] ?: 0) + 2
+                    if (ownedPills > Int.MAX_VALUE - 2) Int.MAX_VALUE
+                    else ownedPills + 2
                 state.health = (state.health + 20).coerceAtMost(100)
                 "机缘·灵药奇遇：你采得罕见灵药，炼成养元丹×2，气血大增。"
             }

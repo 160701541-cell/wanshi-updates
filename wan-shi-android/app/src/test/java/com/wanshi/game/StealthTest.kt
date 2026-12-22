@@ -195,4 +195,27 @@ class StealthTest {
         assertEquals(9, state.mainQuestStage)
         assertEquals(0, state.alertLevel)
     }
+
+    @Test
+    fun bulkyLoadOverflowOrNegativeNeverBypassesExposure() {
+        // 脏档两件各15亿:旧Int sum回绕为负,bulky恒0;负件数
+        // 抵正件亦绕。负重>12恒+5暴露,正常12件不加。
+        val base = GameState(location = "临江府", hour = 10)
+        base.inventory.clear()
+        val light = GameState(location = "临江府", hour = 10)
+        light.inventory.clear(); light.inventory["粗布衣衫"] = 12
+        assertEquals(Stealth.exposure(base, Stealth.Route.BACK_ALLEY),
+            Stealth.exposure(light, Stealth.Route.BACK_ALLEY))
+        val heavy = GameState(location = "临江府", hour = 10)
+        heavy.inventory.clear()
+        heavy.inventory["铜镜"] = 1_500_000_000
+        heavy.inventory["铁剑"] = 1_500_000_000
+        assertEquals(5, Stealth.exposure(heavy, Stealth.Route.BACK_ALLEY) -
+            Stealth.exposure(base, Stealth.Route.BACK_ALLEY))
+        val offset = GameState(location = "临江府", hour = 10)
+        offset.inventory.clear()
+        offset.inventory["铜镜"] = 20; offset.inventory["脏件"] = -10
+        assertEquals(5, Stealth.exposure(offset, Stealth.Route.BACK_ALLEY) -
+            Stealth.exposure(base, Stealth.Route.BACK_ALLEY))
+    }
 }

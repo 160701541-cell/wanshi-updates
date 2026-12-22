@@ -112,7 +112,12 @@ object RelationshipConsequences {
             return reject(merchant.name + "翻了翻账本：「你已欠我" + owed + "两，赊账额度" + limit +
                 "两，这批货" + total + "两，超了。先还些旧账吧。」")
         ActionRules.changeShopStock(state, shop, item, -quantity)
-        state.inventory[item] = (state.inventory[item] ?: 0).coerceAtLeast(0) + quantity
+        // 赊购计数饱和(1599):脏档该物MAX再赊购回绕为负,店铺库存已扣、
+        // 债务已记且成功文本赊购份数与行囊矛盾;饱和于MAX,正常值与
+        // 负脏值(coerceAtLeast(0)口径)逐值不变,不设库存上限钳(无锚)。
+        val ownedGoods = (state.inventory[item] ?: 0).coerceAtLeast(0)
+        state.inventory[item] =
+            if (ownedGoods > Int.MAX_VALUE - quantity) Int.MAX_VALUE else ownedGoods + quantity
         state.npcDebts[merchant.id] = owed + total
         merchant.location = shop.location
         journal(state, "在" + state.location + "向" + merchant.name + "赊购" + item + quantity +
@@ -147,7 +152,13 @@ object RelationshipConsequences {
         if (state.silver <= 0) return reject("你身无分文，拿什么还" + merchant.name + "的账？")
         val amount = min(state.silver.coerceAtLeast(0), owed).coerceAtLeast(0)
         state.silver -= amount
-        merchant.wealth += amount
+        // 1575:还赊账入商贩wealth饱和不回绕(合1021/1039/
+        // 1555/1559/1563/1567/1571口径),amount=min(现银,欠账)
+        // >=1但wealth解码无钳:近MAX旧+=amount翻负,商贩反成
+        // 负翁且玩家银已扣、欠账已销三边不一致。改Long加钳
+        // MAX,负wealth不钳0,扣银/销账/信任逐字不变。
+        merchant.wealth = (merchant.wealth.toLong() + amount)
+            .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         val remaining = owed - amount
         if (remaining > 0) state.npcDebts[merchant.id] = remaining
         else state.npcDebts.remove(merchant.id)

@@ -85,4 +85,21 @@ class WarTest {
         assertTrue(Grades.indexOf(Grades.ofItem("极品灵石")) >= 5)
         assertEquals("凡品", Grades.ofItem("粗粮饼"))
     }
+
+    @Test fun strengthProductOverflowNeverWrapsNegative() {
+        // 脏档大军:旧count*power Int回绕为负,战力/伤害反转;
+        // Long乘积后恒正。正常/零/后排逐值恒等。
+        assertEquals(2880.0,
+            War.Unit("步兵营", "步兵", 0, 200, 12).strength(), 0.001)
+        assertEquals(0.0,
+            War.Unit("空营", "步兵", 0, 0, 12).strength(), 0.001)
+        assertEquals(1020.0,
+            War.Unit("弓兵营", "弓兵", 1, 100, 10).strength(), 0.001)
+        assertEquals(3_600_000_000.0,
+            War.Unit("大军", "步兵", 0, 100000, 30000).strength(), 0.001)
+        assertTrue(War.Unit("满额营", "步兵", 0,
+            Int.MAX_VALUE, 2).strength() > 5_000_000_000.0)
+        assertTrue(War.Unit("满额营", "步兵", 0,
+            Int.MAX_VALUE, Int.MAX_VALUE).strength() > 0.0)
+    }
 }

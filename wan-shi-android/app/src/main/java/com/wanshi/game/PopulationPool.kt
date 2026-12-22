@@ -71,9 +71,9 @@ state.populationPool[region] = base
 }
 }
 
-fun totalPopulation(state: GameState): Int {
+fun totalPopulation(state: GameState): Long {
 ensure(state)
-return state.populationPool.values.sum()
+return state.populationPool.values.sumOf { it.toLong().coerceAtLeast(0L) }
 }
 
 data class EmergentRecord(
@@ -129,8 +129,11 @@ region == "临江府" || region == "青河县" -> (pop * 0.00008 * days).toInt()
 region == "柳溪镇" || region == "山林" -> -(pop * 0.00005 * days).toInt()
 else -> 0
 }
+// 1547 人口解码未钳:满额区净增回绕为负、coerceAtLeast(50)
+// 把整区人口一夜打成50。Long增减+饱和MAX,正常域恒等。
 state.populationPool[region] =
-(pop + births - deaths + migration).coerceAtLeast(50)
+(pop.toLong() + births - deaths + migration)
+.coerceIn(50L, Int.MAX_VALUE.toLong()).toInt()
 }
 
 // 凋零：命运年限到期，老死/战死/隐退回数字池。
@@ -146,7 +149,8 @@ else -> "功成身退，隐入山林不知所踪"
 }
 if (!fate.contains("战死")) {
 state.populationPool[record.region] =
-(state.populationPool[record.region]?: 0) + 1
+((state.populationPool[record.region]?: 0).toLong() + 1)
+.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 }
 messages += "\u3010人物凋零\u3011" + record.kind + "「" + record.name +
 "」（" + record.region + "）" + fate + "。"
@@ -192,11 +196,15 @@ return messages
 }
 
 private fun pickRegion(state: GameState, rng: Random): String {
+// 1527 人口解码未钳:两区各15亿时Int sumOf回绕为负、
+// coerceAtLeast(1)后roll恒0,涌现恒落首区与人口无关。
+// Long求和+负钳0;总量未超Int上限走旧nextInt保种子序列恒等。
 val entries = BASE_POPULATION.keys.map {
-it to (state.populationPool[it]?: 0)
+it to (state.populationPool[it]?: 0).coerceAtLeast(0).toLong()
 }
-val total = entries.sumOf { it.second}.coerceAtLeast(1)
-var roll = rng.nextInt(total)
+val total = entries.sumOf { it.second}.coerceAtLeast(1L)
+var roll = if (total <= Int.MAX_VALUE) rng.nextInt(total.toInt()).toLong()
+else rng.nextLong(total)
 for ((region, pop) in entries) {
 if (roll < pop) return region
 roll -= pop

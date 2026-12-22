@@ -154,4 +154,28 @@ class SectTest {
         assertEquals("", old.sectId)
         assertEquals(0, old.sectContribution)
     }
+
+    @Test fun sectExchangeItemSaturatesNeverWrapsNegative() {
+        // Sect:354贡献兑换整处:聚气散价10,贡献先扣后入库存。
+        fun exchange(held: Int?): GameState {
+            val s = GameState()
+            s.sectId = "qingyun"
+            s.sectContribution = 10
+            if (held != null) s.inventory["聚气散"] = held
+            val out = WorldEngine.perform(s, "兑换聚气散")
+            assertTrue(out.message, out.success)
+            assertEquals(0, s.sectContribution)
+            return s
+        }
+        assertEquals(1, exchange(null).inventory["聚气散"])
+        assertEquals(1, exchange(0).inventory["聚气散"])
+        assertEquals(3, exchange(2).inventory["聚气散"])
+        // MAX-1恰满/满额旧回绕为负,新饱和MAX,丢弃无账。
+        assertEquals(Int.MAX_VALUE,
+            exchange(Int.MAX_VALUE - 1).inventory["聚气散"])
+        assertEquals(Int.MAX_VALUE,
+            exchange(Int.MAX_VALUE).inventory["聚气散"])
+        // 负脏值钳0后入账,不再整堆为负。
+        assertEquals(1, exchange(-5).inventory["聚气散"])
+    }
 }

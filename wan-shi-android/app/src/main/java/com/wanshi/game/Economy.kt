@@ -292,7 +292,12 @@ object Economy {
         state.silver -= WORKER_WAGE
         val produced = if (state.location.contains("田") ||
             state.location == "柳溪镇") "糙米" else "木料"
-        state.inventory[produced] = (state.inventory[produced] ?: 0) + 3
+        // 雇工产出饱和(1567):脏档产出MAX再+3回绕为负,
+        // 付工价8却产出反消失;饱和于MAX,正常值与负脏值逐值不变。
+        val ownedProduced = state.inventory[produced] ?: 0
+        state.inventory[produced] =
+            if (ownedProduced > Int.MAX_VALUE - 3) Int.MAX_VALUE
+            else ownedProduced + 3
         return ActionOutcome(
             "雇工一日，工价" + WORKER_WAGE + "两，产出" + produced + "×3。",
             360, true, -10

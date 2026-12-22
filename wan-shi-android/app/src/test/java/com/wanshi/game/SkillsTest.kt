@@ -179,4 +179,23 @@ class SkillsTest {
         assertEquals(25, Skills.points(result.state, Skills.STUDY))
         assertTrue(result.warnings.any { it.contains("skills") })
     }
+
+    @Test
+    fun dirtyDailyGainOverCapDoesNotDeductPoints() {
+        // 脏档skillGainToday=MAX/13(>日限12):effective须为0,
+        // 熟练度50不被负effective反扣;already=11正常补满至12。
+        fun gainWith(already: Int, base: Int): Pair<Int, Int> {
+            val state = GameState(background = "柳溪镇普通人家")
+            state.skills[Skills.GATHER] = 50
+            state.skillGainDay[Skills.GATHER] = Relationships.absoluteDay(state)
+            state.skillGainToday[Skills.GATHER] = already
+            val gained = Skills.gain(state, Skills.GATHER, base).gained
+            return gained to Skills.points(state, Skills.GATHER)
+        }
+        assertEquals(0 to 50, gainWith(Int.MAX_VALUE, 2))
+        assertEquals(0 to 50, gainWith(13, 2))
+        assertEquals(0 to 50, gainWith(12, 2))
+        assertEquals(1 to 51, gainWith(11, 3))
+        assertEquals(2 to 52, gainWith(0, 2))
+    }
 }

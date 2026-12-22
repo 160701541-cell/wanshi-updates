@@ -289,7 +289,13 @@ return ActionOutcome(
 )
 }
 state.silver -= cost
-person.wealth += cost
+// 1563:救助入受助者wealth饱和不回绕(合1021/1039/1555/1559
+// 口径),cost固定5/15/30但wealth解码无钳:近MAX旧+=cost
+// 翻负,受助者反成负翁且报恩gift=wealth/4随之归零。改
+// Long加钳MAX,负wealth不钳0,扣银/文案/因果账逐字不变
+// (饱和余数无账另刀)。
+person.wealth = (person.wealth.toLong() + cost)
+.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 val kind = if (input.startsWith("救助")) "救命之恩" else "接济之恩"
 val magnitude = cost + 20
 recordFromPlayer(state, person, kind, magnitude,
@@ -370,7 +376,13 @@ out.add("「报恩」" + person.name + "登门道谢：「当日之恩，没齿�
 score <= 8 && t.greed >= 60 -> {
 val stolen = minOf(state.silver.coerceAtLeast(0), entry.magnitude / 2 + 5).coerceAtLeast(0)
 state.silver -= stolen
-person.wealth += stolen
+// 1567:恩将仇报卷银入卷银者wealth饱和不回绕(合1021/1039/
+// 1555/1559/1563口径),stolen=min(现银,magnitude/2+5)>=0
+// 但wealth解码无钳:近MAX旧+=stolen翻负,卷银者反成负翁
+// 且后续报恩gift=wealth/4随之归零。改Long加钳MAX,负
+// wealth不钳0,扣银/文案/因果账逐字不变(饱和余数无账另刀)。
+person.wealth = (person.wealth.toLong() + stolen)
+.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 state.reputation = (state.reputation - 3).coerceAtLeast(0)
 Relationships.changePerson(
 state, person, closenessDelta = -10, resentmentDelta = 10

@@ -239,9 +239,17 @@ object Civics {
         val heir = heirOf(state)?.takeIf { it != member }
             ?: state.family.filter { it.alive && it != member }
                 .maxByOrNull { it.affinity }
-        val tax = estate * ESTATE_TAX_PERCENT / 100
+        // 1559:遗产入继承人wealth饱和不回绕(合1021/1039/1555
+        // 口径),estate无上限(异于settleEstate封顶500)且wealth
+        // 解码无钳:旧estate*20在estate>107374182时Int乘法回绕
+        // 税变负/归零凭空造钱,net入近MAX继承人再翻负。税改
+        // Long算(net恒<=MAX fitsInt),入账Long加钳MAX,负
+        // wealth不钳0,文案正常值逐字不变(余数无账另刀)。
+        val tax = (estate.toLong() * ESTATE_TAX_PERCENT / 100).toInt()
         val net = estate - tax
-        if (heir != null) heir.wealth += net
+        if (heir != null) heir.wealth =
+            (heir.wealth.toLong() + net)
+                .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         return member.relation + member.name + "身后家产" + estate + "两，征遗产税" +
             tax + "两后" +
             (if (heir != null) "由" + heir.relation + heir.name + "继承。"

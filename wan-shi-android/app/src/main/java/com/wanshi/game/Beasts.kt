@@ -152,7 +152,12 @@ object Beasts {
             if (herd.realmIndex >= 1) loot.add("妖兽骨")
             if (herd.realmIndex >= 2) loot.add("妖丹")
             loot.forEach { item ->
-                state.inventory[item] = (state.inventory[item] ?: 0) + 1
+                // 猎妖战利品饱和(1559):脏档战利品MAX再+1回绕为负,斩获反消失;
+                // 饱和于MAX,正常值与负脏值逐值不变。
+                val ownedLoot = state.inventory[item] ?: 0
+                state.inventory[item] =
+                    if (ownedLoot > Int.MAX_VALUE - 1) Int.MAX_VALUE
+                    else ownedLoot + 1
             }
             state.journal.add(
                 0, "猎妖：" + state.location + "斩" + herd.species +

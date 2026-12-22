@@ -125,4 +125,29 @@ class MartialTest {
         assertEquals("不入流", Martial.martialRealm(old).label)
         assertEquals("未锻体", Martial.bodyStage(old).label)
     }
+
+    @Test fun trainPowerSaturatesAtMaxNotWrap() {
+        // 猎户gained=7:脏档MAX习武/锻体仍MAX不回绕为负,
+        // MAX-6饱和、MAX-7恰满、正常0->7,两线同式整处清。
+        fun martial(power: Int): Int {
+            val state = GameState(background = "猎户人家", stamina = 90)
+            state.martialPower = power
+            assertTrue(Martial.trainMartial(state).success)
+            return state.martialPower
+        }
+        fun body(power: Int): Int {
+            val state = GameState(background = "猎户人家", stamina = 90)
+            state.bodyPower = power
+            assertTrue(Martial.bodyCommand(state, "锻体").success)
+            return state.bodyPower
+        }
+        assertEquals(Int.MAX_VALUE, martial(Int.MAX_VALUE))
+        assertEquals(Int.MAX_VALUE, martial(Int.MAX_VALUE - 6))
+        assertEquals(Int.MAX_VALUE, martial(Int.MAX_VALUE - 7))
+        assertEquals(7, martial(0))
+        assertEquals(Int.MAX_VALUE, body(Int.MAX_VALUE))
+        assertEquals(Int.MAX_VALUE, body(Int.MAX_VALUE - 6))
+        assertEquals(Int.MAX_VALUE, body(Int.MAX_VALUE - 7))
+        assertEquals(7, body(0))
+    }
 }

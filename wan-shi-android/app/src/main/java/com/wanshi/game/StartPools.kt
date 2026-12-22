@@ -188,7 +188,13 @@ object StartPools {
         }
         newly.forEach {
             state.achievements += it.id
-            state.inheritancePoints += it.points
+            // 成就继承点饱和(1635):脏档继承点近MAX解锁成就裸加回绕为负,
+            // 成就已记而继承点消失、兑换/指定身份门被负值堵死;饱和于MAX,
+            // 正常值逐值不变,不设继承点上限钳。
+            state.inheritancePoints =
+                if (state.inheritancePoints > Int.MAX_VALUE - it.points)
+                    Int.MAX_VALUE
+                else state.inheritancePoints + it.points
         }
         return newly
     }
@@ -213,7 +219,13 @@ object StartPools {
     fun carryToNextLife(previous: GameState, fresh: GameState): Int {
         checkAchievements(previous)
         val gained = lifeEndPoints(previous)
-        fresh.inheritancePoints = previous.inheritancePoints + gained
+        // 跨世继承点饱和(1639):脏档旧余额近MAX加本世结算裸加回绕为负,
+        // 新世继承点消失、兑换/指定身份门被负值堵死;饱和于MAX,
+        // 正常值逐值不变,不设继承点上限钳。
+        fresh.inheritancePoints =
+            if (gained > 0 && previous.inheritancePoints > Int.MAX_VALUE - gained)
+                Int.MAX_VALUE
+            else previous.inheritancePoints + gained
         fresh.achievements.clear()
         fresh.achievements.addAll(previous.achievements)
         fresh.adDrawCredits = previous.adDrawCredits
@@ -245,11 +257,18 @@ object StartPools {
         }
         state.inheritancePoints -= pack.cost
         state.silver += pack.silver
-        pack.items.forEach { (item, count) ->
-            state.inventory[item] = (state.inventory[item] ?: 0) + count
-        }
+        pack.items.forEach { (item, count) -> addSupply(state, item, count) }
         return "已兑换「" + pack.name + "」：" + pack.description +
             "（继承点剩 " + state.inheritancePoints + "）"
+    }
+
+    // 开局物资饱和(1591):脏档物资MAX再增量回绕为负,继承点与广告
+    // 当日名额已耗不可退且文本已兑换/干粮包与行囊矛盾;两写点饱和于
+    // MAX,正常值与负脏值逐值不变,不设库存上限钳(上限无锚)。
+    private fun addSupply(state: GameState, item: String, count: Int) {
+        val owned = state.inventory[item] ?: 0
+        state.inventory[item] =
+            if (owned > Int.MAX_VALUE - count) Int.MAX_VALUE else owned + count
     }
 
     /** 花继承点指定身份；不足返回 false 不扣点。 */
@@ -296,15 +315,23 @@ object StartPools {
         state.adRewardCount += 1
         return when (reward) {
             AdReward.DRAW_CREDIT -> {
-                state.adDrawCredits += 1
+                // 广告抽取次数饱和(1631):脏档抽取次数MAX再加1回绕为负,
+                // 广告名额已耗且抽取次数+1文本与现有负数矛盾、跨世携带
+                // 负次数;饱和于MAX,正常值逐值不变,不设次数上限钳。
+                if (state.adDrawCredits < Int.MAX_VALUE) state.adDrawCredits += 1
                 "广告奖励：抽取次数+1（现有 " + state.adDrawCredits + " 次）"
             }
             AdReward.INHERITANCE_POINTS -> {
-                state.inheritancePoints += 20
+                // 广告继承点饱和(1627):脏档继承点MAX再加20回绕为负,
+                // 广告名额已耗且继承点+20文本与现有负数矛盾、兑换与
+                // 选身份门恒拒;饱和于MAX,正常值逐值不变,不设上限钳。
+                state.inheritancePoints =
+                    if (state.inheritancePoints > Int.MAX_VALUE - 20) Int.MAX_VALUE
+                    else state.inheritancePoints + 20
                 "广告奖励：继承点+20（现有 " + state.inheritancePoints + "）"
             }
             AdReward.SUPPLY -> {
-                state.inventory["粗粮饼"] = (state.inventory["粗粮饼"] ?: 0) + 5
+                addSupply(state, "粗粮饼", 5)
                 "广告奖励：干粮包（粗粮饼×5）"
             }
         }

@@ -137,7 +137,11 @@ object Martial {
             return ActionOutcome("伤病沉重，不宜练功，先调养身体。", 0, false)
         }
         val gained = (6 * aptitudePercent(state) / 100).coerceAtLeast(3)
-        state.martialPower += gained
+        // 内力饱和(1651):脏档内力MAX再+gained回绕为负,突破门
+        // 反判内力未足且summary显负;饱和于MAX,正常值逐值不变。
+        state.martialPower =
+            if (state.martialPower > Int.MAX_VALUE - gained) Int.MAX_VALUE
+            else state.martialPower + gained
         val next = MARTIAL_REALMS.getOrNull(martialIndex(state) + 1)
         val hint = if (next != null && state.martialPower >= next.minPower) {
             "内力已足，可尝试「突破武道」冲" + next.label + "。"
@@ -168,7 +172,11 @@ object Martial {
             return ActionOutcome("伤病沉重，不宜横练，先调养身体。", 0, false)
         }
         val gained = (6 * aptitudePercent(state) / 100).coerceAtLeast(3)
-        state.bodyPower += gained
+        // 气血饱和(1651):脏档气血MAX再+gained回绕为负,淬体门
+        // 反判气血未足且summary显负;饱和于MAX,正常值逐值不变。
+        state.bodyPower =
+            if (state.bodyPower > Int.MAX_VALUE - gained) Int.MAX_VALUE
+            else state.bodyPower + gained
         val next = BODY_STAGES.getOrNull(bodyIndex(state) + 1)
         val hint = if (next != null && state.bodyPower >= next.minPower) {
             "气血已足，可尝试「突破体修」入" + next.label + "。"

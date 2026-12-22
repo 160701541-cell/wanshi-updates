@@ -162,6 +162,42 @@ class OriginsPoolsTest {
         assertEquals(popAfter, PopulationPool.totalPopulation(s))
     }
 
+    @Test fun totalPopulationOverflowOrNegativeNeverWraps() {
+        // 脏档两地区各15亿:旧Int sum回绕为负,天下人口显负数;
+        // 非基础地区负人口亦抵正。负钳0 Long求和,正常恒等。
+        val normal = GameState()
+        assertEquals(114600L, PopulationPool.totalPopulation(normal))
+        val s = GameState()
+        s.populationPool.clear()
+        s.populationPool["临江府"] = 1_500_000_000
+        s.populationPool["青河县"] = 1_500_000_000
+        s.populationPool["脏区"] = -10
+        // ensure补其余6基础地区共31600,脏区负值钳0。
+        assertEquals(3_000_031_600L, PopulationPool.totalPopulation(s))
+        assertTrue(PopulationPool.summary(s).contains("3000031600"))
+    }
+
+    @Test fun settleDayPopulationOverflowSaturatesNeverCollapses() {
+        // 脏档满额区:旧pop+净增回绕为负、coerceAtLeast(50)整区
+        // 一夜塌成50;Long增减饱和MAX。涌现至多再-1。
+        val s = GameState()
+        PopulationPool.ensure(s)
+        s.populationPool["临江府"] = Int.MAX_VALUE
+        PopulationPool.settleDay(s)
+        assertTrue((s.populationPool["临江府"] ?: 0) > 2_000_000_000)
+        // 凋零回池+1:非基础脏区满额旧回绕Int.MIN、新饱和MAX
+        // (非灾荒三命运均回池)。
+        val s2 = GameState()
+        PopulationPool.ensure(s2)
+        val today = Relationships.absoluteDay(s2)
+        s2.populationPool["脏区"] = Int.MAX_VALUE
+        s2.emergentNpcs += PopulationPool.EmergentRecord(
+            "emergent_dirty", "江临渊", "修士", "脏区", today - 400, 1
+        ).encode()
+        PopulationPool.settleDay(s2)
+        assertEquals(Int.MAX_VALUE, s2.populationPool["脏区"])
+    }
+
     @Test fun emergentFigureLifecycleAndChronicle() {
         val s = GameState()
         PopulationPool.ensure(s)
@@ -215,5 +251,116 @@ class OriginsPoolsTest {
             assertTrue(bg.childhood.size >= 3)
         }
         assertEquals(11, LifeBackgrounds.origins.size)
+    }
+
+    @Test fun populationPickRegionOverflowNotAlwaysFirst() {
+        // 脏档两区各15亿:旧Int sumOf回绕、roll恒0恒落人口1的首区;
+        // 新Long加权只落两大区之一。populationDay倒退90天使涌现必发。
+        val s = GameState()
+        PopulationPool.ensure(s)
+        for (region in PopulationPool.BASE_POPULATION.keys) {
+            s.populationPool[region] = 1
+        }
+        s.populationPool["青河县"] = 1_500_000_000
+        s.populationPool["临江府"] = 1_500_000_000
+        s.populationDay = Relationships.absoluteDay(s) - 90
+        val messages = PopulationPool.settleDay(s)
+        assertTrue(messages.any { it.contains("人物涌现") })
+        val record = PopulationPool.records(s).single()
+        assertTrue(record.region == "青河县" || record.region == "临江府")
+    }
+
+    @Test fun supplySaturatesAtMaxNotWrap() {
+        // 脏档粗粮饼MAX兑换干粮包仍MAX不回绕为负,否则继承点
+        // 已扣不可退;正常值照增,广告干粮第二写点同饱和。
+        val saturated = GameState(inheritancePoints = 30)
+        saturated.inventory["粗粮饼"] = Int.MAX_VALUE
+        assertTrue(StartPools.redeemPack(saturated, "food").contains("已兑换"))
+        assertEquals(Int.MAX_VALUE, saturated.inventory["粗粮饼"])
+        assertEquals(10, saturated.inheritancePoints)
+        val nearMax = GameState(inheritancePoints = 30)
+        nearMax.inventory["粗粮饼"] = Int.MAX_VALUE - 3
+        StartPools.redeemPack(nearMax, "food")
+        assertEquals(Int.MAX_VALUE, nearMax.inventory["粗粮饼"])
+        val normal = GameState(inheritancePoints = 30)
+        normal.inventory["粗粮饼"] = 5
+        StartPools.redeemPack(normal, "food")
+        assertEquals(15, normal.inventory["粗粮饼"])
+        val ad = GameState()
+        ad.inventory["粗粮饼"] = Int.MAX_VALUE
+        assertTrue(StartPools.grantAdReward(
+            ad, StartPools.AdReward.SUPPLY, 100).contains("干粮包"))
+        assertEquals(Int.MAX_VALUE, ad.inventory["粗粮饼"])
+    }
+
+    @Test fun adInheritancePointsSaturateAtMaxNotWrap() {
+        // 脏档继承点MAX看广告加20仍MAX不回绕为负,名额照耗;
+        // 正常照增,文本继承点+20与现有值一致。
+        fun grant(points: Int): GameState {
+            val s = GameState(inheritancePoints = points)
+            val msg = StartPools.grantAdReward(
+                s, StartPools.AdReward.INHERITANCE_POINTS, 100)
+            assertTrue(msg, msg.contains("继承点+20"))
+            assertEquals(1, s.adRewardCount)
+            return s
+        }
+        assertEquals(Int.MAX_VALUE, grant(Int.MAX_VALUE).inheritancePoints)
+        assertEquals(Int.MAX_VALUE, grant(Int.MAX_VALUE - 19).inheritancePoints)
+        assertEquals(Int.MAX_VALUE, grant(Int.MAX_VALUE - 20).inheritancePoints)
+        assertEquals(50, grant(30).inheritancePoints)
+        assertEquals(20, grant(0).inheritancePoints)
+    }
+
+    @Test fun adDrawCreditsSaturateAtMaxNotWrap() {
+        // 脏档抽取次数MAX看广告加1仍MAX不回绕为负,名额照耗;
+        // 正常照增,文本抽取次数+1与现有值一致。
+        fun grant(credits: Int): GameState {
+            val s = GameState(adDrawCredits = credits)
+            val msg = StartPools.grantAdReward(
+                s, StartPools.AdReward.DRAW_CREDIT, 100)
+            assertTrue(msg, msg.contains("抽取次数+1"))
+            assertEquals(1, s.adRewardCount)
+            return s
+        }
+        assertEquals(Int.MAX_VALUE, grant(Int.MAX_VALUE).adDrawCredits)
+        assertEquals(Int.MAX_VALUE, grant(Int.MAX_VALUE - 1).adDrawCredits)
+        assertEquals(4, grant(3).adDrawCredits)
+        assertEquals(1, grant(0).adDrawCredits)
+    }
+
+    @Test fun achievementPointsSaturateAtMaxNotWrap() {
+        // 脏档继承点MAX解锁初入人间(+10)仍MAX不回绕为负,成就照记;
+        // MAX-5饱和MAX、MAX-10恰满、正常照增,重复检查不重复发点。
+        fun unlock(points: Int): GameState {
+            val s = GameState(inheritancePoints = points)
+            val newly = StartPools.checkAchievements(s)
+            assertTrue(newly.any { it.id == "first_steps" })
+            assertTrue(s.achievements.contains("first_steps"))
+            assertTrue(StartPools.checkAchievements(s).isEmpty())
+            return s
+        }
+        assertEquals(Int.MAX_VALUE, unlock(Int.MAX_VALUE).inheritancePoints)
+        assertEquals(Int.MAX_VALUE, unlock(Int.MAX_VALUE - 5).inheritancePoints)
+        assertEquals(Int.MAX_VALUE, unlock(Int.MAX_VALUE - 10).inheritancePoints)
+        assertEquals(40, unlock(30).inheritancePoints)
+        assertEquals(10, unlock(0).inheritancePoints)
+    }
+
+    @Test fun carryPointsSaturateAtMaxNotWrap() {
+        // 脏档旧余额MAX跨世结算(+15)仍MAX不回绕为负,成就照带;
+        // MAX-20经成就+10后结算饱和、MAX-25恰满、正常照加。
+        fun carry(points: Int): Pair<Int, GameState> {
+            val prev = GameState(inheritancePoints = points)
+            val fresh = GameState()
+            val gained = StartPools.carryToNextLife(prev, fresh)
+            assertEquals(15, gained)
+            assertTrue(fresh.achievements.contains("first_steps"))
+            return gained to fresh
+        }
+        assertEquals(Int.MAX_VALUE, carry(Int.MAX_VALUE).second.inheritancePoints)
+        assertEquals(Int.MAX_VALUE, carry(Int.MAX_VALUE - 20).second.inheritancePoints)
+        assertEquals(Int.MAX_VALUE, carry(Int.MAX_VALUE - 25).second.inheritancePoints)
+        assertEquals(55, carry(30).second.inheritancePoints)
+        assertEquals(25, carry(0).second.inheritancePoints)
     }
 }

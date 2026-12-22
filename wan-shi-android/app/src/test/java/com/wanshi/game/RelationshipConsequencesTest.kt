@@ -206,4 +206,58 @@ class RelationshipConsequencesTest {
         assertTrue(fromCorrupt.npcFavorDays.isEmpty())
         assertEquals(state.name, fromCorrupt.name)
     }
+
+    @Test fun repayCreditMerchantWealthNearMaxSaturatesWithoutWrap() {
+        // 1575:还赊账amount=min(银30,欠20)=20入商贩旧
+        // wealth+=amount未饱和,脏档wealth近MAX翻负。钳MAX。
+        fun repay(wealth: Int, silver: Int = 30, owed: Int = 20):
+            Triple<GameState, PersonState, ActionOutcome> {
+            val (state, vendor) = marketState()
+            vendor.wealth = wealth
+            state.npcDebts[vendor.id] = owed
+            state.silver = silver
+            val out = RelationshipConsequences.repayCredit(state, vendor.name)
+            assertTrue(out.message, out.success)
+            return Triple(state, vendor, out)
+        }
+        // 近MAX/恰达/满MAX钳MAX不翻负,玩家银照扣20、账清。
+        val (s1, v1, _) = repay(Int.MAX_VALUE - 10)
+        assertEquals(Int.MAX_VALUE, v1.wealth)
+        assertEquals(10, s1.silver)
+        assertEquals(0, RelationshipConsequences.debtTo(s1, v1.id))
+        assertEquals(Int.MAX_VALUE, repay(Int.MAX_VALUE - 20).second.wealth)
+        assertEquals(Int.MAX_VALUE, repay(Int.MAX_VALUE).second.wealth)
+        // 部分还款amount=5满MAX仍钳MAX,余账15照记。
+        val (s2, v2, _) = repay(Int.MAX_VALUE, silver = 5)
+        assertEquals(Int.MAX_VALUE, v2.wealth)
+        assertEquals(0, s2.silver)
+        assertEquals(15, RelationshipConsequences.debtTo(s2, v2.id))
+        // 正常400->420,负-50->-30不钳0,零->20。
+        assertEquals(420, repay(400).second.wealth)
+        assertEquals(-30, repay(-50).second.wealth)
+        assertEquals(20, repay(0).second.wealth)
+    }
+
+    @Test
+    fun creditGoodsSaturateAtMaxNotWrap() {
+        // 脏档白米MAX赊购仍MAX不回绕为负,否则库存已扣、债务已记
+        // 且文本赊购份数与行囊矛盾;正常值照增,负脏值按原口径归零后增。
+        val (saturated, vendor) = marketState()
+        Relationships.changePerson(saturated, vendor, trustDelta = 40)
+        saturated.inventory["白米"] = Int.MAX_VALUE
+        assertTrue(WorldEngine.perform(saturated, "赊购白米4", seed = 31).success)
+        assertEquals(Int.MAX_VALUE, saturated.inventory["白米"])
+        assertEquals(16, saturated.marketStock["白米"])
+        assertTrue(RelationshipConsequences.debtTo(saturated, vendor.id) > 0)
+        val (nearMax, vendor2) = marketState()
+        Relationships.changePerson(nearMax, vendor2, trustDelta = 40)
+        nearMax.inventory["白米"] = Int.MAX_VALUE - 2
+        WorldEngine.perform(nearMax, "赊购白米4", seed = 32)
+        assertEquals(Int.MAX_VALUE, nearMax.inventory["白米"])
+        val (normal, vendor3) = marketState()
+        Relationships.changePerson(normal, vendor3, trustDelta = 40)
+        normal.inventory["白米"] = 5
+        WorldEngine.perform(normal, "赊购白米4", seed = 33)
+        assertEquals(9, normal.inventory["白米"])
+    }
 }

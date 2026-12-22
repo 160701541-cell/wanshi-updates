@@ -150,4 +150,23 @@ class EconomyTest {
         assertTrue(old.properties.isEmpty())
         assertFalse(old.guildMember)
     }
+
+    @Test fun hireWorkerProduceSaturatesAtMaxNotWrap() {
+        // 脏档糙米MAX雇工成功后仍MAX不回绕为负,付工价不反消失。
+        val saturated = GameState(silver = 100)
+        saturated.inventory["糙米"] = Int.MAX_VALUE
+        assertTrue(WorldEngine.perform(saturated, "雇工").success)
+        assertEquals(Int.MAX_VALUE, saturated.inventory["糙米"])
+        assertEquals(92, saturated.silver)
+        // 非田/镇地点产木料同写点饱和,正常值照增。
+        val wood = GameState(silver = 100, location = "山林")
+        wood.inventory["木料"] = Int.MAX_VALUE - 1
+        assertTrue(WorldEngine.perform(wood, "雇工").success)
+        assertEquals(Int.MAX_VALUE, wood.inventory["木料"])
+        val normal = GameState(silver = 100)
+        normal.inventory["糙米"] = 5
+        assertTrue(WorldEngine.perform(normal, "雇工").success)
+        assertEquals(8, normal.inventory["糙米"])
+        assertEquals(92, normal.silver)
+    }
 }

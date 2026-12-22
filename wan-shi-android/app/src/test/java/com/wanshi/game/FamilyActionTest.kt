@@ -152,4 +152,24 @@ class FamilyActionTest {
         assertEquals(mother.lastGreetDay, restored.lastGreetDay)
         assertEquals(mother.id, restored.id)
     }
+
+    @Test
+    fun borrowSilverSaturatesAtMaxNotWrap() {
+        // 脏档银两MAX,向母亲借二十两仍MAX不回绕为负,欠账照记20;
+        // 正常照增,负脏值按原口径照增不钳0。
+        fun borrow(silver: Int): GameState {
+            val state = farmerAtHome()
+            state.silver = silver
+            val mother = state.family.first { it.relation == "母亲" }
+            val outcome = WorldEngine.perform(state, "向母亲借钱", seed = 7)
+            assertTrue(outcome.message, outcome.success)
+            assertTrue(outcome.message.contains("20两银子"))
+            assertEquals(FamilyActions.BORROW_AMOUNT, mother.debt)
+            return state
+        }
+        assertEquals(Int.MAX_VALUE, borrow(Int.MAX_VALUE).silver)
+        assertEquals(Int.MAX_VALUE, borrow(Int.MAX_VALUE - 19).silver)
+        assertEquals(50, borrow(30).silver)
+        assertEquals(15, borrow(-5).silver)
+    }
 }

@@ -147,4 +147,27 @@ class EchoesTest {
         assertEquals(55, reloaded.townSecurity)
         assertEquals(1, reloaded.echoesApplied.size)
     }
+
+    @Test
+    fun herbStockEchoSaturatesNeverWipesToZero() {
+        // 1639:潜入回响+6,脏档医馆草药满额旧回绕压成0,新饱和MAX。
+        fun stealth(held: Int?): GameState {
+            val s = vol1Done("潜入")
+            if (held != null) s.specialtyMarketStock["医馆::常见草药"] = held
+            Echoes.applyPending(s)
+            return s
+        }
+        assertEquals(8, stealth(2).specialtyMarketStock["医馆::常见草药"])
+        assertEquals(Int.MAX_VALUE,
+            stealth(Int.MAX_VALUE - 6).specialtyMarketStock["医馆::常见草药"])
+        assertEquals(Int.MAX_VALUE,
+            stealth(Int.MAX_VALUE).specialtyMarketStock["医馆::常见草药"])
+        // 负脏值钳0后+6,不再被maxOf压回。
+        assertEquals(6, stealth(-5).specialtyMarketStock["医馆::常见草药"])
+        // 交涉回响-4:正常扣减与扣穿钳0不变。
+        val neg = vol1Done("交涉")
+        neg.specialtyMarketStock["医馆::常见草药"] = 2
+        Echoes.applyPending(neg)
+        assertEquals(0, neg.specialtyMarketStock["医馆::常见草药"])
+    }
 }

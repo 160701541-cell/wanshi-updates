@@ -75,7 +75,7 @@ fun CharacterSheetScreen(state: GameState, onAction: (String) -> Unit) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     CharacterMetric("伤势", if (state.injuryLevel == 0) "无" else Combat.injuryLabel(state.injuryLevel), Modifier.weight(1f))
                     CharacterMetric("病势", state.playerIllness.toString(), Modifier.weight(1f))
-                    CharacterMetric("负重物品", state.inventory.values.sum().toString(), Modifier.weight(1f))
+                    CharacterMetric("负重物品", state.inventory.values.sumOf { it.coerceAtLeast(0).toLong() }.toString(), Modifier.weight(1f))
                 }
             }
         }

@@ -383,7 +383,12 @@ object Diplomacy {
         } else if (input.contains("通商")) {
             adjust(state, a.id, b.id, 5)
             state.townSecurity = (state.townSecurity + 1).coerceAtMost(100)
-            state.jianghuReputation += 1
+            // 1631:江湖声望解码仅钳>=0(SaveGame:822)近MAX旧+=1翻负,
+            // 使者资格/眼界/建派阈值(>=10/20/30)全失效;Long饱和钳MAX,
+            // 负值不钳0下限(负值仅内存脏态),正常值逐点不变。
+            state.jianghuReputation =
+                (state.jianghuReputation.toLong() + 1)
+                    .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
             ActionOutcome(
                 "你牵线" + a.name + "与" + b.name + "开互市通商，关系+5（现" +
                     score(state, a.id, b.id) + "，" +
@@ -420,7 +425,12 @@ object Diplomacy {
             val before = score(state, a.id, b.id)
             val delta = if (before <= -60) 2 else 5
             adjust(state, a.id, b.id, delta)
-            state.jianghuReputation += 2
+            // 1635:江湖声望解码仅钳>=0近MAX旧+=2翻负,
+            // 使者资格/眼界/建派阈值(>=10/20/30)全失效;Long饱和钳MAX,
+            // 负值不钳0下限(负值仅内存脏态),正常值逐点不变。
+            state.jianghuReputation =
+                (state.jianghuReputation.toLong() + 2)
+                    .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
             ActionOutcome(
                 "你奔走于" + a.name + "与" + b.name + "之间传话斡旋，" +
                     "关系缓和" + delta + "（现" + score(state, a.id, b.id) +

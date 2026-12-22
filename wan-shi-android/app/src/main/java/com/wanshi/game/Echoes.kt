@@ -78,8 +78,13 @@ object Echoes {
     /** Herb supply lives in the clinic's specialty stock. */
     private fun adjustHerbStock(state: GameState, delta: Int) {
         val key = "医馆::常见草药"
+        // 1639 药草库存整处:specialtyMarketStock经restoreMarket
+        // 解码未钳,满额+6/+4旧回绕为负再被maxOf压成0(整堆清零)。
+        // Long加后钳[0,MAX],负脏钳0;三回响增减量/文案不变。
         state.specialtyMarketStock[key] =
-            maxOf(0, (state.specialtyMarketStock[key] ?: 0) + delta)
+            ((state.specialtyMarketStock[key] ?: 0).coerceAtLeast(0)
+                .toLong() + delta)
+                .coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
     }
 
     private fun faction(state: GameState, name: String, delta: Int) {
