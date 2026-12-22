@@ -1,0 +1,126 @@
+--- a/app/src/main/java/com/wanshi/game/ui/QiInfusionVfx.kt
++++ b/app/src/main/java/com/wanshi/game/ui/QiInfusionVfx.kt
+@@ -344,6 +344,9 @@
+ /** 本轮 v1.9 单变量：气丝色晕底衬强度倍率（0=关闭退回 v1.8；只在气丝外段用 SrcOver 垫一层压暗饱和灵根色，抵消亮背景上加色发白）。 */
+ internal const val QI_RIBBON_UNDERGLAZE = 1.0f
+ 
++/** 本轮 v1.18 单变量：地面阵环色晕底衬强度倍率（0=关闭退回 v1.17；在内外阵环弧段/刻度/阵眼下用 SrcOver 垫一层压暗饱和灵根色，亮背景上不再被加色冲白；人物身后半弧不垫，免暗线压袍摆）。 */
++internal const val QI_ARRAY_UNDERGLAZE = 1.0f
++
+ /** 灵气丝当前截面的漏斗半径（随 s 单调收束，末端汇入丹田）。 */
+ internal fun ribbonRadius(r: QiRibbon, s: Float, br: Float): Float {
+     val h0 = hash01(r.index * 13 + 5, 23)
+@@ -479,6 +482,17 @@
+     val topLeft = Offset(cx - rx, cy - ry)
+     val size = Size(rx * 2f, ry * 2f)
+     val a0 = fade * (0.30f + 0.55f * br)
++    // v1.18 单变量：阵环色晕底衬（与 v1.9 气丝底衬同法：SrcOver 压暗饱和灵根色 tint×0.56）。
++    // 只垫在弧线下面、比亮弧略宽；后半弧落在人物袍摆/身后的那一段自动衰减，其余方位全垫。
++    val underOn = QI_ARRAY_UNDERGLAZE > 0.001f
++    val underCol = Color(tint.red * 0.56f, tint.green * 0.56f, tint.blue * 0.56f)
++    fun underFr(angRad: Float, rx: Float): Float {
++        val s = sin(angRad)
++        if (s >= 0f) return 1f
++        val xOff = abs(cos(angRad) * rx)
++        val body = 1f - smooth(0.62f * k, 0.95f * k, xOff)
++        return 1f - smooth(0.02f, 0.30f, -s) * body * 0.92f
++    }
+     // 柔光底盘：两层很淡的椭圆光（不是实心块）
+     drawOval(
+         brush = Brush.radialGradient(
+@@ -492,6 +506,14 @@
+     for (i in 0 until 8) {
+         val start = rot + i * 45f
+         val lit = 0.35f + 0.65f * (0.5f + 0.5f * sin(t * 1.6f + i * 1.9f))
++        if (underOn) {
++            val fr = underFr((start + 15f) * PI.toFloat() / 180f, rx)
++            if (fr > 0.02f) drawArc(
++                color = underCol.copy(alpha = 0.50f * a0 * lit * fr * QI_ARRAY_UNDERGLAZE),
++                startAngle = start, sweepAngle = 30f, useCenter = false,
++                topLeft = topLeft, size = size,
++                style = Stroke(width = max(4.2f, 0.040f * k), cap = StrokeCap.Round))
++        }
+         drawArc(
+             color = mixQ(tint, hot, 0.45f).copy(alpha = 0.62f * a0 * lit),
+             startAngle = start, sweepAngle = 30f, useCenter = false,
+@@ -503,9 +525,18 @@
+     val rx2 = rx * 0.66f; val ry2 = rx2 * 0.36f
+     val tl2 = Offset(cx - rx2, cy - ry2); val sz2 = Size(rx2 * 2f, ry2 * 2f)
+     for (i in 0 until 12) {
++        val st2 = -rot * 1.4f + i * 30f
++        if (underOn) {
++            val fr = underFr((st2 + 8.5f) * PI.toFloat() / 180f, rx2)
++            if (fr > 0.02f) drawArc(
++                color = underCol.copy(alpha = 0.40f * a0 * fr * QI_ARRAY_UNDERGLAZE),
++                startAngle = st2, sweepAngle = 17f, useCenter = false,
++                topLeft = tl2, size = sz2,
++                style = Stroke(width = max(3.4f, 0.028f * k), cap = StrokeCap.Round))
++        }
+         drawArc(
+             color = tint.copy(alpha = 0.42f * a0),
+-            startAngle = -rot * 1.4f + i * 30f, sweepAngle = 17f, useCenter = false,
++            startAngle = st2, sweepAngle = 17f, useCenter = false,
+             topLeft = tl2, size = sz2,
+             style = Stroke(width = max(1.2f, 0.009f * k), cap = StrokeCap.Round),
+             blendMode = BlendMode.Plus)
+@@ -520,6 +551,13 @@
+         val c = cos(ang); val s = sin(ang)
+         val p0 = Offset(cx + c * rx * r0, cy + s * ry * r0)
+         val p1 = Offset(cx + c * rx * r1, cy + s * ry * r1)
++        if (underOn) {
++            val fr = underFr(ang, rx)
++            if (fr > 0.02f) drawLine(
++                color = underCol.copy(alpha = 0.40f * a0 * (0.5f + 0.5f * h) * fr * QI_ARRAY_UNDERGLAZE),
++                start = p0, end = p1,
++                strokeWidth = max(3.2f, 0.026f * k), cap = StrokeCap.Round)
++        }
+         drawLine(
+             color = mixQ(hot, tint, 0.35f).copy(alpha = 0.50f * a0 * (0.5f + 0.5f * h)),
+             start = p0, end = p1,
+@@ -534,6 +572,17 @@
+         val ry3 = rx3 * 0.36f
+         val tl3 = Offset(cx - rx3, cy - ry3); val sz3 = Size(rx3 * 2f, ry3 * 2f)
+         val a3 = a0 * 1.05f * QI_OUTER_ARRAY
++        if (underOn) {
++            // 外环底线底衬：竖向渐变，后半弧淡→前半弧实，不压人物
++            val uBrush = Brush.linearGradient(
++                0f to underCol.copy(alpha = 0f),
++                0.42f to underCol.copy(alpha = 0.04f * a3 * QI_ARRAY_UNDERGLAZE),
++                0.70f to underCol.copy(alpha = 0.30f * a3 * QI_ARRAY_UNDERGLAZE),
++                1f to underCol.copy(alpha = 0.46f * a3 * QI_ARRAY_UNDERGLAZE),
++                start = Offset(cx, cy - ry3), end = Offset(cx, cy + ry3))
++            drawOval(brush = uBrush, topLeft = tl3, size = sz3,
++                style = Stroke(width = max(3.0f, 0.025f * k)))
++        }
+         // 极淡整圈底线：提示阵法边界，不抢内阵
+         drawOval(
+             color = tint.copy(alpha = 0.22f * a3),
+@@ -544,6 +593,15 @@
+         val rot3 = -rot * 0.72f
+         for (i in 0 until 24) {
+             val lit = 0.42f + 0.58f * (0.5f + 0.5f * sin(t * 1.25f + i * 2.6f))
++            val st3 = rot3 + i * 15f
++            if (underOn) {
++                val fr = underFr((st3 + 3.75f) * PI.toFloat() / 180f, rx3)
++                if (fr > 0.02f) drawArc(
++                    color = underCol.copy(alpha = 0.42f * a3 * lit * fr * QI_ARRAY_UNDERGLAZE),
++                    startAngle = st3, sweepAngle = 7.5f, useCenter = false,
++                    topLeft = tl3, size = sz3,
++                    style = Stroke(width = max(4.0f, 0.036f * k), cap = StrokeCap.Round))
++            }
+             drawArc(
+                 color = mixQ(tint, hot, 0.30f).copy(alpha = 0.55f * a3 * lit),
+                 startAngle = rot3 + i * 15f, sweepAngle = 7.5f, useCenter = false,
+@@ -559,6 +617,12 @@
+             val ny = cy + sin(ang) * ry3 * 0.985f
+             val puls = 0.50f + 0.50f * (0.5f + 0.5f * sin(t * 1.5f + i * 1.7f + h * 2f))
+             val nodeR = max(3.2f, 0.050f * k)
++            if (underOn) {
++                val fr = underFr(ang, rx3)
++                if (fr > 0.02f) drawCircle(
++                    color = underCol.copy(alpha = 0.45f * a3 * puls * fr * QI_ARRAY_UNDERGLAZE),
++                    radius = nodeR * 0.58f, center = Offset(nx, ny))
++            }
+             drawCircle(
+                 brush = Brush.radialGradient(
+                     0f to hot.copy(alpha = 0.46f * a3 * puls),
