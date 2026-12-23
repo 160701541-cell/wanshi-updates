@@ -1,0 +1,118 @@
+--- a/app/src/main/java/com/wanshi/game/ui/QiInfusionVfx.kt
++++ b/app/src/main/java/com/wanshi/game/ui/QiInfusionVfx.kt
+@@ -380,6 +380,9 @@
+ /** 本轮 v1.18 单变量：地面阵环色晕底衬强度倍率（0=关闭退回 v1.17；在内外阵环弧段/刻度/阵眼下用 SrcOver 垫一层压暗饱和灵根色，亮背景上不再被加色冲白；人物身后半弧不垫，免暗线压袍摆）。 */
+ internal const val QI_ARRAY_UNDERGLAZE = 1.0f
+ 
++/** 本轮 v1.27 单变量：地面阵环「身后遮挡」强度倍率（0=关闭退回 v1.26；阵环远侧上弧落在袍身/蒲团剪影内时衰减到 ~12%，近侧下弧不变）。 */
++internal const val QI_ARRAY_BODY_OCC = 1.0f
++
+ /** 灵气丝当前截面的漏斗半径（随 s 单调收束，末端汇入丹田）。 */
+ internal fun ribbonRadius(r: QiRibbon, s: Float, br: Float): Float {
+     val h0 = hash01(r.index * 13 + 5, 23)
+@@ -526,6 +529,19 @@
+         val body = 1f - smooth(0.62f * k, 0.95f * k, xOff)
+         return 1f - smooth(0.02f, 0.30f, -s) * body * 0.92f
+     }
++    // v1.27 单变量：阵环「身后遮挡」——阵环远侧上弧（绕到人物身后的那半圈）落在袍身/蒲团剪影内时按遮挡
++    // 衰减到 ~12%（近侧下弧、脚前不变），读作阵环绕在脚下、后半圈被身体挡住；只给弧段/刻度/阵眼的 alpha
++    // 乘遮挡系数，不改环径/线宽/颜色/转速/相位。剪影半宽：高 z 取袍身≈0.50k，贴地 z 取蒲团≈0.64k。
++    fun occ(angRad: Float, rxRing: Float): Float {
++        if (QI_ARRAY_BODY_OCC <= 0.001f) return 1f
++        val s = sin(angRad)
++        if (s >= 0f) return 1f
++        val xOff = abs(cos(angRad) * rxRing)
++        val zPx = -s * rxRing * 0.36f
++        val hw = 0.50f * k + 0.14f * k * (1f - smooth(0.30f * k, 0.46f * k, zPx))
++        val m = 1f - smooth(0.78f * hw, 1.06f * hw, xOff)
++        return 1f - m * 0.88f * QI_ARRAY_BODY_OCC
++    }
+     // 柔光底盘：两层很淡的椭圆光（不是实心块）
+     drawOval(
+         brush = Brush.radialGradient(
+@@ -548,7 +564,7 @@
+                 style = Stroke(width = max(4.2f, 0.040f * k), cap = StrokeCap.Round))
+         }
+         drawArc(
+-            color = mixQ(tint, hot, 0.45f).copy(alpha = 0.62f * a0 * lit),
++            color = mixQ(tint, hot, 0.45f).copy(alpha = 0.62f * a0 * lit * occ((start + 15f) * PI.toFloat() / 180f, rx)),
+             startAngle = start, sweepAngle = 30f, useCenter = false,
+             topLeft = topLeft, size = size,
+             style = Stroke(width = max(1.6f, 0.014f * k), cap = StrokeCap.Round),
+@@ -568,7 +584,7 @@
+                 style = Stroke(width = max(3.4f, 0.028f * k), cap = StrokeCap.Round))
+         }
+         drawArc(
+-            color = tint.copy(alpha = 0.42f * a0),
++            color = tint.copy(alpha = 0.42f * a0 * occ((st2 + 8.5f) * PI.toFloat() / 180f, rx2)),
+             startAngle = st2, sweepAngle = 17f, useCenter = false,
+             topLeft = tl2, size = sz2,
+             style = Stroke(width = max(1.2f, 0.009f * k), cap = StrokeCap.Round),
+@@ -592,7 +608,7 @@
+                 strokeWidth = max(3.2f, 0.026f * k), cap = StrokeCap.Round)
+         }
+         drawLine(
+-            color = mixQ(hot, tint, 0.35f).copy(alpha = 0.50f * a0 * (0.5f + 0.5f * h)),
++            color = mixQ(hot, tint, 0.35f).copy(alpha = 0.50f * a0 * (0.5f + 0.5f * h) * occ(ang, rx * 0.5f * (r0 + r1))),
+             start = p0, end = p1,
+             strokeWidth = max(1.3f, 0.010f * k), cap = StrokeCap.Round,
+             blendMode = BlendMode.Plus)
+@@ -616,12 +632,17 @@
+             drawOval(brush = uBrush, topLeft = tl3, size = sz3,
+                 style = Stroke(width = max(3.0f, 0.025f * k)))
+         }
+-        // 极淡整圈底线：提示阵法边界，不抢内阵
+-        drawOval(
+-            color = tint.copy(alpha = 0.22f * a3),
+-            topLeft = tl3, size = sz3,
+-            style = Stroke(width = max(1.2f, 0.009f * k)),
+-            blendMode = BlendMode.Plus)
++        // 极淡整圈底线：提示阵法边界，不抢内阵（v1.27：改为 48 段 7.5° 弧，弧段在袍身/蒲团后按遮挡让位）
++        for (i in 0 until 48) {
++            val st4 = i * 7.5f
++            val o4 = occ((st4 + 3.75f) * PI.toFloat() / 180f, rx3)
++            if (o4 > 0.02f) drawArc(
++                color = tint.copy(alpha = 0.22f * a3 * o4),
++                startAngle = st4, sweepAngle = 7.5f, useCenter = false,
++                topLeft = tl3, size = sz3,
++                style = Stroke(width = max(1.2f, 0.009f * k)),
++                blendMode = BlendMode.Plus)
++        }
+         // 24 段短弧：与内阵反向慢转，每段 7.5°、段间留 7.5° 空隙
+         val rot3 = -rot * 0.72f
+         for (i in 0 until 24) {
+@@ -636,7 +657,7 @@
+                     style = Stroke(width = max(4.0f, 0.036f * k), cap = StrokeCap.Round))
+             }
+             drawArc(
+-                color = mixQ(tint, hot, 0.30f).copy(alpha = 0.55f * a3 * lit),
++                color = mixQ(tint, hot, 0.30f).copy(alpha = 0.55f * a3 * lit * occ((st3 + 3.75f) * PI.toFloat() / 180f, rx3)),
+                 startAngle = rot3 + i * 15f, sweepAngle = 7.5f, useCenter = false,
+                 topLeft = tl3, size = sz3,
+                 style = Stroke(width = max(1.5f, 0.012f * k), cap = StrokeCap.Round),
+@@ -648,6 +669,8 @@
+             val ang = rot3 * PI.toFloat() / 180f + i * PI.toFloat() / 4f + 0.4f
+             val nx = cx + cos(ang) * rx3 * 0.985f
+             val ny = cy + sin(ang) * ry3 * 0.985f
++            val o3 = occ(ang, rx3 * 0.985f)
++            if (o3 < 0.03f) continue
+             val puls = 0.50f + 0.50f * (0.5f + 0.5f * sin(t * 1.5f + i * 1.7f + h * 2f))
+             val nodeR = max(3.2f, 0.050f * k)
+             if (underOn) {
+@@ -658,13 +681,13 @@
+             }
+             drawCircle(
+                 brush = Brush.radialGradient(
+-                    0f to hot.copy(alpha = 0.46f * a3 * puls),
+-                    0.40f to tint.copy(alpha = 0.22f * a3 * puls),
++                    0f to hot.copy(alpha = 0.46f * a3 * puls * o3),
++                    0.40f to tint.copy(alpha = 0.22f * a3 * puls * o3),
+                     1f to tint.copy(alpha = 0f),
+                     center = Offset(nx, ny), radius = nodeR),
+                 radius = nodeR, center = Offset(nx, ny), blendMode = BlendMode.Plus)
+             drawCircle(
+-                color = mixQ(hot, tint, 0.20f).copy(alpha = 0.78f * a3 * puls),
++                color = mixQ(hot, tint, 0.20f).copy(alpha = 0.78f * a3 * puls * o3),
+                 radius = max(1.1f, 0.012f * k), center = Offset(nx, ny),
+                 blendMode = BlendMode.Plus)
+         }
