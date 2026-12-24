@@ -1,0 +1,214 @@
+--- a/app/src/main/java/com/wanshi/game/ui/QiInfusionVfx.kt
++++ b/app/src/main/java/com/wanshi/game/ui/QiInfusionVfx.kt
+@@ -446,6 +446,9 @@
+ /** v1.47 单变量：地面灵压光池。外环阵环下垫一层随呼吸的灵根色 SrcOver 柔暗椭圆，给阵环接地、拉开与亮背景的对比；0 严格回退 v1.46。 */
+ internal const val QI_GROUND_POOL = 1.0f
+ 
++/** v1.48 单变量：地面灵根徽纹。外重阵环内侧环带按八灵根各画 8 枚贴地投影专属符纹（金刃/木叶/水波/火舌/土岩/雷折/冰晶/风卷），0 严格回退 v1.47。 */
++internal const val QI_GROUND_SIGIL = 1.0f
++
+ /** 本轮 v1.9 单变量：气丝色晕底衬强度倍率（0=关闭退回 v1.8；只在气丝外段用 SrcOver 垫一层压暗饱和灵根色，抵消亮背景上加色发白）。 */
+ internal const val QI_RIBBON_UNDERGLAZE = 1.0f
+ 
+@@ -596,7 +599,7 @@
+     drawCinematicVignette(danX, danY, br, pk, fade)
+ 
+     // ---- 1. 地层阵法符环（脚下贴地透视椭圆，反向双环 + 符纹刻度）
+-    drawGroundFormation(cx, cy, k, t, br, fade, tint, hot)
++    drawGroundFormation(cx, cy, k, t, br, fade, tint, hot, st.form)
+ 
+     // ---- 2. 背光灵轮（身后柔晕 + 缓慢转动细光针）
+     drawBackHalo(cx, py(1.02f), k, t, br, fade * env, tint, hot)
+@@ -652,7 +655,7 @@
+ 
+ private fun DrawScope.drawGroundFormation(
+     cx: Float, cy: Float, k: Float, t: Float, br: Float, fade: Float,
+-    tint: Color, hot: Color
++    tint: Color, hot: Color, form: QiForm
+ ) {
+     val rx = 0.78f * QI_FUNNEL_SCALE * k
+     val ry = rx * 0.36f
+@@ -773,6 +776,46 @@
+             strokeWidth = max(1.3f, 0.010f * k), cap = StrokeCap.Round,
+             blendMode = BlendMode.Plus)
+     }
++    // v1.48 单变量：地面灵根徽纹——外重阵环内侧环带（约 0.70~0.90 半径）按灵根形态各画 8 枚贴地投影符纹：
++    // 金刃 / 木叶 / 水波 / 火舌 / 土岩 / 雷折 / 冰晶 / 风卷（混沌/未检测走菱形星）。先 SrcOver 垫压暗灵根色底，
++    // 再叠一层灵根色加色亮纹，随外环反向慢转、呼吸明灭、远侧身后按 occ 让位；不改阵环/阵眼/升烟/光池。
++    if (QI_GROUND_SIGIL > 0.001f) {
++        val sigRx = 0.78f * QI_FUNNEL_SCALE * 1.64f * k
++        val sigRy = sigRx * 0.36f
++        val sigRot = -t * 14f * 0.72f
++        val underSigCol = Color(tint.red * 0.50f, tint.green * 0.50f, tint.blue * 0.50f)
++        val sigCol = mixQ(tint, hot, 0.72f)
++        val fills = ArrayList<Path>(3)
++        val strokes = ArrayList<Pair<Path, Float>>(10)
++        for (i in 0 until 8) {
++            val ang = (sigRot + 22.5f + i * 45f) * PI.toFloat() / 180f
++            val rMid = sigRx * 0.80f
++            val o5 = occ(ang, rMid)
++            if (o5 < 0.04f) continue
++            val fr5 = underFr(ang, rMid)
++            val lit = 0.58f + 0.42f * (0.5f + 0.5f * sin(t * 1.45f + i * 2.2f + 0.8f))
++            val gA = a0 * lit * o5 * QI_GROUND_SIGIL
++            if (gA < 0.02f) continue
++            fills.clear(); strokes.clear()
++            groundSigilShapes(form, ang, cx, cy, sigRx, sigRy, fills, strokes)
++            val underA = (0.34f * gA * (0.18f + 0.82f * fr5)).coerceIn(0f, 1f)
++            if (underA > 0.004f) {
++                for (p in fills) drawPath(p, color = underSigCol.copy(alpha = underA), blendMode = BlendMode.SrcOver)
++                for ((p, wm) in strokes) drawPath(
++                    p, color = underSigCol.copy(alpha = underA),
++                    style = Stroke(width = max(2.4f, 0.030f * k) * wm, cap = StrokeCap.Round, join = StrokeJoin.Round),
++                    blendMode = BlendMode.SrcOver)
++            }
++            val fillA = (0.38f * gA).coerceIn(0f, 1f)
++            val fillCol = mixQ(tint, hot, 0.55f)
++            for (p in fills) drawPath(p, color = fillCol.copy(alpha = fillA), blendMode = BlendMode.Plus)
++            val strokeA = (0.58f * gA).coerceIn(0f, 1f)
++            for ((p, wm) in strokes) drawPath(
++                p, color = sigCol.copy(alpha = strokeA),
++                style = Stroke(width = max(1.4f, 0.0115f * k) * wm, cap = StrokeCap.Round, join = StrokeJoin.Round),
++                blendMode = BlendMode.Plus)
++        }
++    }
+     // v1.8 单变量：外重阵环——在内阵（外环 rx≈1.09k）之外再叠一重同心大阵环（rx≈1.79k，1.64×）：
+     // 一圈极淡细椭圆底线 + 24 段短弧（反向慢转、相位错开呼吸明灭）+ 8 枚阵眼光点（柔晕+亮点，呼吸闪烁）。
+     // 只加外层一重，不改内阵 8+12 段弧、符纹刻度与柔光底盘；远近层次靠内外双环不同转速与亮度。
+@@ -894,6 +937,136 @@
+         }
+     }
+ }
++
++/** v1.48：单枚地面灵根徽纹的贴地投影几何（u=径向 −1..1，v=切向 −1..1；由外重阵环内带局部坐标映射到透视椭圆）。 */
++private fun groundSigilShapes(
++    form: QiForm, ang: Float, cx: Float, cy: Float, rx3: Float, ry3: Float,
++    fills: MutableList<Path>, strokes: MutableList<Pair<Path, Float>>
++) {
++    val uHalf = 0.112f
++    val vScale = 0.145f
++    fun p(u: Float, v: Float): Offset {
++        val a = ang + v * vScale
++        val rf = 0.80f + u * uHalf
++        return Offset(cx + cos(a) * rx3 * rf, cy + sin(a) * ry3 * rf)
++    }
++    fun fill(pts: List<Pair<Float, Float>>) {
++        val path = Path()
++        pts.forEachIndexed { idx, (u, v) ->
++            val q = p(u, v)
++            if (idx == 0) path.moveTo(q.x, q.y) else path.lineTo(q.x, q.y)
++        }
++        path.close()
++        fills.add(path)
++    }
++    fun stroke(pts: List<Pair<Float, Float>>, w: Float = 1f) {
++        val path = Path()
++        pts.forEachIndexed { idx, (u, v) ->
++            val q = p(u, v)
++            if (idx == 0) path.moveTo(q.x, q.y) else path.lineTo(q.x, q.y)
++        }
++        strokes.add(path to w)
++    }
++    when (form) {
++        QiForm.JIN -> {
++            // 金：八方金刃（镂空菱锋 + 小横格，不填实心免抢丹田核心）
++            stroke(listOf(0.92f to 0f, 0.18f to 0.42f, -0.88f to 0f, 0.18f to -0.42f, 0.92f to 0f), 1.05f)
++            stroke(listOf(0.02f to -0.62f, 0.02f to 0.62f), 0.85f)
++        }
++        QiForm.MU -> {
++            // 木：双叶新芽（镂空叶形 + 中茎，不填实心免抢丹田核心）
++            for (s in floatArrayOf(-1f, 1f)) {
++                val pts = ArrayList<Pair<Float, Float>>(16)
++                for (q in 0..7) {
++                    val tt = q / 7f
++                    pts.add((-0.75f + 1.45f * tt) to (s * 0.56f * sin(tt * PI.toFloat())))
++                }
++                for (q in 6 downTo 1) {
++                    val tt = q / 7f
++                    pts.add((-0.75f + 1.45f * tt) to (s * 0.20f * sin(tt * PI.toFloat())))
++                }
++                pts.add(-0.75f to 0f)
++                stroke(pts, 0.95f)
++            }
++            stroke(listOf(-0.85f to 0f, 0.92f to 0f), 0.72f)
++        }
++        QiForm.SHUI -> {
++            // 水：双道水波（错位正弦水纹）
++            for (off in floatArrayOf(0.27f, -0.27f)) {
++                val pts = ArrayList<Pair<Float, Float>>(13)
++                for (q in 0..12) {
++                    val vv = -0.85f + 1.70f * q / 12f
++                    val uu = off + 0.27f * sin(vv / 0.85f * PI.toFloat() * 1.35f)
++                    pts.add(uu to vv)
++                }
++                stroke(pts, 1.15f)
++            }
++        }
++        QiForm.HUO -> {
++            // 火：双层火舌（外焰摆尖 + 内焰亮芯）
++            fill(listOf(
++                -0.72f to 0f, -0.25f to -0.52f, 0.42f to -0.42f, 0.92f to 0.10f,
++                0.30f to -0.02f, 0.15f to 0.30f, 0.18f to 0.58f, -0.22f to 0.40f, -0.48f to 0.20f))
++            fill(listOf(
++                -0.38f to 0.04f, -0.08f to -0.20f, 0.34f to -0.10f, 0.52f to 0.05f,
++                0.10f to 0.06f, 0f to 0.30f, -0.22f to 0.14f))
++        }
++        QiForm.TU -> {
++            // 土：块岩裂纹（六边岩块 + 分叉裂隙）
++            stroke(listOf(
++                -0.60f to -0.48f, 0.22f to -0.68f, 0.72f to -0.08f, 0.42f to 0.62f,
++                -0.38f to 0.58f, -0.62f to 0.08f, -0.60f to -0.48f), 1.10f)
++            stroke(listOf(-0.18f to -0.30f, 0.22f to 0.18f, 0.38f to 0.50f), 0.85f)
++            stroke(listOf(0.22f to 0.18f, 0.48f to 0.22f), 0.75f)
++        }
++        QiForm.LEI -> {
++            // 雷：折线电纹（主折枝 + 两分叉）
++            stroke(listOf(-0.88f to 0.30f, -0.28f to -0.15f, 0.12f to 0.13f, 0.88f to -0.26f), 1.25f)
++            stroke(listOf(0.12f to 0.13f, 0.38f to 0.48f), 0.85f)
++            stroke(listOf(-0.28f to -0.15f, -0.45f to -0.50f), 0.75f)
++        }
++        QiForm.BING -> {
++            // 冰：六出冰晶（三轴六芒 + 端枝 + 菱核）
++            for (aDeg in floatArrayOf(90f, 30f, -30f)) {
++                val rad = aDeg * PI.toFloat() / 180f
++                val du = cos(rad); val dv = sin(rad) * 1.25f
++                stroke(listOf(-du * 0.82f to -dv * 0.82f, du * 0.82f to dv * 0.82f), 1.00f)
++                for (sgn in floatArrayOf(-1f, 1f)) {
++                    val tu = du * 0.82f * sgn; val tv = dv * 0.82f * sgn
++                    stroke(listOf(
++                        tu to tv,
++                        (tu - du * 0.24f - dv * 0.22f) to (tv - dv * 0.24f + du * 0.22f)), 0.72f)
++                    stroke(listOf(
++                        tu to tv,
++                        (tu - du * 0.24f + dv * 0.22f) to (tv - dv * 0.24f - du * 0.22f)), 0.72f)
++                }
++            }
++            fill(listOf(0f to 0f, 0.18f to 0.28f, 0f to 0.56f, -0.18f to 0.28f))
++        }
++        QiForm.FENG -> {
++            // 风：三道卷风弧（粗细错落，沿切向回卷）
++            val offs = floatArrayOf(0.32f, 0f, -0.34f)
++            val sps = floatArrayOf(0.72f, 1.0f, 0.62f)
++            val ws = floatArrayOf(0.95f, 1.15f, 0.95f)
++            for (k in 0 until 3) {
++                val pts = ArrayList<Pair<Float, Float>>(16)
++                for (q in 0..15) {
++                    val tt = q / 15f
++                    val uu = -0.78f + 1.30f * tt
++                    val vv = offs[k] + 0.42f * sps[k] * sin(tt * PI.toFloat() * 1.7f) * (1f - 0.35f * tt)
++                    pts.add(uu to vv)
++                }
++                stroke(pts, ws[k])
++            }
++        }
++        else -> {
++            // 混沌 / 未检测：菱核十字星
++            fill(listOf(0.74f to 0f, 0f to 0.38f, -0.74f to 0f, 0f to -0.38f))
++            stroke(listOf(-0.25f to -0.62f, -0.25f to 0.62f), 0.72f)
++            stroke(listOf(0.42f to -0.55f, 0.42f to 0.55f), 0.72f)
++        }
++    }
++}
+ 
+ private fun DrawScope.drawBackHalo(
+     cx: Float, cy: Float, k: Float, t: Float, br: Float, alpha: Float,
