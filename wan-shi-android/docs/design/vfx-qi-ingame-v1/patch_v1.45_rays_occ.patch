@@ -1,0 +1,109 @@
+--- a/app/src/main/java/com/wanshi/game/ui/QiInfusionVfx.kt
++++ b/app/src/main/java/com/wanshi/game/ui/QiInfusionVfx.kt
+@@ -454,6 +454,9 @@
+ /** 本轮 v1.29 单变量：背光灵轮「身后遮挡」强度倍率（0=关闭退回 v1.28；灵轮柔晕整块镂空、14 根细光针在袍身/头部剪影内衰减到 ~0，只从肩背头顶轮廓外透出）。 */
+ internal const val QI_HALO_BODY_OCC = 1.0f
+ 
++/** 本轮 v1.45 单变量：丹田径向光柱「身后遮挡」强度倍率（0=关闭退回 v1.44；光柱落在袍身/头部剪影内时衰减到 ~24%，只从身体轮廓外射出，核心白热与隔衣底光不变）。 */
++internal const val QI_RAYS_BODY_OCC = 1.0f
++
+ /** 灵气丝当前截面的漏斗半径（随 s 单调收束，末端汇入丹田）。 */
+ internal fun ribbonRadius(r: QiRibbon, s: Float, br: Float): Float {
+     val h0 = hash01(r.index * 13 + 5, 23)
+@@ -1189,6 +1192,8 @@
+ ) {
+     // 丹田径向体积光：11 道长短不一的光柱扇，慢转（≈9°/s）、随呼吸伸缩、脉冲外张。
+     // 每道三层羽化（宽柔晕/中层/细亮芯）横向成高斯式衰减；颜色走灵根色→hot，只留极少白芯，不洗白人物。
++    // v1.45 单变量：径向光柱「身后遮挡」——光柱在袍身/头部剪影内衰减到 ~24%（隔衣仍有底光），
++    // 剪影外保持 100% 全亮，让光柱从身体轮廓外射出、胸口不再被放射光柱冲白；丹田核心与十字光不变。
+     val strength = fade * (0.30f + 0.70f * br) * (1f + 0.85f * pk)
+     if (strength <= 0.01f) return
+     val rot = t * 0.16f
+@@ -1200,40 +1205,54 @@
+         mixQ(tint, hot, 0.30f),
+         mixQ(tint, hot, 0.55f),
+         mixQ(hot, core, 0.25f))
+-    for (i in 0 until 11) {
+-        val h = hash01(i, 71)
+-        val hw = hash01(i, 73)
+-        val ang = rot + i * (2f * PI.toFloat() / 11f) + (h - 0.5f) * 0.26f
+-        val flick = 0.55f + 0.45f * (0.5f + 0.5f * sin(t * 1.35f + i * 2.35f))
+-        val len = (0.56f + 0.46f * hw) * k * (0.80f + 0.20f * br + 0.28f * pk) * (0.72f + 0.28f * flick)
+-        if (len < 2f) continue
+-        val r1 = r0 + len
+-        val dirX = cos(ang); val dirY = sin(ang)
+-        val perpX = -dirY; val perpY = dirX
+-        val rMid = r0 + len * 0.42f
+-        val ax = danX + dirX * r0; val ay = danY + dirY * r0
+-        val tipX = danX + dirX * r1; val tipY = danY + dirY * r1
+-        val mx = danX + dirX * rMid; val my = danY + dirY * rMid
+-        for (layer in 0 until 3) {
+-            val w = len * halfK[layer]
+-            val a = alphaK[layer] * strength * flick
+-            val path = Path().apply {
+-                moveTo(ax, ay)
+-                lineTo(mx + perpX * w, my + perpY * w)
+-                lineTo(tipX, tipY)
+-                lineTo(mx - perpX * w, my - perpY * w)
+-                close()
++    val pass: DrawScope.(Float) -> Unit = { alphaMul ->
++        if (alphaMul > 0.002f) {
++            for (i in 0 until 11) {
++                val h = hash01(i, 71)
++                val hw = hash01(i, 73)
++                val ang = rot + i * (2f * PI.toFloat() / 11f) + (h - 0.5f) * 0.26f
++                val flick = 0.55f + 0.45f * (0.5f + 0.5f * sin(t * 1.35f + i * 2.35f))
++                val len = (0.56f + 0.46f * hw) * k * (0.80f + 0.20f * br + 0.28f * pk) * (0.72f + 0.28f * flick)
++                if (len < 2f) continue
++                val r1 = r0 + len
++                val dirX = cos(ang); val dirY = sin(ang)
++                val perpX = -dirY; val perpY = dirX
++                val rMid = r0 + len * 0.42f
++                val ax = danX + dirX * r0; val ay = danY + dirY * r0
++                val tipX = danX + dirX * r1; val tipY = danY + dirY * r1
++                val mx = danX + dirX * rMid; val my = danY + dirY * rMid
++                for (layer in 0 until 3) {
++                    val w = len * halfK[layer]
++                    val a = alphaK[layer] * strength * flick * alphaMul
++                    val path = Path().apply {
++                        moveTo(ax, ay)
++                        lineTo(mx + perpX * w, my + perpY * w)
++                        lineTo(tipX, tipY)
++                        lineTo(mx - perpX * w, my - perpY * w)
++                        close()
++                    }
++                    val cc = col[layer]
++                    drawPath(
++                        path = path,
++                        brush = Brush.radialGradient(
++                            0f to tint.copy(alpha = 0f),
++                            0.14f to cc.copy(alpha = 0.45f * a),
++                            0.50f to cc.copy(alpha = a),
++                            1f to tint.copy(alpha = 0f),
++                            center = c, radius = r1),
++                        blendMode = BlendMode.Plus)
++                }
+             }
+-            val cc = col[layer]
+-            drawPath(
+-                path = path,
+-                brush = Brush.radialGradient(
+-                    0f to tint.copy(alpha = 0f),
+-                    0.14f to cc.copy(alpha = 0.45f * a),
+-                    0.50f to cc.copy(alpha = a),
+-                    1f to tint.copy(alpha = 0f),
+-                    center = c, radius = r1),
+-                blendMode = BlendMode.Plus)
++        }
++    }
++    if (QI_RAYS_BODY_OCC <= 0.001f) {
++        pass(1f)
++    } else {
++        val insideK = 1f - 0.76f * QI_RAYS_BODY_OCC
++        pass(insideK)
++        val footCy = danY + 0.97f * k
++        clipPath(bodySilhouettePath(danX, footCy, k, 1.0f), ClipOp.Difference) {
++            pass(1f - insideK)
+         }
+     }
+ }
