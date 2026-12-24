@@ -1,0 +1,73 @@
+--- a/app/src/main/java/com/wanshi/game/ui/QiInfusionVfx.kt
++++ b/app/src/main/java/com/wanshi/game/ui/QiInfusionVfx.kt
+@@ -449,6 +449,9 @@
+ /** v1.48 单变量：地面灵根徽纹。外重阵环内侧环带按八灵根各画 8 枚贴地投影专属符纹（金刃/木叶/水波/火舌/土岩/雷折/冰晶/风卷），0 严格回退 v1.47。 */
+ internal const val QI_GROUND_SIGIL = 1.0f
+ 
++/** v1.49 单变量：外重阵环「阵纹辐条」。8 根自阵环内带（徽纹内缘前）射向外环阵眼的极细径向光纹，随外环同相慢转、外端亮内端淡，远侧身后按 occ 让位；把内外阵环在结构上连成完整阵盘，内端避开人物/蒲团与丹田核心框。0 严格回退 v1.48。 */
++internal const val QI_ARRAY_SPOKES = 1.0f
++
+ /** 本轮 v1.9 单变量：气丝色晕底衬强度倍率（0=关闭退回 v1.8；只在气丝外段用 SrcOver 垫一层压暗饱和灵根色，抵消亮背景上加色发白）。 */
+ internal const val QI_RIBBON_UNDERGLAZE = 1.0f
+ 
+@@ -866,6 +869,60 @@
+                 style = Stroke(width = max(1.5f, 0.012f * k), cap = StrokeCap.Round),
+                 blendMode = BlendMode.Plus)
+         }
++        // v1.49 单变量：阵纹辐条——8 根从阵环内带（徽纹内缘前，避开人物/蒲团与丹田核心框）射向外环阵眼的极细径向光纹（相位与外环 8 阵眼一致，
++        // 正好从 8 枚灵根徽纹之间穿过；内端淡入、外端在阵眼处收亮，随外环同相慢转、随阵眼脉动明灭；
++        // 先 SrcOver 垫压暗底衬再叠宽柔晕+细亮芯，远侧身后按 occ 让位；不改内外环弧段/阵眼/升烟/徽纹/光池）。
++        if (QI_ARRAY_SPOKES > 0.001f) {
++            val rIn = rx * 0.92f
++            val rOut = rx3 * 0.985f
++            val rMid = (rIn + rOut) * 0.5f
++            for (i in 0 until 8) {
++                val h = hash01(i, 53)
++                val ang = rot3 * PI.toFloat() / 180f + i * PI.toFloat() / 4f + 0.4f
++                val o5 = occ(ang, rMid)
++                if (o5 < 0.03f) continue
++                val puls = 0.50f + 0.50f * (0.5f + 0.5f * sin(t * 1.5f + i * 1.7f + h * 2f))
++                val spA = a3 * puls * o5 * QI_ARRAY_SPOKES
++                if (spA < 0.02f) continue
++                val ca = cos(ang); val sa = sin(ang)
++                val pIn = Offset(cx + ca * rIn, cy + sa * rIn * 0.36f)
++                val pOut = Offset(cx + ca * rOut, cy + sa * rOut * 0.36f)
++                if (underOn) {
++                    val fr5 = underFr(ang, rMid)
++                    if (fr5 > 0.02f) {
++                        val uA = QI_ARRAY_UNDERGLAZE * fr5
++                        drawLine(
++                            brush = Brush.linearGradient(
++                                0f to underCol.copy(alpha = 0.02f * spA * uA),
++                                0.42f to underCol.copy(alpha = 0.10f * spA * uA),
++                                1f to underCol.copy(alpha = 0.22f * spA * uA),
++                                start = pIn, end = pOut),
++                            start = pIn, end = pOut,
++                            strokeWidth = max(3.0f, 0.026f * k), cap = StrokeCap.Round,
++                            blendMode = BlendMode.SrcOver)
++                    }
++                }
++                drawLine(
++                    brush = Brush.linearGradient(
++                        0f to tint.copy(alpha = 0f),
++                        0.55f to mixQ(tint, hot, 0.40f).copy(alpha = 0.10f * spA),
++                        1f to hot.copy(alpha = 0.22f * spA),
++                        start = pIn, end = pOut),
++                    start = pIn, end = pOut,
++                    strokeWidth = max(3.2f, 0.030f * k), cap = StrokeCap.Round,
++                    blendMode = BlendMode.Plus)
++                drawLine(
++                    brush = Brush.linearGradient(
++                        0f to tint.copy(alpha = 0f),
++                        0.35f to mixQ(tint, hot, 0.55f).copy(alpha = 0.14f * spA),
++                        0.78f to mixQ(tint, hot, 0.75f).copy(alpha = 0.30f * spA),
++                        1f to mixQ(hot, Color.White, 0.35f).copy(alpha = 0.45f * spA),
++                        start = pIn, end = pOut),
++                    start = pIn, end = pOut,
++                    strokeWidth = max(1.3f, 0.011f * k), cap = StrokeCap.Round,
++                    blendMode = BlendMode.Plus)
++            }
++        }
+         // 8 枚阵眼：压在外环 8 个方位上，柔晕 + 小亮点，各自错相闪烁
+         for (i in 0 until 8) {
+             val h = hash01(i, 53)
