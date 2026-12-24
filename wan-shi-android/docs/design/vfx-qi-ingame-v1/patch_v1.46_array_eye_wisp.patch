@@ -1,0 +1,60 @@
+--- a/app/src/main/java/com/wanshi/game/ui/QiInfusionVfx.kt
++++ b/app/src/main/java/com/wanshi/game/ui/QiInfusionVfx.kt
+@@ -439,6 +439,9 @@
+ /** 本轮 v1.8 单变量：外重阵环强度倍率（0=关闭退回 v1.7；只加内阵外一重同心大阵环，不改内阵几何）。 */
+ internal const val QI_OUTER_ARRAY = 1.0f
+ 
++/** 本轮 v1.46 单变量：外环阵眼「灵光升烟」强度倍率（0=关闭退回 v1.45；8 枚外环阵眼各升起一缕上淡下实的细软竖直灵光，衔接地面阵环与上方气丝）。 */
++internal const val QI_ARRAY_EYE_WISP = 1.0f
++
+ /** 本轮 v1.9 单变量：气丝色晕底衬强度倍率（0=关闭退回 v1.8；只在气丝外段用 SrcOver 垫一层压暗饱和灵根色，抵消亮背景上加色发白）。 */
+ internal const val QI_RIBBON_UNDERGLAZE = 1.0f
+ 
+@@ -824,6 +827,47 @@
+                 color = mixQ(hot, tint, 0.20f).copy(alpha = 0.78f * a3 * puls * o3),
+                 radius = max(1.1f, 0.012f * k), center = Offset(nx, ny),
+                 blendMode = BlendMode.Plus)
++            // v1.46 单变量：阵眼「灵光升烟」——从外环 8 枚阵眼各升起一缕细软竖直灵光（外晕 tint + 细芯 hot），
++            // 上淡下实、轻微左右摇摆、随阵眼脉动明灭；把地面阵环与上方气丝在气机上接起来。纯软渐变，无实体粒子，
++            // 不动阵眼/弧段/底盘；关闭 QI_ARRAY_EYE_WISP 即回到 v1.45。
++            if (QI_ARRAY_EYE_WISP > 0.001f) {
++                val wK = a3 * puls * o3 * QI_ARRAY_EYE_WISP
++                val wH = (0.26f + 0.30f * h) * k * (0.78f + 0.22f * br)
++                val wSway = sin(t * 1.35f + i * 1.9f + h * 3f) * 0.040f * k
++                val baseY = ny - 0.006f * k
++                val topY = baseY - wH
++                val tipX = nx + wSway
++                val softHalf = 0.038f * k
++                val softPath = Path().apply {
++                    moveTo(nx - softHalf, baseY)
++                    cubicTo(nx - softHalf * 0.95f, baseY - wH * 0.34f, tipX - softHalf * 0.30f, topY + wH * 0.26f, tipX, topY)
++                    cubicTo(tipX + softHalf * 0.30f, topY + wH * 0.26f, nx + softHalf * 0.95f, baseY - wH * 0.34f, nx + softHalf, baseY)
++                    close()
++                }
++                drawPath(
++                    path = softPath,
++                    brush = Brush.verticalGradient(
++                        0f to tint.copy(alpha = 0f),
++                        0.45f to mixQ(tint, hot, 0.25f).copy(alpha = 0.13f * wK),
++                        1f to tint.copy(alpha = 0.34f * wK),
++                        startY = topY, endY = baseY),
++                    blendMode = BlendMode.Plus)
++                val coreHalf = 0.013f * k
++                val corePath = Path().apply {
++                    moveTo(nx - coreHalf, baseY)
++                    cubicTo(nx - coreHalf * 0.90f, baseY - wH * 0.32f, tipX - coreHalf * 0.26f, topY + wH * 0.24f, tipX, topY)
++                    cubicTo(tipX + coreHalf * 0.26f, topY + wH * 0.24f, nx + coreHalf * 0.90f, baseY - wH * 0.32f, nx + coreHalf, baseY)
++                    close()
++                }
++                drawPath(
++                    path = corePath,
++                    brush = Brush.verticalGradient(
++                        0f to hot.copy(alpha = 0f),
++                        0.50f to mixQ(hot, Color.White, 0.18f).copy(alpha = 0.20f * wK),
++                        1f to mixQ(hot, Color.White, 0.22f).copy(alpha = 0.62f * wK),
++                        startY = topY, endY = baseY),
++                    blendMode = BlendMode.Plus)
++            }
+         }
+     }
+ }
