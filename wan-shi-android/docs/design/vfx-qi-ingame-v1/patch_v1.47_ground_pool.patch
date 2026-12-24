@@ -1,0 +1,46 @@
+--- a/app/src/main/java/com/wanshi/game/ui/QiInfusionVfx.kt
++++ b/app/src/main/java/com/wanshi/game/ui/QiInfusionVfx.kt
+@@ -22,6 +22,7 @@
+ import androidx.compose.ui.graphics.drawscope.DrawScope
+ import androidx.compose.ui.graphics.drawscope.Stroke
+ import androidx.compose.ui.graphics.drawscope.clipPath
++import androidx.compose.ui.graphics.drawscope.scale
+ import com.wanshi.game.render3d.GaitPose
+ import com.wanshi.game.render3d.VillageMesh
+ import kotlin.math.PI
+@@ -442,6 +443,9 @@
+ /** 本轮 v1.46 单变量：外环阵眼「灵光升烟」强度倍率（0=关闭退回 v1.45；8 枚外环阵眼各升起一缕上淡下实的细软竖直灵光，衔接地面阵环与上方气丝）。 */
+ internal const val QI_ARRAY_EYE_WISP = 1.0f
+ 
++/** v1.47 单变量：地面灵压光池。外环阵环下垫一层随呼吸的灵根色 SrcOver 柔暗椭圆，给阵环接地、拉开与亮背景的对比；0 严格回退 v1.46。 */
++internal const val QI_GROUND_POOL = 1.0f
++
+ /** 本轮 v1.9 单变量：气丝色晕底衬强度倍率（0=关闭退回 v1.8；只在气丝外段用 SrcOver 垫一层压暗饱和灵根色，抵消亮背景上加色发白）。 */
+ internal const val QI_RIBBON_UNDERGLAZE = 1.0f
+ 
+@@ -679,6 +683,25 @@
+         val m = 1f - smooth(0.78f * hw, 1.06f * hw, xOff)
+         return 1f - m * 0.88f * QI_ARRAY_BODY_OCC
+     }
++    // v1.47 单变量：地面灵压光池——外环阵环之下垫一层灵根色压暗柔椭圆（SrcOver，随呼吸与淡入起伏），
++    // 让亮粉墙/浅色街面上的阵环与灵光有接地暗部与色彩对比，像大厂游戏的 local light/shadow decal；
++    // 不是噪声气雾、不加实体粒子；不改阵环/底衬/阵眼升烟，关闭 QI_GROUND_POOL 即回到 v1.46。
++    if (QI_GROUND_POOL > 0.001f) {
++        val pK = fade * (0.58f + 0.42f * br) * QI_GROUND_POOL
++        val poolRx = rx * 1.64f * 1.20f
++        val poolCol = Color(tint.red * 0.38f, tint.green * 0.38f, tint.blue * 0.38f)
++        scale(scaleX = 1f, scaleY = 0.36f, pivot = Offset(cx, cy)) {
++            drawCircle(
++                brush = Brush.radialGradient(
++                    0f to poolCol.copy(alpha = 0.30f * pK),
++                    0.45f to poolCol.copy(alpha = 0.23f * pK),
++                    0.78f to poolCol.copy(alpha = 0.09f * pK),
++                    1f to poolCol.copy(alpha = 0f),
++                    center = Offset(cx, cy), radius = poolRx),
++                radius = poolRx, center = Offset(cx, cy),
++                blendMode = BlendMode.SrcOver)
++        }
++    }
+     // 柔光底盘：两层很淡的椭圆光（不是实心块）
+     drawOval(
+         brush = Brush.radialGradient(
