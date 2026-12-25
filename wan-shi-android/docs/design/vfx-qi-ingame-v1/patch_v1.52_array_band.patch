@@ -1,0 +1,63 @@
+diff --git a/app/src/main/java/com/wanshi/game/ui/QiInfusionVfx.kt b/app/src/main/java/com/wanshi/game/ui/QiInfusionVfx.kt
+index e266b2b..ea87a09 100644
+--- a/app/src/main/java/com/wanshi/game/ui/QiInfusionVfx.kt
++++ b/app/src/main/java/com/wanshi/game/ui/QiInfusionVfx.kt
+@@ -437,6 +437,9 @@ internal const val QI_RIBBON_TRAIL = 1.0f
+ /** v1.51 单变量：外重阵环「阵纹灵流」（0=关闭严格回退 v1.50）。两股沿外环反向奔跑的柔光彗尾，扫过 24 段阵弧与 8 枚阵眼，把静态阵盘读成有气机流转的活阵；逐段按 occ 遮挡，远侧身后让位。 */
+ internal const val QI_ARRAY_CIRCUIT = 1.0f
+ 
++/** v1.52 单变量：外重阵环「阵纹灵压带」（0=关闭严格回退 v1.51）。沿外环垫一圈分段柔光带：SrcOver 压暗底衬 + 宽柔晕 + 细亮芯，角向三瓣行波慢转、近半弧实/远半弧收、随呼吸与周天脉冲起伏，把断续阵弧读成有体积的灵压环。 */
++internal const val QI_ARRAY_BAND = 1.0f
++
+ /** 本轮 v1.6 单变量：入定暗角聚焦强度（画面四缘最大压暗 alpha；0=关闭退回 v1.5）。 */
+ internal const val QI_VIGNETTE = 0.34f
+ 
+@@ -855,6 +858,48 @@ private fun DrawScope.drawGroundFormation(
+                 style = Stroke(width = max(1.2f, 0.009f * k)),
+                 blendMode = BlendMode.Plus)
+         }
++        // v1.52 单变量：阵纹灵压带——外重阵环 24 段短弧之下垫一圈分段柔光带（SrcOver 压暗底衬 + 宽柔晕 + 细亮芯），
++        // 角向三瓣行波慢转、近半弧实远半弧收、随呼吸与周天脉冲起伏；逐段按 occ / underFr 让位，为断续阵弧补一层
++        // 半透明光气体积而不加实体粒子；不改弧段/辐条/徽纹/阵眼升烟/光池；QI_ARRAY_BAND=0 严格回退 v1.51。
++        if (QI_ARRAY_BAND > 0.001f) {
++            val bandN = 48
++            val bandStep = 360f / bandN
++            val pkB = QiTiming.pulse(t)
++            val bK = a3 * (0.80f + 0.20f * br) * (1f + 0.45f * pkB) * QI_ARRAY_BAND
++            val bandHaloCol = mixQ(tint, hot, 0.22f)
++            val bandCoreCol = mixQ(tint, hot, 0.62f)
++            for (i in 0 until bandN) {
++                val a0d = i * bandStep
++                val am = (a0d + bandStep * 0.5f) * PI.toFloat() / 180f
++                val o = occ(am, rx3)
++                if (o <= 0.02f) continue
++                val wave = 0.55f + 0.45f * (0.5f + 0.5f * sin(am * 3f - t * 1.15f))
++                val depth = if (sin(am) >= 0f) 1f else 0.62f
++                val segA = bK * o * wave * depth
++                if (segA < 0.01f) continue
++                if (underOn) {
++                    val fr = underFr(am, rx3)
++                    if (fr > 0.02f) drawArc(
++                        color = underCol.copy(alpha = 0.11f * segA * fr * QI_ARRAY_UNDERGLAZE),
++                        startAngle = a0d, sweepAngle = bandStep, useCenter = false,
++                        topLeft = tl3, size = sz3,
++                        style = Stroke(width = max(8.0f, 0.115f * k), cap = StrokeCap.Butt),
++                        blendMode = BlendMode.SrcOver)
++                }
++                drawArc(
++                    color = bandHaloCol.copy(alpha = 0.22f * segA),
++                    startAngle = a0d, sweepAngle = bandStep, useCenter = false,
++                    topLeft = tl3, size = sz3,
++                    style = Stroke(width = max(9.5f, 0.14f * k), cap = StrokeCap.Butt),
++                    blendMode = BlendMode.Plus)
++                drawArc(
++                    color = bandCoreCol.copy(alpha = 0.20f * segA),
++                    startAngle = a0d, sweepAngle = bandStep, useCenter = false,
++                    topLeft = tl3, size = sz3,
++                    style = Stroke(width = max(3.2f, 0.050f * k), cap = StrokeCap.Butt),
++                    blendMode = BlendMode.Plus)
++            }
++        }
+         // 24 段短弧：与内阵反向慢转，每段 7.5°、段间留 7.5° 空隙
+         val rot3 = -rot * 0.72f
+         for (i in 0 until 24) {
