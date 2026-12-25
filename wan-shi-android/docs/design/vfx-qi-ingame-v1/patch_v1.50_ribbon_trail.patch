@@ -1,0 +1,75 @@
+--- a/app/src/main/java/com/wanshi/game/ui/QiInfusionVfx.kt
++++ b/app/src/main/java/com/wanshi/game/ui/QiInfusionVfx.kt
+@@ -431,6 +431,9 @@
+ /** 本轮 v1.5 单变量：灵气丝流光行波强度倍率（0=关闭，只保留 v1.4 的静态渐变气丝）。 */
+ internal const val QI_RIBBON_FLOW = 1.0f
+ 
++/** v1.50 单变量：气丝余辉拖尾（0=关闭严格回退 v1.49）。沿时间回溯 4 帧采样气丝轨迹，在现役气丝下叠宽柔余辉+热尾，外中段淡入淡出、人物剪影内镂空，让细线读成有速度感的光气。 */
++internal const val QI_RIBBON_TRAIL = 1.0f
++
+ /** 本轮 v1.6 单变量：入定暗角聚焦强度（画面四缘最大压暗 alpha；0=关闭退回 v1.5）。 */
+ internal const val QI_VIGNETTE = 0.34f
+ 
+@@ -1228,6 +1231,62 @@
+     }
+     val tail = pts[0]; val head = pts[n]
+     val wMul = wScale * (0.72f + 0.28f * br)
++    // v1.50 单变量：气丝余辉拖尾——沿时间回溯 4 帧采样气丝轨迹，在现役气丝下先叠两层柔光余辉
++    // （宽柔雾 tint + 较窄热尾 hot），只留外中段（s 0.02→0.26 淡入，0.26~0.70 平台，0.70→1 淡出），
++    // 并整体从人物剪影内镂空；让细线读成有速度感的流动光气而非静态铁丝。QI_RIBBON_TRAIL=0 严格回退 v1.49。
++    if (QI_RIBBON_TRAIL > 0.001f) {
++        val trailSteps = 4
++        val trailDtMax = 0.13f * QI_RIBBON_TRAIL
++        clipPath(bodySilhouettePath(cx, cy, k, 1.04f), ClipOp.Difference) {
++            for (q in 0 until trailSteps) {
++                val dt = trailDtMax * (q + 0.4f) / trailSteps
++                val wgt = (1f - (q + 0.25f) / trailSteps).coerceAtLeast(0f).pow(1.2f)
++                if (wgt <= 0.01f) continue
++                val tq = t - dt
++                val gPts = ArrayList<Offset>(n + 1)
++                var avgFrontT = 0f
++                for (j in 0..n) {
++                    val s = j.toFloat() / n
++                    val gp = ribbonPoint(r, s, tq, br)
++                    val gd = gp[2]
++                    avgFrontT += smooth(-0.5f, 0.5f, gd)
++                    val gpersp = 1f + 0.17f * gd
++                    gPts.add(Offset(cx + gp[0] * k * gpersp, cy - gp[1] * k - 0.055f * gd * k))
++                }
++                avgFrontT /= (n + 1)
++                val gFront = 0.30f + 0.70f * avgFrontT
++                val aw = alphaAll * gFront * (if (r.accent) 0.62f else 1f) * wgt * QI_RIBBON_TRAIL
++                if (aw <= 0.004f) continue
++                val gPath = Path().apply {
++                    moveTo(gPts[0].x, gPts[0].y)
++                    for (j in 1..n) lineTo(gPts[j].x, gPts[j].y)
++                }
++                val gTail = gPts[0]; val gHead = gPts[n]
++                val gWide = max(3.4f, 0.20f * k * (0.70f + 0.30f * wMul))
++                val gHot = max(1.6f, 0.068f * k * (0.70f + 0.30f * wMul))
++                drawPath(
++                    gPath,
++                    brush = Brush.linearGradient(
++                        0f to tint.copy(alpha = 0f),
++                        0.26f to tint.copy(alpha = 0.085f * aw),
++                        0.70f to tint.copy(alpha = 0.085f * aw),
++                        1f to hot.copy(alpha = 0f),
++                        start = gTail, end = gHead),
++                    style = Stroke(width = gWide, cap = StrokeCap.Round, join = StrokeJoin.Round),
++                    blendMode = BlendMode.Plus)
++                drawPath(
++                    gPath,
++                    brush = Brush.linearGradient(
++                        0f to hot.copy(alpha = 0f),
++                        0.26f to hot.copy(alpha = 0.10f * aw),
++                        0.70f to mixQ(hot, tint, 0.30f).copy(alpha = 0.085f * aw),
++                        1f to tint.copy(alpha = 0f),
++                        start = gTail, end = gHead),
++                    style = Stroke(width = gHot, cap = StrokeCap.Round, join = StrokeJoin.Round),
++                    blendMode = BlendMode.Plus)
++            }
++        }
++    }
+     // v1.28 单变量：气丝「身后遮挡」——逐采样点算 ribbonBodyOcc；有遮挡时底衬/三段光带按分段 alpha 重绘，
+     // 流光行波与亮珠同乘该点遮挡；无遮挡时走原单路径（结果与 v1.27 完全一致）。
+     val occs: FloatArray? = if (QI_RIBBON_BODY_OCC > 0.001f) FloatArray(n + 1) { j ->
