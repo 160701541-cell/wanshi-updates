@@ -2153,7 +2153,7 @@ fun IsoProceduralScene(
                 // 入键与静态键同桶同帧失效(步长0.05u), 影值逐值不变。
                 val bKey = "b|$l1Seed|${p.kind}|${p.variant}|${p.x}|${p.y}|$lit|$winter|" +
                     "${(ambient * 20).toInt()}|${(iso.s * 2).toInt()}|${camAzimuthDeg.toInt()}|${(camPitch * 20).toInt()}|" +
-                    "${kotlin.math.round(shadowDx * 20)},${kotlin.math.round(shadowDy * 20)},${kotlin.math.round(shadowAlpha * 20)}"
+                    "${kotlin.math.round(iso.shadowDx * 20)},${kotlin.math.round(iso.shadowDy * 20)},${kotlin.math.round(iso.shadowAlpha * 20)}"
                 iso.sprite(bKey, p.x.toFloat(), p.y.toFloat(),
                     (p.x + p.y + p.dx + p.dy).toFloat()) { l1Building(p, lit, winter) }
             }
@@ -2565,7 +2565,7 @@ fun IsoProceduralScene(
             // 两套真值。位置仍正下方判落点不动(影向量偏移另刀),
             // 尺寸随高度/alpha地板真机校准另刀, 金圈高亮仍标玩家。
             if (playerAltM > 0.1f) iso.dot(V3(wx, wy, 0.02f), 16f, 7f,
-                Color(0.1f, 0.12f, 0.1f, shadowAlpha * 0.9375f),
+                Color(0.1f, 0.12f, 0.1f, iso.shadowAlpha * 0.9375f),
                 depth = wx + wy - 0.1f) // 地面投影判落点
             iso.zLift = playerAltM / 2.615f
             iso.person(playerAgent, wx, wy, tSec, playerFacing, true,
@@ -2655,6 +2655,10 @@ fun IsoProceduralScene(
             // 主画面nightF=1时0.34+0.66*0.12=0.4192两套真值; 1575 discT
             // 入同作用域后以(1-discT)代nightF(深夜1/正午0两端点逐值同,
             // 晨昏半时近似), 正午/晨昏端点逐值不变, 深夜云随夜光抬升。
+            // discT原定义在sky-1575(日月盘交叉淡入), 该包合入时链上下文
+            // 脱节被跳过; 此处按1575原式补定义供云夜项使用, 日月盘本体另刀。
+            val discT = minOf((fracHour - 5.5f) * 2f, (18.5f - fracHour) * 2f, 1f)
+                .coerceIn(0f, 1f)
             val cloudScale = 0.34f + 0.66f * maxOf(sin(dayFrac * PI.toFloat()),
                 (1f - discT) * 0.12f)
             for (k in 0 until 7) {
