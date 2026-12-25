@@ -1,0 +1,185 @@
+--- a/wan-shi-android/app/src/main/java/com/wanshi/game/ui/QiInfusionVfx.kt	2026-12-25 16:21:57.033997467 +0800
++++ b/wan-shi-android/app/src/main/java/com/wanshi/game/ui/QiInfusionVfx.kt	2026-12-25 16:21:57.038997486 +0800
+@@ -410,15 +410,52 @@
+ /** 灵气丝采样参数：lower=地气（脚下外圈→丹田），否则天气（头顶→丹田）。 */
+ data class QiRibbon(val lower: Boolean, val index: Int, val accent: Boolean)
+ 
+-internal fun ribbonTheta(r: QiRibbon, s: Float, t: Float, br: Float): Float {
++internal fun ribbonTheta(r: QiRibbon, s: Float, t: Float, br: Float, form: QiForm = QiForm.YUAN): Float {
+     val h1 = hash01(r.index * 7 + if (r.lower) 1 else 2, 11)
+-    val turns = if (r.accent) 1.32f + 0.30f * h1 else 0.82f + 0.26f * h1
++    val baseTurns = if (r.accent) 1.32f + 0.30f * h1 else 0.82f + 0.26f * h1
++    val baseT = if (r.lower) 1f else -1f
++    val baseWob = 0.075f * sin(t * 1.7f + r.index * 1.3f + s * 4.2f)
++    val turns: Float; val spin: Float; val wob: Float; val extra: Float
++    if (QI_RIBBON_ELEMENT_FORM <= 0.001f || form == QiForm.YUAN) {
++        turns = baseTurns + 0.10f * br
++        spin = if (r.accent) 0.72f else 0.52f
++        wob = baseWob
++        extra = 0f
++    } else {
++        // v1.53 单变量：灵根专属气丝形态（同一漏斗收束/流向不变，只改旋绕节奏、摆幅与波折，不是换色）。
++        val turnsK = when (form) {
++            QiForm.JIN -> 1.08f; QiForm.MU -> 1.06f; QiForm.SHUI -> 0.88f; QiForm.HUO -> 1.14f
++            QiForm.TU -> 0.80f; QiForm.LEI -> 1.05f; QiForm.BING -> 0.72f; QiForm.FENG -> 1.00f
++            else -> 1f
++        }
++        val spinK = when (form) {
++            QiForm.JIN -> 1.12f; QiForm.MU -> 0.82f; QiForm.SHUI -> 0.86f; QiForm.HUO -> 1.30f
++            QiForm.TU -> 0.62f; QiForm.LEI -> 1.24f; QiForm.BING -> 0.76f; QiForm.FENG -> 1.38f
++            else -> 1f
++        }
++        val wobK = when (form) {
++            QiForm.JIN -> 0.45f; QiForm.MU -> 1.35f; QiForm.SHUI -> 1.05f; QiForm.HUO -> 0.75f
++            QiForm.TU -> 0.55f; QiForm.LEI -> 0.55f; QiForm.BING -> 0.0f; QiForm.FENG -> 1.60f
++            else -> 1f
++        }
++        val fk = QI_RIBBON_ELEMENT_FORM
++        turns = baseTurns * (1f + (turnsK - 1f) * fk) + 0.10f * br
++        spin = (if (r.accent) 0.72f else 0.52f) * (1f + (spinK - 1f) * fk)
++        wob = (0.075f * (1f + (wobK - 1f) * fk)) * sin(t * 1.7f + r.index * 1.3f + s * 4.2f)
++        val fEnv = sin(PI.toFloat() * s).coerceAtLeast(0f) * fk
++        extra = fEnv * when (form) {
++            QiForm.MU -> 0.070f * sin(s * 4.6f + t * 0.95f + r.index * 0.7f)
++            QiForm.SHUI -> 0.050f * sin(t * 1.35f + s * 5.2f - r.index * 0.5f)
++            QiForm.HUO -> 0.038f * sin(t * 4.8f + s * 8.6f + r.index * 1.9f)
++            QiForm.LEI -> 0.060f * (2f * abs(frac(s * 3.2f - t * 0.75f + r.index * 0.19f) - 0.5f) - 0.5f)
++            QiForm.BING -> 0.055f * (4f * abs(frac(s * 2.6f + r.index * 0.17f) - 0.5f) - 1f)
++            QiForm.FENG -> 0.095f * sin(t * 1.10f + s * 3.4f + r.index * 0.8f)
++            else -> 0f
++        }
++    }
+     val a0 = r.index * (if (r.accent) 2.399f else PI.toFloat() * 2f / 4f) +
+-        (if (r.lower) 1f else -1f) * t * (if (r.accent) 0.72f else 0.52f) +
+-        h1 * 0.9f
+-    // 吸气时旋得更紧（多缠 0.10 圈），呼气松开
+-    val wind = turns + 0.10f * br
+-    return a0 + PI.toFloat() * 2f * wind * s + 0.075f * sin(t * 1.7f + r.index * 1.3f + s * 4.2f)
++        baseT * t * spin + h1 * 0.9f
++    return a0 + PI.toFloat() * 2f * turns * s + wob + extra
+ }
+ 
+ /** 返回 [x(m), z(m 离地高), depth(-1..1 前后)]. */
+@@ -434,6 +471,9 @@
+ /** v1.50 单变量：气丝余辉拖尾（0=关闭严格回退 v1.49）。沿时间回溯 4 帧采样气丝轨迹，在现役气丝下叠宽柔余辉+热尾，外中段淡入淡出、人物剪影内镂空，让细线读成有速度感的光气。 */
+ internal const val QI_RIBBON_TRAIL = 1.0f
+ 
++/** v1.53 单变量：灵根专属气丝形态（0=关闭严格回退 v1.52）。同一漏斗收束/流向不变，按八灵根改旋绕节奏、径向波折与摆幅：金挺直、木蔓生、水波动、火窜动、土沉缓、雷折线、冰棱折、风横扫，不再只靠换色。 */
++internal const val QI_RIBBON_ELEMENT_FORM = 1.0f
++
+ /** v1.51 单变量：外重阵环「阵纹灵流」（0=关闭严格回退 v1.50）。两股沿外环反向奔跑的柔光彗尾，扫过 24 段阵弧与 8 枚阵眼，把静态阵盘读成有气机流转的活阵；逐段按 occ 遮挡，远侧身后让位。 */
+ internal const val QI_ARRAY_CIRCUIT = 1.0f
+ 
+@@ -480,24 +520,52 @@
+ internal const val QI_RAYS_BODY_OCC = 1.0f
+ 
+ /** 灵气丝当前截面的漏斗半径（随 s 单调收束，末端汇入丹田）。 */
+-internal fun ribbonRadius(r: QiRibbon, s: Float, br: Float): Float {
++internal fun ribbonRadius(r: QiRibbon, s: Float, br: Float, form: QiForm = QiForm.YUAN, t: Float = 0f): Float {
+     val h0 = hash01(r.index * 13 + 5, 23)
+     val funnel = (1f - s).coerceIn(0f, 1f).pow(if (r.lower) 0.85f else 0.80f)
+     val rScale = (if (r.accent) 0.72f else 0.92f) * (0.86f + 0.22f * h0) * (1f - 0.14f * br)
+     val spread = funnel * QI_FUNNEL_SCALE
+-    return if (r.lower) 0.045f + 0.90f * rScale * spread else 0.045f + 0.68f * rScale * spread
++    val base = if (r.lower) 0.045f + 0.90f * rScale * spread else 0.045f + 0.68f * rScale * spread
++    if (QI_RIBBON_ELEMENT_FORM <= 0.001f || form == QiForm.YUAN) return base
++    // v1.53：径向波折都乘 sin(πs) 包络，保证 s=1 仍精确收束到 0.045（丹田），只改中段形态。
++    val env = sin(PI.toFloat() * s).coerceAtLeast(0f) * QI_RIBBON_ELEMENT_FORM
++    val wave = when (form) {
++        QiForm.JIN -> 0.015f * sin(t * 2.4f + s * 9f + r.index)
++        QiForm.MU -> 0.125f * sin(s * 5.4f * PI.toFloat() + t * 0.95f + r.index * 0.8f)
++        QiForm.SHUI -> 0.085f * sin(s * 7.0f - t * 1.60f + r.index * 0.6f)
++        QiForm.HUO -> 0.050f * sin(s * 13.0f - t * 4.60f + r.index * 1.4f)
++        QiForm.TU -> 0.060f * sin(t * 0.80f + s * 3.0f + r.index * 0.4f)
++        QiForm.LEI -> 0.115f * (4f * abs(frac(s * 4.6f - t * 0.90f + r.index * 0.23f) - 0.5f) - 1f)
++        QiForm.BING -> 0.060f * (4f * abs(frac(s * 2.8f + r.index * 0.17f) - 0.5f) - 1f)
++        QiForm.FENG -> 0.145f * sin(s * 4.0f * PI.toFloat() - t * 1.80f + r.index * 0.7f)
++        else -> 0f
++    }
++    return (base * (1f + wave * env)).coerceAtLeast(0.045f + (base - 0.045f) * 0.25f)
+ }
+ 
+-internal fun ribbonPoint(r: QiRibbon, s: Float, t: Float, br: Float): FloatArray {
+-    val theta = ribbonTheta(r, s, t, br)
+-    val radius = ribbonRadius(r, s, br)
+-    val z: Float = if (r.lower) {
++internal fun ribbonPoint(r: QiRibbon, s: Float, t: Float, br: Float, form: QiForm = QiForm.YUAN): FloatArray {
++    val theta = ribbonTheta(r, s, t, br, form)
++    val radius = ribbonRadius(r, s, br, form, t)
++    val zBase: Float = if (r.lower) {
+         0.015f + 0.955f * s.pow(0.9f) + 0.025f * sin(t * 2.1f + r.index + s * 5f)
+     } else {
+         // 天顶随漏斗尺度抬高，末端仍汇入丹田（0.98m）
+         0.98f + 1.12f * QI_FUNNEL_SCALE * (1f - s) +
+             0.025f * sin(t * 1.9f + r.index * 0.7f + s * 5f)
+     }
++    val zMod = if (QI_RIBBON_ELEMENT_FORM <= 0.001f || form == QiForm.YUAN) 0f else {
++        val zEnv = sin(PI.toFloat() * s).coerceAtLeast(0f) * QI_RIBBON_ELEMENT_FORM
++        zEnv * when (form) {
++            QiForm.MU -> 0.022f * sin(s * 4.0f * PI.toFloat() + t * 0.75f + r.index * 0.6f)
++            QiForm.SHUI -> 0.045f * sin(t * 2.05f + s * 7.0f + r.index * 0.8f)
++            QiForm.HUO -> 0.032f * sin(t * 5.2f + s * 9.0f + r.index * 1.6f)
++            QiForm.LEI -> 0.025f * (4f * abs(frac(s * 4.0f - t * 1.2f + r.index * 0.3f) - 0.5f) - 1f)
++            QiForm.BING -> 0.014f * sin(s * 5.0f * PI.toFloat() + r.index * 0.9f)
++            QiForm.FENG -> 0.050f * sin(t * 1.55f + s * 3.2f + r.index * 0.7f)
++            else -> 0f
++        }
++    }
++    val z = zBase + zMod
+     val depth = sin(theta)
+     return floatArrayOf(cos(theta) * radius, z, depth)
+ }
+@@ -622,7 +690,7 @@
+     for (i in 0 until 4) ribbons.add(QiRibbon(lower = false, index = i, accent = false) to 1f)
+     val accentN = (5 * st.ribbonK).toInt().coerceIn(2, 7)
+     for (i in 0 until accentN) ribbons.add(QiRibbon(lower = i % 2 == 0, index = i + 4, accent = true) to 0.62f)
+-    for ((rib, wScale) in ribbons) drawRibbon(rib, cx, cy, k, t, br, fade * env, tint, hot, core, wScale)
++    for ((rib, wScale) in ribbons) drawRibbon(rib, cx, cy, k, t, br, fade * env, tint, hot, core, wScale, st.form)
+ 
+     // ---- 3.5 绕身灵气环（腰际水平光环：前半亮/后半淡遮挡 + 两道光头拖尾反向环行）
+     drawOrbitRing(cx, cy, k, t, br, pk, fade, tint, hot, core)
+@@ -1329,7 +1397,7 @@
+ 
+ private fun DrawScope.drawRibbon(
+     r: QiRibbon, cx: Float, cy: Float, k: Float, t: Float, br: Float, alphaAll: Float,
+-    tint: Color, hot: Color, core: Color, wScale: Float
++    tint: Color, hot: Color, core: Color, wScale: Float, form: QiForm = QiForm.YUAN
+ ) {
+     val n = 26
+     val pts = ArrayList<Offset>(n + 1)
+@@ -1337,7 +1405,7 @@
+     var avgFront = 0f
+     for (j in 0..n) {
+         val s = j.toFloat() / n
+-        val p = ribbonPoint(r, s, t, br)
++        val p = ribbonPoint(r, s, t, br, form)
+         val d = p[2]
+         depths[j] = d
+         val persp = 1f + 0.17f * d
+@@ -1369,7 +1437,7 @@
+                 var avgFrontT = 0f
+                 for (j in 0..n) {
+                     val s = j.toFloat() / n
+-                    val gp = ribbonPoint(r, s, tq, br)
++                    val gp = ribbonPoint(r, s, tq, br, form)
+                     val gd = gp[2]
+                     avgFrontT += smooth(-0.5f, 0.5f, gd)
+                     val gpersp = 1f + 0.17f * gd
+@@ -1509,7 +1577,7 @@
+             val seg = 6
+             for (q in 0..seg) {
+                 val s = s0 + (s1 - s0) * q / seg
+-                val p = ribbonPoint(r, s, t, br)
++                val p = ribbonPoint(r, s, t, br, form)
+                 val persp = 1f + 0.17f * p[2]
+                 val x = cx + p[0] * k * persp
+                 val y = cy - p[1] * k - 0.055f * p[2] * k
+@@ -1541,7 +1609,7 @@
+     // 沿丝亮珠：每股 1 颗，从外端被吸入丹田（s 0→1 循环），到头闪一下
+     val sb = frac(t * (if (r.lower) 0.58f else 0.66f) + r.index * 0.237f + if (r.lower) 0f else 0.41f)
+     if (sb > 0.02f) {
+-        val p = ribbonPoint(r, sb, t, br)
++        val p = ribbonPoint(r, sb, t, br, form)
+         val d = p[2]
+         val persp = 1f + 0.17f * d
+         val bx = cx + p[0] * k * persp
