@@ -1,0 +1,93 @@
+--- a/app/src/main/java/com/wanshi/game/ui/QiInfusionVfx.kt
++++ b/app/src/main/java/com/wanshi/game/ui/QiInfusionVfx.kt
+@@ -434,6 +434,9 @@
+ /** v1.50 单变量：气丝余辉拖尾（0=关闭严格回退 v1.49）。沿时间回溯 4 帧采样气丝轨迹，在现役气丝下叠宽柔余辉+热尾，外中段淡入淡出、人物剪影内镂空，让细线读成有速度感的光气。 */
+ internal const val QI_RIBBON_TRAIL = 1.0f
+ 
++/** v1.51 单变量：外重阵环「阵纹灵流」（0=关闭严格回退 v1.50）。两股沿外环反向奔跑的柔光彗尾，扫过 24 段阵弧与 8 枚阵眼，把静态阵盘读成有气机流转的活阵；逐段按 occ 遮挡，远侧身后让位。 */
++internal const val QI_ARRAY_CIRCUIT = 1.0f
++
+ /** 本轮 v1.6 单变量：入定暗角聚焦强度（画面四缘最大压暗 alpha；0=关闭退回 v1.5）。 */
+ internal const val QI_VIGNETTE = 0.34f
+ 
+@@ -872,6 +875,80 @@
+                 style = Stroke(width = max(1.5f, 0.012f * k), cap = StrokeCap.Round),
+                 blendMode = BlendMode.Plus)
+         }
++        // v1.51 单变量：阵纹灵流——外重阵环上两股反向奔跑的柔光彗尾（主 92° 亮、辅 60° 柔），沿外环扫过 24 段阵弧与 8 枚阵眼：
++        // 尾端渐隐、前端收亮并带柔晕头点；先 SrcOver 压暗底衬，再叠宽柔晕+细亮芯；逐段按 occ 遮挡、远侧身后让位。
++        // 纯半透明光气，不改弧段/辐条/徽纹/阵眼升烟/光池；QI_ARRAY_CIRCUIT=0 严格回退 v1.50。
++        if (QI_ARRAY_CIRCUIT > 0.001f) {
++            val cK = a3 * (0.72f + 0.28f * br) * QI_ARRAY_CIRCUIT
++            for (ci in 0 until 2) {
++                val dir = if (ci == 0) 1f else -1f
++                val spanDeg = if (ci == 0) 92f else 60f
++                val headDeg = t * (if (ci == 0) 30f else -24f) + (if (ci == 0) 80f else 18f)
++                val segN = if (ci == 0) 48 else 32
++                val pts = ArrayList<Offset>(segN + 1)
++                for (q in 0..segN) {
++                    val u = q.toFloat() / segN
++                    val angDeg = headDeg - dir * spanDeg * (1f - u)
++                    val ar = angDeg * PI.toFloat() / 180f
++                    pts.add(Offset(cx + cos(ar) * rx3 * 0.996f, cy + sin(ar) * ry3 * 0.996f))
++                }
++                val tailP = pts[0]; val headP = pts[segN]
++                val cA = cK * (if (ci == 0) 1.25f else 0.78f)
++                if (cA < 0.01f) continue
++                val underBrush = Brush.linearGradient(
++                    0f to underCol.copy(alpha = 0f),
++                    0.50f to underCol.copy(alpha = 0.18f * cA * QI_ARRAY_UNDERGLAZE),
++                    1f to underCol.copy(alpha = 0.46f * cA * QI_ARRAY_UNDERGLAZE),
++                    start = tailP, end = headP)
++                val haloBrush = Brush.linearGradient(
++                    0f to tint.copy(alpha = 0f),
++                    0.48f to mixQ(tint, hot, 0.32f).copy(alpha = 0.15f * cA),
++                    1f to hot.copy(alpha = 0.42f * cA),
++                    start = tailP, end = headP)
++                val coreBrush = Brush.linearGradient(
++                    0f to tint.copy(alpha = 0f),
++                    0.38f to mixQ(tint, hot, 0.45f).copy(alpha = 0.22f * cA),
++                    0.78f to mixQ(tint, hot, 0.78f).copy(alpha = 0.66f * cA),
++                    1f to mixQ(hot, Color.White, 0.36f).copy(alpha = 0.96f * cA),
++                    start = tailP, end = headP)
++                val wUnder = max(4.2f, 0.038f * k)
++                val wHalo = max(6.0f, 0.045f * k)
++                val wCore = max(2.0f, 0.015f * k)
++                for (j in 0 until segN) {
++                    val uM = (j + 0.5f) / segN
++                    val angM = (headDeg - dir * spanDeg * (1f - uM)) * PI.toFloat() / 180f
++                    val o = occ(angM, rx3)
++                    if (o <= 0.02f) continue
++                    val sp = Path().apply {
++                        moveTo(pts[j].x, pts[j].y)
++                        lineTo(pts[j + 1].x, pts[j + 1].y)
++                    }
++                    if (underOn) {
++                        val fr = underFr(angM, rx3)
++                        if (fr > 0.02f) drawPath(sp, brush = underBrush, alpha = o * fr,
++                            style = Stroke(width = wUnder, cap = StrokeCap.Butt), blendMode = BlendMode.SrcOver)
++                    }
++                    drawPath(sp, brush = haloBrush, alpha = o,
++                        style = Stroke(width = wHalo, cap = StrokeCap.Butt), blendMode = BlendMode.Plus)
++                    drawPath(sp, brush = coreBrush, alpha = o,
++                        style = Stroke(width = wCore, cap = StrokeCap.Butt), blendMode = BlendMode.Plus)
++                }
++                val headRad = (headDeg * PI.toFloat() / 180f)
++                val headOcc = occ(headRad, rx3)
++                if (headOcc > 0.02f) {
++                    val hr = max(8.0f, 0.10f * k)
++                    drawCircle(
++                        brush = Brush.radialGradient(
++                            0f to mixQ(hot, Color.White, 0.32f).copy(alpha = 0.72f * cA * headOcc),
++                            0.36f to hot.copy(alpha = 0.42f * cA * headOcc),
++                            1f to tint.copy(alpha = 0f),
++                            center = headP, radius = hr),
++                        radius = hr, center = headP, blendMode = BlendMode.Plus)
++                    drawCircle(color = mixQ(hot, Color.White, 0.50f).copy(alpha = 0.92f * cA * headOcc),
++                        radius = max(1.6f, 0.018f * k), center = headP, blendMode = BlendMode.Plus)
++                }
++            }
++        }
+         // v1.49 单变量：阵纹辐条——8 根从阵环内带（徽纹内缘前，避开人物/蒲团与丹田核心框）射向外环阵眼的极细径向光纹（相位与外环 8 阵眼一致，
+         // 正好从 8 枚灵根徽纹之间穿过；内端淡入、外端在阵眼处收亮，随外环同相慢转、随阵眼脉动明灭；
+         // 先 SrcOver 垫压暗底衬再叠宽柔晕+细亮芯，远侧身后按 occ 让位；不改内外环弧段/阵眼/升烟/徽纹/光池）。
