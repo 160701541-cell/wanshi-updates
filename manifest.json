@@ -6,21 +6,20 @@
   "minimum_client_version": 1,
   "maximum_client_version": 9999,
   "release_notes": [
-    "v0.4.49 人情世故：得罪人睡一觉气消大半但仇记很久，久不来往交情变淡",
-    "关系分亲族姻亲师生同年同乡五类、亲疏五档，朋友的朋友只在外圈",
-    "集市物价不再跳档：缺货慢慢涨、丰收慢慢跌",
-    "已知缺陷：地面贴图棋盘格纹、人物同模、帧率待真机判"
+    "v0.4.53 纯文字版：竖屏主界面、ink叙事引擎接入、16项玩法全接线",
+    "百州百国世界、关键NPC两万、自由输入、机会牌与账本",
+    "已知缺陷：叙事标签外露、对话页重复按钮、顶栏截断，待真机判"
   ],
   "packages": [],
   "signature": {
     "key_id": "wanshi-release-1",
-    "value": "MEUCIE4wFzFX/PRGI4BVoh0CXC8xRTRlgPW9ff7nPGGGZ2kyAiEAxK5Fxst3n6gskFIISbU52l/r5PVX0zFm9KT5ypDnZj4="
+    "value": "MEUCIGk5lOdfV1VxVztM6FqdrP/hp1dFber72BRa12YRt3mcAiEAii0EHt7KjDqXx4ov24d0fF3dHj+4lLTZpwIHkLCo8qE="
   },
   "apk": {
-    "version_code": 71,
-    "version_name": "0.4.49",
-    "url": "https://gh-proxy.com/https://github.com/160701541-cell/wanshi-updates/releases/download/v0.4.49/wanshi-debug-v0.4.49.apk",
-    "size": 47035422,
-    "sha256": "5685dbc8be9ccb37ace63475ed1d4696468f8ce96558434ae75976baa0704454"
+    "version_code": 75,
+    "version_name": "0.4.53",
+    "url": "https://gh-proxy.com/https://github.com/160701541-cell/wanshi-updates/releases/download/v0.4.53/wanshi-debug-v0.4.53.apk",
+    "size": 48087367,
+    "sha256": "d972c24b7cfabd49989ff32b409bb72623300fd776f998f436580c49bfa2aeee"
   }
 }
