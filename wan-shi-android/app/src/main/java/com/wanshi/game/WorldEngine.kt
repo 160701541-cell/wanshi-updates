@@ -347,6 +347,10 @@ data class GameState(
     val karmaLedger: MutableList<String> = mutableListOf()
     var karmaSettleDay: Long = -1
     var employeeLoyalty: Int = 50
+    // D24 快慢状态每日结算守卫（绝对天数）；E29 每货缺货率 EMA（千分比）。
+    // 置于类体避构造器槽位上限（见上 P4.32 注释）；旧档默认 -1/空表。
+    var relationshipSettleDay: Long = -1
+    val marketShortagePermille: MutableMap<String, Int> = mutableMapOf()
 
     init {
         LifeBackgrounds.ensure(this)
@@ -382,6 +386,9 @@ data class GameState(
         childhood.clear(); childhood.addAll(other.childhood)
         relationshipEvents.clear(); relationshipEvents.addAll(other.relationshipEvents)
         relationships.clear(); relationships.putAll(other.relationships)
+        relationshipSettleDay = other.relationshipSettleDay
+        marketShortagePermille.clear()
+        marketShortagePermille.putAll(other.marketShortagePermille)
         npcDebts.clear(); npcDebts.putAll(other.npcDebts)
         npcFavorDays.clear(); npcFavorDays.putAll(other.npcFavorDays)
         dialogueContexts.clear(); dialogueContexts.putAll(other.dialogueContexts)
@@ -1439,23 +1446,31 @@ object WorldEngine {
         }
         state.marketStock.forEach { (item, stock) ->
             val definition = ItemCatalog.find(item) ?: return@forEach
-            val base = max(1, definition.basePrice).toLong()
-            val target = when {
-                stock <= 1 -> base * 150 / 100
-                stock <= 4 -> base * 120 / 100
-                stock >= 18 -> base * 80 / 100
-                stock >= 10 -> base * 90 / 100
-                else -> base
-            }.coerceAtLeast(1L)
-            val previous = (state.marketPrices[item] ?: definition.basePrice).toLong()
-            // P4.1 seasonal/market/festival drift, still clamped to
-            // [base/2, base*2] so echoes and seasons cannot stack into
-            // runaway prices (same bound ActionRules.safeUnitPrice uses).
-            val seasonalTarget = target *
+            val previous = (state.marketPrices[item] ?: definition.basePrice).toDouble()
+            // E29 缺货平滑定价（替代库存阶梯分档）：今日需求/供给驱动
+            // 连续调价，成交量守恒（traded<=供给+库存），缺货率记 EMA。
+            // 空市（无需求无供给）不动价，防季节系数逐日复利漂移。
+            val demand = (dailyDemand[item] ?: 0).toDouble()
+            val supply = (dailySupply[item] ?: 0).toDouble()
+            if (demand <= 0.0 && supply <= 0.0) {
+                state.marketPrices[item] = PriceGuard.clampUnitPrice(
+                    previous.toLong(), definition.basePrice)
+                return@forEach
+            }
+            val traded = minOf(demand, supply + stock.coerceAtLeast(0))
+            state.marketShortagePermille[item] =
+                MarketPricing.updateShortageEmaPermille(
+                    state.marketShortagePermille[item] ?: 0, demand, traded)
+            val repriced = MarketPricing.reprice(
+                previous, definition.basePrice, demand, supply,
+                stock.coerceAtLeast(0).toDouble())
+            // P4.1 季节漂移：向季节目标价靠拢 1/3，仍钳 [base/2, base*2]。
+            val seasonalTarget = repriced *
                 Seasons.priceTargetPercent(seasonInfo)
-                    .coerceIn(PriceGuard.MIN_PERCENT, PriceGuard.MAX_PERCENT) / 100
+                    .coerceIn(PriceGuard.MIN_PERCENT, PriceGuard.MAX_PERCENT) / 100.0
             state.marketPrices[item] = PriceGuard.clampUnitPrice(
-                previous + (seasonalTarget - previous) / 3, definition.basePrice
+                (repriced + (seasonalTarget - repriced) / 3.0).toLong(),
+                definition.basePrice
             )
         }
         state.journal.add(0, "集市日常盘货：时值" + season + "季" + seasonInfo.phase +
@@ -1523,6 +1538,8 @@ object WorldEngine {
             if (person.mood > 25 && Random(state.year * 100000 + state.month * 1000 + state.day + person.id.hashCode()).nextInt(100) < 12)
                 person.lastMemory = "今日忙于自己的生活"
         }
+        // D24 快慢状态：mood 过夜回归中性、怒气消散、怨恨慢衰、久疏微衰。
+        Relationships.settleDay(state)
         if (boundary.crossedYear) state.age++
         // P3.5: injury recovers one grade per day entered.
         Combat.recoverDaily(state)

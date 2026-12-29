@@ -58,20 +58,15 @@ class RelationGraphTest {
         assertEquals(listOf("npc_a", otherId), RelationGraph.path(state, "npc_a", otherId))
     }
 
-    @Test fun idleDecayViewDriftsClosenessAndResentmentSlowly() {
+    @Test fun idleDecayViewNoLongerDoubleDecays() {
+        // D24 后口径：衰减由 Relationships.settleDay 每日实扣，
+        // 视图只回存档值，不按 idle 二次漂移（旧断言 59/49 已作废）。
         val rel = RelationshipState(
             toId = "npc_vendor", kind = "npc",
             closeness = 60, resentment = 50, lastInteractionDay = 0
         )
-        assertEquals(60, RelationGraph.effectiveCloseness(rel, today = 30))
-        assertEquals(59, RelationGraph.effectiveCloseness(rel, today = 60))
-        assertEquals(50, RelationGraph.effectiveResentment(rel, today = 90))
-        assertEquals(49, RelationGraph.effectiveResentment(rel, today = 180))
-        // 视图不改存档原值；从未互动不衰减；家人减半。
+        assertEquals(60, RelationGraph.effectiveCloseness(rel, today = 100000))
+        assertEquals(50, RelationGraph.effectiveResentment(rel, today = 100000))
         assertEquals(60, rel.closeness)
-        val never = rel.copy(lastInteractionDay = -1)
-        assertEquals(60, RelationGraph.effectiveCloseness(never, today = 100000))
-        val kin = rel.copy(kind = "家人·母亲")
-        assertEquals(59, RelationGraph.effectiveCloseness(kin, today = 90))
     }
 }

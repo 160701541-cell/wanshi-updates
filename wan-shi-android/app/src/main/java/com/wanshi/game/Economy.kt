@@ -1,5 +1,9 @@
 package com.wanshi.game
 
+import kotlin.math.exp
+import kotlin.math.pow
+import kotlin.math.roundToInt
+
 /**
  * P4.16 市场经济深化（在区域价差/产业链/季节价格/资产守恒之上）。
  *
@@ -23,17 +27,20 @@ object Economy {
     const val WORKER_WAGE = 8
     const val GUILD_FEE = 50
 
+    /**
+     * E29 库存连续曲线（替代旧阶梯分档，跨档不再跳价）：
+     * percent = 100 * ((目标库存+4)/(库存+4))^0.35，单调平滑。
+     * 锚点对照旧档：库存0→162%(旧160) 2→141 5→122(旧130)
+     * 10→105(旧110) 12→100 25→81(旧90) 40→70(旧75)。
+     */
+    fun stockPercent(stock: Int): Int =
+        (100.0 * ((12.0 + 4.0) / (stock.coerceAtLeast(0) + 4.0)).pow(0.35))
+            .roundToInt().coerceIn(50, 200)
+
     /** 供需价格系数（%）：库存低/隐患高/冬季涨价，库存高跌价。 */
     fun supplyDemandPercent(state: GameState, itemName: String): Int {
         val stock = state.marketStock[itemName] ?: 10
-        var percent = when {
-            stock <= 2 -> 160
-            stock <= 5 -> 130
-            stock <= 10 -> 110
-            stock >= 40 -> 75
-            stock >= 25 -> 90
-            else -> 100
-        }
+        var percent = stockPercent(stock)
         if (itemName == "白米" || itemName == "糙米") {
             percent += state.hazardFamine / 2
             if (state.month in 11..12 || state.month == 1) percent += 15
@@ -338,5 +345,57 @@ object Economy {
 
     private fun trimJournal(state: GameState) {
         while (state.journal.size > 200) state.journal.removeAt(state.journal.lastIndex)
+    }
+}
+
+/**
+ * E29 缺货平滑定价。公式与参数源自 TradeCraftSimulation
+ * (drevendev/trade_simulation, MIT License, Copyright 2026 Dreven)：
+ * 压力 = 0.65×超额比 + 0.35×库存缺口比，log 空间调价，
+ * 单 tick 步长钳制 ±0.18，价格钳制 [base/2, base×3]（万世口径）。
+ * 纯函数无随机源：同输入重跑逐位一致（种子确定性）。
+ * 每日顺序：先按现价成交（traded=min(需求,供给+库存)，守恒扣库存）
+ * -> 记缺货率 EMA -> 调价供明日。需求/供给均为引擎量，模型不参与。
+ */
+object MarketPricing {
+    const val W_SHORTAGE = 0.65
+    const val W_INVENTORY = 0.35
+    const val SPEED = 0.12
+    const val MAX_LOG_STEP = 0.18
+    const val TARGET_COVERAGE = 1.0
+    /** 缺货率期望 EMA 平滑系数（上游 alpha=0.25）。 */
+    const val SHORTAGE_EMA_ALPHA = 0.25
+
+    /**
+     * 一次调价。[stock] 为成交后剩余库存。空市（需求=供给=0）不动价；
+     * base<=0 坏数据原样返回，永不抛错。
+     */
+    fun reprice(
+        price: Double, base: Int, demand: Double, supply: Double, stock: Double
+    ): Double {
+        if (base <= 0 || (demand <= 0.0 && supply <= 0.0)) return price
+        val d = demand.coerceAtLeast(0.0)
+        val s = supply.coerceAtLeast(0.0)
+        val excess = ((d - s) / maxOf(d + s, 1e-9)).coerceIn(-1.0, 1.0)
+        val gap = ((TARGET_COVERAGE - stock.coerceAtLeast(0.0) / maxOf(d, 1e-9)) /
+            TARGET_COVERAGE).coerceIn(-1.0, 1.0)
+        val step = (SPEED * (W_SHORTAGE * excess + W_INVENTORY * gap))
+            .coerceIn(-MAX_LOG_STEP, MAX_LOG_STEP)
+        return (price * exp(step)).coerceIn(base / 2.0, base * 3.0)
+    }
+
+    /** 缺货率：需求未被成交满足的比例；需求为 0 时为 0。 */
+    fun shortageRate(demand: Double, traded: Double): Double =
+        if (demand <= 0.0) 0.0
+        else ((demand - traded.coerceAtLeast(0.0)) / demand).coerceIn(0.0, 1.0)
+
+    /**
+     * 缺货率 EMA 更新（千分比 Int 存储，进存档 marketShortagePermille，
+     * 旧存档缺失=0）。ema' = ema + alpha×(今日缺货率-ema)。
+     */
+    fun updateShortageEmaPermille(oldPermille: Int, demand: Double, traded: Double): Int {
+        val old = oldPermille.coerceIn(0, 1000) / 1000.0
+        val next = old + SHORTAGE_EMA_ALPHA * (shortageRate(demand, traded) - old)
+        return (next * 1000.0).roundToInt().coerceIn(0, 1000)
     }
 }

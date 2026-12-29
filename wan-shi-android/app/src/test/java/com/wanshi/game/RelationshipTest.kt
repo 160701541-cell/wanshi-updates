@@ -79,7 +79,7 @@ class RelationshipTest {
         val rel = Relationships.ofPerson(restored, restoredVendor)
         assertEquals(42, rel.closeness)
         assertEquals(21, rel.trust)
-        assertTrue(restored.family.all { Relationships.ofFamily(restored, it).kind.startsWith("家人·") })
+        assertTrue(restored.family.all { Relationships.ofFamily(restored, it).kindEnum() == RelationKind.KIN })
     }
 
     @Test fun saveRoundTripPreservesAllDimensions() {

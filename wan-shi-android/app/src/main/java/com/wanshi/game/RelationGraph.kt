@@ -11,9 +11,12 @@ package com.wanshi.game
  *    未揭示前不进关系图（kind 前缀「隐藏·」，无须改存档格式）。
  * 2. [neighbors]/[path]/[strongest] 供无限画布关系图牵线查询：
  *    无向边（任一方向有记录即连通），BFS 找最短关系链。
- * 3. [effectiveCloseness]/[effectiveResentment] 久疏衰减的只读视图：
- *    lastInteractionDay 此前只写不读，十年不来往亲近不降不合常理；
- *    衰减只算视图不改存档值，阈值判定逐步切到视图口径。
+ * 3. [effectiveCloseness]/[effectiveResentment] 久疏衰减视图：D24 起
+ *    衰减由 Relationships.settleDay 每日实扣进存档值，视图只回存档值，
+ *    不再二次漂移（防双重衰减）。
+ * 4. D26 雾规则：二度关系只进外圈——未探查时只露公开类（同乡/同年），
+ *    亲族/姻亲/师生须探查（investigated 含对方 ID）才可见，与境界
+ *    探查同一口径；一度关系（本人参与）不受雾影响，隐藏边仍走 reveal。
  */
 object RelationGraph {
     const val HIDDEN_PREFIX = "隐藏·"
@@ -150,27 +153,54 @@ object RelationGraph {
     }
 
     /**
-     * 久疏衰减视图：30 天内不衰减，其后每 30 天亲近向 0 漂移 1 点，
-     * 家人减半（血缘不因疏远清零）。从未互动（-1）不衰减。
+     * D26 雾规则判定：[viewerId] 看一条关系边是否可见。
+     * 本人参与的一度边可见（隐藏边除外）；二度边未探查只露公开类
+     * （同乡/同年），亲族/姻亲/师生/其他须 [investigated] 含任一端 ID。
      */
-    fun effectiveCloseness(rel: RelationshipState, today: Long): Int {
-        if (rel.lastInteractionDay < 0) return rel.closeness
-        val idle = today - rel.lastInteractionDay
-        if (idle <= 30) return rel.closeness
-        var drift = ((idle - 30) / 30).toInt()
-        if (rel.kind.startsWith("家人")) drift /= 2
-        return when {
-            rel.closeness > 0 -> maxOf(0, rel.closeness - drift)
-            rel.closeness < 0 -> minOf(0, rel.closeness + drift)
-            else -> 0
+    fun isVisibleTo(
+        rel: RelationshipState, viewerId: String,
+        investigated: Set<String> = emptySet()
+    ): Boolean {
+        if (isHidden(rel)) return false
+        if (rel.fromId == viewerId || rel.toId == viewerId) return true
+        if (rel.kindEnum().publicKind) return true
+        return rel.fromId in investigated || rel.toId in investigated
+    }
+
+    /**
+     * D26 外圈：二度关系（朋友的朋友）只进外圈，不与一度混排、不全连。
+     * 按雾规则过滤后每人只保留最强一条边，亲近绝对值降序。
+     */
+    fun outerRing(
+        state: GameState, viewerId: String,
+        investigated: Set<String> = emptySet()
+    ): List<Tie> {
+        val direct = neighbors(state, viewerId).map { it.otherId }.toSet()
+        val best = linkedMapOf<String, Tie>()
+        for (mid in direct) {
+            for (tie in neighbors(state, mid)) {
+                val other = tie.otherId
+                if (other == viewerId || other in direct) continue
+                if (!isVisibleTo(tie.relationship, viewerId, investigated)) continue
+                val prev = best[other]
+                if (prev == null || kotlin.math.abs(tie.relationship.closeness) >
+                    kotlin.math.abs(prev.relationship.closeness)) {
+                    best[other] = tie
+                }
+            }
+        }
+        return best.values.sortedByDescending {
+            kotlin.math.abs(it.relationship.closeness)
         }
     }
 
-    /** 怨恨衰减更慢：每 90 天降 1 点，记仇比记恩久。 */
-    fun effectiveResentment(rel: RelationshipState, today: Long): Int {
-        if (rel.lastInteractionDay < 0) return rel.resentment
-        val idle = today - rel.lastInteractionDay
-        if (idle <= 90) return rel.resentment
-        return maxOf(0, rel.resentment - ((idle - 90) / 90).toInt())
-    }
+    /**
+     * 久疏衰减视图（D24 后口径）：衰减已由 Relationships.settleDay
+     * 每日实扣（久疏亲近 ×0.999/日、亲族 ×0.9995），视图回存档值，
+     * 不再按 idle 二次漂移。保留签名供旧调用方平滑迁移。
+     */
+    fun effectiveCloseness(rel: RelationshipState, today: Long): Int = rel.closeness
+
+    /** 怨恨同理：settleDay 每日 ×0.995 实扣，视图不二次衰减。 */
+    fun effectiveResentment(rel: RelationshipState, today: Long): Int = rel.resentment
 }

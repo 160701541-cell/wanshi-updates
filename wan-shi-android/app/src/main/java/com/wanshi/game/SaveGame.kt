@@ -75,6 +75,7 @@ object SaveCodec {
         "diplomacyScores", "diplomacyStatus", "envoyDay",
         "loanSilver", "loanDay", "properties", "rentUntilDay",
         "rentCollectDay", "guildMember", "hireDay", "priceIndexHistory",
+        "relationshipSettleDay", "marketShortagePermille",
         "cultivationPath", "karma", "karmicDebt", "lastFortuneDay",
         "beastHerds", "petBeast", "petBond", "beastHuntDay",
         "fiveSectId", "fiveSectContribution", "fiveSectTaskDay",
@@ -253,6 +254,9 @@ object SaveCodec {
         "hireDay" to state.hireDay.toString(),
         "priceIndexHistory" to encodeFields(
             state.priceIndexHistory.map { it.toString() }),
+        // D24/E29 新字段：旧存档缺失时解码回退默认，不崩不丢旧进度。
+        "relationshipSettleDay" to state.relationshipSettleDay.toString(),
+        "marketShortagePermille" to encodeMap(state.marketShortagePermille),
         ))
         fields.putAll(linkedMapOf(
         "cultivationPath" to state.cultivationPath,
@@ -876,6 +880,13 @@ object SaveCodec {
         decodeStringList(present["priceIndexHistory"])?.let { list ->
             state.priceIndexHistory.addAll(
                 list.mapNotNull { it.toIntOrNull() }.takeLast(30))
+        }
+        state.relationshipSettleDay =
+            present["relationshipSettleDay"]?.toLongOrNull() ?: -1L
+        state.marketShortagePermille.clear()
+        decodeIntMap(present["marketShortagePermille"])?.let { map ->
+            state.marketShortagePermille.putAll(
+                map.mapValues { it.value.coerceIn(0, 1000) })
         }
         }
         decodePart3()
