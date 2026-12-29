@@ -1835,3 +1835,82 @@ object NarrativeStream {
         return SseChunk(text, false)
     }
 }
+
+// ================= 940 台词种子真注入（batch4 C路） =================
+
+/**
+ * 940 台词种子加载器：assets/ink/dialogue-seeds.tsv（旧仓 DialogueCorpusPack.kt
+ * entry 计 940，2026-12-29 实测解析 940/940 落盘）→ [SeedLine] 列表，
+ * 宿主注入 [TextNpcReply.reply]/[GatedDialogue.replyThroughGate] 的 seedLines 混排。
+ *
+ * TSV 列：id \t 职业原文 \t intent \t 关系档(逗号) \t 台词，`#` 开头为注释头。
+ * 职业原文→OccupationGroup 标签映射修旧混排漏检：语料「商贩」与画像标签
+ * 「商贾摊贩」互不 contains，曾致 142 条商贩台词永不命中；映射后标签全等命中。
+ * 占位符 {价钱}/{称呼}/{地名}/{货名} 填默认值，禁止空括号泄漏到玩家面前。
+ */
+object SeedCorpus {
+    const val EXPECTED_COUNT = 940
+    const val ASSET_PATH = "ink/dialogue-seeds.tsv"
+
+    /** 语料职业原文 → OccupationGroup.label；未登记的细职业走后缀启发式。 */
+    val OCCUPATION_ALIAS: Map<String, String> = mapOf(
+        "农户" to "农户", "药农" to "农户", "织户" to "农户",
+        "商贩" to "商贾摊贩", "茶商" to "商贾摊贩", "盐商" to "商贾摊贩",
+        "客栈掌柜" to "商贾摊贩", "车马店掌柜" to "商贾摊贩", "面馆掌柜" to "商贾摊贩",
+        "皮货行掌柜" to "商贾摊贩", "木器行掌柜" to "商贾摊贩", "赌坊掌柜" to "商贾摊贩",
+        "修士商贩" to "商贾摊贩", "货郎" to "商贾摊贩", "牙人" to "商贾摊贩",
+        "工匠" to "工匠", "磨坊主" to "工匠", "裁缝" to "工匠", "画师" to "工匠",
+        "渔户" to "渔猎樵采", "猎户" to "渔猎樵采", "船夫" to "渔猎樵采",
+        "读书人" to "读书吏役医卜", "医者" to "读书吏役医卜", "差役" to "读书吏役医卜",
+        "讼师" to "读书吏役医卜", "师爷" to "读书吏役医卜", "算命先生" to "读书吏役医卜",
+        "仵作" to "读书吏役医卜", "驿丞" to "读书吏役医卜", "驿卒" to "读书吏役医卜",
+        "里正" to "读书吏役医卜", "狱卒" to "读书吏役医卜", "朝奉" to "读书吏役医卜",
+        "媒婆" to "读书吏役医卜", "稳婆" to "读书吏役医卜",
+        "旅人" to "僧道游侠闲散", "镖师" to "僧道游侠闲散", "卖艺人" to "僧道游侠闲散",
+        "说书人" to "僧道游侠闲散", "戏班班主" to "僧道游侠闲散", "兵士" to "僧道游侠闲散",
+        "更夫" to "僧道游侠闲散",
+        "修士" to "修士",
+        "脚夫" to "雇工脚夫", "厨子" to "雇工脚夫", "花匠" to "雇工脚夫",
+        "绣娘" to "雇工脚夫", "递铺伙计" to "雇工脚夫", "赌坊伙计" to "雇工脚夫",
+        "闲汉" to "无业老幼", "老者" to "无业老幼", "赌徒" to "无业老幼",
+    )
+
+    fun groupLabelOf(rawOccupation: String): String =
+        OCCUPATION_ALIAS[rawOccupation] ?: when {
+            rawOccupation.endsWith("掌柜") -> "商贾摊贩"
+            rawOccupation.endsWith("匠") || rawOccupation.endsWith("师傅") ||
+                rawOccupation.endsWith("工") -> "工匠"
+            else -> rawOccupation // 未映射保留原文，混排 contains 仍可能命中
+        }
+
+    private val DEFAULT_FILL = mapOf(
+        "{价钱}" to "这个价", "{称呼}" to "客官", "{地名}" to "柳溪镇", "{货名}" to "这件货",
+    )
+
+    data class ParseResult(
+        val lines: List<SeedLine>,
+        val skipped: Int,
+        /** 职业组标签→条数（验收混排覆盖面）。 */
+        val byGroup: Map<String, Int>,
+    )
+
+    /** 解析 TSV 文本（宿主从 assets 读入）；坏行跳过计数，不整表失败。 */
+    fun parseTsv(tsv: String, fill: Map<String, String> = DEFAULT_FILL): ParseResult {
+        val out = mutableListOf<SeedLine>()
+        var skipped = 0
+        for (raw in tsv.lineSequence()) {
+            if (raw.isBlank() || raw.startsWith("#")) continue
+            val cols = raw.split('\t')
+            if (cols.size < 5 || cols[4].isBlank()) { skipped++; continue }
+            var text = cols[4].trim()
+            fill.forEach { (k, v) -> text = text.replace(k, v) }
+            out += SeedLine(
+                occupationLabel = groupLabelOf(cols[1].trim()),
+                intent = cols[2].trim(),
+                relationshipTiers = cols[3].split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet(),
+                text = text,
+            )
+        }
+        return ParseResult(out, skipped, out.groupingBy { it.occupationLabel }.eachCount())
+    }
+}

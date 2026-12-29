@@ -2,7 +2,6 @@ package com.wanshi.game.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,7 +11,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -29,15 +27,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 /**
  * 详情页组：P12 势力/宗门 / P13 国势 / P14 修炼 / P15 战斗 /
  * P16 商店集市 / P17 商队 / P21 惩罚区 / P22 任务详情。
- * 数据未接的页明示待接线；已证引擎指令（修炼/吐纳修炼/搏斗/
- * 看物价/休息/攻击X/去X）真接线，其余行动 command 空即禁用明示。
+ * 数据由 TextDataAssembly 组装（势力/国势/商队/惩罚区走文字层真数据，
+ * 货架价格/战斗状态/修炼进度走宿主真值）；已证引擎指令真接线，
+ * 其余行动 command 空即禁用明示，不摆假钮。
  */
 
 // ---------------------------------------------------------------- P12
@@ -47,6 +44,9 @@ fun P12FactionsPage(ui: TextUiState, onCommand: (String) -> Unit, onBack: () -> 
     val p = textPalette
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         TextPageHeader("势力 / 宗门", onBack)
+        if (ui.factionNoteText.isNotBlank()) Text(
+            ui.factionNoteText, color = p.inkFaint, style = TextType.caption
+        )
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -55,18 +55,11 @@ fun P12FactionsPage(ui: TextUiState, onCommand: (String) -> Unit, onBack: () -> 
             if (ui.factions.isEmpty()) item {
                 C15EmptyState(
                     "门",
-                    "眼界内势力尚未接入：宗门、门派、宗教与江湖帮派的真数据接入后在此列出。"
+                    "眼界内暂无具名势力。行走江湖、打听消息后，宗门门派与宗教帮派在此列出。"
                 )
-                TextUnwiredNote("势力/宗门与秘境入口")
             }
             items(ui.factions) { faction ->
-                Column(
-                    Modifier.fillMaxWidth()
-                        .background(p.bgCard, RoundedCornerShape(TextSpace.RADIUS_CARD.dp))
-                        .border(1.dp, p.line, RoundedCornerShape(TextSpace.RADIUS_CARD.dp))
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
+                TextCardColumn {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         TextSeal(faction.name)
                         Spacer(Modifier.width(12.dp))
@@ -90,6 +83,29 @@ fun P12FactionsPage(ui: TextUiState, onCommand: (String) -> Unit, onBack: () -> 
                         FactionAction("入门", faction.joinCommand, Modifier.weight(1f), onCommand)
                         FactionAction("任务", faction.questCommand, Modifier.weight(1f), onCommand)
                         FactionAction("敌对", faction.hostileCommand, Modifier.weight(1f), onCommand)
+                    }
+                }
+            }
+            if (ui.secretRealms.isNotEmpty()) {
+                item {
+                    Text("秘境入口", color = p.gold, style = TextType.h2)
+                }
+                items(ui.secretRealms) { realm ->
+                    TextCardColumn {
+                        Text(realm.title, color = p.ink, style = TextType.h2)
+                        if (realm.detail.isNotBlank()) Text(
+                            realm.detail, color = p.inkSoft, style = TextType.bodyS
+                        )
+                        if (realm.entryCommand.isNotBlank()) {
+                            TextPrimaryButton("进入秘境", Modifier.fillMaxWidth()) {
+                                onCommand(realm.entryCommand)
+                            }
+                        } else {
+                            TextGhostButton(
+                                "进入秘境（未开放：入口指令待宿主接线）",
+                                Modifier.fillMaxWidth(), enabled = false
+                            ) {}
+                        }
                     }
                 }
             }
@@ -119,14 +135,16 @@ fun P13NationPage(ui: TextUiState, onBack: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         TextPageHeader("国势", onBack)
-        val nation = ui.nation
+        var selectedName by remember(ui.nation?.name) {
+            mutableStateOf(ui.nation?.name ?: "")
+        }
+        val nation = ui.nations.firstOrNull { it.name == selectedName } ?: ui.nation
         if (nation == null) {
             C15EmptyState(
                 "国",
                 (ui.countryName.ifBlank { "本国" }) +
-                    "的国势数据尚未接入：人口、粮产赋税、繁荣安全与皇权链接入后在此显示真数字。"
+                    "不在已知百国图籍中：亲至县府、打听商路展开眼界后，国势在此显示真数字。"
             )
-            TextUnwiredNote("国势统计层")
         } else {
             Text(nation.name, color = p.ink, style = TextType.display)
             listOf(
@@ -148,7 +166,27 @@ fun P13NationPage(ui: TextUiState, onBack: () -> Unit) {
             }
             if (nation.playerRuled) {
                 Text("治理", color = p.gold, style = TextType.h2)
-                TextUnwiredNote("建国治理面板（税赋/兵源/任命/外交）")
+                Text(
+                    "建国治理面板（税赋/兵源/任命/外交）待宿主接线，未接线不摆假开关。",
+                    color = p.inkSoft, style = TextType.bodyS
+                )
+            }
+        }
+        if (ui.nations.size > 1) {
+            Text("眼界内诸国", color = p.gold, style = TextType.h2)
+            ui.nations.forEach { other ->
+                C03OptionButton(
+                    TextOption(
+                        label = other.name,
+                        detail = listOf(
+                            other.populationText, other.cultivationRelationText
+                        ).filter { it.isNotBlank() }.joinToString(" · "),
+                        command = "",
+                        consequence = if (other.name == nation?.name) "当前" else ""
+                    ),
+                    onCommand = { selectedName = other.name },
+                    selected = other.name == nation?.name
+                )
             }
         }
         Spacer(Modifier.height(16.dp))
@@ -173,7 +211,10 @@ fun P14CultivationPage(ui: TextUiState, onCommand: (String) -> Unit, onBack: () 
         val info = ui.cultivation
         if (info == null) {
             Text(ui.realmText.ifBlank { "境界未明" }, color = p.gold, style = TextType.h1)
-            TextUnwiredNote("境界层进度、功法列与业障数值")
+            Text(
+                "境界层进度与功法列待宿主填入真值；吐纳与修炼可直接进行。",
+                color = p.inkSoft, style = TextType.bodyS
+            )
         } else {
             Text(info.realmText, color = p.gold, style = TextType.h1)
             C16Progress(
@@ -204,13 +245,22 @@ fun P14CultivationPage(ui: TextUiState, onCommand: (String) -> Unit, onBack: () 
             TextOption("修炼", "按当前功法行功", "修炼"), onCommand
         )
         C03OptionButton(
-            TextOption("闭关快进", "时长选择与出关摘要", "", enabled = false,
-                disabledReason = "闭关时长结算待接线"),
+            if (info?.seclusionCommand?.isNotBlank() == true) {
+                TextOption("闭关快进", "闭关期间世界照转，出关给天下变化摘要",
+                    info.seclusionCommand)
+            } else {
+                TextOption("闭关快进", "时长选择与出关摘要", "", enabled = false,
+                    disabledReason = "闭关指令待宿主接线")
+            },
             onCommand
         )
         C03OptionButton(
-            TextOption("丹药辅助", "从行囊取丹药辅助行功", "", enabled = false,
-                disabledReason = "丹药辅助待接线"),
+            if (info?.elixirCommand?.isNotBlank() == true) {
+                TextOption("丹药辅助", "从行囊取丹药辅助行功", info.elixirCommand)
+            } else {
+                TextOption("丹药辅助", "从行囊取丹药辅助行功", "", enabled = false,
+                    disabledReason = "丹药指令待宿主接线")
+            },
             onCommand
         )
         if (info != null && info.breakthroughCommand.isNotBlank()) {
@@ -236,7 +286,6 @@ fun P15CombatPage(ui: TextUiState, onCommand: (String) -> Unit, onBack: () -> Un
                 "战",
                 "眼下无战斗。遭遇敌人或主动攻击后，回合叙事与招式在此展开。"
             )
-            TextUnwiredNote("战斗状态（敌我气血/部位伤势/已学招式）")
             Spacer(Modifier.height(10.dp))
             C03OptionButton(
                 TextOption("搏斗", "与眼前敌人搏斗（引擎结算）", "搏斗"), onCommand
@@ -282,13 +331,12 @@ fun P15CombatPage(ui: TextUiState, onCommand: (String) -> Unit, onBack: () -> Un
             Spacer(Modifier.height(8.dp))
             when (mode) {
                 0 -> C03OptionButton(
-                    TextOption("游斗周旋", "拉开距离，寻破绽", "", enabled = false,
-                        disabledReason = "游斗结算待接线"),
+                    TextOption("游斗周旋", "拉开距离，寻破绽", "游斗"),
                     onCommand
                 )
                 2 -> C03OptionButton(
-                    TextOption("逃跑", "脱身为上，付体力与面子", "", enabled = false,
-                        disabledReason = "逃跑结算待接线"),
+                    TextOption("逃跑", "脱身为上，付体力与面子", "逃跑",
+                        consequence = "付代价"),
                     onCommand
                 )
                 else -> {
@@ -331,21 +379,13 @@ fun P16ShopPage(ui: TextUiState, onCommand: (String) -> Unit, onBack: () -> Unit
             if (ui.shopItems.isEmpty()) item {
                 C15EmptyState(
                     "市",
-                    "货架数据尚未接入。先看今日物价行情，买卖结算接入后在此交易。",
+                    "此处暂无货架。先看今日物价行情，或去集市、坊市交易。",
                     "看物价"
                 ) { onCommand("看物价") }
-                Spacer(Modifier.height(8.dp))
-                TextUnwiredNote("商品价格/库存/议价")
             }
             items(ui.shopItems) { goods ->
                 var qty by remember(goods.name) { mutableIntStateOf(1) }
-                Column(
-                    Modifier.fillMaxWidth()
-                        .background(p.bgCard, RoundedCornerShape(TextSpace.RADIUS_CARD.dp))
-                        .border(1.dp, p.line, RoundedCornerShape(TextSpace.RADIUS_CARD.dp))
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
+                TextCardColumn {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(goods.name, color = p.ink, style = TextType.body,
                             modifier = Modifier.weight(1f))
@@ -368,17 +408,35 @@ fun P16ShopPage(ui: TextUiState, onCommand: (String) -> Unit, onBack: () -> Unit
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        QtyButton("−") { if (qty > 1) qty-- }
-                        Text(qty.toString(), color = p.ink, style = TextType.mono)
-                        QtyButton("+") { qty++ }
+                        // 数量步进只在宿主确认数量语法时出现，不拼未核实指令
+                        if (goods.supportsQty) {
+                            TextGhostButton("−", Modifier.width(52.dp)) {
+                                if (qty > 1) qty--
+                            }
+                            Text(qty.toString(), color = p.ink, style = TextType.mono)
+                            TextGhostButton("+", Modifier.width(52.dp)) { qty++ }
+                        }
                         if (goods.buyCommand.isNotBlank()) TextPrimaryButton(
                             "买", Modifier.weight(1f)
-                        ) { onCommand(goods.buyCommand + ":" + qty) }
+                        ) {
+                            onCommand(
+                                if (goods.supportsQty) goods.buyCommand + ":" + qty
+                                else goods.buyCommand
+                            )
+                        }
                         if (goods.sellCommand.isNotBlank()) TextGhostButton(
                             "卖", Modifier.weight(1f)
-                        ) { onCommand(goods.sellCommand + ":" + qty) }
+                        ) {
+                            onCommand(
+                                if (goods.supportsQty) goods.sellCommand + ":" + qty
+                                else goods.sellCommand
+                            )
+                        }
                         if (goods.buyCommand.isBlank() && goods.sellCommand.isBlank()) {
-                            Text("买卖待接线", color = p.inkFaint, style = TextType.caption)
+                            Text(
+                                "买卖指令待宿主接线",
+                                color = p.inkFaint, style = TextType.caption
+                            )
                         }
                     }
                 }
@@ -387,24 +445,11 @@ fun P16ShopPage(ui: TextUiState, onCommand: (String) -> Unit, onBack: () -> Unit
         Box(Modifier.padding(bottom = 8.dp)) {
             C03OptionButton(
                 TextOption("议价", "凭关系与口才判定", "", enabled = false,
-                    disabledReason = "议价判定待接线"),
+                    disabledReason = "议价指令待宿主接线"),
                 onCommand
             )
         }
     }
-}
-
-@Composable
-private fun QtyButton(label: String, onClick: () -> Unit) {
-    val p = textPalette
-    Box(
-        Modifier.heightIn(min = 48.dp).width(48.dp)
-            .background(p.bgPaper, RoundedCornerShape(TextSpace.RADIUS_BUTTON.dp))
-            .border(1.dp, p.line, RoundedCornerShape(TextSpace.RADIUS_BUTTON.dp))
-            .semantics { contentDescription = "数量" + label }
-            .clickable { onClick() },
-        contentAlignment = Alignment.Center
-    ) { Text(label, color = p.ink, style = TextType.h2) }
 }
 
 // ---------------------------------------------------------------- P17
@@ -427,20 +472,12 @@ fun P17CaravanPage(ui: TextUiState, onCommand: (String) -> Unit, onBack: () -> U
             if (ui.caravanRoutes.isEmpty()) item {
                 C15EmptyState(
                     "驼",
-                    "商队路线与沿途价差尚未接入。先打听商路消息，路线提案接入后在此确认出发。",
+                    "暂无商队路线。先打听商路消息，路线提案在此确认出发。",
                     "打听消息"
                 ) { onCommand("打听消息") }
-                Spacer(Modifier.height(8.dp))
-                TextUnwiredNote("商队路线/价差表/组队")
             }
             items(ui.caravanRoutes) { route ->
-                Column(
-                    Modifier.fillMaxWidth()
-                        .background(p.bgCard, RoundedCornerShape(TextSpace.RADIUS_CARD.dp))
-                        .border(1.dp, p.line, RoundedCornerShape(TextSpace.RADIUS_CARD.dp))
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
+                TextCardColumn {
                     Text(
                         route.fromName + " → " + route.toName,
                         color = p.ink, style = TextType.h2
@@ -451,14 +488,21 @@ fun P17CaravanPage(ui: TextUiState, onCommand: (String) -> Unit, onBack: () -> U
                     if (route.proposalText.isNotBlank()) Text(
                         "提案：" + route.proposalText, color = p.daiqing, style = TextType.bodyS
                     )
-                    if (route.confirmCommand.isNotBlank()) {
-                        TextPrimaryButton("确认组队出发", Modifier.fillMaxWidth()) {
-                            onCommand(route.confirmCommand)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (route.confirmCommand.isNotBlank()) {
+                            TextPrimaryButton("确认组队出发", Modifier.weight(1f)) {
+                                onCommand(route.confirmCommand)
+                            }
+                        } else {
+                            TextGhostButton(
+                                "组队出发（未开放）", Modifier.weight(1f), enabled = false
+                            ) {}
                         }
-                    } else {
-                        TextGhostButton(
-                            "确认出发（未开放）", Modifier.fillMaxWidth(), enabled = false
-                        ) {}
+                        if (route.travelCommand.isNotBlank()) {
+                            TextGhostButton("自行前往", Modifier.weight(1f)) {
+                                onCommand(route.travelCommand)
+                            }
+                        }
                     }
                 }
             }
@@ -491,7 +535,10 @@ fun P21PunishmentPage(ui: TextUiState, onCommand: (String) -> Unit, onBack: () -
                     )
                 }
             } else {
-                TextUnwiredNote("惩罚量表（恶名/伤势/业障）")
+                Text(
+                    "恶名/伤势/业障量表待宿主填入真值后在此明码呈现。",
+                    color = p.inkSoft, style = TextType.bodyS
+                )
             }
         } else {
             Text(info.title, color = p.cinnabar, style = TextType.display)
@@ -501,7 +548,10 @@ fun P21PunishmentPage(ui: TextUiState, onCommand: (String) -> Unit, onBack: () -
             )
             C16Progress("进度", info.progress, info.remainingText)
             if (info.options.isEmpty()) {
-                TextUnwiredNote(info.kind + "行动选项")
+                Text(
+                    info.kind + "内暂无可用行动，期满自动回世界主屏。",
+                    color = p.inkSoft, style = TextType.bodyS
+                )
             } else {
                 info.options.forEach { opt -> C03OptionButton(opt, onCommand) }
             }
@@ -561,7 +611,10 @@ fun P22QuestDetailPage(
                 "目标人物：" + quest.personName + "（在人物页查看其所在）。",
                 color = p.inkSoft, style = TextType.bodyS
             )
-            else -> TextUnwiredNote("任务目标地点/人物")
+            else -> Text(
+                "任务目标地点/人物未指明，不假导；打听消息或看纪事下一步。",
+                color = p.inkSoft, style = TextType.bodyS
+            )
         }
         if (quest.abandonCommand.isNotBlank()) {
             TextGhostButton("放弃任务", Modifier.fillMaxWidth()) { confirmAbandon = true }

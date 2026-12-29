@@ -98,8 +98,8 @@ android {
         applicationId = "com.wanshi.game"
         minSdk = 26
         targetSdk = 36 // Android 16: 边到边强制/预测返回默认开/大屏方向限制忽略
-        versionCode = 73
-        versionName = "0.4.51"
+        versionCode = 74
+        versionName = "0.4.52"
         // P0.5 构建发布标识：CI 注入提交与 run，本地构建显示 local。
         // Debug APK 只是测试构建，不是正式 Release。
         val gitCommit = System.getenv("GITHUB_SHA")?.trim().orEmpty().ifEmpty { "local" }
@@ -203,6 +203,11 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
+    // batch4 C路 ink 接入：inkle ink 的 Java 运行时（叙事/事件分支/对话固定层，
+    // 不替引擎账本）。1.3.3 为 Maven Central 最新版（2026-11-16 发布，Apache-2.0，
+    // 2026-12-29 核实）；桥接层 text/InkBridge.kt，脚本 assets/ink/*.ink
+    // 须经 inklecate 编译为 .ink.json 后加载，缺失时手搓事件层兜底。
+    implementation("com.bladecoder.ink:blade-ink:1.3.3")
     // T11 真3D垂直切片: Filament 实时PBR渲染(民居GLB样板)
     implementation("com.google.android.filament:filament-android:1.65.0")
     implementation("com.google.android.filament:gltfio-android:1.65.0")

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,15 +30,18 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 
 /**
- * 《万世》纯文字版入口骨架（batch3 子路G，按 text-ui-design.md 规格施工）。
+ * 《万世》纯文字版入口骨架（batch3 子路G + batch4 B路 22 页真数据）。
  *
- * 导航：底部主导航恒 5 项 世界/人物/行囊/舆图/纪事（规格 2.1，
- * 与子路C「设置占主导航、舆图藏世界页」冲突，以规格为准已改）；
+ * 导航：底部主导航恒 5 项 世界/人物/行囊/舆图/纪事（规格 2.1）；
  * 设置走状态行右上齿轮，详情页走详情栈，流程页无主导航。
+ * 数据：宿主填 TextHostState -> TextDataAssembly.assemble -> TextUiState
+ * （22 页真数据组装见 ui/text/TextDataAssembly.kt，宿主契约见
+ * TextModels.TextHostState 与 batch4/README-B.md）。
+ * 四状态（空/加载/错误/离线）由 TextPageStateGate 在骨架层统一套 22 页；
+ * 昼夜双套随 ui.hourValue 游戏时辰自动切换（酉时过渡插值）。
  * 引擎接线不变：全部行动经 onCommand -> 整合层 runAction ->
  * WorldEngine.perform 同源结算；文字版默认主屏，HD-2D 切回入口
- * 在设置·游戏。设计系统/组件/页面见 ui/text/ 三组文件。
- * 铁律：染色零调用；触控 >= 48dp；不摆假开关；未接线明示。
+ * 在设置·游戏。铁律：染色零调用；触控 >= 48dp；不摆假开关。
  */
 
 /** 页面注册表条目（规格 7.1：新页面注册接入，不改骨架）。 */
@@ -118,11 +122,22 @@ fun TextModeScreen(
     textThemeMode: Int = 0,
     textMotionEnabled: Boolean = true,
     textTypingSpeed: Int = 1,
-    onTextUiSettingsChange: ((TextUiSettings) -> Unit)? = null
+    onTextUiSettingsChange: ((TextUiSettings) -> Unit)? = null,
+    // batch4 B路：设置新字段初值（宿主落 GameSettings 后传入并回写）
+    textMasterVolume: Float = 1.0f,
+    textMusicVolume: Float = 0.75f,
+    textSfxVolume: Float = 1.0f,
+    textWorldClockAuto: Boolean = true,
+    textDifficultyIndex: Int = 0,
+    // 对话 Key 只走专用回调（存 KeyStore），不进 onCommand 指令流
+    onDialogueKeySubmit: ((String) -> Unit)? = null,
+    onTestChannel: (() -> Unit)? = null
 ) {
     var settings by remember(
         textFontScale, textNarrativeDetail, textAutoAdvance,
-        textThemeMode, textMotionEnabled, textTypingSpeed
+        textThemeMode, textMotionEnabled, textTypingSpeed,
+        textMasterVolume, textMusicVolume, textSfxVolume,
+        textWorldClockAuto, textDifficultyIndex
     ) {
         mutableStateOf(
             TextUiSettings(
@@ -131,7 +146,12 @@ fun TextModeScreen(
                 autoAdvance = textAutoAdvance,
                 themeMode = textThemeMode,
                 motionEnabled = textMotionEnabled,
-                typingSpeed = textTypingSpeed
+                typingSpeed = textTypingSpeed,
+                masterVolume = textMasterVolume,
+                musicVolume = textMusicVolume,
+                sfxVolume = textSfxVolume,
+                worldClockAuto = textWorldClockAuto,
+                difficultyIndex = textDifficultyIndex
             )
         )
     }
@@ -156,7 +176,9 @@ fun TextModeScreen(
                 settings = settings,
                 onSettings = applySettings,
                 onCommand = onCommand,
-                onExitTextMode = onExitTextMode
+                onExitTextMode = onExitTextMode,
+                onDialogueKeySubmit = onDialogueKeySubmit,
+                onTestChannel = onTestChannel
             )
         }
     }
@@ -168,7 +190,9 @@ private fun TextShell(
     settings: TextUiSettings,
     onSettings: (TextUiSettings) -> Unit,
     onCommand: (String) -> Unit,
-    onExitTextMode: () -> Unit
+    onExitTextMode: () -> Unit,
+    onDialogueKeySubmit: ((String) -> Unit)? = null,
+    onTestChannel: (() -> Unit)? = null
 ) {
     val p = textPalette
     var tab by remember { mutableStateOf(TextTab.WORLD) }
@@ -183,6 +207,36 @@ private fun TextShell(
     }
     fun push(route: TextRoute) { stack = stack + route }
     fun pop() { if (stack.isNotEmpty()) stack = stack.dropLast(1) }
+    // 死亡触发自动进 P20；menaces 涨满自动进 P21（同型只推一次，防重组重复入栈）
+    var pushedDeathKey by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(ui.death?.name, ui.death?.causeText) {
+        val death = ui.death
+        if (death != null) {
+            val key = death.name + "|" + death.causeText
+            if (pushedDeathKey != key && stack.lastOrNull() !is TextRoute.Death) {
+                pushedDeathKey = key
+                push(TextRoute.Death)
+            }
+        } else {
+            pushedDeathKey = null
+        }
+    }
+    var pushedPunishmentKey by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(ui.punishment?.kind, ui.punishment?.title) {
+        val punishment = ui.punishment
+        if (punishment != null) {
+            val key = punishment.kind + "|" + punishment.title
+            if (pushedPunishmentKey != key &&
+                stack.lastOrNull() !is TextRoute.Punishment &&
+                stack.lastOrNull() !is TextRoute.Death
+            ) {
+                pushedPunishmentKey = key
+                push(TextRoute.Punishment)
+            }
+        } else {
+            pushedPunishmentKey = null
+        }
+    }
     // 系统返回手势：详情栈优先弹出（规格铁律 4）
     BackHandler(enabled = stack.isNotEmpty()) { pop() }
 
@@ -196,13 +250,15 @@ private fun TextShell(
             C01StatusLine(ui) { push(TextRoute.Settings) }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
+          TextPageStateGate(ui, onCommand) {
             when (route) {
                 TextRoute.Title -> P01TitlePage(
                     ui,
                     onContinue = { pop() },
                     onNewLife = { push(TextRoute.Origin) },
                     onOpenSave = { push(TextRoute.Save) },
-                    onOpenSettings = { push(TextRoute.Settings) }
+                    onOpenSettings = { push(TextRoute.Settings) },
+                    onCommand = onCommand
                 )
                 TextRoute.Origin -> P02OriginPage(ui, onCommand) { pop() }
                 TextRoute.WorldGen -> P03WorldGenPage(
@@ -212,7 +268,9 @@ private fun TextShell(
                 TextRoute.Settings -> P18SettingsPage(
                     ui, settings, onSettings, onExitTextMode,
                     onOpenSave = { push(TextRoute.Save) },
-                    onBack = { pop() }
+                    onBack = { pop() },
+                    onDialogueKeySubmit = onDialogueKeySubmit,
+                    onTestChannel = onTestChannel
                 )
                 TextRoute.Save -> P19SavePage(ui, onCommand) { pop() }
                 TextRoute.Factions -> P12FactionsPage(ui, onCommand) { pop() }
@@ -274,6 +332,7 @@ private fun TextShell(
                     )
                 }
             }
+          }
         }
         // 底部主导航恒 5 项（流程页无主导航，规格 2.1）
         if (!isFlow) {

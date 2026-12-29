@@ -1,8 +1,5 @@
 package com.wanshi.game.ui
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -13,11 +10,9 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,15 +23,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 /**
  * 流程页组：P01 标题 / P02 出身 / P03 世界生成 / P04 人物创建 /
  * P18 设置 / P19 存档 / P20 死亡轮回。
- * 开局/死亡真流程现由整合层既有对话框承接（身份池/转世），本组页面
- * 数据驱动：整合层填真数据+真指令后启用，未填明示待接线不假装。
+ * 数据由 TextDataAssembly 组装：P03 世界摘要走生成真计数，P19 当前人生
+ * 槽走宿主真状态；出身/创建/死亡/存档槽指令由宿主契约给真值，
+ * 未给明示不假装。设置控件按能力位（settingsCaps）真接线才摆。
  */
 
 // ---------------------------------------------------------------- P01
@@ -47,7 +41,8 @@ fun P01TitlePage(
     onContinue: () -> Unit,
     onNewLife: () -> Unit,
     onOpenSave: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onCommand: (String) -> Unit = {}
 ) {
     val p = textPalette
     Column(
@@ -61,39 +56,33 @@ fun P01TitlePage(
         Text("万世", color = p.ink, style = TextType.display)
         Text("一世浮沉，万世众生", color = p.inkSoft, style = TextType.body)
         Spacer(Modifier.height(16.dp))
-        TitleMenuButton(
-            if (ui.hasSave) "继续人生" else "继续人生（尚无人生）",
-            enabled = ui.hasSave
+        C03OptionButton(
+            TextOption(
+                if (ui.hasSave) "继续人生" else "继续人生",
+                if (ui.hasSave) {
+                    listOf(ui.playerName, ui.locationName, ui.realmText)
+                        .filter { it.isNotBlank() }.joinToString(" · ")
+                } else "尚无人生",
+                "", enabled = ui.hasSave,
+                disabledReason = if (ui.hasSave) "" else "尚无人生，先开新的人生"
+            )
         ) { onContinue() }
-        TitleMenuButton("新的人生") { onNewLife() }
-        TitleMenuButton("存档") { onOpenSave() }
-        TitleMenuButton("设置") { onOpenSettings() }
+        C03OptionButton(TextOption("新的人生", "出身→世界生成→人物创建", "")) {
+            onNewLife()
+        }
+        C03OptionButton(TextOption("存档", "", "")) { onOpenSave() }
+        C03OptionButton(TextOption("设置", "", "")) { onOpenSettings() }
+        if (ui.bugReportCommand.isNotBlank()) {
+            TextGhostButton("导出 bug 码", Modifier.fillMaxWidth()) {
+                onCommand(ui.bugReportCommand)
+            }
+        }
         Spacer(Modifier.height(24.dp))
         Text(
             listOf(ui.versionText, ui.updateText)
                 .filter { it.isNotBlank() }.joinToString(" · ")
-                .ifBlank { "版本信息待接线" },
+                .ifBlank { "版本信息待宿主填入" },
             color = p.inkFaint, style = TextType.mono
-        )
-    }
-}
-
-@Composable
-private fun TitleMenuButton(label: String, enabled: Boolean = true, onClick: () -> Unit) {
-    val p = textPalette
-    val click = rememberDebouncedClick(onClick)
-    Box(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp)
-            .background(p.bgCard, RoundedCornerShape(TextSpace.RADIUS_CARD.dp))
-            .border(1.dp, if (enabled) p.line else p.disabled,
-                RoundedCornerShape(TextSpace.RADIUS_CARD.dp))
-            .semantics { contentDescription = label }
-            .clickable(enabled = enabled) { click() }
-            .padding(horizontal = 16.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            label, color = if (enabled) p.ink else p.inkFaint, style = TextType.h2
         )
     }
 }
@@ -117,35 +106,27 @@ fun P02OriginPage(
             if (ui.origins.isEmpty()) {
                 C15EmptyState(
                     "生",
-                    "出身池数据尚未接入文字版：11 种身份的家境、出生地与关系网接入后在此选择。"
+                    "出身池待宿主填入：11 种身份的家境、出生地与关系网填入后在此选择。"
                 )
-                TextUnwiredNote("开局出身池")
             }
             ui.origins.forEachIndexed { idx, origin ->
-                val on = idx == selected
-                Column(
-                    Modifier.fillMaxWidth()
-                        .background(p.bgCard, RoundedCornerShape(TextSpace.RADIUS_CARD.dp))
-                        .border(
-                            if (on) 2.dp else 1.dp,
-                            if (on) p.cinnabar else p.line,
-                            RoundedCornerShape(TextSpace.RADIUS_CARD.dp)
-                        )
-                        .semantics { contentDescription = "出身-" + origin.name }
-                        .clickable(enabled = origin.command.isNotBlank()) { selected = idx }
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(origin.name, color = p.ink, style = TextType.h2)
-                    listOf(origin.familyText, origin.birthplaceText,
-                        origin.relationsText, origin.childhoodText)
-                        .filter { it.isNotBlank() }.forEach { line ->
-                            Text(line, color = p.inkSoft, style = TextType.bodyS)
-                        }
-                    if (origin.command.isBlank()) Text(
-                        "未开放：该出身指令待接线", color = p.inkFaint, style = TextType.caption
-                    )
-                }
+                C03OptionButton(
+                    TextOption(
+                        label = origin.name,
+                        detail = listOf(
+                            origin.familyText, origin.birthplaceText,
+                            origin.relationsText, origin.childhoodText
+                        ).filter { it.isNotBlank() }.joinToString(" · "),
+                        command = "",
+                        enabled = origin.command.isNotBlank(),
+                        disabledReason = if (origin.command.isBlank()) {
+                            "该出身指令待宿主接线"
+                        } else "",
+                        consequence = if (idx == selected) "已选" else ""
+                    ),
+                    onCommand = { selected = idx },
+                    selected = idx == selected
+                )
             }
             Spacer(Modifier.height(4.dp))
         }
@@ -188,9 +169,8 @@ fun P03WorldGenPage(ui: TextUiState, onBack: () -> Unit, onDone: () -> Unit) {
         if (gen == null) {
             C15EmptyState(
                 "界",
-                "世界生成进度尚未接入：百州地貌→百国疆界→宗门势力→关键 NPC 两万→人口统计的真阶段接入后在此呈现。"
+                "世界尚未生成：百州地貌→百国疆界→宗门势力→关键 NPC 两万→人口统计，生成后摘要在此呈现。"
             )
-            TextUnwiredNote("世界生成真进度")
         } else {
             if (gen.seedText.isNotBlank()) Text(
                 "世界种子：" + gen.seedText, color = p.inkSoft, style = TextType.mono
@@ -221,26 +201,82 @@ fun P04CharacterCreatePage(
     onBack: () -> Unit
 ) {
     val p = textPalette
+    val info = ui.createInfo
+    var nameIdx by remember(info) { mutableIntStateOf(0) }
+    var genderIdx by remember(info) { mutableIntStateOf(0) }
+    var ageIdx by remember(info) { mutableIntStateOf(0) }
+    var talentIdx by remember(info) { mutableIntStateOf(0) }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         TextPageHeader("开局 · 人物创建", onBack)
-        Text(
-            "姓名、性别、年龄段与天赋抽取的真结算现由整合层开局流程承接；" +
-                "本页接入真指令后可在此创建，不先摆假表单。",
-            color = p.inkSoft, style = TextType.bodyS
-        )
-        C06LedgerRow(TextLedgerLine("当前人物", ui.playerName))
-        C06LedgerRow(TextLedgerLine("境界", ui.realmText.ifBlank { "未明" }))
-        C06LedgerRow(TextLedgerLine("出生地", ui.locationName))
-        TextUnwiredNote("人物创建（随机古名/天赋重抽/属性账本预览）")
-        C03OptionButton(
-            TextOption("确认入世", "触发童年/开场事件牌", "", enabled = false,
-                disabledReason = "创建结算待接线"),
-            onCommand
-        )
+        if (info == null) {
+            Text(
+                "姓名、性别、年龄段与天赋抽取的真选项待宿主填入；" +
+                    "填入后在此创建，不先摆假表单。",
+                color = p.inkSoft, style = TextType.bodyS
+            )
+            C06LedgerRow(TextLedgerLine("当前人物", ui.playerName))
+            C06LedgerRow(TextLedgerLine("境界", ui.realmText.ifBlank { "未明" }))
+            C06LedgerRow(TextLedgerLine("出生地", ui.locationName))
+            C03OptionButton(
+                TextOption("确认入世", "触发童年/开场事件牌", "", enabled = false,
+                    disabledReason = "创建数据待宿主填入"),
+                onCommand
+            )
+        } else {
+            if (info.nameOptions.isNotEmpty()) {
+                Text("姓名", color = p.inkSoft, style = TextType.caption)
+                C11Segmented(
+                    info.nameOptions.take(5),
+                    nameIdx.coerceIn(0, minOf(4, info.nameOptions.lastIndex))
+                ) { nameIdx = it }
+            }
+            if (info.genderOptions.isNotEmpty()) {
+                Text("性别", color = p.inkSoft, style = TextType.caption)
+                C11Segmented(info.genderOptions.take(5), genderIdx) { genderIdx = it }
+            }
+            if (info.ageOptions.isNotEmpty()) {
+                Text("年龄段", color = p.inkSoft, style = TextType.caption)
+                C11Segmented(info.ageOptions.take(5), ageIdx) { ageIdx = it }
+            }
+            if (info.talentOptions.isNotEmpty()) {
+                Text("天赋", color = p.inkSoft, style = TextType.caption)
+                info.talentOptions.forEachIndexed { idx, talent ->
+                    C03OptionButton(
+                        TextOption(
+                            talent, "", "",
+                            consequence = if (idx == talentIdx) "已选" else ""
+                        ),
+                        onCommand = { talentIdx = idx },
+                        selected = idx == talentIdx
+                    )
+                }
+                if (info.rerollNote.isNotBlank()) Text(
+                    info.rerollNote, color = p.inkFaint, style = TextType.caption
+                )
+            }
+            if (info.attributeLines.isNotEmpty()) {
+                Text("初始属性", color = p.gold, style = TextType.h2)
+                info.attributeLines.forEach { C06LedgerRow(it) }
+            }
+            val command = info.confirmTemplate
+                .replace("{name}", info.nameOptions.getOrNull(nameIdx) ?: "")
+                .replace("{gender}", info.genderOptions.getOrNull(genderIdx) ?: "")
+                .replace("{age}", info.ageOptions.getOrNull(ageIdx) ?: "")
+                .replace("{talent}", info.talentOptions.getOrNull(talentIdx) ?: "")
+            C03OptionButton(
+                if (info.confirmTemplate.isNotBlank() && !command.contains("{")) {
+                    TextOption("确认入世", "触发童年/开场事件牌", command)
+                } else {
+                    TextOption("确认入世", "触发童年/开场事件牌", "", enabled = false,
+                        disabledReason = "创建指令模板待宿主接线")
+                },
+                onCommand
+            )
+        }
         Spacer(Modifier.height(16.dp))
     }
 }
@@ -254,7 +290,9 @@ fun P18SettingsPage(
     onSettings: (TextUiSettings) -> Unit,
     onExitTextMode: () -> Unit,
     onOpenSave: () -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onDialogueKeySubmit: ((String) -> Unit)? = null,
+    onTestChannel: (() -> Unit)? = null
 ) {
     val p = textPalette
     val categories = listOf("画面", "声音", "操作", "游戏", "对话", "存档")
@@ -278,7 +316,8 @@ fun P18SettingsPage(
                     Box(Modifier.weight(1f).fillMaxHeight()) {
                         SettingsBody(
                             category, ui, settings, onSettings,
-                            onExitTextMode, onOpenSave
+                            onExitTextMode, onOpenSave,
+                            onDialogueKeySubmit, onTestChannel
                         )
                     }
                 }
@@ -297,7 +336,8 @@ fun P18SettingsPage(
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                         SettingsBody(
                             category, ui, settings, onSettings,
-                            onExitTextMode, onOpenSave
+                            onExitTextMode, onOpenSave,
+                            onDialogueKeySubmit, onTestChannel
                         )
                     }
                 }
@@ -308,22 +348,10 @@ fun P18SettingsPage(
 
 @Composable
 private fun CategoryButton(label: String, selected: Boolean, onClick: () -> Unit) {
-    val p = textPalette
-    Box(
-        Modifier.fillMaxWidth().heightIn(min = 52.dp)
-            .background(
-                if (selected) p.cinnabar else p.bgCard,
-                RoundedCornerShape(TextSpace.RADIUS_BUTTON.dp)
-            )
-            .border(1.dp, p.line, RoundedCornerShape(TextSpace.RADIUS_BUTTON.dp))
-            .semantics { contentDescription = "设置分类-" + label }
-            .clickable { onClick() }
-            .padding(horizontal = 14.dp),
-        contentAlignment = Alignment.CenterStart
-    ) {
-        Text(
-            label, color = if (selected) p.onCinnabar else p.ink, style = TextType.body
-        )
+    if (selected) {
+        TextPrimaryButton(label, Modifier.fillMaxWidth()) { onClick() }
+    } else {
+        TextGhostButton(label, Modifier.fillMaxWidth()) { onClick() }
     }
 }
 
@@ -334,7 +362,9 @@ private fun SettingsBody(
     settings: TextUiSettings,
     onSettings: (TextUiSettings) -> Unit,
     onExitTextMode: () -> Unit,
-    onOpenSave: () -> Unit
+    onOpenSave: () -> Unit,
+    onDialogueKeySubmit: ((String) -> Unit)? = null,
+    onTestChannel: (() -> Unit)? = null
 ) {
     val p = textPalette
     Column(
@@ -364,12 +394,29 @@ private fun SettingsBody(
                     settings.motionEnabled
                 ) { onSettings(settings.copy(motionEnabled = it)) }
             }
-            1 -> { // 声音：文字层无音频落点，不摆假滑杆
-                TextUnwiredNote("音量滑杆（音频引擎接线后启用）")
-                Text(
-                    "当前不显示假滑杆：调了没声音的开关不摆。",
-                    color = p.inkSoft, style = TextType.bodyS
-                )
+            1 -> { // 声音：宿主能力位为真才摆滑杆，不摆假滑杆
+                if (ui.settingsCaps.volumeWired) {
+                    SettingBlock("音量", "主音量/音乐/音效，落宿主设置与音频引擎") {
+                        C12Slider(
+                            "主音量", settings.masterVolume, 0f..1f, 19,
+                            (settings.masterVolume * 100).toInt().toString() + "%"
+                        ) { onSettings(settings.copy(masterVolume = it)) }
+                        C12Slider(
+                            "音乐", settings.musicVolume, 0f..1f, 19,
+                            (settings.musicVolume * 100).toInt().toString() + "%"
+                        ) { onSettings(settings.copy(musicVolume = it)) }
+                        C12Slider(
+                            "音效", settings.sfxVolume, 0f..1f, 19,
+                            (settings.sfxVolume * 100).toInt().toString() + "%"
+                        ) { onSettings(settings.copy(sfxVolume = it)) }
+                    }
+                } else {
+                    Text(
+                        "音量滑杆待宿主接线（音频引擎落点确认后启用）；" +
+                            "当前不显示假滑杆：调了没声音的开关不摆。",
+                        color = p.inkSoft, style = TextType.bodyS
+                    )
+                }
             }
             2 -> { // 操作
                 SettingBlock("叙事篇幅", "简洁=只看结果；标准=场景+结果；小说=长叙事小说式排版") {
@@ -388,13 +435,35 @@ private fun SettingsBody(
                     "自动推进", "开：新结果到达叙事自动滚到最新；关：停留原位手动看",
                     settings.autoAdvance
                 ) { onSettings(settings.copy(autoAdvance = it)) }
-                Text(
-                    "世界时钟自动推进（现实 5 分钟=1 天）的开关在引擎侧，文字层待接线后在此显示。",
-                    color = p.inkFaint, style = TextType.caption
-                )
+                if (ui.settingsCaps.clockWired) {
+                    C13SwitchRow(
+                        "世界时钟自动推进",
+                        "现实 5 分钟=游戏 1 天；关：时辰只随行动推进",
+                        settings.worldClockAuto
+                    ) { onSettings(settings.copy(worldClockAuto = it)) }
+                } else {
+                    Text(
+                        "世界时钟自动推进（现实 5 分钟=1 天）的开关待宿主接线后在此显示。",
+                        color = p.inkFaint, style = TextType.caption
+                    )
+                }
             }
             3 -> { // 游戏
-                TextUnwiredNote("难度等游戏开关（有真落点后才摆）")
+                if (ui.settingsCaps.difficultyOptions.isNotEmpty()) {
+                    SettingBlock("难度", "落宿主游戏设置") {
+                        C11Segmented(
+                            ui.settingsCaps.difficultyOptions.take(5),
+                            settings.difficultyIndex.coerceIn(
+                                0, ui.settingsCaps.difficultyOptions.lastIndex
+                            )
+                        ) { onSettings(settings.copy(difficultyIndex = it)) }
+                    }
+                } else {
+                    Text(
+                        "难度等游戏开关待宿主给真落点后才摆，不摆假开关。",
+                        color = p.inkSoft, style = TextType.bodyS
+                    )
+                }
                 SettingBlock("呈现形式", "文字版为当前主界面；HD-2D 保留可切回，进度不丢") {
                     TextGhostButton("切回 HD-2D 版", Modifier.fillMaxWidth()) {
                         onExitTextMode()
@@ -410,19 +479,34 @@ private fun SettingsBody(
                     C18ChannelBadge(ui.channel)
                 }
                 Text(
-                    "通道：智谱 GLM Flash 免费版（glm-4-flash-250414）手机直连为目标接线；" +
-                        "Key 只存本机 KeyStore。当前文字层未接通时对话走离线语料并明示徽标，不冒充真对话。",
+                    "通道：智谱 GLM Flash 免费版（" + ui.settingsCaps.dialogueModelName +
+                        "）手机直连；Key 只存本机 KeyStore，不进指令与日志。" +
+                        "未接通时对话走离线语料并明示徽标，不冒充真对话。",
                     color = p.inkSoft, style = TextType.bodyS
                 )
-                TextUnwiredNote("Key 填入与连通测试")
+                if (ui.settingsCaps.dialogueKeyWired && onDialogueKeySubmit != null) {
+                    C09FreeInput(
+                        placeholder = "贴入 API Key（只存本机）", sendLabel = "保存"
+                    ) { onDialogueKeySubmit(it) }
+                    if (onTestChannel != null) {
+                        TextGhostButton("测试连通", Modifier.fillMaxWidth()) {
+                            onTestChannel()
+                        }
+                    }
+                } else {
+                    Text(
+                        "Key 填入与连通测试待宿主接线（KeyStore 回调确认后启用）。",
+                        color = p.inkSoft, style = TextType.bodyS
+                    )
+                }
             }
             else -> { // 存档与账号
                 TextGhostButton("存档管理", Modifier.fillMaxWidth()) { onOpenSave() }
                 C06LedgerRow(
-                    TextLedgerLine("版本", ui.versionText.ifBlank { "待接线" })
+                    TextLedgerLine("版本", ui.versionText.ifBlank { "待宿主填入" })
                 )
                 C06LedgerRow(
-                    TextLedgerLine("热更新", ui.updateText.ifBlank { "待接线" })
+                    TextLedgerLine("热更新", ui.updateText.ifBlank { "待宿主填入" })
                 )
                 TextGhostButton("恢复默认设置", Modifier.fillMaxWidth()) {
                     onSettings(TextUiSettings())
@@ -435,13 +519,7 @@ private fun SettingsBody(
 @Composable
 private fun SettingBlock(title: String, desc: String, control: @Composable () -> Unit) {
     val p = textPalette
-    Column(
-        Modifier.fillMaxWidth()
-            .background(p.bgCard, RoundedCornerShape(TextSpace.RADIUS_CARD.dp))
-            .border(1.dp, p.line, RoundedCornerShape(TextSpace.RADIUS_CARD.dp))
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
+    TextCardColumn {
         Text(title, color = p.ink, style = TextType.body)
         if (desc.isNotBlank()) Text(desc, color = p.inkSoft, style = TextType.caption)
         control()
@@ -467,18 +545,11 @@ fun P19SavePage(ui: TextUiState, onCommand: (String) -> Unit, onBack: () -> Unit
         if (ui.saveSlots.isEmpty()) {
             C15EmptyState(
                 "档",
-                "存档槽数据尚未接入文字版：当前人生由整合层自动存档，槽位列表接入后在此读档/删档。"
+                "尚无存档。开新的人生后，自动存档槽在此呈现。"
             )
-            TextUnwiredNote("存档槽位与 bug 码导出")
         }
         ui.saveSlots.forEach { slot ->
-            Column(
-                Modifier.fillMaxWidth()
-                    .background(p.bgCard, RoundedCornerShape(TextSpace.RADIUS_CARD.dp))
-                    .border(1.dp, p.line, RoundedCornerShape(TextSpace.RADIUS_CARD.dp))
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
+            TextCardColumn {
                 Text(slot.title, color = p.ink, style = TextType.h2)
                 if (slot.detail.isNotBlank()) Text(
                     slot.detail, color = p.inkSoft, style = TextType.bodyS
@@ -491,7 +562,15 @@ fun P19SavePage(ui: TextUiState, onCommand: (String) -> Unit, onBack: () -> Unit
                     if (slot.deleteCommand.isNotBlank()) TextGhostButton(
                         "删档", Modifier.weight(1f)
                     ) { confirmDelete = slot }
+                    else TextGhostButton(
+                        "删档（未开放）", Modifier.weight(1f), enabled = false
+                    ) {}
                 }
+            }
+        }
+        if (ui.bugReportCommand.isNotBlank()) {
+            TextGhostButton("导出 bug 码", Modifier.fillMaxWidth()) {
+                onCommand(ui.bugReportCommand)
             }
         }
         Spacer(Modifier.height(16.dp))
@@ -528,7 +607,6 @@ fun P20DeathPage(ui: TextUiState, onCommand: (String) -> Unit, onBack: () -> Uni
                 "终",
                 "眼下此世未终。死亡触发时：一生账本、继承点与魂穿/身穿/全新人生选择在此呈现。"
             )
-            TextUnwiredNote("死亡结算数据（现由整合层转世流程承接）")
         } else {
             Spacer(Modifier.height(24.dp))
             TextSeal(death.name, sizeDp = 64)
@@ -549,7 +627,10 @@ fun P20DeathPage(ui: TextUiState, onCommand: (String) -> Unit, onBack: () -> Uni
                 "继承点：" + death.inheritanceText, color = p.gold, style = TextType.mono
             )
             if (death.options.isEmpty()) {
-                TextUnwiredNote("轮回选择指令")
+                Text(
+                    "轮回选择指令待宿主接线（魂穿/身穿/全新人生）。",
+                    color = p.inkSoft, style = TextType.bodyS
+                )
             } else {
                 death.options.forEach { opt ->
                     Box(Modifier.fillMaxWidth()) { C03OptionButton(opt, onCommand) }

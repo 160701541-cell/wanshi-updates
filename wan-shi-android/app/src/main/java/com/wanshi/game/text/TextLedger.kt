@@ -147,6 +147,8 @@ object PenaltyZones {
 
 enum class EntryStatus(val label: String) {
     OPEN_COMMAND("真指令已接线"),
+    /** batch4 整合：宿主页面已真接线（页面展示/操作走引擎真值，无单一指令）。 */
+    HOST_PAGE_WIRED("宿主页面已接线"),
     HOST_PAGE_PENDING("宿主页面待接线·按钮明示未开放"),
     UNAVAILABLE("未开放"),
 }
@@ -171,6 +173,9 @@ data class GameplayEntry(
                 require(!command.isNullOrBlank()) { "玩法「$name」标真指令却无指令" }
                 require(unavailableReason == null) { "玩法「$name」真指令与未开放明示不可并存" }
             }
+            EntryStatus.HOST_PAGE_WIRED -> {
+                require(unavailableReason == null) { "玩法「$name」已接线不得带未开放明示" }
+            }
             else -> {
                 require(command == null) { "玩法「$name」未接线不得冒充真指令" }
                 require(unavailableReason?.contains("未开放") == true) {
@@ -181,6 +186,15 @@ data class GameplayEntry(
     }
 
     fun execute(executor: TextCommandExecutor, params: Map<String, String> = emptyMap()): TextOutcome {
+        if (status == EntryStatus.HOST_PAGE_WIRED) {
+            val cmd = command ?: return TextOutcome(
+                "玩法「$name」经宿主页面接线（$openMethod），无单一指令。", 0, false)
+            var filled = cmd
+            for ((k, v) in params) filled = filled.replace("{$k}", v)
+            if (filled.contains("{")) return TextOutcome(
+                "玩法「$name」缺少目标参数，未发送指令。", 0, false)
+            return executor.execute(filled)
+        }
         if (status != EntryStatus.OPEN_COMMAND) return TextOutcome(unavailableReason!!, 0, false)
         var cmd = command!!
         for ((k, v) in params) cmd = cmd.replace("{$k}", v)
@@ -199,9 +213,8 @@ object GameplayRegistry {
             EntryStatus.OPEN_COMMAND, command = "询问{target}",
             settlementFeedback = "关系档与记忆决定回应；赠礼走「送{item}给{target}」、探望走「探望{target}」，账本好感/信任明码变化"),
         GameplayEntry(3, "任务", "纪事页+机会牌（主线9/支线16/调查11）",
-            EntryStatus.HOST_PAGE_PENDING,
-            unavailableReason = "未开放：纪事页/任务接取页面待宿主接线（机会牌抽取已在 TextCards，前往目标可用「去{location}」）",
-            settlementFeedback = "接线后：任务进度/导航距离方向路况/完成奖励文本回显"),
+            EntryStatus.OPEN_COMMAND, command = "接委托 {target}",
+            settlementFeedback = "batch4已接线：纪事页主线节点+支线委托真数据，世界页情境选项接/交付委托（交付委托 {target}），机会牌 TextCards 真抽3，任务进度/报酬明码回显"),
         GameplayEntry(4, "战斗", "遭遇选项进战斗（66招选招、游斗/搏斗、部位伤势）",
             EntryStatus.OPEN_COMMAND, command = "搏斗",
             settlementFeedback = "引擎结算胜负/体力/伤势/关系/恶名；具名目标用「攻击{target}」、周旋用「游斗」、脱身用「逃跑」"),
@@ -212,20 +225,17 @@ object GameplayRegistry {
             EntryStatus.OPEN_COMMAND, command = "买{item}",
             settlementFeedback = "成交价/银钱/库存回显；卖货用「卖{item}」、查价用「看物价」、去集市用「去集市」"),
         GameplayEntry(7, "背包/装备", "行囊页（物品311件/装备/药品/关键物品保护）",
-            EntryStatus.HOST_PAGE_PENDING,
-            unavailableReason = "未开放：行囊页待宿主接线（物品使用指令语法未经 batch2 核实，不冒充真指令）",
-            settlementFeedback = "接线后：使用效果/装备属性/数量变化明码回显"),
+            EntryStatus.OPEN_COMMAND, command = "使用物品:{item}",
+            settlementFeedback = "batch4已接线：行囊页分类/使用/装备（装备物品:{item}）/出售（卖{item}1）真指令，关键物品禁赠明示，数量变化明码回显"),
         GameplayEntry(8, "宗门/秘境", "据点场景+舆图（宗门7+门派6+旁门14；秘境23层，秘境/小千/大千/星球程序化）",
             EntryStatus.OPEN_COMMAND, command = "做宗门任务",
             settlementFeedback = "贡献/奖励回显；门派任务用「门派任务」、前往秘境入口用「去{location}」，跨界大千/星球未开放须另行明示"),
         GameplayEntry(9, "关系/姻亲", "人物页双栏（亲族/人际，五类五档/雾规则/婚嫁姻亲）",
-            EntryStatus.HOST_PAGE_PENDING,
-            unavailableReason = "未开放：人物页双栏待宿主接线（关系数值已在 TextLedger 明码可读）",
-            settlementFeedback = "接线后：关系档/姻亲边/阈值事件回显，未探查只露公开类"),
+            EntryStatus.OPEN_COMMAND, command = "询问{target}：近况",
+            settlementFeedback = "batch4已接线：人物页亲族/人际双栏好感旧怨信任三值+关系档+上次所知境界（未探查不露境界），赠礼走自由输入「送{item}给{target}」"),
         GameplayEntry(10, "死亡/轮回", "结算页（寿元/轮回转世/记忆保留/世代传承）",
-            EntryStatus.HOST_PAGE_PENDING,
-            unavailableReason = "未开放：死亡结算/轮回页面待宿主接线",
-            settlementFeedback = "接线后：寿元结算/传承清单/新世身份回显，户与镇继续运转"),
+            EntryStatus.OPEN_COMMAND, command = "轮回:soul_rebirth",
+            settlementFeedback = "batch4已接线：死亡页一生账+继承点，后代承继/魂穿/夺舍/身穿/全新五路宿主伪指令真开局（轮回:heir/soul_possession/body_cross/fresh）"),
         GameplayEntry(11, "极端事件", "机会牌+纪事征兆（6类隐患积攒爆发，跨州连锁回响）",
             EntryStatus.OPEN_COMMAND, command = "打听消息",
             settlementFeedback = "征兆/隐患阶段回显；个人无法阻止爆发，只能囤积物资（「买{item}」）减轻损失，回响队列延迟抵达"),
@@ -233,20 +243,17 @@ object GameplayRegistry {
             EntryStatus.OPEN_COMMAND, command = "看物价",
             settlementFeedback = "物价账本明码回显；缺货涨价/丰收跌价/跨州贸易断绝的价格回响带来源州与延迟天数"),
         GameplayEntry(13, "身份/出身", "开局选择（身份11种/童年事件32/家庭境况/人生事件10）",
-            EntryStatus.HOST_PAGE_PENDING,
-            unavailableReason = "未开放：开局身份选择页待宿主接线（童年/人生模板已在 TextEvents 注册）",
-            settlementFeedback = "接线后：出身/家境/初始银钱物品/出生地（柳溪镇只是出生地之一）回显"),
+            EntryStatus.OPEN_COMMAND, command = "出身:{origin}",
+            settlementFeedback = "batch4已接线：出身页11身份池真卡（家境/出生地/接触面/难度），点选宿主伪指令真开局 startNewLife"),
         GameplayEntry(14, "犯罪/后果", "场景选项+惩罚区（犯罪5/偷袭处置5/恶名业障伤势涨满进大牢养伤心魔）",
             EntryStatus.OPEN_COMMAND, command = "逃跑",
             settlementFeedback = "恶名/业障/伤势明码涨落；束手就擒用「休息」、反抗用「搏斗」，惩罚区判定见 PenaltyZones"),
         GameplayEntry(15, "时间/天气", "顶栏+叙事（双轨时钟现实5分钟=1天/时辰/天气5/季节4/节日节气）",
-            EntryStatus.HOST_PAGE_PENDING,
-            unavailableReason = "未开放：顶栏时钟/天气显示待宿主接线（机会牌已按时辰天气加权）",
-            settlementFeedback = "接线后：时辰/天气/季节明码显示，行动耗时分钟推进时钟"),
+            EntryStatus.HOST_PAGE_WIRED,
+            settlementFeedback = "batch4已接线：顶栏日期/时辰（时辰+HH:MM）/天气/季节引擎真值明码，昼夜双套随时辰，机会牌按时辰天气隐患加权"),
         GameplayEntry(16, "存档/设置", "设置页（存档读档/清档墓碑/字号叙事详略自动推进）",
-            EntryStatus.HOST_PAGE_PENDING,
-            unavailableReason = "未开放：存档/设置页待宿主接线，不摆假开关",
-            settlementFeedback = "接线后：存档槽位/读档结果/设置生效回显"),
+            EntryStatus.OPEN_COMMAND, command = "存档:保存",
+            settlementFeedback = "batch4已接线：存档页主档/备份档读删+立即存档宿主伪指令真执行（存档:读主档/读备份/删档，清档墓碑），文字块 TextSave 随档迁移，设置能力位真接线才摆控件"),
     )
 
     init {
@@ -257,5 +264,10 @@ object GameplayRegistry {
 
     fun byIndex(index: Int): GameplayEntry = entries.first { it.index == index }
     fun openEntries(): List<GameplayEntry> = entries.filter { it.status == EntryStatus.OPEN_COMMAND }
-    fun pendingEntries(): List<GameplayEntry> = entries.filter { it.status != EntryStatus.OPEN_COMMAND }
+    fun pendingEntries(): List<GameplayEntry> = entries.filter {
+        it.status == EntryStatus.HOST_PAGE_PENDING || it.status == EntryStatus.UNAVAILABLE
+    }
+    fun wiredEntries(): List<GameplayEntry> = entries.filter {
+        it.status == EntryStatus.OPEN_COMMAND || it.status == EntryStatus.HOST_PAGE_WIRED
+    }
 }

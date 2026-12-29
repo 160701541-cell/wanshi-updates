@@ -7,18 +7,22 @@ package com.wanshi.game.text
  * 本文件只解析与校验，绝不结算世界状态；结算仍由引擎
  * WorldEngine.perform(state, command) 完成（batch2 核真）。
  *
- * 指令真实性三档（batch2/files 只读核真，2026-12-29）：
- * - VERIFIED_COMMAND：触发词在 batch2 WorldEngine.perform 内联分支、
- *   Combat.isCombatCommand、FamilyActions.patterns、
- *   DialogueConsequences.findGiftCommand 中逐字可见，或子路B
- *   GameplayRegistry 已标 OPEN_COMMAND 的真指令。
- * - ROUTED_UNVERIFIED：WorldEngine.perform 确有路由到对应子系统
- *   （Consequences 犯罪/黑市、Business 经营、Sect 拜师/宗门、
- *   Territory 领地、Court 朝堂、Professions 职业等），但子系统
- *   源码不在 batch2/files 内，确切触发词未经核实。此时给出候选
- *   指令并明示「需引擎确认」，不冒充已结算。
- * - UNAVAILABLE：batch2 无对应路由，明示未开放并给最接近的可执行
- *   动作建议，不装懂、不假结算。
+ * 指令真实性三档（batch4 A路全核，2026-12-29）：
+ * - VERIFIED_COMMAND：触发词逐字核实。来源：batch2 WorldEngine.perform
+ *   内联分支/路由表 + Combat/FamilyInteraction/DialogueConsequences/
+ *   QuestGraph/Origins（batch2/files）+ 子系统源码 Consequences/Sect/
+ *   Territory/Business(FreeWorld)/Diplomacy/War/Civics/Alchemy/
+ *   HumanNature/Succession/RelationshipConsequences（完整工程副本
+ *   canglan-world-work，路由与 batch2 perform 对表一致）+ batch2
+ *   QuestLogScreen/BagGallery 用法（接委托/交付委托/使用物品:）。
+ *   买卖须带数量（买白米1），旧模板「买{item}」已被引擎正则拒绝，已修正。
+ * - ROUTED_UNVERIFIED：仅剩 PROBE 探查——SenseProbe.kt 源码不在
+ *   batch2/files 亦不在完整工程副本，触发词未经核实，给候选指令并
+ *   明示「需引擎确认」，不冒充已结算。
+ * - UNAVAILABLE：触发表逐字核过确无此词（下毒/告状/写信/传谣/救火/
+ *   赌博），明示未开放并给最接近的可执行动作，不装懂、不假结算。
+ *   娶亲（成婚{target}，Succession）与祭拜（祭拜{target}，
+ *   FamilyInteractions.visitVerbs）本批核实开放。
  *
  * 大模型接口：模型只能提议意图 JSON（[LlmIntentProposal]），
  * [TextIntentParser.validateProposal] 做置信/对象存在/规则门禁校验后
@@ -155,7 +159,7 @@ object TextIntentParser {
             "送{item}给{target}", "DialogueConsequences.findGiftCommand：送/赠+人名+物品",
             setOf(REL, ECO), "送白米给张三"),
         v("VISIT", "拜访", listOf("拜访", "探望", "看望"), VER,
-            "探望{target}", "WorldEngine 内联「拜访」；GameplayRegistry 探望{target}",
+            "拜访{target}", "WorldEngine 对话分支逐字「拜访」+人名（探望仅家人 visitVerbs，非家人会被漏接，已修正）",
             setOf(REL), "探望张三"),
         v("APOLOGIZE", "道歉", listOf("道歉", "赔不是", "赔罪"), VER,
             "向{target}道歉", "FamilyActions.patterns 逐字可见（须家人名/称谓）",
@@ -166,34 +170,34 @@ object TextIntentParser {
         v("REPAY", "还钱", listOf("还钱", "还银", "还债"), VER,
             "向{target}还钱", "FamilyActions.patterns 逐字可见（须家人名/称谓）",
             setOf(REL, ECO), "向母亲还钱"),
-        v("MARRY", "娶亲", listOf("娶亲", "成亲", "结婚", "提亲", "嫁给", "娶", "嫁"), UNA,
-            null, "batch2 无婚嫁路由；GameplayRegistry 关系/姻亲为页面待接线",
-            setOf(REL, FAC), "先探望对方、赠礼拉近关系"),
+        v("MARRY", "娶亲", listOf("娶亲", "成亲", "结婚", "提亲", "嫁给", "娶", "嫁"), VER,
+            "成婚{target}", "Succession.isSuccessionCommand 逐字「成婚」+人名（batch2 perform 路由 Succession）；须成年/亲近50无怨/聘礼银，引擎拒绝文案明示",
+            setOf(REL, FAC), "成婚林婶"),
         v("WRITE_LETTER", "写信", listOf("写信", "寄信", "传书", "捎信"), UNA,
-            null, "batch2 无书信路由",
+            null, "全引擎触发表无写信/寄信/传音（batch2 路由表+子系统源码逐字核过），书信系统未建",
             setOf(REL), "当面询问对方，或去对方所在地探望"),
         v("RUMOR", "传谣", listOf("传假消息", "散布谣言", "传谣", "造谣", "放出风声"), UNA,
-            null, "batch2 无传谣指令路由（流言回响在 TextEvents 统计层，未接玩家指令）",
+            null, "全引擎触发表无传谣/造谣（流言回响在 TextEvents 统计层，未接玩家指令）；Diplomacy「传话」是势力斡旋非传谣，不冒充",
             setOf(REL, FAC, KAR), "打听消息（先摸清真流言）"),
-        v("PRAY", "祭拜", listOf("祭拜", "上香", "扫墓"), UNA,
-            null, "FamilyInteractions.memorialise 为私有，无玩家指令路由",
-            setOf(REL), "探望家人"),
+        v("PRAY", "祭拜", listOf("祭拜", "上香", "扫墓"), VER,
+            "祭拜{target}", "FamilyInteractions.visitVerbs 逐字「祭拜」+家人称谓/姓名（batch2 FamilyInteraction.kt:18）；须亲至牌位所在，引擎明示地点",
+            setOf(REL), "祭拜母亲"),
         // ---- 犯罪/暴力 ----
-        v("STEAL", "偷窃", listOf("偷窃", "窃取", "顺手牵羊", "偷"), ROU,
-            "偷{item}", "WorldEngine 路由 Consequences.isCrimeCommand，触发词未在 batch2 核实",
-            setOf(LAW, REL, KAR), "买白米（合法取得）"),
-        v("ROB", "抢劫", listOf("抢劫", "打劫", "劫道", "抢"), ROU,
-            "抢劫{target}", "WorldEngine 路由 Consequences.isCrimeCommand，触发词未核实",
-            setOf(LAW, REL, KAR), "搏斗（正面交手）"),
-        v("KILL", "杀人", listOf("毒杀", "刺杀", "谋害", "杀死", "杀掉", "杀"), ROU,
-            "杀{target}", "WorldEngine 路由 Consequences 犯罪 + Karma 因果，触发词未核实",
-            setOf(LAW, REL, FAC, KAR), "攻击对方（战斗结算，不直接判死）"),
-        v("POISON", "下毒", listOf("下毒", "投毒", "下药"), ROU,
-            "给{target}下毒", "WorldEngine 路由 Consequences 犯罪 + Karma，触发词未核实",
-            setOf(LAW, REL, KAR), "攻击对方（明刀明枪）"),
-        v("FENCE", "销赃", listOf("销赃", "卖赃物", "出手赃物"), ROU,
-            "销赃{item}", "WorldEngine 路由 Consequences.isBlackMarketCommand，触发词未核实",
-            setOf(LAW, ECO, KAR), "卖鲜鱼（合法卖货）"),
+        v("STEAL", "偷窃", listOf("偷窃", "窃取", "顺手牵羊", "偷"), VER,
+            "偷窃", "Consequences.isCrimeCommand 触发表逐字「偷窃/行窃」（旧模板「偷{item}」不含触发词会被漏接，已修正）；抽象作恶结算：收益/揭发/悬赏/业力，指定物品不保证偷到该物",
+            setOf(LAW, REL, KAR), "偷窃"),
+        v("ROB", "抢劫", listOf("抢劫", "打劫", "劫道", "抢"), VER,
+            "打劫", "Consequences.isCrimeCommand 触发表逐字「打劫/劫掠」（「抢劫」不在触发表，已修正）；抽象作恶结算，不指定受害人",
+            setOf(LAW, REL, KAR), "打劫"),
+        v("KILL", "杀人", listOf("毒杀", "刺杀", "谋害", "杀死", "杀掉", "杀"), VER,
+            "杀人", "Consequences.isCrimeCommand 触发表逐字「杀人/行凶」（「杀{target}」不含触发词，已修正）；抽象作恶结算（收益/揭发/悬赏/业力），具名目标生死走「攻击{target}」战斗结算",
+            setOf(LAW, REL, FAC, KAR), "杀人"),
+        v("POISON", "下毒", listOf("下毒", "投毒", "下药"), UNA,
+            null, "Consequences.isCrimeCommand 触发表（行窃/偷窃/欺诈/行骗/劫掠/打劫/杀人/行凶/私通）无下毒/投毒，Karma.kt 源码不在 batch2 待核；核实前不给假候选指令",
+            setOf(LAW, REL, KAR), "攻击对方（明刀明枪，战斗结算）"),
+        v("FENCE", "销赃", listOf("销赃", "卖赃物", "出手赃物"), VER,
+            "销赃", "Consequences.isBlackMarketCommand 触发表逐字「销赃」；引擎取行囊首件出售（一日一市/黑吃黑风险/恶名+3），指定物品不保证卖该件",
+            setOf(LAW, ECO, KAR), "销赃"),
         v("ATTACK", "攻击", listOf("攻击", "袭击", "揍", "打"), VER,
             "攻击{target}", "Combat 逐字「攻击/袭击」；GameplayRegistry 攻击{target}",
             setOf(LAW, REL, KAR), "攻击张三"),
@@ -206,58 +210,58 @@ object TextIntentParser {
         v("SURRENDER", "投降", listOf("投降", "求饶", "束手就擒"), VER,
             "投降", "Combat.isCombatCommand 逐字可见",
             setOf(LAW, REL), "投降"),
-        v("RESCUE", "救人", listOf("救人", "救助", "搭救", "救下", "救"), ROU,
-            "救{target}", "WorldEngine 路由 HumanNature.isHumanNatureCommand，触发词未核实",
-            setOf(REL, KAR), "探望对方确认安危"),
+        v("RESCUE", "救人", listOf("救人", "救助", "搭救", "救下", "救"), VER,
+            "救助{target}", "HumanNature.isHumanNatureCommand 逐字 startsWith「救助」+人名（旧模板「救{target}」不以救助开头会被漏接，已修正）",
+            setOf(REL, KAR), "救助赵伯"),
         v("FIRE_RESCUE", "救火", listOf("救火", "灭火"), UNA,
-            null, "batch2 无救火路由",
+            null, "全引擎触发表无救火/灭火，火灾事件未建玩家指令",
             setOf(REL, FAC), "去溪边打水（备水），或打听消息确认火情"),
-        v("SUE", "告状", listOf("告状", "状告", "报官", "申冤", "喊冤"), ROU,
-            "向{target}告状", "WorldEngine 路由 Court.isCourtCommand，触发词未核实",
+        v("SUE", "告状", listOf("告状", "状告", "报官", "申冤", "喊冤"), UNA,
+            null, "Court.isCourtCommand 触发表（上朝/奏折/晋升/封王/摄政/称帝/篡位/开国/治理封地/朝堂/入仕）无告状/报官/申冤，诉讼系统未建；核实前不给假候选指令",
             setOf(LAW, REL, FAC), "打听消息（先收集证据）"),
         // ---- 门派/势力/领地 ----
-        v("APPRENTICE", "拜师", listOf("拜师", "拜入门下", "求师", "拜"), ROU,
-            "拜{target}为师", "WorldEngine 路由 Sect.isMentorCommand，触发词未核实",
-            setOf(REL, FAC), "做宗门任务（先入门攒贡献）"),
-        v("DEFECT_SECT", "叛门", listOf("叛出师门", "叛门", "退出门派", "叛逃"), ROU,
-            "叛出师门", "WorldEngine 路由 Sect.isSectCommand，触发词未核实",
-            setOf(REL, FAC, KAR), "做宗门任务"),
+        v("APPRENTICE", "拜师", listOf("拜师", "拜入门下", "求师", "拜"), VER,
+            "拜师{target}", "Sect.isMentorCommand 逐字「拜师」+人名（旧模板「拜{target}为师」不含拜师二字，已修正）；可拜者青衣修士/玄市执事，交情/资质门槛引擎拒绝文案明示；无对象「拜师」回可拜名单",
+            setOf(REL, FAC), "拜师青衣修士"),
+        v("DEFECT_SECT", "叛门", listOf("叛出师门", "叛门", "退出门派", "叛逃"), VER,
+            "叛师", "Sect.isMentorCommand 逐字「叛师」（旧模板「叛出师门」不在触发表，已修正）；退宗门另有「退出宗门」（Sect.isSectCommand）",
+            setOf(REL, FAC, KAR), "叛师"),
         v("SECT_TASK", "宗门任务", listOf("做宗门任务", "宗门任务", "门派任务"), VER,
             "做宗门任务", "GameplayRegistry 宗门/秘境 OPEN_COMMAND",
             setOf(FAC, ECO), "做宗门任务"),
-        v("CLAIM_LAND", "占地", listOf("占无主之地", "占地", "占领", "圈地", "占下", "占"), ROU,
-            "占地{place}", "WorldEngine 路由 Territory.isTerritoryCommand，触发词未核实",
-            setOf(FAC, LAW, ECO), "去无主之地实地查看"),
-        v("FOUND_VILLAGE", "建村", listOf("建立村庄", "建村", "建镇", "建城"), ROU,
-            "建村{place}", "WorldEngine 路由 Territory/Nations；TextWorld.canFoundOrUpgrade 有人口/无主地门槛",
-            setOf(FAC, ECO), "先占地并招揽人口"),
-        v("WAR", "宣战", listOf("宣战", "攻城", "出兵"), ROU,
-            "宣战{target}", "WorldEngine 路由 War.isWarCommand，触发词未核实",
-            setOf(FAC, LAW, KAR), "打听消息（先探军情）"),
-        v("DIPLOMACY", "结盟", listOf("结盟", "外交", "议和"), ROU,
-            "与{target}结盟", "WorldEngine 路由 Diplomacy.isDiplomacyCommand，触发词未核实",
-            setOf(FAC, REL), "拜访对方势力首领"),
+        v("CLAIM_LAND", "占地", listOf("占无主之地", "占地", "占领", "圈地", "占下", "占"), VER,
+            "开拓", "Territory.isTerritoryCommand 逐字「开拓/攻占/领地」（旧模板「占地{place}」不在触发表，已修正）；开拓须带无主地名且亲至其近旁、耗银300，无地名时引擎回无主地清单",
+            setOf(FAC, LAW, ECO), "开拓"),
+        v("FOUND_VILLAGE", "建村", listOf("建立村庄", "建村", "建镇", "建城"), VER,
+            "开拓", "Territory.pioneer：开拓无主之地即建村（耗银300/流民30户，建设/招揽流民/升级逐级镇城国）；「建村」本身不在触发表，已修正为开拓，无地名回清单",
+            setOf(FAC, ECO), "开拓"),
+        v("WAR", "宣战", listOf("宣战", "攻城", "出兵"), VER,
+            "国战", "War.isWarCommand 触发表（布阵/战术/雇护卫/警戒/征兵/粮草/军团/国战/战争推演/赎金/逃脱）无宣战/攻城/出兵，已修正为国战推演结算；征兵/粮草/布阵另有真指令",
+            setOf(FAC, LAW, KAR), "国战"),
+        v("DIPLOMACY", "结盟", listOf("结盟", "外交", "议和"), VER,
+            "外交", "Diplomacy.isDiplomacyCommand 逐字「外交/斡旋/调停/传话/站队/势力关系」（「结盟」不在触发表，已修正）；外交回势力关系总览，斡旋须两势力名+声望/身份凭据",
+            setOf(FAC, REL), "外交"),
         // ---- 经济/营生 ----
-        v("OPEN_SHOP", "开店", listOf("开铺子", "开酒楼", "开店", "开张"), ROU,
-            "在{place}开店", "WorldEngine 路由 Business.isBusinessCommand，触发词未核实",
-            setOf(ECO, FAC), "去集市看物价（先摸行情）"),
-        v("STALL", "摆摊", listOf("摆摊", "出摊", "摆地摊"), ROU,
-            "在{place}摆摊", "WorldEngine 路由 Business.isBusinessCommand，触发词未核实",
-            setOf(ECO), "卖鲜鱼（集市直接卖货）"),
+        v("OPEN_SHOP", "开店", listOf("开铺子", "开酒楼", "开店", "开张"), VER,
+            "开店", "Business.isBusinessCommand 触发表逐字「开店/摆摊/租商铺/开酒楼/经营/雇人/进货/定价/升级产业」；产业逐级升级（摆摊起步），地点不入指令",
+            setOf(ECO, FAC), "开店"),
+        v("STALL", "摆摊", listOf("摆摊", "出摊", "摆地摊"), VER,
+            "摆摊", "Business.isBusinessCommand 触发表逐字「摆摊」；产业第一级，耗银升级产业",
+            setOf(ECO), "摆摊"),
         v("BUY", "买", listOf("购买", "买下", "买"), VER,
-            "买{item}", "WorldEngine 内联 startsWith「买/购买」",
-            setOf(ECO), "买白米"),
+            "买{item}1", "WorldEngine 内联正则 ^(购买|买)\\s*(.+?)\\s*(\\d+)$ 须带数量（旧模板「买{item}」被引擎拒绝，已修正为买1份）",
+            setOf(ECO), "买白米1"),
         v("SELL", "卖", listOf("出售", "卖掉", "卖"), VER,
-            "卖{item}", "WorldEngine 内联 startsWith「卖/出售」",
-            setOf(ECO), "卖鲜鱼"),
+            "卖{item}1", "WorldEngine 内联正则 ^(出售|卖)\\s*(.+?)\\s*(\\d+)$ 须带数量（旧模板「卖{item}」被引擎拒绝，已修正为卖1份）",
+            setOf(ECO), "卖鲜鱼1"),
         v("PRICE", "看物价", listOf("看物价", "查价", "问价"), VER,
             "看物价", "GameplayRegistry 经济/生态 OPEN_COMMAND",
             setOf(ECO), "看物价"),
-        v("WORK", "打工", listOf("打工", "帮工", "干活", "做工"), ROU,
-            "打工", "WorldEngine 路由 Professions.isJobCommand，触发词未核实",
-            setOf(ECO, REL), "去集市找活"),
+        v("WORK", "打工", listOf("打工", "帮工", "干活", "做工"), VER,
+            "打工", "RelationshipConsequences.findCommand 触发表逐字「讨活计/接活计/找活计/做工/打工」（batch2 perform 有此分支，Professions 路由在前亦接职业活）；须在场雇主且信任/亲近达标，引擎拒绝文案明示",
+            setOf(ECO, REL), "打工"),
         v("GAMBLE", "赌博", listOf("赌博", "赌钱", "押注"), UNA,
-            null, "batch2 无赌博指令路由",
+            null, "全引擎触发表无赌博/赌钱/押注（青楼听曲非赌博，不冒充），赌博系统未建",
             setOf(ECO, KAR), "去集市看物价做买卖"),
         // ---- 修炼/生活 ----
         v("CULTIVATE", "修炼", listOf("修炼", "打坐", "吐纳", "闭关"), VER,
@@ -267,20 +271,20 @@ object TextIntentParser {
             "突破", "GameplayRegistry 修炼 OPEN_COMMAND；Cultivation 路由",
             setOf(KAR), "突破"),
         v("PROBE", "探查", listOf("神识探查", "探查", "查探"), ROU,
-            "探查{target}", "WorldEngine 路由 SenseProbe.isProbeCommand，触发词未核实",
+            "探查{target}", "WorldEngine 路由 SenseProbe.isProbeCommand（batch2 perform:854），但 SenseProbe.kt 源码不在 batch2/完整工程副本，触发词未经核实——57动词唯一保留待核",
             setOf(REL), "询问对方"),
-        v("ALCHEMY", "炼丹", listOf("炼丹", "炼药"), ROU,
-            "炼丹", "WorldEngine 路由 Alchemy.isAlchemyCommand，触发词未核实",
-            setOf(ECO), "采药（先备药材）"),
+        v("ALCHEMY", "炼丹", listOf("炼丹", "炼药"), VER,
+            "炼丹", "Alchemy.isAlchemyCommand 触发表逐字「炼丹/丹方/丹炉/丹毒/法宝/祭炼/温养/炼制<丹名>」",
+            setOf(ECO), "炼丹"),
         v("STUDY", "读书", listOf("读书", "看书", "学习", "温习"), VER,
             "读书", "WorldEngine 内联逐字可见",
             setOf(REL), "读书"),
         v("TRAVEL", "旅行", listOf("前往", "旅行", "雇车", "搭车", "乘车", "骑马", "去", "到"), VER,
             "去{place}", "WorldEngine 内联 startsWith 前往/去/到/雇车/骑马 + 目的地表",
             setOf(ECO), "去集市"),
-        v("TELEPORT", "传送", listOf("传送", "传送阵"), ROU,
-            "传送至{place}", "WorldEngine 路由 Teleport.isTeleportCommand，触发词未核实",
-            setOf(FAC, ECO), "去集市（步行/雇车）"),
+        v("TELEPORT", "传送", listOf("传送", "传送阵"), VER,
+            "传送至{place}", "batch2 perform 注释逐字「传送至X」走 Teleport 路由（防跨界商队借名拦截）；阵点须已点亮，引擎拒绝文案明示",
+            setOf(FAC, ECO), "传送至集市"),
         v("GATHER_HERB", "采药", listOf("采集草药", "采药", "挖药"), VER,
             "采药", "WorldEngine 内联逐字可见（限山林/镇外田地/南疆药谷）",
             setOf(ECO), "采药"),
@@ -314,12 +318,12 @@ object TextIntentParser {
         v("REST", "休息", listOf("休息", "睡觉", "歇息"), VER,
             "休息", "WorldEngine 内联逐字可见",
             emptySet(), "休息"),
-        v("EXAM", "科举", listOf("科举", "赶考", "参加考试"), ROU,
-            "参加科举", "WorldEngine 路由 Civics.isExamCommand，触发词未核实",
-            setOf(FAC, REL), "读书（先攒学识）"),
-        v("TAX", "交税", listOf("交税", "纳税", "缴税"), ROU,
-            "交税", "WorldEngine 路由 Civics.isTaxCommand，触发词未核实",
-            setOf(ECO, LAW), "看物价（先算银钱）"),
+        v("EXAM", "科举", listOf("科举", "赶考", "参加考试"), VER,
+            "参加科举", "Civics.isExamCommand 触发表逐字「参加科举/赶考/应试/考功名」",
+            setOf(FAC, REL), "参加科举"),
+        v("TAX", "交税", listOf("交税", "纳税", "缴税"), VER,
+            "交税", "Civics.isTaxCommand 触发表逐字「缴税/补税/纳税/交税」",
+            setOf(ECO, LAW), "交税"),
     )
 
     init {
@@ -402,17 +406,8 @@ object TextIntentParser {
         }
         // ASK 无对象走已核实真指令「打听消息」。
         if (def.id == "ASK" && target == null) cmd = "打听消息"
-        // SUE/APPRENTICE 无具名对象时用通用候选指令，仍属需引擎确认档。
-        if (def.id == "SUE" && target == null) cmd = "告状"
+        // APPRENTICE 无具名对象时「拜师」回可拜名单（引擎真结算文案）。
         if (def.id == "APPRENTICE" && target == null) cmd = "拜师"
-        if (def.id == "ROB" && target == null) cmd = "抢劫"
-        if (def.id == "POISON" && target == null) cmd = "下毒"
-        if (def.id == "CLAIM_LAND" && place == null) cmd = "占地"
-        if (def.id == "FOUND_VILLAGE" && place == null) cmd = "建村"
-        if (def.id == "OPEN_SHOP" && place == null) cmd = "开店"
-        if (def.id == "STALL" && place == null) cmd = "摆摊"
-        if (def.id == "STEAL" && item == null) cmd = "偷窃"
-        if (def.id == "FENCE" && item == null) cmd = "销赃"
         fill("{target}", target, "对象（人名）")
         fill("{place}", place, "地点")
         fill("{item}", item, "物品")

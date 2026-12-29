@@ -64,7 +64,52 @@ import com.wanshi.game.audio.AudioDirector
 import com.wanshi.game.audio.ProceduralAudioBackend
 import java.util.concurrent.Executors
 import com.wanshi.game.ui.*
+import com.wanshi.game.text.TextIntentParser
+import com.wanshi.game.text.IntentVocab
+import com.wanshi.game.text.IntentStatus
+// batch4 整合：文字层存档/种子台词/机会牌快照/离线闲谈混排
+import com.wanshi.game.text.TextSaveCodec
+import com.wanshi.game.text.TextSaveState
+import com.wanshi.game.text.SelfLedgerSnapshot
+import com.wanshi.game.text.RelationLedgerSnapshot
+import com.wanshi.game.text.JournalEntrySnapshot
+import com.wanshi.game.text.CardSnapshot
+import com.wanshi.game.text.CardContext
+import com.wanshi.game.text.TextCards
+import com.wanshi.game.text.SeedCorpus
+import com.wanshi.game.text.SeedLine
+import com.wanshi.game.text.TextNpcReply
+import com.wanshi.game.text.NpcProfile
+import com.wanshi.game.text.NpcRelation
+import com.wanshi.game.text.RelationLedger
+import com.wanshi.game.text.ReplyTopic
+import com.wanshi.game.text.TextNpcGen
+import com.wanshi.game.text.LlmChannel
 import com.wanshi.game.blackboard.*
+
+// batch4 整合：文字层世界种子。引擎未向宿主暴露世界种子，文字层
+// （百州百国/机会牌/秘境）以此固定种子自洽生成；与引擎州国名对齐
+// 待引擎暴露种子后改直读（README 残余缺口明示，不冒充已对齐）。
+private const val TEXT_WORLD_SEED: Long = 20261229L
+
+/** 隐患真状态→机会牌加权标签（阈值与天下隐患明码同源，积攒才加权）。 */
+private fun textHazardTags(state: GameState): Set<String> = buildSet {
+    if (state.hazardFamine >= 40) add("隐患:饥荒")
+    if (state.hazardCult >= 40) add("隐患:邪教")
+    if (state.hazardForest >= 40) add("隐患:山林")
+    if (state.hazardWar >= 40) add("隐患:兵祸")
+    if (state.hazardSectWar >= 40) add("隐患:宗门战")
+    if (state.hazardCoup >= 40) add("隐患:政变")
+}
+
+/** 关系真状态→机会牌加权标签（旧怨/亲近在场才加权）。 */
+private fun textRelationTags(state: GameState): Set<String> = buildSet {
+    if (state.relationships.values.any { it.resentment >= 40 }) add("关系:旧怨")
+    if (state.people.any {
+            it.location == state.location && it.affinity >= 40 }) {
+        add("关系:亲近")
+    }
+}
 
 class MainActivity : ComponentActivity() {
     // T03 音频：程序化合成后端（无 res/raw 素材也能出声），生命周期随 Activity。
@@ -353,6 +398,37 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}, onFontScale: (Float)
     val state = remember { loadedSave.state }
     // batch2b: var 而非 val——清档时须一并丢弃旧档未知字段, 防新人生存档混入旧字段。
     var preservedSaveFields by remember { mutableStateOf(loadedSave.unknownFields) }
+    // batch4 整合 TextSave 读：主档文字块校验坏回退备份文字块（头注释顺序）；
+    // 老档无 text.* 键=空文字状态，引擎人生不丢。warnings 同通道留痕。
+    val loadedTextSave = remember {
+        val result = TextSaveCodec.decodeWithBackup(
+            prefs.all.mapValues { it.value?.toString() },
+            backupPrefs.all.mapValues { it.value?.toString() })
+        if (result.warnings.isNotEmpty()) {
+            BugReport.recordSaveWarning(
+                context, result.warnings, result.sourceVersion, result.usedBackup)
+        }
+        result
+    }
+    var textSaveState by remember { mutableStateOf(loadedTextSave.state) }
+    // batch4 整合 940 台词种子：assets/ink/dialogue-seeds.tsv 真加载注入
+    // 离线闲谈混排；加载失败/条数不符留面包屑并空注入（不假装已注入）。
+    val seedLines: List<SeedLine> = remember {
+        val parsed = runCatching {
+            context.assets.open(SeedCorpus.ASSET_PATH).bufferedReader()
+                .use { SeedCorpus.parseTsv(it.readText()) }
+        }.getOrNull()
+        if (parsed == null || parsed.lines.size != SeedCorpus.EXPECTED_COUNT) {
+            BugReport.recordBreadcrumb(context,
+                "seed-corpus-load lines=" + (parsed?.lines?.size ?: -1) +
+                    " expected=" + SeedCorpus.EXPECTED_COUNT)
+        }
+        parsed?.lines ?: emptyList()
+    }
+    // batch4 整合 对话页状态：最近交谈对象+对话流（引擎结算结果原文入流）
+    var dialogueNpcName by remember { mutableStateOf("") }
+    var dialogueLinesState by remember {
+        mutableStateOf<List<TextDialogueLine>>(emptyList()) }
 
     var revision by remember { mutableIntStateOf(0) }
     var selectedTab by remember { mutableStateOf(AppTab.LIFE) }
@@ -569,6 +645,62 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}, onFontScale: (Float)
             if (key == "schemaVersion") editor.putInt(key, value.toIntOrNull() ?: 0)
             else editor.putString(key, value)
         }
+        // batch4 整合 TextSave 写：preservedSaveFields 先写、此处后写覆盖
+        // 旧 text.*（顺序不可反，见 TextSave.kt 头注释）。快照从引擎真值
+        // 现组：自身账（伤势引擎0..3级映射文字账0..100，2级=80触发养伤
+        // 判定与A路惩罚口径一致）/关系三值/纪事/当前时辰机会牌手牌
+        // （同种子同情境复现，防读档刷牌）；ink state/内容包版本/未知
+        // text.* 键原样保留往返。
+        val todayForSave = Relationships.absoluteDay(state)
+        val handForSave = runCatching {
+            val seasonForSave = when (Seasons.of(state).season) {
+                Seasons.Season.SPRING -> "春"
+                Seasons.Season.SUMMER -> "夏"
+                Seasons.Season.AUTUMN -> "秋"
+                Seasons.Season.WINTER -> "冬"
+            }
+            TextCards.draw(
+                CardContext(
+                    location = state.location, hour = state.hour,
+                    weather = Weather.of(state).label, season = seasonForSave,
+                    hazardTags = textHazardTags(state),
+                    relationTags = textRelationTags(state),
+                    day = todayForSave),
+                TextCards.seedFor(TEXT_WORLD_SEED, todayForSave,
+                    state.hour, state.location))
+        }.getOrNull()
+        val textSnapshot = textSaveState.copy(
+            hand = handForSave?.map { card ->
+                CardSnapshot(card.template.id, card.template.title,
+                    card.weight, card.matchedTags)
+            } ?: textSaveState.hand,
+            handSeed = TextCards.seedFor(TEXT_WORLD_SEED, todayForSave,
+                state.hour, state.location),
+            handDay = todayForSave,
+            handHour = state.hour,
+            handLocation = state.location,
+            selfLedger = SelfLedgerSnapshot(
+                karma = state.karmicDebt.coerceIn(0, 100),
+                notoriety = state.notoriety.coerceIn(0, 100),
+                injury = (state.injuryLevel * 40).coerceIn(0, 100),
+                wanted = state.captiveUntilDay >= todayForSave),
+            relations = state.people.map { person ->
+                RelationLedgerSnapshot(
+                    npcName = person.name,
+                    favor = (state.relationships[person.id]?.closeness
+                        ?: person.affinity).coerceIn(-100, 100),
+                    grudge = (state.relationships[person.id]?.resentment ?: 0)
+                        .coerceIn(0, 100),
+                    trust = (state.relationships[person.id]?.trust ?: 0)
+                        .coerceIn(0, 100))
+            },
+            journal = state.journal.take(200).map { entry ->
+                JournalEntrySnapshot(todayForSave, state.hour, "纪事", entry)
+            })
+        for ((key, value) in TextSaveCodec.encode(textSnapshot)) {
+            editor.putString(key, value)
+        }
+        if (textSnapshot != textSaveState) textSaveState = textSnapshot
         editor.commit()
     }
 
@@ -934,6 +1066,13 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}, onFontScale: (Float)
         { origin, mode, talentIds, packIds, rebirthPath ->
         // batch2b: 显式开新人生=恢复存档(清档后同会话开新局须能存), 先解墓碑再结算存档。
         suppressSave = false
+        // batch4 整合 TextSave 清档：显式新人生置空文字状态并清
+        // preserved 里的 text.* 键，防旧人生手牌/纪事混入新人生。
+        textSaveState = TextSaveState()
+        preservedSaveFields = preservedSaveFields.filterKeys {
+            !it.startsWith(TextSaveCodec.KEY_PREFIX) }
+        dialogueNpcName = ""
+        dialogueLinesState = emptyList()
         latestResult = NewLifeCore.start(
             NewLifeCore.Request(state, origin, mode, talentIds, packIds, rebirthPath)
         )
@@ -944,6 +1083,224 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}, onFontScale: (Float)
         selectedTab = AppTab.LIFE
         save()
         revision++
+    }
+
+
+    // batch4 A路 文字版宿主接线: 16项真指令/真页面同源结算。
+    // onCommand 入口分四路: 宿主伪指令(出身/轮回/存档, 真执行
+    // startNewLife/SaveCodec/清档墓碑) -> 商店数量翻译(买X:N -> 买XN,
+    // 引擎正则只认尾随数字) -> 已知引擎指令直通 runAction ->
+    // 自由输入经 TextIntentParser 解析(57动词)后送引擎, 未开放/
+    // 解析不了/已否定明示不假结算。全部结算仍 WorldEngine.perform 同源。
+    // batch4 整合 对话流记录+940种子闲谈混排：引擎先结算（runAction
+    // 同源），对话页入流引擎结果原文；离线且话题为近况/闲聊时再以
+    // SeedCorpus 注入 TextNpcReply.reply 补一句职业×关系档闲谈，
+    // 该句只说话不落账（delta 不采信，数值全归引擎）。画像未知字段
+    // （年龄/婚否/境界）用默认值，仅影响腔调不冒充真数据。
+    val recordDialogue: (String, String) -> Unit = { personName, topic ->
+        val person = state.people.firstOrNull { it.name == personName }
+        if (person != null) {
+            dialogueNpcName = person.name
+            val lines = dialogueLinesState.toMutableList()
+            lines += TextDialogueLine(true,
+                if (topic.isBlank()) "近况" else topic)
+            if (latestResult.isNotBlank()) {
+                lines += TextDialogueLine(false, latestResult)
+            }
+            if (!apiConfig.enabled && seedLines.isNotEmpty() &&
+                topic in setOf("", "近况", "闲聊")) {
+                val group = TextNpcGen.OccupationGroup.values()
+                    .firstOrNull {
+                        it.label == SeedCorpus.groupLabelOf(person.occupation)
+                    } ?: TextNpcGen.OccupationGroup.NONE
+                val rel = state.relationships[person.id]
+                val seedReply = runCatching {
+                    TextNpcReply.reply(
+                        profile = NpcProfile(
+                            id = person.id, name = person.name,
+                            occupation = group,
+                            identity = person.occupation,
+                            location = person.location),
+                        rel = NpcRelation(RelationLedger(
+                            npcName = person.name,
+                            favor = (rel?.closeness ?: person.affinity)
+                                .coerceIn(-100, 100),
+                            grudge = (rel?.resentment ?: 0).coerceIn(0, 100),
+                            trust = (rel?.trust ?: 0).coerceIn(0, 100))),
+                        input = if (topic.isBlank()) "近况" else topic,
+                        topicOverride = ReplyTopic.CHAT,
+                        seed = Relationships.absoluteDay(state).toLong() *
+                            1000L + state.hour,
+                        seedLines = seedLines)
+                }.getOrNull()
+                if (seedReply != null) {
+                    lines += TextDialogueLine(false, seedReply.text)
+                }
+            }
+            dialogueLinesState = lines.takeLast(40)
+        }
+    }
+
+    val handleTextCommand: (String) -> Unit = { rawInput ->
+        val raw = rawInput.trim()
+        val shopQty = Regex("^(买|卖)(.+):(\\d+)$").find(raw)
+        when {
+            raw.startsWith("出身:") -> {
+                val origin = raw.removePrefix("出身:")
+                if (Origins.ALL.any { it.name == origin }) {
+                    startNewLife(origin, state.gameMode, drawnTalents,
+                        selectedPacks,
+                        if (state.dead) Reincarnation.Path.values()
+                            .firstOrNull { it.id == rebirthPathChoice }
+                        else null)
+                } else {
+                    latestResult = "未开放：出身「" + origin + "」不在身份池，未开局。"
+                    revision++
+                }
+            }
+            raw.startsWith("轮回:") -> {
+                val pathId = raw.removePrefix("轮回:")
+                val path = Reincarnation.Path.values()
+                    .firstOrNull { it.id == pathId }
+                if (!state.dead) {
+                    latestResult = "此世未终，轮回之门未开。"
+                    revision++
+                } else if (path == null) {
+                    latestResult = "未开放：轮回路径「" + pathId + "」不存在。"
+                    revision++
+                } else if (path == Reincarnation.Path.HEIR) {
+                    startNewLife(state.background, state.gameMode,
+                        emptyList(), emptyList(), path)
+                } else {
+                    rebirthPathChoice = path.id
+                    startNewLife(
+                        StartPools.drawIdentity(System.currentTimeMillis()),
+                        state.gameMode, drawnTalents, selectedPacks, path)
+                }
+            }
+            raw == "存档:保存" -> {
+                if (suppressSave) {
+                    latestResult = "已清档，本次运行不再自动存档；开新人生后恢复存档。"
+                } else {
+                    save()
+                    latestResult = "已存档：" + state.name + " · " +
+                        state.dateText() + " · " + state.location +
+                        "（主档+备份轮转，行动后亦自动存档）"
+                }
+                revision++
+            }
+            raw == "存档:读主档" || raw == "存档:读备份" -> {
+                val source = if (raw == "存档:读备份") backupPrefs else prefs
+                if (!source.contains("saveInitialized")) {
+                    latestResult = "该存档槽为空，无档可读。"
+                    revision++
+                } else {
+                    val decoded = SaveCodec.decode(
+                        source.all.mapValues { it.value?.toString() })
+                    if (decoded.warnings.any { it.contains("checksum") }) {
+                        latestResult = "该存档校验失败，未读档（防坏档覆盖当前人生）。"
+                        revision++
+                    } else {
+                        suppressSave = false
+                        preservedSaveFields = decoded.unknownFields
+                        // batch4 整合：读档同步读文字块（同源槽位，
+                        // 校验坏回退备份文字块），不留上一人生手牌。
+                        textSaveState = TextSaveCodec.decodeWithBackup(
+                            source.all.mapValues { it.value?.toString() },
+                            backupPrefs.all.mapValues {
+                                it.value?.toString() }).state
+                        dialogueNpcName = ""
+                        dialogueLinesState = emptyList()
+                        state.restoreFrom(decoded.state)
+                        latestResult = "已读档：" + state.name + " · " +
+                            state.dateText() + " · " + state.location
+                        revision++
+                    }
+                }
+            }
+            raw == "存档:删档" -> {
+                // 与设置页清档同规: 先墓碑抑制自动存档, 再同步清主备。
+                suppressSave = true
+                prefs.edit().clear().commit()
+                backupPrefs.edit().clear().commit()
+                preservedSaveFields = emptyMap()
+                // batch4 整合：删档同步清文字状态（墓碑同引擎）
+                textSaveState = TextSaveState()
+                dialogueNpcName = ""
+                dialogueLinesState = emptyList()
+                studyState = StudySet.decode(null)
+                latestResult = "存档与备份已全部清除，本次运行不再自动存档。" +
+                    "请重启游戏从新人生开始，或在出身页开新人生（重启前继续行动不会保存）。"
+                revision++
+            }
+            shopQty != null -> runAction(
+                shopQty.groupValues[1] + shopQty.groupValues[2] +
+                    shopQty.groupValues[3])
+            raw.isEmpty() -> {
+                latestResult = "先写下你打算做什么。"
+                revision++
+            }
+            else -> {
+                // 已知引擎指令直通: 按钮/选项/对话话题的真指令不经
+                // 意图解析改写(防「询问X：话题」丢话题、「游斗」变搏斗)。
+                val knownPrefixes = listOf(
+                    "询问", "打听", "拜访", "探望", "祭拜", "观察", "去",
+                    "前往", "到", "雇车", "骑马", "使用物品:", "装备物品:",
+                    "卸下物品:", "接委托", "交付委托", "吐纳", "修炼",
+                    "突破", "看物价", "休息", "睡觉", "搏斗", "游斗",
+                    "交手", "迎战", "强攻", "逃跑", "投降", "攻击",
+                    "做宗门任务", "宗门任务", "门派任务", "读书", "采药",
+                    "打水", "钓鱼", "砍柴", "采矿", "开采矿脉", "狩猎",
+                    "制作", "加工", "吃饭", "喝水", "看病", "偷窃", "打劫",
+                    "杀人", "销赃", "救助", "拜师", "叛师", "退出宗门",
+                    "开拓", "攻占", "国战", "征兵", "外交", "斡旋",
+                    "开店", "摆摊", "打工", "炼丹", "传送至", "参加科举",
+                    "交税", "缴税", "成婚", "青云宗", "散修联盟", "赎金",
+                    "逃脱", "送", "赠")
+                val buySellNoQty = Regex("^(购买|出售|买|卖)\\D+$")
+                    .matches(raw)
+                // 「去X」仅当 X 是真目的地才直通, 「去救火」等走意图
+                // 解析明示未开放, 不送引擎兜底装懂。
+                val travelDirect = Travel.destinations.any {
+                    raw == "去" + it || raw == "前往" + it }
+                if (!buySellNoQty && (travelDirect ||
+                    knownPrefixes.any { raw.startsWith(it) })) {
+                    runAction(raw)
+                    // batch4 整合：询问X：话题入对话流（P06 真数据）
+                    val ask = Regex("^询问(.+?)：(.*)$").find(raw)
+                    if (ask != null) {
+                        recordDialogue(ask.groupValues[1], ask.groupValues[2])
+                    }
+                } else {
+                    val vocab = IntentVocab(
+                        npcs = (state.people.map { it.name } +
+                            state.family.flatMap {
+                                listOf(it.name, it.relation) }).distinct(),
+                        places = Travel.destinations,
+                        items = (state.inventory.keys +
+                            state.marketStock.keys +
+                            IntentVocab.DEFAULT_ITEMS).distinct())
+                    val intent = TextIntentParser.parse(raw, vocab)
+                    val cmd = intent.engineCommand
+                    if (cmd != null) {
+                        // PROBE 候选亦送引擎: perform 是结算权威,
+                        // 触发词不符时引擎明示拒绝, 不在此宣称已结算。
+                        runAction(cmd)
+                        val ask = Regex("^询问(.+?)(?:：(.*))?$").find(cmd)
+                        if (ask != null) {
+                            recordDialogue(ask.groupValues[1],
+                                ask.groupValues.getOrElse(2) { "" })
+                        }
+                    } else {
+                        latestResult = (intent.notice ?: "解析不了，未结算。") +
+                            if (intent.suggestions.isNotEmpty())
+                                " 建议：" + intent.suggestions.joinToString("；")
+                            else ""
+                        revision++
+                    }
+                }
+            }
+        }
     }
 
         // 一键反馈 bug 码已从主画面收进 ☰ 菜单：生成精确错误码+状态快照复制到剪贴板。
@@ -961,9 +1318,12 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}, onFontScale: (Float)
         }
 
     val currentRevision = revision
-    // batch3 文字版渲染分支: 状态行/叙事/机会牌/情境选项/舆图/行囊/
-    // 人物双栏账本/纪事全部从 state 现组装 (revision 变化即重组),
-    // 指令经 runAction 走 WorldEngine.perform, 与 HD-2D 同源结算。
+    // batch4 A路 文字版宿主组装: 16项全真接线。任务(主线节点+支线
+    // 委托接/交付)/背包(分类/使用/装备/出售/关键禁赠)/关系(好感
+    // 旧怨信任三值+上次所知境界)/轮回(死亡账+魂穿身穿全新后代)/
+    // 出身(11身份池真开局)/时间天气(日期时辰天气季节明码)/存档设置
+    // (主备槽读删+版本) 全部从 state 现组装, 指令经 handleTextCommand
+    // 走 WorldEngine.perform 同源结算, 无假按钮: 无真指令处明示未开放。
     // 世界规模百州百国: 17 地点只是首批详细层, 舆图分层
     // 当前一带->县府->州->天下, 州名眼界未解锁留空只显传闻轮廓。
     if (gameSettings.textModeEnabled) {
@@ -977,10 +1337,55 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}, onFontScale: (Float)
         }
         val farPlaces = setOf("青河县", "临江府", "北境边塞", "南疆药谷",
             "东海渔港", "修仙坊市")
+        // batch4 A路 预组装真数据(任务/时辰/关系三值/隐患)
+        val mainNode = QuestGraph.node(state.mainQuestStage)
+        val sideActives = SideQuests.actives(state)
+        val sideOffers = SideQuests.offers(state)
+        val todayAbs = Relationships.absoluteDay(state)
+        val shichen = listOf("子", "丑", "寅", "卯", "辰", "巳", "午",
+            "未", "申", "酉", "戌", "亥")[(state.hour + 1) / 2 % 12] + "时"
+        fun relationTierOf(favor: Int, grudge: Int): String = when {
+            grudge >= 40 -> "心怀怨恨"
+            favor >= 70 -> "亲近"
+            favor >= 40 -> "熟络"
+            favor >= 20 -> "相识"
+            favor >= 5 -> "点头之交"
+            favor <= -10 -> "交恶"
+            else -> "陌生"
+        }
+        fun knownRealmOf(person: PersonState): String {
+            val raw = state.knownRealms[person.id]
+                ?: state.knownRealms["vis:" + person.name] ?: return ""
+            val parts = raw.split("|")
+            return if (parts.size >= 2) parts[0] + "·" + parts[1] + "层"
+                else parts.firstOrNull() ?: ""
+        }
+        val questActionOptions = buildList {
+            sideActives.forEach { q ->
+                val npc = state.people.firstOrNull { it.id == q.npcId }
+                val have = state.inventory[q.item] ?: 0
+                if (npc != null && have >= q.qty &&
+                    npc.location == state.location) {
+                    add(TextOption("交付委托·" + npc.name,
+                        q.item + " " + have + "/" + q.qty +
+                            " · 报酬" + q.reward + "两",
+                        "交付委托 " + npc.name))
+                }
+            }
+            sideOffers.take(2).forEach { o ->
+                add(TextOption("接委托·" + o.npcName,
+                    o.item + "×" + o.qty + " · 报酬" + o.reward + "两",
+                    "接委托 " + o.npcName))
+            }
+        }
         Box(Modifier.fillMaxSize()
             .windowInsetsPadding(WindowInsets.safeDrawing)) {
             TextModeScreen(
-                ui = TextUiState(
+                // batch4 整合：宿主填 TextHostState 引擎真值（A路16项
+                // 全保留），TextDataAssembly 组装22页（B路机会牌真抽/
+                // 舆图州国层/势力秘境/国势诸国/商队真边/惩罚判定）；
+                // 引擎惩罚/时辰文案/警戒量表经宿主覆盖字段优先。
+                ui = TextDataAssembly.assemble(TextHostState(
                     playerName = state.name,
                     locationName = state.location,
                     countyName = "青河县",
@@ -988,7 +1393,8 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}, onFontScale: (Float)
                     provinceName = "",
                     countryName = state.dynastyName,
                     dateText = state.dateText(),
-                    hourText = state.hour.toString().padStart(2, '0') + "时",
+                    hourText = shichen + " " + state.hour.toString().padStart(2, '0') +
+                        ":" + state.minute.toString().padStart(2, '0'),
                     weatherText = Weather.of(state).label,
                     seasonText = seasonLabel,
                     realmText = Cultivation.realm(state).label + "·" +
@@ -1008,10 +1414,10 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}, onFontScale: (Float)
                                     it.activity + "）" } +
                         if (latestResult.isNotEmpty()) "\n\n" + latestResult else "",
                     objectiveText = MainQuestEngine.objective(state.mainQuestStage),
-                    opportunityCards = Origins.primaryActions(state).take(3).map {
+                    opportunityCardsFallback = Origins.primaryActions(state).take(3).map {
                         TextOption(it.title, it.subtitle, it.command, it.enabled)
                     },
-                    contextOptions = listOfNotNull(
+                    contextOptions = (questActionOptions + listOfNotNull(
                         TextOption("观察四周", "看清眼前动静", "观察四周"),
                         TextOption("打听消息", "听听近来风声", "打听消息"),
                         presentPeople.firstOrNull()?.let {
@@ -1020,7 +1426,7 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}, onFontScale: (Float)
                         TextOption("吐纳修炼", "原位调息", "吐纳修炼"),
                         TextOption("看物价", "集市行情", "看物价"),
                         TextOption("休息", "恢复体力", "休息")
-                    ).take(6),
+                    )).take(6),
                     places = Travel.destinations.map { name ->
                         TextPlace(
                             name = name,
@@ -1029,7 +1435,9 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}, onFontScale: (Float)
                                 else Travel.estimateText(state, name),
                             command = "去" + name,
                             isCurrent = name == state.location,
-                            tier = if (name in farPlaces) 1 else 0
+                            tier = if (name in farPlaces) 1 else 0,
+                            nationName = state.dynastyName,
+                            hasQuest = mainNode?.locationGate == name
                         )
                     }.sortedWith(compareBy({ it.tier }, { !it.isCurrent })),
                     equippedText = listOf(
@@ -1042,8 +1450,41 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}, onFontScale: (Float)
                     items = state.inventory.entries
                         .filter { it.value > 0 }
                         .sortedBy { it.key }
-                        .map { TextItem(it.key, it.value, "",
-                            "使用物品:" + it.key) },
+                        .map { entry ->
+                            val def = ItemCatalog.find(entry.key)
+                            val keyItem = QuestGraph.isKeyItem(entry.key)
+                            val category = when {
+                                keyItem -> "关键"
+                                def == null -> ""
+                                def.category in setOf("药品", "丹药", "药材") -> "药品"
+                                def.category in setOf("武器", "防具", "衣物",
+                                    "工具", "农具") -> "装备"
+                                else -> "材料"
+                            }
+                            TextItem(
+                                name = entry.key,
+                                count = entry.value,
+                                detail = listOfNotNull(
+                                    def?.let { it.category + " · " + it.use },
+                                    def?.let { "参考价" + it.basePrice + "两" },
+                                    if (entry.key in setOf(state.equippedWeapon,
+                                            state.equippedTool,
+                                            state.equippedClothing))
+                                        "已装备" else null
+                                ).joinToString(" · "),
+                                command = "使用物品:" + entry.key,
+                                category = category,
+                                equipCommand = if (category == "装备")
+                                    "装备物品:" + entry.key else "",
+                                // 赠礼须具名对象, 行囊页无对象不摆假钮;
+                                // 自由输入「送X给某人」真结算。
+                                giftCommand = "",
+                                sellCommand = if (!keyItem &&
+                                    def?.tradable == true)
+                                    "卖" + entry.key + "1" else "",
+                                keyItem = keyItem
+                            )
+                        },
                     family = state.family.map { member ->
                         val actual = FamilyEntities.actualLocation(member, state.hour)
                         TextPerson(
@@ -1059,7 +1500,23 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}, onFontScale: (Float)
                                 if (member.alive) "拜访" + member.relation
                                 else "祭拜" + member.relation
                             } else "去" + actual,
-                            present = actual == state.location
+                            present = actual == state.location,
+                            occupation = member.occupation,
+                            locationName = actual,
+                            favor = member.affinity,
+                            grudge = state.relationships.values
+                                .firstOrNull {
+                                    it.kind == "家人·" + member.relation }
+                                ?.resentment,
+                            trust = state.relationships.values
+                                .firstOrNull {
+                                    it.kind == "家人·" + member.relation }
+                                ?.trust,
+                            relationTier = relationTierOf(member.affinity,
+                                state.relationships.values.firstOrNull {
+                                    it.kind == "家人·" + member.relation }
+                                    ?.resentment ?: 0),
+                            isFamily = true
                         )
                     },
                     relations = state.people.map { person ->
@@ -1073,8 +1530,20 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}, onFontScale: (Float)
                                 "询问" + person.name + "：近况"
                             else "去" + person.location,
                             present = person.location == state.location,
+                            id = person.id,
                             occupation = person.occupation,
-                            locationName = person.location
+                            locationName = person.location,
+                            favor = state.relationships[person.id]?.closeness
+                                ?: person.affinity,
+                            grudge = state.relationships[person.id]?.resentment,
+                            trust = state.relationships[person.id]?.trust,
+                            relationTier = relationTierOf(person.affinity,
+                                state.relationships[person.id]?.resentment ?: 0),
+                            lastContact = person.lastMemory,
+                            knownRealmText = knownRealmOf(person),
+                            isFoe = person.affinity <= -10 ||
+                                (state.relationships[person.id]?.resentment
+                                    ?: 0) >= 40
                         )
                     }.sortedByDescending { it.present },
                     ledger = buildList {
@@ -1091,13 +1560,24 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}, onFontScale: (Float)
                             state.loanSilver.toString() + "两"))
                         if (state.taxDebt > 0) add(TextLedgerLine("欠税",
                             state.taxDebt.toString() + "两"))
+                        add(TextLedgerLine("名声", state.reputation.toString()))
+                        add(TextLedgerLine("恶名", state.notoriety.toString()))
+                        add(TextLedgerLine("业障",
+                            state.karmicDebt.toString() + "/100"))
+                        add(TextLedgerLine("功德", state.karma.toString()))
+                        if (state.injuryLevel > 0) add(TextLedgerLine("伤势",
+                            state.injuryLevel.toString() + "级"))
+                        if (state.sectId.isNotBlank()) add(TextLedgerLine(
+                            "宗门贡献", state.sectContribution.toString()))
+                        if (state.bountyOrders.isNotEmpty()) add(TextLedgerLine(
+                            "悬赏令", state.bountyOrders.size.toString() + "张"))
+                        add(TextLedgerLine("继承点",
+                            state.inheritancePoints.toString()))
                     },
                     journal = state.journal.take(80),
                     latestResult = latestResult,
-                    // 子路G 规格接线: 时辰驱动昼夜套, 在场人物条真数据;
-                    // 其余新页数据(势力/国势/商店/商队/任务账本等)引擎侧
-                    // 尚未组装, UI 明示待接线, 不在此编造。
-                    hourValue = state.hour,
+                    // batch4 A路: 势力/国势/修炼/商店/商队/任务/出身/
+                    // 存档/死亡/惩罚/天下 全页真数据组装(见下), 7宿主页清零。
                     presentPeople = presentPeople.map { person ->
                         TextPerson(
                             name = person.name,
@@ -1105,15 +1585,374 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}, onFontScale: (Float)
                             detail = person.activity,
                             command = "询问" + person.name + "：近况",
                             present = true,
+                            id = person.id,
                             occupation = person.occupation,
-                            locationName = person.location
+                            locationName = person.location,
+                            favor = person.affinity,
+                            grudge = state.relationships[person.id]?.resentment,
+                            trust = state.relationships[person.id]?.trust,
+                            relationTier = relationTierOf(person.affinity,
+                                state.relationships[person.id]?.resentment ?: 0),
+                            knownRealmText = knownRealmOf(person)
                         )
-                    }
-                ),
+                    },
+                    // ---- batch4 A路 16项宿主页真数据 ----
+                    offline = !apiConfig.enabled,
+                    narrativeParas = buildList {
+                        add(TextNarrativePara("场景", scene.description))
+                        if (latestResult.isNotEmpty())
+                            add(TextNarrativePara("事件", latestResult))
+                    },
+                    // 恶名/伤势/业障三量表组装层按 self 真值生成；
+                    // 警戒为引擎独有量表，经 extraMenaces 追加。
+                    extraMenaces = listOf(
+                        TextMenace("警戒", state.alertLevel.coerceIn(0, 100))
+                    ),
+                    channel = if (apiConfig.enabled) TextChannel.LIVE
+                        else TextChannel.OFFLINE,
+                    quests = buildList {
+                        mainNode?.let { node ->
+                            add(TextQuest(
+                                title = node.title,
+                                detail = node.objective,
+                                progressText = "主线第" + node.stage + "章 · 线索" +
+                                    state.questClues.size + "条" +
+                                    if (state.questFailure.isNotBlank())
+                                        " · 受阻：" + state.questFailure else "",
+                                nextStep = node.objective,
+                                sourceName = "主线",
+                                placeName = node.locationGate,
+                                personName = state.people.firstOrNull {
+                                    it.id == node.requiredNpcId }?.name ?: "",
+                                rewardText = if (node.grantsClue.isNotBlank())
+                                    "线索：" + (QuestGraph.clueCatalogue[
+                                        node.grantsClue]?.title
+                                        ?: node.grantsClue) else "",
+                                kind = "主线"))
+                        }
+                        sideActives.forEach { q ->
+                            val npc = state.people.firstOrNull {
+                                it.id == q.npcId }
+                            val have = state.inventory[q.item] ?: 0
+                            add(TextQuest(
+                                title = "委托：" + q.item + "×" + q.qty,
+                                detail = (npc?.name ?: q.npcId) + "托付的支线委托",
+                                progressText = "已备 " + have + "/" + q.qty,
+                                nextStep = if (have >= q.qty)
+                                    "去" + (npc?.location ?: "") +
+                                        "交付（世界页情境选项「交付委托」）"
+                                    else "备齐" + q.item + "（集市买/采集）",
+                                sourceName = npc?.name ?: q.npcId,
+                                placeName = npc?.location ?: "",
+                                personName = npc?.name ?: "",
+                                rewardText = q.reward.toString() + "两",
+                                kind = "支线"))
+                        }
+                        sideOffers.forEach { o ->
+                            add(TextQuest(
+                                title = "可接委托：" + o.item + "×" + o.qty,
+                                detail = o.npcName + "正在寻人帮忙（世界页情境选项接取）",
+                                progressText = "未接取",
+                                nextStep = "接委托 " + o.npcName,
+                                sourceName = o.npcName,
+                                personName = o.npcName,
+                                rewardText = o.reward.toString() + "两",
+                                kind = "支线"))
+                        }
+                    },
+                    worldJournal = buildList {
+                        add("天下隐患明码：灾荒" + state.hazardFamine +
+                            " · 邪教" + state.hazardCult +
+                            " · 山林" + state.hazardForest +
+                            " · 兵祸" + state.hazardWar +
+                            " · 宗门战" + state.hazardSectWar +
+                            " · 政变" + state.hazardCoup +
+                            "（隐患积攒到阈值才爆发，可观察征兆）")
+                        if (state.bountyOrders.isNotEmpty())
+                            add("悬赏令" + state.bountyOrders.size +
+                                "张在榜，赏金猎人闻风而动。")
+                        addAll(state.journal.filter { entry ->
+                            listOf("天下", "势力", "流言", "征兆", "战争",
+                                "宗门", "朝廷", "灾").any { entry.contains(it) }
+                        }.take(20))
+                    },
+                    factions = buildList {
+                        // 宗门二真源(Sect.SECTS): 入门=发宗门名, 任务=做宗门任务
+                        listOf("青云宗" to "正道大宗，规矩森严，丹药功法齐全",
+                            "散修联盟" to "散修互助，来去自由，资源靠自己挣")
+                            .forEach { (name, note) ->
+                                val standing = state.factionStanding[name] ?: 0
+                                val member = (name == "青云宗" &&
+                                    state.sectId == "qingyun") ||
+                                    (name == "散修联盟" &&
+                                        state.sectId == "sanxiu")
+                                add(TextFaction(
+                                    name = name, kind = "宗门", detail = note,
+                                    powerText = if (member)
+                                        "已入门 · 贡献" + state.sectContribution
+                                        else "未入门",
+                                    relationText = "立场" + standing,
+                                    memberNames = state.people.filter {
+                                        it.occupation.contains("修士") }
+                                        .map { it.name },
+                                    joinCommand = if (member) "" else name,
+                                    questCommand = if (member)
+                                        "做宗门任务" else ""))
+                            }
+                        state.factionStanding.entries
+                            .filter { it.key !in setOf("青云宗", "散修联盟") }
+                            .sortedByDescending { it.value }
+                            .forEach { (name, standing) ->
+                                add(TextFaction(
+                                    name = name, kind = "势力",
+                                    detail = "与你的往来立场明码；入门/任务须经其真指令，未开放处不摆假钮",
+                                    relationText = "立场" + standing))
+                            }
+                        if (state.martialSectId.isNotBlank()) add(TextFaction(
+                            name = "江湖门派", kind = "门派",
+                            detail = Jianghu.identityText(state),
+                            powerText = "江湖声望" + state.jianghuReputation,
+                            questCommand = "门派任务"))
+                    },
+                    nation = TextNation(
+                        name = state.dynastyName,
+                        populationText = if (state.populationPool.isNotEmpty())
+                            "统计人口池" + state.populationPool.values.sum() +
+                                "（" + state.populationPool.size + "地区）"
+                            else "",
+                        grainTaxText = "欠税" + state.taxDebt + "两" +
+                            if (state.taxYear > 0)
+                                " · 税年" + state.taxYear else "",
+                        prosperityText = "国运" + state.nationalFortune,
+                        safetyText = "城镇治安" + state.townSecurity,
+                        banditText = "兵祸隐患" + state.hazardWar +
+                            " · 灾荒隐患" + state.hazardFamine,
+                        cultivationRelationText = Sect.identityText(state),
+                        rulerText = state.dynastyName + "建国于" +
+                            state.dynastyFoundedYear + "年" +
+                            if (state.courtRank > 0)
+                                " · 你的官阶" + state.courtRank +
+                                    " · 军功" + state.merit else "",
+                        recentEvents = state.journal.filter { entry ->
+                            listOf("朝廷", "国", "战争", "宗门").any {
+                                entry.contains(it) }
+                        }.take(5),
+                        playerRuled = state.rebelCities > 0
+                    ),
+                    cultivation = TextCultivationInfo(
+                        realmText = Cultivation.realm(state).label + "·" +
+                            Cultivation.layer(state) + "层",
+                        layer = Cultivation.layer(state),
+                        layerMax = 12,
+                        layerProgress = (Cultivation.layer(state) - 1) / 12f,
+                        techniques = (listOf(state.activeTechnique) +
+                            state.techniques).filter { it.isNotBlank() }
+                            .distinct(),
+                        karmaText = state.karmicDebt.toString() + "/100",
+                        breakthroughText = Cultivation.realmText(state),
+                        breakthroughCommand = "突破"
+                    ),
+                    shopName = state.location + " · 集市行情",
+                    shopKeeperText = presentPeople.firstOrNull {
+                        it.occupation.contains("商") ||
+                            it.occupation.contains("掌柜") }
+                        ?.let { "在场商贩：" + it.name + "（" +
+                            it.occupation + "）· 买卖走引擎成交价/库存结算" }
+                        ?: "买卖走引擎成交价/库存结算；不在集市/商铺时引擎明示拒绝",
+                    shopItems = state.marketStock.entries
+                        .sortedBy { it.key }.take(80).map { entry ->
+                            val def = ItemCatalog.find(entry.key)
+                            val price = state.marketPrices[entry.key]
+                                ?: def?.basePrice ?: 0
+                            TextShopItem(
+                                name = entry.key,
+                                priceText = price.toString() + "两",
+                                stock = entry.value,
+                                trend = when {
+                                    def == null -> ""
+                                    price > def.basePrice -> "涨"
+                                    price < def.basePrice -> "跌"
+                                    else -> "平"
+                                },
+                                buyCommand = "买" + entry.key,
+                                sellCommand = "卖" + entry.key,
+                                // 宿主确认数量语法真接线：handleTextCommand
+                                // 翻译 买X:N/卖X:N -> 引擎尾随数字。
+                                supportsQty = true)
+                        },
+                    punishment = when {
+                        state.captiveUntilDay >= todayAbs -> TextPunishmentInfo(
+                            kind = "大牢", title = "身陷囹圄",
+                            detail = "被俘/入狱至第" + state.captiveUntilDay +
+                                "天（今日第" + todayAbs + "天）",
+                            remainingText = "剩" +
+                                (state.captiveUntilDay - todayAbs + 1) + "天",
+                            progress = 0f,
+                            options = listOf(
+                                TextOption("交赎金", "银钱换自由", "赎金"),
+                                TextOption("逃脱", "趁夜脱身，有风险", "逃脱"),
+                                TextOption("休息", "狱中静养", "休息")))
+                        state.karmicDebt >= 80 -> TextPunishmentInfo(
+                            kind = "心魔", title = "业障缠身",
+                            detail = "业障" + state.karmicDebt +
+                                "/100（80心魔将至，100到顶绝慧无法突破，须天地灵宝抵消）",
+                            remainingText = state.karmicDebt.toString() + "/100",
+                            progress = state.karmicDebt / 100f,
+                            options = listOf(
+                                TextOption("修炼", "原位调息压心魔", "修炼"),
+                                TextOption("休息", "静养神魂", "休息")))
+                        state.injuryLevel >= 2 -> TextPunishmentInfo(
+                            kind = "养伤", title = "伤势未愈",
+                            detail = "伤势" + state.injuryLevel +
+                                "级，气血" + state.health,
+                            remainingText = state.injuryLevel.toString() + "级",
+                            progress = state.injuryLevel / 3f,
+                            options = listOf(
+                                TextOption("看病", "去医馆求医", "看病"),
+                                TextOption("休息", "静养恢复", "休息"),
+                                TextOption("吃饭", "进食补气血", "吃饭")))
+                        else -> null
+                    },
+                    origins = Origins.ALL.map { def ->
+                        TextOrigin(
+                            name = def.name,
+                            familyText = def.tagline + " · 难度" +
+                                def.difficultyStars + def.difficultyLabel,
+                            birthplaceText = "起于" + def.startLocation +
+                                " · " + def.resourceText,
+                            relationsText = def.contactSurface,
+                            childhoodText = "身份世界：" + def.world.label +
+                                "（" + def.world.focusTitle + "）",
+                            command = "出身:" + def.name)
+                    },
+                    saveSlots = buildList {
+                        add(TextSaveSlot(
+                            title = "主档",
+                            detail = state.name + " · " + state.dateText() +
+                                " · " + state.location + " · 第" +
+                                state.lifeNumber + "世（行动后自动存档）",
+                            loadCommand = "存档:读主档",
+                            deleteCommand = "存档:删档"))
+                        if (backupPrefs.contains("saveInitialized")) {
+                            add(TextSaveSlot(
+                                title = "备份档",
+                                detail = "上一份可用存档（主档校验失败时自动回退）",
+                                loadCommand = "存档:读备份",
+                                deleteCommand = ""))
+                        }
+                        add(TextSaveSlot(
+                            title = "立即存档",
+                            detail = "点「读档」按钮即手动保存当前人生（主备轮转）",
+                            loadCommand = "存档:保存",
+                            deleteCommand = ""))
+                    },
+                    death = if (!state.dead) null else TextDeathInfo(
+                        name = state.name,
+                        summary = state.deathSummary.ifBlank {
+                            Lifespan.lifeSummary(state, "气血耗尽") },
+                        causeText = "第" + state.lifeNumber + "世 · " +
+                            state.background + " · 卒于" + state.location,
+                        ledger = listOf(
+                            TextLedgerLine("年龄", state.age.toString() + "岁"),
+                            TextLedgerLine("境界",
+                                Cultivation.realm(state).label + "·" +
+                                    Cultivation.layer(state) + "层"),
+                            TextLedgerLine("现银",
+                                Money.formatSilver(state.silver)),
+                            TextLedgerLine("业障",
+                                state.karmicDebt.toString() + "/100"),
+                            TextLedgerLine("后代",
+                                Succession.livingChildren(state)
+                                    .joinToString("、") { it.name }
+                                    .ifBlank { "无" })),
+                        inheritanceText = state.inheritancePoints.toString() +
+                            "点",
+                        options = buildList {
+                            if (Succession.livingChildren(state).isNotEmpty())
+                                add(TextOption("后代承继",
+                                    "承继家业与因果", "轮回:heir"))
+                            add(TextOption("魂穿转世",
+                                "保留前世记忆（识人/功法/地点/恩怨）",
+                                "轮回:soul_rebirth"))
+                            add(TextOption("夺舍重生",
+                                "借宿主之身，神魂排斥", "轮回:soul_possession"))
+                            add(TextOption("身穿入世",
+                                "此身入新世，户籍语言须适应",
+                                "轮回:body_cross"))
+                            add(TextOption("全新人生",
+                                "无记忆，世界亦新", "轮回:fresh"))
+                        }),
+                    capacityText = "行囊共" +
+                        state.inventory.values.filter { it > 0 }.sum() + "件",
+                    versionText = try {
+                        "版本 " + context.packageManager.getPackageInfo(
+                            context.packageName, 0).versionName
+                    } catch (e: Exception) { "" },
+                    updateText = "热更新游戏内自动检测（后台下载弹窗提醒）",
+                    hasSave = prefs.contains("saveInitialized") ||
+                        backupPrefs.contains("saveInitialized"),
+                    // ---- batch4 整合宿主契约补齐（README-B 逐项）----
+                    worldSeed = TEXT_WORLD_SEED,
+                    day = todayAbs,
+                    hour = state.hour,
+                    realmTier = Cultivation.realmIndex(state),
+                    identityRank = Diplomacy.horizonLevel(state),
+                    self = TextHostSelf(
+                        karma = state.karmicDebt.coerceIn(0, 100),
+                        notoriety = state.notoriety.coerceIn(0, 100),
+                        // 引擎伤势0..3级映射文字账0..100（2级=80养伤）
+                        injury = (state.injuryLevel * 40).coerceIn(0, 100),
+                        wanted = state.captiveUntilDay >= todayAbs),
+                    objectivePlaceName = mainNode?.locationGate ?: "",
+                    hazardTags = textHazardTags(state),
+                    relationTags = textRelationTags(state),
+                    questPlaceNames = setOfNotNull(mainNode?.locationGate),
+                    bagSellWired = true,
+                    shopTradeWired = true,
+                    dialogueNpc = state.people.firstOrNull {
+                        it.name == dialogueNpcName }?.let { person ->
+                        TextPerson(
+                            name = person.name,
+                            relationLabel = person.occupation,
+                            detail = person.activity,
+                            command = "询问" + person.name + "：近况",
+                            present = person.location == state.location,
+                            id = person.id,
+                            occupation = person.occupation,
+                            locationName = person.location,
+                            favor = state.relationships[person.id]?.closeness
+                                ?: person.affinity,
+                            grudge = state.relationships[person.id]?.resentment,
+                            trust = state.relationships[person.id]?.trust,
+                            knownRealmText = knownRealmOf(person))
+                    },
+                    dialogueLines = dialogueLinesState,
+                    // 设置能力位：音量真落 GameSettings+AudioBridge；
+                    // 对话Key真落 NpcApiSettings（预填GLM地址模型）；
+                    // 时钟开关/难度无真落点（时钟固定流速、难度由
+                    // 身份决定）保持未接线明示，不摆假开关。
+                    settingsCaps = TextSettingsCaps(
+                        volumeWired = true,
+                        clockWired = false,
+                        difficultyOptions = emptyList(),
+                        dialogueModelName = LlmChannel.DEFAULT_MODEL,
+                        dialogueKeyWired = true),
+                    bugReportCommand = "反馈:bug码"
+                    // 未填明示空状态：createInfo（无姓名性别年龄模板
+                    // 指令，出身页真开局替代）/combat（无引擎战斗
+                    // 状态快照，战斗页空状态+搏斗入口）/
+                    // caravanConfirmCommands（组队商队未开放，路线
+                    // 自行前往真接线）/secretRealmEntryCommands
+                    // （秘境入口指令未核实，入口卡明示）/
+                    // nextHourCommand（无已核实推进指令，时钟自动走）
+                )),
                 textFontScale = gameSettings.textFontScale,
                 textNarrativeDetail = gameSettings.textNarrativeDetail,
                 textAutoAdvance = gameSettings.textAutoAdvance,
-                onCommand = { runAction(it) },
+                onCommand = { command ->
+                    if (command == "反馈:bug码") copyBugReport()
+                    else handleTextCommand(command)
+                },
                 onExitTextMode = {
                     persistGameSettings(
                         gameSettings.copy(textModeEnabled = false))
@@ -1128,13 +1967,39 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}, onFontScale: (Float)
                 textMotionEnabled = gameSettings.textMotionEnabled,
                 textTypingSpeed = gameSettings.textTypingSpeed,
                 onTextUiSettingsChange = { uiSettings ->
+                    // batch4 整合：音量三滑杆真落 GameSettings，
+                    // LaunchedEffect(gameSettings) 同步 AudioBridge。
                     persistGameSettings(gameSettings.copy(
                         textFontScale = uiSettings.fontScale,
                         textNarrativeDetail = uiSettings.narrativeDetail,
                         textAutoAdvance = uiSettings.autoAdvance,
                         textThemeMode = uiSettings.themeMode,
                         textMotionEnabled = uiSettings.motionEnabled,
-                        textTypingSpeed = uiSettings.typingSpeed))
+                        textTypingSpeed = uiSettings.typingSpeed,
+                        masterVolume = uiSettings.masterVolume,
+                        musicVolume = uiSettings.musicVolume,
+                        sfxVolume = uiSettings.sfxVolume))
+                },
+                textMasterVolume = gameSettings.masterVolume,
+                textMusicVolume = gameSettings.musicVolume,
+                textSfxVolume = gameSettings.sfxVolume,
+                // 对话 Key 专用回调：预填智谱 GLM 地址+模型，用户
+                // 只贴 Key，存 NpcApiSettings 加密存储，不进指令流。
+                // 连通测试无真实现，不给回调（页面不摆假按钮）。
+                onDialogueKeySubmit = { key ->
+                    if (key.isNotBlank()) {
+                        NpcApiSettings.save(context,
+                            LlmChannel.DEFAULT_BASE_URL,
+                            LlmChannel.DEFAULT_MODEL, key.trim())
+                        apiConfig = NpcApiSettings.loadConfig(context)
+                        latestResult = if (apiConfig.enabled) {
+                            "对话通道已保存（智谱 GLM Flash 免费版），" +
+                                "自由交谈走真模型，数值仍引擎结算。"
+                        } else {
+                            "Key 未保存完整，继续使用离线语料。"
+                        }
+                        revision++
+                    }
                 }
             )
         }
@@ -2539,6 +3404,9 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}, onFontScale: (Float)
                         prefs.edit().clear().commit()
                         backupPrefs.edit().clear().commit()
                         preservedSaveFields = emptyMap()
+                        textSaveState = TextSaveState()
+                        dialogueNpcName = ""
+                        dialogueLinesState = emptyList()
                         studyState = StudySet.decode(null)
                         latestResult = "存档与备份已全部清除，本次运行不再自动存档。" +
                             "请重启游戏从新人生开始；重启前继续行动不会保存。"

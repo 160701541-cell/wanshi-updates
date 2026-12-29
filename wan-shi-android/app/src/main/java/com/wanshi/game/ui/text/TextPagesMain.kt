@@ -1,7 +1,6 @@
 package com.wanshi.game.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -18,7 +17,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -36,7 +34,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 /**
@@ -195,24 +192,13 @@ private fun WorldActions(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             present.forEach { person ->
-                Column(
-                    Modifier.width(132.dp).heightIn(min = 72.dp)
-                        .background(p.bgCard, RoundedCornerShape(TextSpace.RADIUS_CARD.dp))
-                        .border(1.dp, p.line, RoundedCornerShape(TextSpace.RADIUS_CARD.dp))
-                        .semantics { contentDescription = "在场人物-" + person.name }
-                        .clickable { onOpenPerson(person) }
-                        .padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Text(person.name, color = p.ink, style = TextType.body,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        person.occupation.ifBlank { person.relationLabel },
-                        color = p.inkSoft, style = TextType.caption,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis
-                    )
-                    RelationTierDot(person.relationTier)
-                }
+                C07NpcCard(
+                    person,
+                    modifier = Modifier.width(240.dp),
+                    onOpen = { onOpenPerson(person) },
+                    onQuickTalk = { onOpenDialogue(person) },
+                    fillWidth = false
+                )
             }
         }
     }
@@ -240,9 +226,9 @@ private fun WorldActions(
         C03OptionButton(opt, onCommand)
     }
     if (cards.isEmpty() && ui.contextOptions.isEmpty()) {
-        TextUnwiredNote("情境选项与机会牌")
+        C15EmptyState("世", "本时辰暂无机会牌与情境选项。观察四周，或自由输入想做的事。", "观察四周") { onCommand("观察四周") }
     }
-    // 去处入口（规格 P12–P17/P21 入口：场景选项的固定落点，页面内未接线明示）
+    // 去处入口（规格 P12–P17/P21 入口：场景选项的固定落点）
     Text("去处", color = p.inkSoft, style = TextType.caption)
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -333,9 +319,10 @@ fun P06DialoguePage(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             topics.forEach { topic ->
-                TextGhostButton(topic.label, enabled = topic.enabled) {
-                    onCommand(topic.command)
-                }
+                TextGhostButton(
+                    topic.label,
+                    enabled = topic.enabled && topic.command.isNotBlank()
+                ) { onCommand(topic.command) }
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -378,12 +365,7 @@ fun P07PeoplePage(
         C14SearchFilter(query, { query = it }, filters, filter) { filter = it }
         Spacer(Modifier.height(8.dp))
         if (ui.ledger.isNotEmpty()) {
-            Column(
-                Modifier.fillMaxWidth()
-                    .background(p.bgCard, RoundedCornerShape(TextSpace.RADIUS_CARD.dp))
-                    .border(1.dp, p.line, RoundedCornerShape(TextSpace.RADIUS_CARD.dp))
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-            ) {
+            TextCardColumn {
                 Text("账本", color = p.gold, style = TextType.h2)
                 ui.ledger.forEach { C06LedgerRow(it) }
             }
@@ -432,7 +414,7 @@ fun P08PersonDetailPage(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         TextPageHeader(person.name, onBack)
-        C07NpcCard(person, onOpen = {}, onQuickTalk = { onOpenDialogue(person) })
+        C07NpcCard(person, onQuickTalk = { onOpenDialogue(person) })
         if (person.knownRealmText.isBlank()) Text(
             "境界：看不透（境界默认不可见，神识探查会被对方察觉）。",
             color = p.inkSoft, style = TextType.bodyS
@@ -446,25 +428,7 @@ fun P08PersonDetailPage(
             if (kin.isEmpty()) {
                 C15EmptyState("亲", "亲族关系尚未探查，或此人亲族不在记录中。")
             } else {
-                kin.forEach { member ->
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(min = 52.dp)
-                            .background(p.bgCard, RoundedCornerShape(TextSpace.RADIUS_CARD.dp))
-                            .border(1.dp, p.line, RoundedCornerShape(TextSpace.RADIUS_CARD.dp))
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(member.relationLabel, color = p.gold, style = TextType.bodyS,
-                            modifier = Modifier.width(72.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(member.name, color = p.ink, style = TextType.body)
-                            if (member.detail.isNotBlank()) Text(
-                                member.detail, color = p.inkSoft, style = TextType.caption,
-                                maxLines = 2, overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
+                kin.forEach { member -> C07NpcCard(member) }
                 Text(
                     "未探查的亲族关系以雾面遮蔽，只露公开类。",
                     color = p.inkFaint, style = TextType.caption
@@ -472,7 +436,10 @@ fun P08PersonDetailPage(
             }
         } else {
             if (person.favor == null && person.grudge == null && person.trust == null) {
-                TextUnwiredNote("好感/旧怨/信任三值")
+                Text(
+                    "好感/旧怨/信任尚未记录：往来之后账本在此明码呈现。",
+                    color = p.inkSoft, style = TextType.bodyS
+                )
             } else {
                 listOfNotNull(
                     person.favor?.let { TextLedgerLine("好感", it.toString()) },
@@ -494,14 +461,24 @@ fun P08PersonDetailPage(
                 TextOption("前往/拜访", person.locationName, person.command), onCommand
             )
         }
-        // 未接线行动明示禁用，不摆假钮（规格铁律 1）
+        // 赠礼/探查：宿主给了真指令才启用，否则禁用明示（规格铁律 1）
         C03OptionButton(
-            TextOption("赠礼", "", "", enabled = false, disabledReason = "赠礼结算待接线"),
+            if (person.giftCommand.isNotBlank()) {
+                TextOption("赠礼", "送礼明码记账", person.giftCommand)
+            } else {
+                TextOption("赠礼", "", "", enabled = false,
+                    disabledReason = "赠礼指令待宿主接线（送<物>给<名>）")
+            },
             onCommand
         )
         C03OptionButton(
-            TextOption("神识探查", "范围内必被发现", "", enabled = false,
-                disabledReason = "探查结算待接线"),
+            if (person.probeCommand.isNotBlank()) {
+                TextOption("神识探查", "范围内必被发现", person.probeCommand,
+                    consequence = "有风险")
+            } else {
+                TextOption("神识探查", "范围内必被发现", "", enabled = false,
+                    disabledReason = "探查指令待宿主接线")
+            },
             onCommand
         )
         C03OptionButton(
@@ -567,13 +544,7 @@ fun P09BagPage(ui: TextUiState, onCommand: (String) -> Unit, onGoWorld: () -> Un
                 ) { onGoWorld() }
             }
             items(filtered) { item ->
-                Column(
-                    Modifier.fillMaxWidth()
-                        .background(p.bgCard, RoundedCornerShape(TextSpace.RADIUS_CARD.dp))
-                        .border(1.dp, p.line, RoundedCornerShape(TextSpace.RADIUS_CARD.dp))
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
+                TextCardColumn {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             item.name + " ×" + item.count,
@@ -643,75 +614,23 @@ fun P10MapPage(
                 C15EmptyState(
                     "图",
                     when (tier) {
-                        2 -> (ui.provinceName.ifBlank { "所属州" }) +
-                            "的山川城池尚在传闻里，亲至县府、打听商路后舆图才会展开。"
-                        3 -> (ui.countryName.ifBlank { "本国" }) +
-                            "之外还有百州百国，只闻其名：商队、游侠与邸报会慢慢拼出天下轮廓。"
-                        else -> "暂无已知地点。"
+                        2 -> "眼界未及更远的州：境界与身份提升后，舆图逐州展开（未解锁不显假数据）。"
+                        3 -> "眼界未及他国：商队、游侠与邸报会慢慢拼出天下轮廓。"
+                        else -> "暂无已知地点。观察四周、打听消息后舆图展开。"
                     }
                 )
             }
             items(places) { place ->
-                val mark = when {
-                    place.isCurrent -> "▲"
-                    place.hasQuest -> "◆"
-                    place.locked -> "░"
-                    place.tier >= 1 -> "▣"
-                    else -> "○"
-                }
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 56.dp)
-                        .background(
-                            if (selected?.name == place.name) p.bgCard else p.bgPaper,
-                            RoundedCornerShape(TextSpace.RADIUS_CARD.dp)
-                        )
-                        .border(
-                            1.dp,
-                            if (place.isCurrent) p.gold else p.line,
-                            RoundedCornerShape(TextSpace.RADIUS_CARD.dp)
-                        )
-                        .semantics { contentDescription = "舆图地点-" + place.name }
-                        .clickable { selected = place }
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(mark, color = if (place.hasQuest) p.gold else p.daiqing,
-                        style = TextType.h2)
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            place.name,
-                            color = if (place.locked) p.inkFaint else p.ink,
-                            style = TextType.body, maxLines = 1
-                        )
-                        val sub = listOf(place.detail, place.rumor)
-                            .filter { it.isNotBlank() }.joinToString(" · ")
-                        if (sub.isNotBlank()) Text(
-                            sub, color = p.inkSoft, style = TextType.caption,
-                            maxLines = 2, overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Text(
-                        when {
-                            place.isCurrent -> "在此"
-                            place.locked -> "传闻"
-                            place.estimate.isNotBlank() -> place.estimate
-                            else -> place.distanceText
-                        },
-                        color = p.gold, style = TextType.caption, maxLines = 2
-                    )
-                }
+                C08PlaceCard(
+                    place,
+                    onGo = if (place.command.isNotBlank()) {
+                        { onCommand(place.command) }
+                    } else null,
+                    onNation = if (place.nationName.isNotBlank()) onOpenNation else null,
+                    selected = selected?.name == place.name,
+                    onSelect = { selected = place }
+                )
             }
-        }
-        selected?.let { place ->
-            C08PlaceCard(
-                place,
-                onGo = if (place.command.isNotBlank()) {
-                    { onCommand(place.command) }
-                } else null,
-                onNation = if (place.nationName.isNotBlank()) onOpenNation else null
-            )
-            Spacer(Modifier.height(8.dp))
         }
         Row(
             Modifier.padding(bottom = 8.dp),
@@ -747,42 +666,31 @@ fun P11JournalPage(
                     Text("⚑ 当前目标：" + ui.objectiveText, color = p.gold, style = TextType.body)
                 }
                 if (ui.quests.isEmpty()) item {
-                    if (ui.objectiveText.isBlank()) C15EmptyState(
+                    C15EmptyState(
                         "事", "暂无任务在身。去世界里走走，机缘自会找上门。",
                         "回世界"
                     ) { onGoWorld() }
-                    else TextUnwiredNote("任务列表（当前目标已显示，任务账本待接线）")
                 }
                 items(ui.quests) { quest ->
-                    Column(
-                        Modifier.fillMaxWidth().heightIn(min = 64.dp)
-                            .background(p.bgCard, RoundedCornerShape(TextSpace.RADIUS_CARD.dp))
-                            .border(1.dp, p.line, RoundedCornerShape(TextSpace.RADIUS_CARD.dp))
-                            .semantics { contentDescription = "任务-" + quest.title }
-                            .clickable { onOpenQuest(quest) }
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Row {
-                            Text(quest.title, color = p.ink, style = TextType.h2,
-                                modifier = Modifier.weight(1f))
-                            if (quest.kind.isNotBlank()) Text(
-                                quest.kind, color = p.gold, style = TextType.caption
-                            )
-                        }
-                        if (quest.progressText.isNotBlank()) Text(
-                            quest.progressText, color = p.inkSoft, style = TextType.bodyS
+                    C03OptionButton(
+                        TextOption(
+                            label = quest.title,
+                            detail = listOf(
+                                quest.progressText,
+                                if (quest.nextStep.isNotBlank()) {
+                                    "下一步：" + quest.nextStep
+                                } else ""
+                            ).filter { it.isNotBlank() }.joinToString(" · "),
+                            command = "",
+                            consequence = quest.kind
                         )
-                        if (quest.nextStep.isNotBlank()) Text(
-                            "下一步：" + quest.nextStep, color = p.daiqing, style = TextType.bodyS
-                        )
-                    }
+                    ) { onOpenQuest(quest) }
                 }
             }
             1 -> JournalList(ui.journal, "尚无生平纪事。", onGoWorld)
             2 -> if (ui.worldJournal.isEmpty()) {
                 Column(Modifier.weight(1f)) {
-                    C15EmptyState("天", "天下消息尚未接入：流言、势力动态与极端事件征兆待接线。")
+                    C15EmptyState("天", "暂无天下消息。流言、势力动态与隐患征兆抵达后在此呈现。")
                 }
             } else JournalList(ui.worldJournal, "暂无天下消息。", onGoWorld)
             else -> JournalBook(ui, Modifier.weight(1f))
@@ -802,13 +710,7 @@ private fun JournalList(entries: List<String>, emptyText: String, onGoWorld: () 
             C15EmptyState("记", emptyText, "回世界") { onGoWorld() }
         }
         items(entries) { entry ->
-            Text(
-                entry, color = p.ink, style = TextType.bodyS,
-                modifier = Modifier.fillMaxWidth()
-                    .background(p.bgCard, RoundedCornerShape(TextSpace.RADIUS_CARD.dp))
-                    .border(1.dp, p.line, RoundedCornerShape(TextSpace.RADIUS_CARD.dp))
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
-            )
+            C02NarrativePara(TextNarrativePara("回响", entry))
         }
     }
 }
@@ -840,16 +742,14 @@ private fun JournalBook(ui: TextUiState, modifier: Modifier = Modifier) {
             color = p.gold, style = TextType.h2
         )
         Spacer(Modifier.height(8.dp))
-        Column(
-            Modifier.weight(1f).fillMaxWidth()
-                .background(p.bgCard, RoundedCornerShape(TextSpace.RADIUS_CARD.dp))
-                .border(1.dp, p.line, RoundedCornerShape(TextSpace.RADIUS_CARD.dp))
-                .verticalScroll(rememberScrollState())
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            slice.forEach { entry ->
-                Text("　　" + entry, color = p.ink, style = TextType.body)
+        TextCardColumn(Modifier.weight(1f)) {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                slice.forEach { entry ->
+                    Text("　　" + entry, color = p.ink, style = TextType.body)
+                }
             }
         }
         Spacer(Modifier.height(8.dp))

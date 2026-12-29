@@ -10,6 +10,14 @@ package com.wanshi.game.settings
  * - API 密钥仍只存本机加密存储，绝不进本模型与存档
  * - 游戏存档仍走 SaveCodec，与设置互不污染
  * 纯 Kotlin 编解码，未知字段保留，旧版本可读。
+ *
+ * batch4 D路（存档迁移）：设置 schema 版本化 + 字段只增 + 迁移链。
+ * - v0：无 settingsSchemaVersion 键（文字版之前/之初的落盘形态）；
+ * - v1：文字版七键（textModeEnabled 等，batch3）；
+ * - v2（当前）：内容下发两键（textContentAutoUpdate/textModEnabled）。
+ * 迁移只补缺键、绝不覆盖用户显式值（如切回 HD-2D 的 false）；
+ * 未知键（更新版本写入的字段）decode 收进 unknownFields、encode
+ * 原样写回，旧版本打开新设置不丢字段；版本标记不降级。
  */
 data class GameSettings(
     // 画面
@@ -50,10 +58,22 @@ data class GameSettings(
     val textThemeMode: Int = 0,
     val textMotionEnabled: Boolean = true,
     val textTypingSpeed: Int = 1,
+    // 内容下发 (batch4 D路, schema v2): 官方内容包(ink分片等)自动
+    // 检查更新默认开; MOD 默认关, 开启后仍只接受白名单校验
+    // (TextContentUpdate.validateMod), 数据型内容永不执行代码。
+    val textContentAutoUpdate: Boolean = true,
+    val textModEnabled: Boolean = false,
     // 界面状态
-    val lastTab: String = "life"
+    val lastTab: String = "life",
+    // schema 版本标记: decode 读入落盘版本(可高于当前, 不降级写回);
+    // 新装/默认构造为当前版。不是用户可调设置, UI 不渲染此项。
+    val settingsSchemaVersion: Int = CURRENT_SCHEMA_VERSION,
+    // 未知字段保留: 更新版本写入、本版不认识的键原样往返。
+    val unknownFields: Map<String, String> = emptyMap()
 ) {
-    fun encode(): Map<String, String> = mapOf(
+    fun encode(): Map<String, String> = unknownFields + mapOf(
+        "settingsSchemaVersion" to
+            maxOf(settingsSchemaVersion, CURRENT_SCHEMA_VERSION).toString(),
         "fontScale" to fontScale.toString(),
         "animationsEnabled" to animationsEnabled.toString(),
         "showFpsHud" to showFpsHud.toString(),
@@ -77,11 +97,65 @@ data class GameSettings(
         "textThemeMode" to textThemeMode.toString(),
         "textMotionEnabled" to textMotionEnabled.toString(),
         "textTypingSpeed" to textTypingSpeed.toString(),
+        "textContentAutoUpdate" to textContentAutoUpdate.toString(),
+        "textModEnabled" to textModEnabled.toString(),
         "lastTab" to lastTab
     )
 
     companion object {
         const val PREFS_NAME = "wanshi-settings"
+        const val CURRENT_SCHEMA_VERSION = 2
+
+        /** 本版认识的全部键；之外的键一律未知保留，不丢弃。 */
+        val KNOWN_KEYS: Set<String> = GameSettings().encode().keys
+
+        /**
+         * 迁移链（纯函数，可单测）：按落盘版本逐步补齐缺键到当前版。
+         * 只补缺、不覆盖；返回迁移后字段与实际执行的步骤说明。
+         * 版本不可读按 v0；高于当前版不迁移（未知键保留、标记不降级）。
+         */
+        fun migrate(raw: Map<String, String?>): Pair<Map<String, String>, List<String>> {
+            val fields = raw.filterValues { it != null }
+                .mapValues { it.value!! }.toMutableMap()
+            val steps = mutableListOf<String>()
+            var version = fields["settingsSchemaVersion"]?.toIntOrNull() ?: 0
+            if (version < 0) version = 0
+            if (version > CURRENT_SCHEMA_VERSION) return fields to steps
+            // v0 -> v1：文字版七键缺键补默认（老设置进文字主屏；
+            // 用户显式写过的 false/数值原样保留）。
+            if (version < 1) {
+                val d = GameSettings()
+                val v1Defaults = mapOf(
+                    "textModeEnabled" to d.textModeEnabled.toString(),
+                    "textFontScale" to d.textFontScale.toString(),
+                    "textNarrativeDetail" to d.textNarrativeDetail.toString(),
+                    "textAutoAdvance" to d.textAutoAdvance.toString(),
+                    "textThemeMode" to d.textThemeMode.toString(),
+                    "textMotionEnabled" to d.textMotionEnabled.toString(),
+                    "textTypingSpeed" to d.textTypingSpeed.toString()
+                )
+                val added = v1Defaults.keys.filter { it !in fields }
+                added.forEach { fields[it] = v1Defaults.getValue(it) }
+                steps += "settings v0->v1: 补文字版键 ${added.size} 个" +
+                    if (added.isEmpty()) "（已齐）" else "（${added.joinToString(",")}）"
+                version = 1
+            }
+            // v1 -> v2：内容下发两键缺键补默认（自动更新开、MOD 关）。
+            if (version < 2) {
+                val d = GameSettings()
+                val v2Defaults = mapOf(
+                    "textContentAutoUpdate" to d.textContentAutoUpdate.toString(),
+                    "textModEnabled" to d.textModEnabled.toString()
+                )
+                val added = v2Defaults.keys.filter { it !in fields }
+                added.forEach { fields[it] = v2Defaults.getValue(it) }
+                steps += "settings v1->v2: 补内容下发键 ${added.size} 个" +
+                    if (added.isEmpty()) "（已齐）" else "（${added.joinToString(",")}）"
+                version = 2
+            }
+            fields["settingsSchemaVersion"] = CURRENT_SCHEMA_VERSION.toString()
+            return fields to steps
+        }
 
         enum class Category(val label: String) {
             DISPLAY("画面"),
@@ -90,7 +164,8 @@ data class GameSettings(
             SAVE("存档管理")
         }
 
-        fun decode(fields: Map<String, String?>): GameSettings {
+        fun decode(rawFields: Map<String, String?>): GameSettings {
+            val (fields, _) = migrate(rawFields)
             val defaults = GameSettings()
             // diag 开关来源: 值可解析=persisted, 缺键/不可解析走默认=default
             // (persisted 只证 prefs 里有值, 不证有人开过; encode 全量写九键)。
@@ -138,7 +213,14 @@ data class GameSettings(
                     ?: defaults.textMotionEnabled,
                 textTypingSpeed = fields["textTypingSpeed"]?.toIntOrNull()
                     ?.coerceIn(0, 2) ?: defaults.textTypingSpeed,
-                lastTab = fields["lastTab"]?.takeIf { it.isNotBlank() } ?: defaults.lastTab
+                textContentAutoUpdate = fields["textContentAutoUpdate"]
+                    ?.toBooleanStrictOrNull() ?: defaults.textContentAutoUpdate,
+                textModEnabled = fields["textModEnabled"]
+                    ?.toBooleanStrictOrNull() ?: defaults.textModEnabled,
+                lastTab = fields["lastTab"]?.takeIf { it.isNotBlank() } ?: defaults.lastTab,
+                settingsSchemaVersion = fields["settingsSchemaVersion"]
+                    ?.toIntOrNull()?.coerceAtLeast(0) ?: CURRENT_SCHEMA_VERSION,
+                unknownFields = fields.filterKeys { it !in KNOWN_KEYS }
             )
         }
     }

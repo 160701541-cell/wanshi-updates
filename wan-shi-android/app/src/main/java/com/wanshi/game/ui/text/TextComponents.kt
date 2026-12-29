@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -210,14 +211,25 @@ fun TextStreamingText(
 
 /** C03 选项钮：全宽 >= 52dp，左文案右后果提示，禁用明示原因。 */
 @Composable
-fun C03OptionButton(option: TextOption, onCommand: (String) -> Unit) {
+fun C03OptionButton(
+    option: TextOption,
+    onCommand: (String) -> Unit,
+    selected: Boolean = false
+) {
     val p = textPalette
     val click = rememberDebouncedClick { onCommand(option.command) }
     Row(
         Modifier.fillMaxWidth().heightIn(min = TextSpace.OPTION_MIN.dp)
             .background(p.bgCard, RoundedCornerShape(TextSpace.RADIUS_BUTTON.dp))
-            .border(1.dp, if (option.enabled) p.line else p.disabled,
-                RoundedCornerShape(TextSpace.RADIUS_BUTTON.dp))
+            .border(
+                if (selected) 2.dp else 1.dp,
+                when {
+                    selected -> p.cinnabar
+                    option.enabled -> p.line
+                    else -> p.disabled
+                },
+                RoundedCornerShape(TextSpace.RADIUS_BUTTON.dp)
+            )
             .semantics {
                 contentDescription = "选项-" + option.label +
                     if (!option.enabled && option.disabledReason.isNotBlank())
@@ -388,21 +400,31 @@ fun RelationTierDot(tier: String) {
     }
 }
 
-/** C07 NPC 卡：名/身份/关系档色点/三值微条；点进详情，长按快捷对话。 */
+/**
+ * C07 NPC 卡：名/身份/关系档色点/三值微条；点进详情，长按快捷对话。
+ * onOpen=null 时不可点（详情页头部/亲族行只展示，不摆死点击）；
+ * fillWidth=false 供在场人物横滑条定宽复用同一组件。
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun C07NpcCard(
     person: TextPerson, modifier: Modifier = Modifier,
-    onOpen: () -> Unit, onQuickTalk: (() -> Unit)? = null
+    onOpen: (() -> Unit)? = null, onQuickTalk: (() -> Unit)? = null,
+    fillWidth: Boolean = true
 ) {
     val p = textPalette
     Row(
-        modifier.fillMaxWidth().heightIn(min = 64.dp)
+        modifier.then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
+            .heightIn(min = 64.dp)
             .background(p.bgCard, RoundedCornerShape(TextSpace.RADIUS_CARD.dp))
             .border(1.dp, if (person.present) p.gold else p.line,
                 RoundedCornerShape(TextSpace.RADIUS_CARD.dp))
             .semantics { contentDescription = "人物-" + person.name }
-            .combinedClickable(onClick = onOpen, onLongClick = onQuickTalk)
+            .combinedClickable(
+                enabled = onOpen != null || onQuickTalk != null,
+                onClick = { onOpen?.invoke() },
+                onLongClick = onQuickTalk
+            )
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -440,25 +462,50 @@ fun C07NpcCard(
                 )
             }
         }
-        Text("›", color = p.inkFaint, style = TextType.h2)
+        if (onOpen != null) Text("›", color = p.inkFaint, style = TextType.h2)
     }
 }
 
-/** C08 地点卡：名/距离/路况/物价概要/前往钮；舆图底部卡与列表共用。 */
+/**
+ * C08 地点卡：名/距离/路况/物价概要/前往钮；舆图列表与底部卡共用同一组件。
+ * onSelect 非空时整卡可点选中（列表态），selected 朱砂描边。
+ */
 @Composable
-fun C08PlaceCard(place: TextPlace, onGo: (() -> Unit)?, onNation: (() -> Unit)? = null) {
+fun C08PlaceCard(
+    place: TextPlace,
+    onGo: (() -> Unit)?,
+    onNation: (() -> Unit)? = null,
+    selected: Boolean = false,
+    onSelect: (() -> Unit)? = null
+) {
     val p = textPalette
     Column(
         Modifier.fillMaxWidth()
             .background(p.bgCard, RoundedCornerShape(TextSpace.RADIUS_CARD.dp))
-            .border(1.dp, if (place.isCurrent) p.gold else p.line,
-                RoundedCornerShape(TextSpace.RADIUS_CARD.dp))
+            .border(
+                if (selected) 2.dp else 1.dp,
+                when {
+                    selected -> p.cinnabar
+                    place.isCurrent -> p.gold
+                    else -> p.line
+                },
+                RoundedCornerShape(TextSpace.RADIUS_CARD.dp)
+            )
+            .semantics { contentDescription = "舆图地点-" + place.name }
+            .then(
+                if (onSelect != null) Modifier.clickable { onSelect() } else Modifier
+            )
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                (if (place.hasQuest) "◆ " else "") + place.name,
+                (when {
+                    place.isCurrent -> "▲ "
+                    place.hasQuest -> "◆ "
+                    place.locked -> "░ "
+                    else -> ""
+                }) + place.name,
                 color = if (place.locked) p.inkFaint else p.ink,
                 style = TextType.h2, modifier = Modifier.weight(1f)
             )
@@ -878,4 +925,67 @@ fun TextUnwiredNote(what: String) {
             .border(1.dp, p.gold, RoundedCornerShape(TextSpace.RADIUS_BANNER.dp))
             .padding(horizontal = 12.dp, vertical = 10.dp)
     )
+}
+
+/**
+ * 统一卡片容器（布局原语，非新控件）：势力/商品/商队/存档/行囊/设置
+ * 分区共用同一卡面样式，页面内不私造卡片描边圆角（规格 7.1）。
+ */
+@Composable
+fun TextCardColumn(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    val p = textPalette
+    Column(
+        modifier.fillMaxWidth()
+            .background(p.bgCard, RoundedCornerShape(TextSpace.RADIUS_CARD.dp))
+            .border(1.dp, p.line, RoundedCornerShape(TextSpace.RADIUS_CARD.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) { content() }
+}
+
+/**
+ * 页面四状态门禁（规格通用状态，22 页统一在骨架层套用）：
+ * 加载=骨架段落；错误=原因+重试（宿主 retryCommand）+离线继续（关层）；
+ * 离线=顶栏徽标条（全玩法可用，对话降级明示）；空状态由各页 C15 承担。
+ */
+@Composable
+fun TextPageStateGate(
+    ui: TextUiState,
+    onCommand: (String) -> Unit,
+    content: @Composable () -> Unit
+) {
+    val p = textPalette
+    var errorDismissed by remember(ui.pageState.errorText) { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize()) {
+        if (ui.offline) {
+            Row(
+                Modifier.fillMaxWidth().background(p.bgCard)
+                    .border(1.dp, p.line)
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                C18ChannelBadge(TextChannel.OFFLINE)
+                Text(
+                    "离线可玩：全玩法可用，对话走离线回应并明示，不冒充真对话。",
+                    color = p.inkSoft, style = TextType.caption
+                )
+            }
+        }
+        when {
+            ui.pageState.loading -> TextLoadingState(ui.pageState.loadingText)
+            ui.pageState.errorText.isNotBlank() && !errorDismissed ->
+                TextErrorState(
+                    message = ui.pageState.errorText,
+                    onRetry = if (ui.pageState.retryCommand.isNotBlank()) {
+                        { onCommand(ui.pageState.retryCommand) }
+                    } else null,
+                    onContinue = { errorDismissed = true }
+                )
+            else -> content()
+        }
+    }
 }
