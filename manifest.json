@@ -6,19 +6,21 @@
   "minimum_client_version": 1,
   "maximum_client_version": 9999,
   "release_notes": [
-    "v0.4.48 诊断条收起一行、地面随滚动、光照对齐、脚底贴地",
+    "v0.4.49 人情世故：得罪人睡一觉气消大半但仇记很久，久不来往交情变淡",
+    "关系分亲族姻亲师生同年同乡五类、亲疏五档，朋友的朋友只在外圈",
+    "集市物价不再跳档：缺货慢慢涨、丰收慢慢跌",
     "已知缺陷：地面贴图棋盘格纹、人物同模、帧率待真机判"
   ],
   "packages": [],
   "signature": {
     "key_id": "wanshi-release-1",
-    "value": "MEYCIQDj5tRdEVUB5d2EHbW0wWdEBOXHIx+Bvd8cuxQ7nvDnbQIhAMVDOptmLaF9Obv1vBGqJNmGqaSTjJNHpFI0lhACDIJU"
+    "value": "MEUCIE4wFzFX/PRGI4BVoh0CXC8xRTRlgPW9ff7nPGGGZ2kyAiEAxK5Fxst3n6gskFIISbU52l/r5PVX0zFm9KT5ypDnZj4="
   },
   "apk": {
-    "version_code": 70,
-    "version_name": "0.4.48",
-    "url": "https://gh-proxy.com/https://github.com/160701541-cell/wanshi-updates/releases/download/v0.4.48/wanshi-debug-v0.4.48.apk",
-    "size": 47019038,
-    "sha256": "343ef6d15dc9b6efa06b8238239197e10433160efcc92d9e00436f90bf690156"
+    "version_code": 71,
+    "version_name": "0.4.49",
+    "url": "https://gh-proxy.com/https://github.com/160701541-cell/wanshi-updates/releases/download/v0.4.49/wanshi-debug-v0.4.49.apk",
+    "size": 47035422,
+    "sha256": "5685dbc8be9ccb37ace63475ed1d4696468f8ce96558434ae75976baa0704454"
   }
 }
