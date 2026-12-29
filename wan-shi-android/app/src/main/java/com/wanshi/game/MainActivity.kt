@@ -79,7 +79,7 @@ import com.wanshi.game.text.EngineInkLedger
 import com.wanshi.game.text.InkHostBeat
 import com.wanshi.game.text.InkHostConfig
 import com.wanshi.game.text.InkHostController
-import com.wanshi.game.text.InkSessionSnapshot
+import com.wanshi.game.text.InkSession
 import com.wanshi.game.text.JournalEntrySnapshot
 import com.wanshi.game.text.CardSnapshot
 import com.wanshi.game.text.CardContext
@@ -89,7 +89,7 @@ import com.wanshi.game.text.SeedLine
 import com.wanshi.game.text.TextNpcReply
 import com.wanshi.game.text.NpcProfile
 import com.wanshi.game.text.NpcRelation
-import com.wanshi.game.text.RelationLedger
+import com.wanshi.game.text.RelationLedgerSnapshot
 import com.wanshi.game.text.ReplyTopic
 import com.wanshi.game.text.TextNpcGen
 import com.wanshi.game.text.LlmChannel
