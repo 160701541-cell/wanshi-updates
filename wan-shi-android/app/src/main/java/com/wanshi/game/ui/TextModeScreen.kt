@@ -169,8 +169,8 @@ fun TextModeScreen(
             baseDensity.fontScale * settings.fontScale.coerceIn(0.85f, 1.3f)
         )
     ) {
-        val palette = TextPalettes.resolve(settings.themeMode, ui.hourValue)
-        TextTheme(palette, settings.motionEnabled) {
+        val palette = VisualPalettes.resolve(settings.themeMode, ui.hourValue.toFloat())
+        VisualTheme(palette, settings.motionEnabled) {
             TextShell(
                 ui = ui,
                 settings = settings,

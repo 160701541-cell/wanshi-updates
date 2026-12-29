@@ -93,6 +93,13 @@ import com.wanshi.game.text.RelationLedgerSnapshot
 import com.wanshi.game.text.ReplyTopic
 import com.wanshi.game.text.TextNpcGen
 import com.wanshi.game.text.LlmChannel
+import com.wanshi.game.text.PresentNpc
+import com.wanshi.game.text.NarrativeContext
+import com.wanshi.game.text.NarrativeAssembler
+import com.wanshi.game.text.PlayerTrack
+import com.wanshi.game.text.AiNeedsUtility
+import com.wanshi.game.text.NpcAiState
+import com.wanshi.game.text.Personality
 import com.wanshi.game.blackboard.*
 
 // batch4 整合：文字层世界种子。引擎未向宿主暴露世界种子，文字层
@@ -1578,17 +1585,71 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}, onFontScale: (Float)
         // 点选推进）；beat 结束无选项时给种子事件跳转入口；ink 不可用/
         // 空拍时叙事回落手搓场景描写且段首明示来源，不冒充 ink。
         val ink = inkBeat
-        val inkParaKind = listOfNotNull(
-            "ink", ink?.scene?.ifBlank { null }, ink?.mood?.ifBlank { null }
-        ).joinToString("·")
+        // batch9/10/7 整合：叙事主角只能从在场人选（NarrativeAssembler），
+        // 台词咬合其真实职业/活动/关系账；ink 段中提及不在场具名人物
+        // （王婆子等种子人物不在场时）整段不呈现，故事与在场人绑定。
+        val presentSnap = presentPeople.distinctBy { it.name }.map { person ->
+            val rel = state.relationships[person.id]
+            PresentNpc(
+                name = person.name,
+                occupation = person.occupation.ifBlank { "镇民" },
+                personality = when {
+                    person.mood >= 70 -> "爽利"; person.mood <= 35 -> "忧心"; else -> "平和"
+                },
+                favor = (rel?.closeness ?: person.affinity).coerceIn(-100, 100),
+                grudge = (rel?.resentment ?: 0).coerceIn(0, 100),
+                trust = (rel?.trust ?: 0).coerceIn(0, 100),
+                anchors = listOfNotNull(person.lastMemory.takeIf {
+                    it.isNotBlank() && it != "尚未与你相识" }),
+                knownDepth = when {
+                    (rel?.closeness ?: person.affinity) >= 40 -> 2
+                    (rel?.closeness ?: person.affinity) >= 5 -> 1
+                    else -> 0
+                },
+                livelihood = person.activity
+            )
+        }
+        val hero = if (presentSnap.isNotEmpty()) NarrativeAssembler.selectProtagonist(
+            NarrativeContext(
+                location = state.location, hour = state.hour.coerceIn(0, 23),
+                weather = Weather.of(state).label, season = seasonLabel,
+                present = presentSnap, player = PlayerTrack("江湖散人")
+            )) else null
+        // batch7 内置AI：主角需求效用决定其当下最想做的事，进台词咬合
+        val heroWant = hero?.let { h ->
+            val hp = presentPeople.firstOrNull { it.name == h.name }
+            val ai = NpcAiState(
+                id = hp?.id?.hashCode() ?: 0, name = h.name, age = 30,
+                job = h.occupation, silver = hp?.wealth ?: 0,
+                town = state.location,
+                personality = Personality(0.0, 0.0, 0.0, 0.0))
+            AiNeedsUtility.scoreAll(ai, emptyList(), kotlin.random.Random(state.day))
+                .maxByOrNull { it.value }?.key?.name
+        }
+        val absentSeedNames = listOf("王婆子", "老陈头", "春娘", "沈青梧")
+            .filter { n -> presentPeople.none { it.name == n } }
         val inkLines = ink?.beat?.lines.orEmpty()
+            .filter { line -> absentSeedNames.none { line.contains(it) } }
         val narrativeParasForHost = buildList {
-            if (inkLines.isNotEmpty()) {
-                inkLines.forEach { add(TextNarrativePara(inkParaKind, it)) }
-            } else {
-                add(TextNarrativePara(
-                    ink?.sourceLabel ?: "场景（手搓兜底）", scene.description))
+            add(TextNarrativePara("场景", scene.description))
+            if (hero != null) {
+                add(TextNarrativePara("台词", hero.name + "：" +
+                    "「" + hero.livelihood + "。" +
+                    (hero.anchors.firstOrNull()?.let { it + "。" } ?: "") +
+                    (if (hero.grudge >= 40) "咱俩的账，我可一笔没忘。"
+                     else if (hero.favor >= 40) "你来了正好，坐下说。"
+                     else "有事就说，我手上还忙着。") + "」"))
+                if (heroWant != null) add(TextNarrativePara("系统",
+                    hero.name + "眼下最挂心的是" + when (heroWant) {
+                        "WORK" -> "手上的活计"; "TRADE" -> "买卖行情"
+                        "BORROW" -> "周转的银钱"; "CULTIVATE" -> "修炼进境"
+                        "REST" -> "歇口气"; "REVENGE" -> "旧账"
+                        "HELP" -> "帮衬身边人"; "MARRY" -> "成家的事"
+                        "MIGRATE" -> "挪个地方讨生活"; "JOIN_FACTION" -> "寻个靠山"
+                        else -> "眼前的日子"
+                    }))
             }
+            inkLines.forEach { add(TextNarrativePara("场景", it)) }
             if (displayResult.isNotEmpty()) {
                 add(TextNarrativePara("事件", displayResult))
             }

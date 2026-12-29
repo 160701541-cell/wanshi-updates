@@ -16,11 +16,16 @@ package com.wanshi.game.text
  *   canglan-world-work，路由与 batch2 perform 对表一致）+ batch2
  *   QuestLogScreen/BagGallery 用法（接委托/交付委托/使用物品:）。
  *   买卖须带数量（买白米1），旧模板「买{item}」已被引擎正则拒绝，已修正。
- * - ROUTED_UNVERIFIED：仅剩 PROBE 探查——SenseProbe.kt 源码不在
- *   batch2/files 亦不在完整工程副本，触发词未经核实，给候选指令并
- *   明示「需引擎确认」，不冒充已结算。
- * - UNAVAILABLE：触发表逐字核过确无此词（下毒/告状/写信/传谣/救火/
- *   赌博），明示未开放并给最接近的可执行动作，不装懂、不假结算。
+ * - ROUTED_UNVERIFIED：仅剩 PROBE 探查——batch6 定案仍保留待核：
+ *   WorldEngine.perform:854-855 有 SenseProbe.isProbeCommand 路由、
+ *   MainActivity 有 SenseProbe.knownText(state,"vis:"+name) 用法、
+ *   GameState 有 knownRealms/probeStrikes 字段，但 SenseProbe.kt
+ *   定义在 batch2/batch4 副本及 feed-exec 全树均不存在（grep
+ *   "object SenseProbe"/"fun isProbeCommand" 零命中），触发词表
+ *   无从逐字核实，故不升 VERIFIED；缺 SenseProbe.kt 源码即定案。
+ * - UNAVAILABLE：batch6 后无动词留在此档——原六动词（下毒/告状/
+ *   写信/传谣/救火/赌博）已由 VerbActions.kt 真结算接通，升
+ *   VERIFIED_COMMAND；枚举保留供未来未开放动词使用。
  *   娶亲（成婚{target}，Succession）与祭拜（祭拜{target}，
  *   FamilyInteractions.visitVerbs）本批核实开放。
  *
@@ -173,12 +178,12 @@ object TextIntentParser {
         v("MARRY", "娶亲", listOf("娶亲", "成亲", "结婚", "提亲", "嫁给", "娶", "嫁"), VER,
             "成婚{target}", "Succession.isSuccessionCommand 逐字「成婚」+人名（batch2 perform 路由 Succession）；须成年/亲近50无怨/聘礼银，引擎拒绝文案明示",
             setOf(REL, FAC), "成婚林婶"),
-        v("WRITE_LETTER", "写信", listOf("写信", "寄信", "传书", "捎信"), UNA,
-            null, "全引擎触发表无写信/寄信/传音（batch2 路由表+子系统源码逐字核过），书信系统未建",
-            setOf(REL), "当面询问对方，或去对方所在地探望"),
-        v("RUMOR", "传谣", listOf("传假消息", "散布谣言", "传谣", "造谣", "放出风声"), UNA,
-            null, "全引擎触发表无传谣/造谣（流言回响在 TextEvents 统计层，未接玩家指令）；Diplomacy「传话」是势力斡旋非传谣，不冒充",
-            setOf(REL, FAC, KAR), "打听消息（先摸清真流言）"),
+        v("WRITE_LETTER", "写信", listOf("写信", "寄信", "传书", "捎信"), VER,
+            "写信给{target}", "batch6 VerbActions.writeLetter 真结算：耗宣纸1（无纸银2购纸墨）、学识<5代笔+3两、邮程按收信人所在地计天、verb6账本到期送达回信落亲近",
+            setOf(REL, ECO), "写信给张三"),
+        v("RUMOR", "传谣", listOf("传假消息", "散布谣言", "传谣", "造谣", "放出风声"), VER,
+            "传谣{target}", "batch6 VerbActions.rumor 真结算：在场听众定扩散面、目标心绪/家财受损、业障+3、反噬查源头扣名声、次日账本再扩散一轮；与 Diplomacy「传话」势力斡旋不同指令",
+            setOf(REL, FAC, KAR), "传谣张三"),
         v("PRAY", "祭拜", listOf("祭拜", "上香", "扫墓"), VER,
             "祭拜{target}", "FamilyInteractions.visitVerbs 逐字「祭拜」+家人称谓/姓名（batch2 FamilyInteraction.kt:18）；须亲至牌位所在，引擎明示地点",
             setOf(REL), "祭拜母亲"),
@@ -192,9 +197,9 @@ object TextIntentParser {
         v("KILL", "杀人", listOf("毒杀", "刺杀", "谋害", "杀死", "杀掉", "杀"), VER,
             "杀人", "Consequences.isCrimeCommand 触发表逐字「杀人/行凶」（「杀{target}」不含触发词，已修正）；抽象作恶结算（收益/揭发/悬赏/业力），具名目标生死走「攻击{target}」战斗结算",
             setOf(LAW, REL, FAC, KAR), "杀人"),
-        v("POISON", "下毒", listOf("下毒", "投毒", "下药"), UNA,
-            null, "Consequences.isCrimeCommand 触发表（行窃/偷窃/欺诈/行骗/劫掠/打劫/杀人/行凶/私通）无下毒/投毒，Karma.kt 源码不在 batch2 待核；核实前不给假候选指令",
-            setOf(LAW, REL, KAR), "攻击对方（明刀明枪，战斗结算）"),
+        v("POISON", "下毒", listOf("下毒", "投毒", "下药"), VER,
+            "下毒{target}", "batch6 VerbActions.poison 真结算（perform 在 Consequences 犯罪路由前分发）：须毒药+目标在场、成效看药理、揭发落恶名/悬赏令/治安、业障+8；PersonState 无血条故落疲劳/心绪，不直接杀人",
+            setOf(LAW, REL, KAR), "下毒张三"),
         v("FENCE", "销赃", listOf("销赃", "卖赃物", "出手赃物"), VER,
             "销赃", "Consequences.isBlackMarketCommand 触发表逐字「销赃」；引擎取行囊首件出售（一日一市/黑吃黑风险/恶名+3），指定物品不保证卖该件",
             setOf(LAW, ECO, KAR), "销赃"),
@@ -213,12 +218,12 @@ object TextIntentParser {
         v("RESCUE", "救人", listOf("救人", "救助", "搭救", "救下", "救"), VER,
             "救助{target}", "HumanNature.isHumanNatureCommand 逐字 startsWith「救助」+人名（旧模板「救{target}」不以救助开头会被漏接，已修正）",
             setOf(REL, KAR), "救助赵伯"),
-        v("FIRE_RESCUE", "救火", listOf("救火", "灭火"), UNA,
-            null, "全引擎触发表无救火/灭火，火灾事件未建玩家指令",
-            setOf(REL, FAC), "去溪边打水（备水），或打听消息确认火情"),
-        v("SUE", "告状", listOf("告状", "状告", "报官", "申冤", "喊冤"), UNA,
-            null, "Court.isCourtCommand 触发表（上朝/奏折/晋升/封王/摄政/称帝/篡位/开国/治理封地/朝堂/入仕）无告状/报官/申冤，诉讼系统未建；核实前不给假候选指令",
-            setOf(LAW, REL, FAC), "打听消息（先收集证据）"),
+        v("FIRE_RESCUE", "救火", listOf("救火", "灭火"), VER,
+            "救火", "batch6 VerbActions.fireRescue 真结算：本地火情火势seed定、同地同日一次防刷、清水泼水增效耗1、体力-25、烧伤落气血/伤势、成功落名声/治安/在场亲近/赏银",
+            setOf(REL, FAC), "救火"),
+        v("SUE", "告状", listOf("告状", "状告", "报官", "申冤", "喊冤"), VER,
+            "告状{target}", "batch6 VerbActions.sue 真结算：须柳溪镇/青河县/临江府、讼费2两、凭据=查过此人+学识+名声、无凭据不受理、受理判赔目标家财一成上限50两转归玩家；与 Court 朝堂指令不同路由",
+            setOf(LAW, REL, FAC), "告状张三"),
         // ---- 门派/势力/领地 ----
         v("APPRENTICE", "拜师", listOf("拜师", "拜入门下", "求师", "拜"), VER,
             "拜师{target}", "Sect.isMentorCommand 逐字「拜师」+人名（旧模板「拜{target}为师」不含拜师二字，已修正）；可拜者青衣修士/玄市执事，交情/资质门槛引擎拒绝文案明示；无对象「拜师」回可拜名单",
@@ -260,9 +265,9 @@ object TextIntentParser {
         v("WORK", "打工", listOf("打工", "帮工", "干活", "做工"), VER,
             "打工", "RelationshipConsequences.findCommand 触发表逐字「讨活计/接活计/找活计/做工/打工」（batch2 perform 有此分支，Professions 路由在前亦接职业活）；须在场雇主且信任/亲近达标，引擎拒绝文案明示",
             setOf(ECO, REL), "打工"),
-        v("GAMBLE", "赌博", listOf("赌博", "赌钱", "押注"), UNA,
-            null, "全引擎触发表无赌博/赌钱/押注（青楼听曲非赌博，不冒充），赌博系统未建",
-            setOf(ECO, KAR), "去集市看物价做买卖"),
+        v("GAMBLE", "赌博", listOf("赌博", "赌钱", "押注"), VER,
+            "赌博10", "batch6 VerbActions.gamble 真结算：须有赌摊之地、注额引擎解析数字（模板默认10两、上限200；自由输入暂无注额槽位）、胜率45%赔1.9倍庄家抽水、累计5局名声-2成瘾隐患、大注查赌罚款",
+            setOf(ECO, KAR), "赌博10"),
         // ---- 修炼/生活 ----
         v("CULTIVATE", "修炼", listOf("修炼", "打坐", "吐纳", "闭关"), VER,
             "修炼", "WorldEngine 内联「修炼/吐纳/打坐」（大街集市有地点门禁）",
@@ -271,7 +276,7 @@ object TextIntentParser {
             "突破", "GameplayRegistry 修炼 OPEN_COMMAND；Cultivation 路由",
             setOf(KAR), "突破"),
         v("PROBE", "探查", listOf("神识探查", "探查", "查探"), ROU,
-            "探查{target}", "WorldEngine 路由 SenseProbe.isProbeCommand（batch2 perform:854），但 SenseProbe.kt 源码不在 batch2/完整工程副本，触发词未经核实——57动词唯一保留待核",
+            "探查{target}", "batch6定案保留待核：perform:854-855 路由 SenseProbe.isProbeCommand→command、MainActivity:2121 knownText(state,\"vis:\"+name)、GameState knownRealms/probeStrikes 字段俱在，但 SenseProbe.kt 定义 feed-exec 全树零命中，触发词（探查/查探/神识探查）无从逐字核实；缺该文件源码，补到即核词表升 VERIFIED",
             setOf(REL), "询问对方"),
         v("ALCHEMY", "炼丹", listOf("炼丹", "炼药"), VER,
             "炼丹", "Alchemy.isAlchemyCommand 触发表逐字「炼丹/丹方/丹炉/丹毒/法宝/祭炼/温养/炼制<丹名>」",

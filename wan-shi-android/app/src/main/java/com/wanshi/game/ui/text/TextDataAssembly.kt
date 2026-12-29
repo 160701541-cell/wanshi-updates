@@ -28,13 +28,18 @@ import com.wanshi.game.text.TextPlace as WorldPlace
  * 指令只用已核实词汇（询问X：/去X/买X/卖X/搏斗/游斗/逃跑/突破/打听消息/休息等，
  * 见 TextEvents 文件头核实清单），未核实语法（数量拼后缀等）不拼。
  * 纯 Kotlin 无 Compose 依赖，可本地 kotlinc 定向编译真跑（verify-b4）。
- * 生成世界/统计人口按种子缓存，宿主每帧重组装不重复生成。
+ * 生成世界/统计人口按「引擎种子+引擎国名」缓存，宿主每帧重组装
+ * 不重复生成；种子来自 GameState.worldSeed（老档迁移固定种子
+ * 20261229、新档随机，见 WorldSeed），国名以 dynastyName 覆盖
+ * 玩家所在国（batch6 分片4 对齐）。
  */
 object TextDataAssembly {
 
     // ------------------------------------------------------------ 缓存
     private class WorldCache(
         val seed: Long,
+        /** 引擎国名真值（dynastyName 经宿主 countryName 传入）。 */
+        val countryName: String,
         val generated: TextWorld.GeneratedWorld,
         val population: TextPopulationWorld
     ) {
@@ -52,11 +57,28 @@ object TextDataAssembly {
     @Volatile
     private var cache: WorldCache? = null
 
-    private fun world(seed: Long): WorldCache {
-        cache?.let { if (it.seed == seed) return it }
+    /**
+     * 实际生成种子：宿主给引擎种子（GameState.worldSeed 经
+     * WorldSeed.effectiveSeed）；宿主未给（0，老宿主/老档未迁移）
+     * 时落固定老种子，世界与迁移前写死版逐字一致，不生成 0 号世界。
+     */
+    private fun effectiveSeed(host: TextHostState): Long =
+        if (host.worldSeed == 0L) TextWorld.LEGACY_WORLD_SEED
+        else host.worldSeed
+
+    private fun world(host: TextHostState): WorldCache {
+        val seed = effectiveSeed(host)
+        // 缓存键=种子+引擎国名：朝代更替（国名变、种子不变）也要
+        // 重生成覆盖国名，不能吃旧缓存的种子国名。
+        cache?.let {
+            if (it.seed == seed && it.countryName == host.countryName) {
+                return it
+            }
+        }
         val built = WorldCache(
             seed,
-            TextWorld.generateWorld(seed),
+            host.countryName,
+            TextWorld.generateWorld(seed, host.countryName),
             TextPopulationWorld(seed)
         )
         cache = built
@@ -89,6 +111,16 @@ object TextDataAssembly {
         val present = presentPeople(host)
         val quests = quests(host)
         val places = places(host, quests)
+        // batch6 分片5：结构化战斗快照优先，旧 combat 透传兜底，
+        // 两者皆无为 null（P15 空状态+搏斗入口保留）。
+        val combatInfo: TextCombatInfo? = host.combatSnapshot?.let {
+            TextCreateCombat.buildCombatInfo(it, host.realmText)
+        } ?: host.combat
+        // batch6 分片5：宿主 createInfo 全权覆盖；未给时从 origins
+        // 11 身份+天赋抽选+种子姓名池组装真模板，origins 亦空则
+        // null（P04 空状态兜底保留）。
+        val createInfo: TextCreateInfo? =
+            host.createInfo ?: TextCreateCombat.buildCreateInfo(host)
         return TextUiState(
             playerName = host.playerName,
             locationName = host.locationName,
@@ -138,7 +170,7 @@ object TextDataAssembly {
             factions = factions(host),
             nation = nation(host),
             cultivation = cultivation(host),
-            combat = host.combat,
+            combat = combatInfo,
             shopName = host.shopName,
             shopKeeperText = shopKeeperText(host),
             shopItems = shopItems(host),
@@ -158,7 +190,7 @@ object TextDataAssembly {
             nations = nations(host),
             secretRealms = secretRealms(host),
             factionNoteText = factionNoteText(),
-            createInfo = host.createInfo,
+            createInfo = createInfo,
             settingsCaps = host.settingsCaps,
             bugReportCommand = host.bugReportCommand
         )
@@ -179,13 +211,13 @@ object TextDataAssembly {
     private fun drawHand(host: TextHostState): List<com.wanshi.game.text.OpportunityCard> {
         if (host.hour !in 0..23 || host.locationName.isBlank()) return emptyList()
         val key = listOf(
-            host.worldSeed, host.day, host.hour, host.locationName,
+            effectiveSeed(host), host.day, host.hour, host.locationName,
             host.weatherText, host.seasonText,
             host.hazardTags, host.relationTags, host.extraCardTags
         ).hashCode()
         handCache?.let { if (it.first == key) return it.second }
         val ctx = cardContext(host)
-        val seed = TextCards.seedFor(host.worldSeed, host.day, host.hour, host.locationName)
+        val seed = TextCards.seedFor(effectiveSeed(host), host.day, host.hour, host.locationName)
         val hand = try {
             TextCards.draw(ctx, seed)
         } catch (e: IllegalArgumentException) {
@@ -541,7 +573,7 @@ object TextDataAssembly {
     }.joinToString(" · ")
 
     private fun provincePlaces(host: TextHostState): List<TextPlace> {
-        val generated = world(host.worldSeed).generated
+        val generated = world(host).generated
         val visible = horizon(host).visibleProvinces
         return generated.provinces.take(visible).map { prov ->
             TextPlace(
@@ -558,7 +590,7 @@ object TextDataAssembly {
     }
 
     private fun countryPlaces(host: TextHostState): List<TextPlace> {
-        val generated = world(host.worldSeed).generated
+        val generated = world(host).generated
         val visible = horizon(host).visibleCountries
         return generated.countries
             .sortedByDescending { it.power }
@@ -655,13 +687,13 @@ object TextDataAssembly {
             }
         }
         lines += host.echoLines
-        lines += world(host.worldSeed).populationSummary
+        lines += world(host).populationSummary
             .filterNot { it.contains("关键NPC") }
-        val (detailedTarget, farTarget) = world(host.worldSeed).allocationTargets
+        val (detailedTarget, farTarget) = world(host).allocationTargets
         lines += "关键 NPC " + TextNpcGen.KEY_NPC_TOTAL + "（具名核心" +
             TextNpcGen.NAMED_CORE + " · 首批详细区" + detailedTarget +
             " · 百州分片" + farTarget + "）"
-        val generated = world(host.worldSeed).generated
+        val generated = world(host).generated
         lines += "百州" + generated.provinces.size + " · 百国" + generated.countries.size +
             " · 无主之地均值约" + (generated.unclaimedRatio * 100).toInt() + "%" +
             " · 眼界内可见州" + horizon(host).visibleProvinces +
@@ -710,7 +742,7 @@ object TextDataAssembly {
 
     /** 秘境入口：程序化接口真层数/门槛，未具名不编造名，入口指令宿主给。 */
     fun secretRealms(host: TextHostState): List<TextSecretRealm> {
-        val realms = TextWorld.proceduralRealms(host.worldSeed, horizon(host))
+        val realms = TextWorld.proceduralRealms(effectiveSeed(host), horizon(host))
         val secretTotalLayers = realms
             .filter { it.scale == TextWorld.RealmScale.SECRET_REALM }
             .sumOf { it.layers }
@@ -734,23 +766,28 @@ object TextDataAssembly {
     }
 
     /**
-     * 当前国势：宿主覆盖优先；否则按 countryName 匹配生成国，
-     * 繁荣/治安/匪患/政宗关系/层级数取生成国真值，人口取所在州统计层，
-     * 粮产赋税只在统计单位同名时合并（不同名不张冠李戴，留空不显示）。
-     * 匹配不到返回 null，页面空状态明示。
+     * 当前国势：宿主覆盖优先；否则取生成盘的玩家所在国——其国名
+     * 已被引擎 dynastyName（宿主 countryName）覆盖（见
+     * TextWorld.generateWorld 对齐规则），按稳定 id 认国不靠按名
+     * 猜，朝代更替后也不落空。繁荣/治安/匪患/政宗关系/层级数取
+     * 生成国真值，人口取所在州统计层，粮产赋税只在统计单位同名
+     * 时合并（不同名不张冠李戴，留空不显示）。
+     * 宿主未给国名返回 null，页面空状态明示。
      */
     fun nation(host: TextHostState): TextNation? {
         host.nation?.let { return it }
         if (host.countryName.isBlank()) return null
-        val generated = world(host.worldSeed).generated
-        val country = generated.countries.firstOrNull { it.name == host.countryName }
+        val generated = world(host).generated
+        val country = generated.playerCountry
+            ?.takeIf { it.name == host.countryName }
+            ?: generated.countries.firstOrNull { it.name == host.countryName }
             ?: return null
         return countryToNation(host, country, host.nationEvents)
     }
 
     /** 眼界内诸国（P13 列表）：按国力排序，数量由眼界决定。 */
     fun nations(host: TextHostState): List<TextNation> {
-        val generated = world(host.worldSeed).generated
+        val generated = world(host).generated
         return generated.countries
             .sortedByDescending { it.power }
             .take(horizon(host).visibleCountries)
@@ -762,9 +799,9 @@ object TextDataAssembly {
         country: TextWorld.Country,
         events: List<String>
     ): TextNation {
-        val generated = world(host.worldSeed).generated
+        val generated = world(host).generated
         val province = generated.provinces.getOrNull(country.provinceIndex)
-        val popUnit = world(host.worldSeed).population.units
+        val popUnit = world(host).population.units
             .firstOrNull { it.name == country.name }
         return TextNation(
             name = country.name,
@@ -883,8 +920,11 @@ object TextDataAssembly {
 
     /**
      * 商队路线：旅途边中 caravanRoute=true 的真边，当前地点出发优先；
-     * 距离/路况/物价档差全真值。组队出发指令宿主按「起点->终点」给，
-     * 缺键禁用明示；自行前往走「去<地点>」与组队分开。
+     * 距离/路况/物价档差全真值。组队出发 batch6 已真接线
+     * （CaravanParty）：当前地点为路线端点时组装层直接填真指令
+     * 「商队组队出发<终点>」，宿主 caravanConfirmCommands 覆盖优先；
+     * 不在端点则 confirmCommand 空、提案明示先到起点组队。
+     * 自行前往走「去<地点>」与组队分开，不冒充商队结算。
      */
     fun caravanRoutes(host: TextHostState): List<TextCaravanRoute> {
         val currentId = TextWorld.placeByName[host.locationName]?.id
@@ -902,21 +942,33 @@ object TextDataAssembly {
                 val to = TextWorld.placeById[if (flip) edge.fromId else edge.toId]
                 if (from == null || to == null) null else {
                     val key = from.name + "->" + to.name
+                    val atEndpoint = host.locationName == from.name ||
+                        host.locationName == to.name
                     val confirm = host.caravanConfirmCommands[key]
                         ?: host.caravanConfirmCommands[to.name + "->" + from.name]
-                        ?: ""
+                        ?: if (atEndpoint) "商队组队出发" + to.name else ""
+                    val caravanDays = maxOf(1, (edge.walkMinutes + 599) / 600)
                     TextCaravanRoute(
                         fromName = from.name,
                         toName = to.name,
                         distanceText = "步行约" + edge.walkMinutes + "分钟" +
-                            if (edge.estimated) "（估算）" else "",
+                            (if (edge.estimated) "（估算）" else "") +
+                            "·商队约" + caravanDays + "天",
                         roadText = "路况：" + roadLabel(edge.roadQuality),
                         priceGapText = "物价档 " + priceTierLabel(from.priceTier) +
                             "→" + priceTierLabel(to.priceTier),
-                        proposalText = if (confirm.isNotBlank()) {
-                            "组队出发由你确认，途中遭遇回主屏叙事"
-                        } else {
-                            "组队结算待宿主接线；可先自行前往探路"
+                        proposalText = when {
+                            confirm.isBlank() ->
+                                "组队须在路线端点出发：先到" + from.name + "或" +
+                                    to.name + "招募队友再组队；也可自行前往探路"
+                            host.caravanPartyText.isNotBlank() ->
+                                host.caravanPartyText +
+                                    "；确认即出发，途中劫匪/天气/货损真结算，抵达分账解散"
+                            else ->
+                                "先「招募商队队友<在场人名>」组队（好感/定金门槛），" +
+                                    "再确认出发（默认投身家一半进货，可自由输入" +
+                                    "「商队组队出发" + to.name + "投50两」指定）；" +
+                                    "途中劫匪/天气/货损真结算，抵达分账解散"
                         },
                         confirmCommand = confirm,
                         travelCommand = if (to.name == host.locationName) "" else "去" + to.name
@@ -933,11 +985,11 @@ object TextDataAssembly {
      * 关键 NPC 分配/具名势力），进度为已完成态，不假动画。
      */
     fun worldGenInfo(host: TextHostState): TextWorldGenInfo {
-        val generated = world(host.worldSeed).generated
-        val population = world(host.worldSeed).population
-        val (detailedTarget, farTarget) = world(host.worldSeed).allocationTargets
+        val generated = world(host).generated
+        val population = world(host).population
+        val (detailedTarget, farTarget) = world(host).allocationTargets
         return TextWorldGenInfo(
-            seedText = host.worldSeed.toString(),
+            seedText = effectiveSeed(host).toString(),
             stageText = "已生成",
             progress = 1f,
             summaryLines = listOf(

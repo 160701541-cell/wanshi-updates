@@ -228,11 +228,27 @@ object TextWorld {
         val villages: Int get() = towns * 12
     }
 
+    /** 玩家所在国在生成盘中的稳定 id（5 种子国之首，州 0）。 */
+    const val PLAYER_COUNTRY_ID: String = "seed_dasheng"
+
+    /** 生成盘默认国名；引擎 dynastyName 未给/为空时用它。 */
+    const val DEFAULT_PLAYER_COUNTRY_NAME: String = "大晟"
+
+    /**
+     * 老存档迁移种子：引擎 WorldSeed.LEGACY_SEED 的文字层镜像
+     * （两层不互相 import，verify 测试断言相等）。宿主未给种子
+     * （0）时文字层按此种子生成 = 迁移前写死的固定世界，不变。
+     */
+    const val LEGACY_WORLD_SEED: Long = 20261229L
+
     data class GeneratedWorld(
         val seed: Long,
         val provinces: List<Province>,
         val countries: List<Country>
     ) {
+        /** 玩家所在国（引擎 dynastyName 覆盖后的那一国）。 */
+        val playerCountry: Country?
+            get() = countries.firstOrNull { it.id == PLAYER_COUNTRY_ID }
         val unclaimedRatio: Double get() = provinces.map { it.unclaimedPercent }.average() / 100.0
         val totalStatPopulation: Long get() = provinces.sumOf { it.statPopulation }
         fun countriesIn(provinceIndex: Int): List<Country> = countries.filter { it.provinceIndex == provinceIndex }
@@ -249,8 +265,22 @@ object TextWorld {
      * 完全一致（州 rng=9100+i*37，国 rng=42000+i*131，5 种子国+95 生成国）。
      * 非默认 seed 整体偏移，仍确定性可复现。演化（分裂/新建/合并/消亡至
      * 几百国）由运行时演化层在 Country 列表上增删，本函数只给开局固定盘。
+     *
+     * 国名对齐（batch6 分片4）：[playerCountryName] 是引擎真值
+     * GameState.dynastyName。玩家所在国（[PLAYER_COUNTRY_ID]，州 0）
+     * 的名字以引擎真值覆盖种子国名「大晟」——朝代更替后文字层诸国/
+     * 国势页显示的仍是玩家真所在国，不再按名匹配落空；其余 99 国
+     * 照种子生成不变。若种子盘里另有一国恰与引擎国名同名，该国改
+     * 名「X（同名异邦）」消歧（确定性），保证国名全局唯一可匹配。
+     * [playerCountryName] 为 null/空白/「大晟」时结果与覆盖前逐字
+     * 一致（老存档迁移世界不变，verify 指纹断言）。
+     * 州名由州序确定性生成（与种子无关），同种子恒一致；州地貌/
+     * 气候/特产/无主比/人口随种子变化。
      */
-    fun generateWorld(seed: Long = 0L): GeneratedWorld {
+    fun generateWorld(
+        seed: Long = 0L,
+        playerCountryName: String? = null
+    ): GeneratedWorld {
         val provinces = (0 until 100).map { i ->
             val rng = Random(9100L + i * 37L + seed * 1000003L)
             val geo = GEOGRAPHIES[rng.nextInt(GEOGRAPHIES.size)]
@@ -304,7 +334,23 @@ object TextWorld {
                 else SECT_RELATIONS[rng.nextInt(SECT_RELATIONS.size)]
             Country("c$i", name, tier, province, regime, prosperity, security, power, relation)
         }
-        return GeneratedWorld(seed, provinces, seedCountries + generated)
+        val engineCountryName = playerCountryName?.trim()
+            ?.takeIf { it.isNotEmpty() }
+        val countries = if (engineCountryName == null ||
+            engineCountryName == DEFAULT_PLAYER_COUNTRY_NAME) {
+            seedCountries + generated
+        } else {
+            (seedCountries + generated).map { country ->
+                when {
+                    country.id == PLAYER_COUNTRY_ID ->
+                        country.copy(name = engineCountryName)
+                    country.name == engineCountryName ->
+                        country.copy(name = country.name + "（同名异邦）")
+                    else -> country
+                }
+            }
+        }
+        return GeneratedWorld(seed, provinces, countries)
     }
 
     // ---------- 玩家建制与程序化界域（接口层） ----------

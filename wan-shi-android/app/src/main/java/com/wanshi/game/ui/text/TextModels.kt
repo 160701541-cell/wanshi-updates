@@ -177,7 +177,9 @@ data class TextShopItem(
     val supportsQty: Boolean = false
 )
 
-/** 商队路线（P17）：提案制，confirmCommand 空=组队出发未开放明示。 */
+/** 商队路线（P17）：提案制，confirmCommand=组队出发真指令
+ * （「商队组队出发<终点>」，batch6 CaravanParty 真结算）；空=当前
+ * 不在该路线端点，须先到起点组队（proposalText 明示），非未开放。 */
 data class TextCaravanRoute(
     val fromName: String,
     val toName: String,
@@ -213,14 +215,33 @@ data class TextCultivationInfo(
     val elixirCommand: String = ""
 )
 
-/** 战斗状态（P15）：moves 为已学招式选项，未解锁带 disabledReason。 */
+/**
+ * 战斗状态（P15）：moves 为已学招式选项，未解锁带 disabledReason。
+ * batch6 分片5 扩展（全带默认值，旧宿主零改动）：敌我气血结构化数值
+ * （-1=宿主未给，页面不画假血条）、境界上次所知（敌方空=不可见明示，
+ * 规格：境界默认看不见）、回合文案与四战术选项（搏斗/游斗/逃跑/投降，
+ * 指令均为 Combat.isCombatCommand 已核实词汇；禁用带原因）。
+ */
 data class TextCombatInfo(
     val enemyName: String,
     val enemyStateText: String = "",
     val selfStateText: String = "",
     val moves: List<TextOption> = emptyList(),
     val items: List<TextOption> = emptyList(),
-    val log: List<String> = emptyList()
+    val log: List<String> = emptyList(),
+    // ---- batch6 分片5：快照结构化字段 ----
+    val enemyHp: Int = -1,
+    val enemyMaxHp: Int = -1,
+    val selfHp: Int = -1,
+    val selfMaxHp: Int = -1,
+    /** 敌方境界上次所知（如「炼气·3层（上次探查）」）；空=不可见。 */
+    val enemyRealmKnownText: String = "",
+    val selfRealmText: String = "",
+    val roundText: String = "",
+    /** 四战术真选项；空=页面用已核实词汇默认四项（全启用）。 */
+    val tacticOptions: List<TextOption> = emptyList(),
+    /** 招式表口径注脚（如「已学3/66」）；空不显示。 */
+    val movesNoteText: String = ""
 )
 
 /** 惩罚区（P21）：kind=大牢/养伤/心魔。 */
@@ -233,14 +254,27 @@ data class TextPunishmentInfo(
     val options: List<TextOption> = emptyList()
 )
 
-/** 开局出身卡（P02）：command 空=该出身未接线不可选明示。 */
+/**
+ * 开局出身卡（P02/P04）：command 空=该出身未接线不可选明示。
+ * batch6 分片5 扩展结构化真值（宿主从 Origins.OriginDef 填，见
+ * README 钩子）：silver=-1 等哨兵=宿主未给结构化值，P04 属性基线
+ * 回退引擎默认值并明示，不从 birthplaceText 文案里猜数字。
+ */
 data class TextOrigin(
     val name: String,
     val familyText: String = "",
     val birthplaceText: String = "",
     val relationsText: String = "",
     val childhoodText: String = "",
-    val command: String = ""
+    val command: String = "",
+    // ---- batch6 分片5：Origins.OriginDef 结构化镜像 ----
+    val startLocation: String = "",
+    val silver: Int = -1,
+    val literacy: Int = -1,
+    val herbalism: Int = -1,
+    val cultivation: Int = -1,
+    val itemsText: String = "",
+    val difficultyText: String = ""
 )
 
 /** 世界生成（P03）：stages 为真阶段名，progress 为真进度 0..1。 */
@@ -279,10 +313,35 @@ data class TextPageState(
     val retryCommand: String = ""
 )
 
+/** P04 可分配属性一项：key=引擎 GameState 字段名，base=出身基线。 */
+data class TextAttributeDef(
+    val key: String,
+    val label: String,
+    val base: Int,
+    val min: Int,
+    val max: Int,
+    val detail: String = ""
+)
+
+/** P04 天赋一项（宿主从 StartPools.Talent 映射；id 进确认指令）。 */
+data class TextTalentOption(
+    val id: String,
+    val name: String,
+    val positive: Boolean = true,
+    val rarityText: String = "",
+    val description: String = ""
+)
+
 /**
  * 人物创建数据（P04）：选项与确认指令模板全由宿主给真值，
  * 模板占位 {name}/{gender}/{age}/{talent}，页面只替换已选值发送；
  * confirmTemplate 空=确认钮禁用明示，不摆假表单。
+ * batch6 分片5：组装层可从宿主 origins（11 身份）+ 天赋抽选 +
+ * 种子姓名池真组装本结构（TextCreateCombat.buildCreateInfo），
+ * 确认指令走「出身:{origin}|姓名:..|性别:..|年龄:..|天赋:id,..|
+ * 属性:key=value,..」扩展格式（与既有「出身:{origin}」兼容，
+ * 解析见 TextCreateCombat.parseConfirmCommand）；originOptions
+ * 非空时页面走扩展格式，空时回退旧 confirmTemplate 行为。
  */
 data class TextCreateInfo(
     val nameOptions: List<String> = emptyList(),
@@ -291,7 +350,19 @@ data class TextCreateInfo(
     val talentOptions: List<String> = emptyList(),
     val attributeLines: List<TextLedgerLine> = emptyList(),
     val confirmTemplate: String = "",
-    val rerollNote: String = ""
+    val rerollNote: String = "",
+    // ---- batch6 分片5 ----
+    val originOptions: List<TextOrigin> = emptyList(),
+    val defaultOriginName: String = "",
+    val talents: List<TextTalentOption> = emptyList(),
+    /** 天赋可选上限；0=宿主抽选全取（正负搭配锁定，不可增减）。 */
+    val talentPickLimit: Int = 0,
+    val attributeDefs: List<TextAttributeDef> = emptyList(),
+    /** 可分配属性点；0=不分配（只显出身基线）。 */
+    val attributePoints: Int = 0,
+    val customNameAllowed: Boolean = false,
+    /** 基线口径注脚（结构化真值/回退默认值明示）。 */
+    val baselineNote: String = ""
 )
 
 /**
@@ -428,6 +499,50 @@ data class TextHostSelf(
     val wanted: Boolean = false
 )
 
+/** P15 招式一项（宿主从 CombatMoves 66 招映射；未学带禁用原因）。 */
+data class TextHostMove(
+    val name: String,
+    val detail: String = "",
+    val learned: Boolean = true,
+    val disabledReason: String = "",
+    val staminaCost: Int = -1 // -1=宿主未给，不显示
+)
+
+/**
+ * P15 战斗快照契约（batch6 分片5）：宿主从引擎战斗状态填真值，
+ * 组装层转 TextCombatInfo。引擎 Combat 为一次性结算、无持久回合
+ * 状态：宿主在遭遇成立时填敌我气血/境界所知/招式/日志，结算后
+ * 以 lastResultText+log 呈现回合结果；无遭遇填 null，页面走
+ * 空状态兜底。enemyRealmKnownText 只填探查/交手得知的上次所知，
+ * 未知留空（页面明示境界不可见，不编造）。
+ */
+data class TextHostCombat(
+    val enemyName: String,
+    val enemyHp: Int = -1,
+    val enemyMaxHp: Int = -1,
+    val enemyRealmKnownText: String = "",
+    val enemyStateText: String = "",
+    val selfHp: Int = -1,
+    val selfMaxHp: Int = -1,
+    val selfStamina: Int = -1,
+    val selfRealmText: String = "",
+    val selfInjuryText: String = "",
+    val round: Int = -1, // -1=未给回合
+    val log: List<String> = emptyList(),
+    val lastResultText: String = "",
+    val moves: List<TextHostMove> = emptyList(),
+    val movesTotal: Int = -1, // 招式表总数（如 66）；-1 不显示口径
+    val items: List<TextOption> = emptyList(),
+    val canFight: Boolean = true,
+    val canSkirmish: Boolean = true,
+    val canFlee: Boolean = true,
+    val canSurrender: Boolean = true,
+    val fightDisabledReason: String = "",
+    val skirmishDisabledReason: String = "",
+    val fleeDisabledReason: String = "",
+    val surrenderDisabledReason: String = ""
+)
+
 /**
  * 宿主契约（batch4 B路）：A 路在 MainActivity 只填「引擎独有真值」，
  * 其余 22 页数据由 TextDataAssembly 从文字层
@@ -519,18 +634,36 @@ data class TextHostState(
     val punishment: TextPunishmentInfo? = null,
     val cultivation: TextCultivationInfo? = null,
     val combat: TextCombatInfo? = null,
+    /** batch6：结构化战斗快照；非空优先于 combat 旧透传。 */
+    val combatSnapshot: TextHostCombat? = null,
     // 商店/商队（价格库存只有引擎经济知道，宿主必须给真值）
     val shopName: String = "",
     val shopKeeperText: String = "",
     val shopItems: List<TextShopItem> = emptyList(),
     /** true=「买<物>」/「卖<物>」宿主确认真接线，组装层才补买卖指令。 */
     val shopTradeWired: Boolean = false,
-    /** 商队组队出发指令，键「起点->终点」；缺键=该路线组队未开放明示。 */
+    /** 商队组队出发指令覆盖，键「起点->终点」；缺键时组装层按当前
+     * 地点是否路线端点自动填真指令/明示先到起点（batch6 已真接线，
+     * 宿主无需再填；填了则覆盖默认指令）。 */
     val caravanConfirmCommands: Map<String, String> = emptyMap(),
+    /** 商队队伍状态行（宿主有引擎队伍真值时填，如「队友2名：…」）；
+     * 空=组装层显示招募说明，不编造队伍。 */
+    val caravanPartyText: String = "",
     // 开局/存档/死亡/标题
     val origins: List<TextOrigin> = emptyList(),
     val worldGen: TextWorldGenInfo? = null,
     val createInfo: TextCreateInfo? = null,
+    // batch6 分片5 P04 组装输入（createInfo 非空时宿主全权覆盖）：
+    /** 姓名池种子；0=用 worldSeed。 */
+    val createSeed: Long = 0L,
+    /** 天赋抽选（StartPools.drawTalents 映射）；空=P04 明示未抽。 */
+    val createTalents: List<TextTalentOption> = emptyList(),
+    /** 天赋可选上限；0=抽选全取锁定。 */
+    val createTalentPickLimit: Int = 0,
+    /** 可分配属性点；-1=组装层默认（见 TextCreateCombat）。 */
+    val createAttributePoints: Int = -1,
+    /** 预选出身名（P02 已选时传入）；空=默认第一项。 */
+    val createDefaultOriginName: String = "",
     val saveSlots: List<TextSaveSlot> = emptyList(),
     val death: TextDeathInfo? = null,
     val versionText: String = "",

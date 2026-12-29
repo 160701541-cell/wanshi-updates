@@ -274,21 +274,30 @@ fun P14CultivationPage(ui: TextUiState, onCommand: (String) -> Unit, onBack: () 
 
 // ---------------------------------------------------------------- P15
 
+/**
+ * P15 战斗（batch6 分片5 真快照）：敌我气血条/境界上次所知/回合
+ * 日志/招式列表（宿主 CombatMoves 映射，未学禁用明示）/四战术
+ * 搏斗·游斗·逃跑·投降真指令。combat=null 保留空状态兜底，
+ * 只给通用搏斗入口（无敌时引擎真拒绝文案，不假装有敌）。
+ * 气血未给（-1）不画假条；敌方境界未探知明示不可见。
+ */
 @Composable
 fun P15CombatPage(ui: TextUiState, onCommand: (String) -> Unit, onBack: () -> Unit) {
     val p = textPalette
-    var mode by remember { mutableIntStateOf(1) } // 0游斗 1搏斗 2逃跑
+    var mode by remember { mutableIntStateOf(0) } // 战术下标，默认搏斗
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         TextPageHeader("战斗", onBack)
         val combat = ui.combat
         if (combat == null) {
             C15EmptyState(
                 "战",
-                "眼下无战斗。遭遇敌人或主动攻击后，回合叙事与招式在此展开。"
+                "眼下无战斗。遭遇敌人或主动攻击后，敌我气血、境界所知、" +
+                    "回合日志与招式在此展开。"
             )
             Spacer(Modifier.height(10.dp))
             C03OptionButton(
-                TextOption("搏斗", "与眼前敌人搏斗（引擎结算）", "搏斗"), onCommand
+                TextOption("搏斗", "与眼前敌人搏斗（无敌时引擎会明示拒绝）", "搏斗"),
+                onCommand
             )
         } else {
             Row(
@@ -298,12 +307,41 @@ fun P15CombatPage(ui: TextUiState, onCommand: (String) -> Unit, onBack: () -> Un
                     .padding(14.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Column(Modifier.weight(1f)) {
+                Column(
+                    Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     Text(combat.enemyName, color = p.cinnabar, style = TextType.h2)
-                    Text(combat.enemyStateText, color = p.inkSoft, style = TextType.bodyS)
+                    if (combat.enemyHp >= 0 && combat.enemyMaxHp > 0) {
+                        C16Progress(
+                            "气血",
+                            combat.enemyHp.toFloat() / combat.enemyMaxHp,
+                            combat.enemyHp.toString() + "/" + combat.enemyMaxHp
+                        )
+                    }
+                    Text(
+                        combat.enemyRealmKnownText.ifBlank { "境界不可见（未探查）" },
+                        color = p.inkSoft, style = TextType.bodyS
+                    )
+                    if (combat.enemyStateText.isNotBlank()) Text(
+                        combat.enemyStateText, color = p.inkSoft, style = TextType.bodyS
+                    )
                 }
-                Column(Modifier.weight(1f)) {
+                Column(
+                    Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     Text(ui.playerName, color = p.ink, style = TextType.h2)
+                    if (combat.selfHp >= 0 && combat.selfMaxHp > 0) {
+                        C16Progress(
+                            "气血",
+                            combat.selfHp.toFloat() / combat.selfMaxHp,
+                            combat.selfHp.toString() + "/" + combat.selfMaxHp
+                        )
+                    }
+                    if (combat.selfRealmText.isNotBlank()) Text(
+                        combat.selfRealmText, color = p.inkSoft, style = TextType.bodyS
+                    )
                     Text(
                         combat.selfStateText.ifBlank {
                             listOf(ui.healthText, ui.staminaText)
@@ -312,6 +350,10 @@ fun P15CombatPage(ui: TextUiState, onCommand: (String) -> Unit, onBack: () -> Un
                         color = p.inkSoft, style = TextType.bodyS
                     )
                 }
+            }
+            if (combat.roundText.isNotBlank()) {
+                Spacer(Modifier.height(6.dp))
+                Text(combat.roundText, color = p.gold, style = TextType.caption)
             }
             Spacer(Modifier.height(8.dp))
             LazyColumn(
@@ -323,31 +365,30 @@ fun P15CombatPage(ui: TextUiState, onCommand: (String) -> Unit, onBack: () -> Un
                     C02NarrativePara(TextNarrativePara("事件", entry))
                 }
                 if (combat.log.isEmpty()) item {
-                    Text("对峙中。选招式，或游斗周旋、寻机脱身。",
+                    Text("对峙中。选招式，或游斗周旋、寻机脱身、认输保命。",
                         color = p.inkSoft, style = TextType.body)
                 }
             }
-            C11Segmented(listOf("游斗", "搏斗", "逃跑"), mode) { mode = it }
+            val tactics = combat.tacticOptions.ifEmpty {
+                TextCreateCombat.tacticOptions()
+            }
+            C11Segmented(
+                tactics.map { it.label },
+                mode.coerceIn(0, tactics.lastIndex)
+            ) { mode = it }
             Spacer(Modifier.height(8.dp))
-            when (mode) {
-                0 -> C03OptionButton(
-                    TextOption("游斗周旋", "拉开距离，寻破绽", "游斗"),
-                    onCommand
+            val tactic = tactics[mode.coerceIn(0, tactics.lastIndex)]
+            if (tactic.command == "搏斗" && combat.moves.isNotEmpty()) {
+                if (combat.movesNoteText.isNotBlank()) Text(
+                    combat.movesNoteText, color = p.inkFaint, style = TextType.caption
                 )
-                2 -> C03OptionButton(
-                    TextOption("逃跑", "脱身为上，付体力与面子", "逃跑",
-                        consequence = "付代价"),
-                    onCommand
+                combat.moves.forEach { move -> C03OptionButton(move, onCommand) }
+                C03OptionButton(tactic, onCommand)
+            } else {
+                C03OptionButton(tactic, onCommand)
+                if (tactic.command == "搏斗" && combat.movesNoteText.isNotBlank()) Text(
+                    combat.movesNoteText, color = p.inkFaint, style = TextType.caption
                 )
-                else -> {
-                    if (combat.moves.isEmpty()) {
-                        C03OptionButton(
-                            TextOption("搏斗", "以当前所学搏斗", "搏斗"), onCommand
-                        )
-                    } else {
-                        combat.moves.forEach { move -> C03OptionButton(move, onCommand) }
-                    }
-                }
             }
             if (combat.items.isNotEmpty()) {
                 Spacer(Modifier.height(8.dp))
@@ -358,6 +399,7 @@ fun P15CombatPage(ui: TextUiState, onCommand: (String) -> Unit, onBack: () -> Un
         }
     }
 }
+
 
 // ---------------------------------------------------------------- P16
 
@@ -495,7 +537,7 @@ fun P17CaravanPage(ui: TextUiState, onCommand: (String) -> Unit, onBack: () -> U
                             }
                         } else {
                             TextGhostButton(
-                                "组队出发（未开放）", Modifier.weight(1f), enabled = false
+                                "组队出发（先到起点）", Modifier.weight(1f), enabled = false
                             ) {}
                         }
                         if (route.travelCommand.isNotBlank()) {

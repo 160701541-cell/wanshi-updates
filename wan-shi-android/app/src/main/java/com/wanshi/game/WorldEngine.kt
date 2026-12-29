@@ -351,6 +351,18 @@ data class GameState(
     // 置于类体避构造器槽位上限（见上 P4.32 注释）；旧档默认 -1/空表。
     var relationshipSettleDay: Long = -1
     val marketShortagePermille: MutableMap<String, Int> = mutableMapOf()
+    // 商队组队 (see CaravanParty.kt)：队友单串编码，空=无队伍；
+    // 出发结算一次完成、抵达即解散，故只存出发前队伍。旧档默认空。
+    // 存档编解码须同步加此字段，否则读档丢出发前队伍。
+    var caravanParty: String = ""
+    // 世界种子（batch6 分片4，see WorldSeed.kt）：文字层百州百国/机会牌/
+    // 秘境/人口/NPC 分片的唯一生成种子。置于类体避构造器槽位上限（同上）。
+    // 0=未设置：老存档缺 worldSeed 键时 decode 缺省 0，读档后
+    // WorldSeed.migrateLegacy 落固定老种子 20261229（文字层此前写死值，
+    // 老世界逐字不变）；新开局由 WorldSeed.assignForNewLife 生成随机种子，
+    // 转世保留上一世种子。存档键 "worldSeed"（SaveCodec 钩子见
+    // batch6/work-seed/README.md）。
+    var worldSeed: Long = 0L
 
     init {
         LifeBackgrounds.ensure(this)
@@ -387,6 +399,7 @@ data class GameState(
         relationshipEvents.clear(); relationshipEvents.addAll(other.relationshipEvents)
         relationships.clear(); relationships.putAll(other.relationships)
         relationshipSettleDay = other.relationshipSettleDay
+        worldSeed = other.worldSeed
         marketShortagePermille.clear()
         marketShortagePermille.putAll(other.marketShortagePermille)
         npcDebts.clear(); npcDebts.putAll(other.npcDebts)
@@ -555,6 +568,7 @@ data class GameState(
         probeStrikes.clear(); probeStrikes.putAll(other.probeStrikes)
         exploredTeleportIds.clear(); exploredTeleportIds.addAll(other.exploredTeleportIds)
         lastTeleportGameMinute = other.lastTeleportGameMinute
+        caravanParty = other.caravanParty
     }
 
     fun dateText(): String = "大晟历" + year + "年" + month + "月" + day + "日 " +
@@ -623,11 +637,22 @@ object WorldEngine {
         Power.settleDay(state).forEach { state.journal.add(0, it) }
         Resources.settleDay(state).forEach { state.journal.add(0, it) }
         HumanNature.settleDay(state).forEach { state.journal.add(0, it) }
+        // batch6 六动词账本到期结算（书信回信/流言扩散），与每日结算同列。
+        VerbActions.settlePending(state, seed)
         StartPools.checkAchievements(state).forEach {
             state.journal.add(0, "【成就解锁】" + it.name + "：" + it.description +
                 "（继承点+" + it.points + "）")
         }
         val rng = Random(seed)
+        // batch6 六动词（下毒/告状/写信/传谣/救火/赌博）真结算，须在
+        // Consequences 抽象作恶路由之前，防具名目标被借名拦截不落账。
+        if (VerbActions.isVerbCommand(input)) {
+            return settleAction(state, VerbActions.command(state, input, seed))
+        // 商队组队（batch6）：招募/出发/解散/状态，见 CaravanParty。
+        // 在 NPC 日程同步之后路由，招募在场判定才准。
+        if (CaravanParty.isCaravanCommand(input)) {
+            return settleAction(state, CaravanParty.command(state, input, seed))
+        }
         // P4.29 高自由度：作恶/黑市/青楼走因果后果结算。
         if (Karma.isKarmaCommand(input)) {
             return settleAction(state, Karma.command(state, input))

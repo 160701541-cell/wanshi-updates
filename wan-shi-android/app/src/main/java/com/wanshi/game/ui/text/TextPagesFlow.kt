@@ -194,6 +194,14 @@ fun P03WorldGenPage(ui: TextUiState, onBack: () -> Unit, onDone: () -> Unit) {
 
 // ---------------------------------------------------------------- P04
 
+/**
+ * P04 人物创建（batch6 分片5 真模板）：出身 11 身份/姓名池+自填/
+ * 性别/年龄/天赋抽选/属性分配全走组装层真数据，确认发扩展指令
+ * 「出身:{origin}|姓名:..|性别:..|年龄:..|天赋:id,..|属性:key+增量」
+ * （TextCreateCombat.buildConfirmCommand，校验不过禁用明示原因）。
+ * info=null 保留空状态兜底；originOptions 空（旧宿主 createInfo）
+ * 回退旧模板替换行为，不摆假表单。
+ */
 @Composable
 fun P04CharacterCreatePage(
     ui: TextUiState,
@@ -202,10 +210,6 @@ fun P04CharacterCreatePage(
 ) {
     val p = textPalette
     val info = ui.createInfo
-    var nameIdx by remember(info) { mutableIntStateOf(0) }
-    var genderIdx by remember(info) { mutableIntStateOf(0) }
-    var ageIdx by remember(info) { mutableIntStateOf(0) }
-    var talentIdx by remember(info) { mutableIntStateOf(0) }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp),
@@ -226,60 +230,266 @@ fun P04CharacterCreatePage(
                     disabledReason = "创建数据待宿主填入"),
                 onCommand
             )
+        } else if (info.originOptions.isEmpty()) {
+            P04LegacyCreate(info, onCommand)
         } else {
-            if (info.nameOptions.isNotEmpty()) {
-                Text("姓名", color = p.inkSoft, style = TextType.caption)
-                C11Segmented(
-                    info.nameOptions.take(5),
-                    nameIdx.coerceIn(0, minOf(4, info.nameOptions.lastIndex))
-                ) { nameIdx = it }
-            }
-            if (info.genderOptions.isNotEmpty()) {
-                Text("性别", color = p.inkSoft, style = TextType.caption)
-                C11Segmented(info.genderOptions.take(5), genderIdx) { genderIdx = it }
-            }
-            if (info.ageOptions.isNotEmpty()) {
-                Text("年龄段", color = p.inkSoft, style = TextType.caption)
-                C11Segmented(info.ageOptions.take(5), ageIdx) { ageIdx = it }
-            }
-            if (info.talentOptions.isNotEmpty()) {
-                Text("天赋", color = p.inkSoft, style = TextType.caption)
-                info.talentOptions.forEachIndexed { idx, talent ->
-                    C03OptionButton(
-                        TextOption(
-                            talent, "", "",
-                            consequence = if (idx == talentIdx) "已选" else ""
-                        ),
-                        onCommand = { talentIdx = idx },
-                        selected = idx == talentIdx
-                    )
-                }
-                if (info.rerollNote.isNotBlank()) Text(
-                    info.rerollNote, color = p.inkFaint, style = TextType.caption
-                )
-            }
-            if (info.attributeLines.isNotEmpty()) {
-                Text("初始属性", color = p.gold, style = TextType.h2)
-                info.attributeLines.forEach { C06LedgerRow(it) }
-            }
-            val command = info.confirmTemplate
-                .replace("{name}", info.nameOptions.getOrNull(nameIdx) ?: "")
-                .replace("{gender}", info.genderOptions.getOrNull(genderIdx) ?: "")
-                .replace("{age}", info.ageOptions.getOrNull(ageIdx) ?: "")
-                .replace("{talent}", info.talentOptions.getOrNull(talentIdx) ?: "")
-            C03OptionButton(
-                if (info.confirmTemplate.isNotBlank() && !command.contains("{")) {
-                    TextOption("确认入世", "触发童年/开场事件牌", command)
-                } else {
-                    TextOption("确认入世", "触发童年/开场事件牌", "", enabled = false,
-                        disabledReason = "创建指令模板待宿主接线")
-                },
-                onCommand
-            )
+            P04TemplateCreate(info, onCommand)
         }
         Spacer(Modifier.height(16.dp))
     }
 }
+
+/** 旧宿主 createInfo（无出身池）：原模板替换行为保持不变。 */
+@Composable
+private fun P04LegacyCreate(info: TextCreateInfo, onCommand: (String) -> Unit) {
+    val p = textPalette
+    var nameIdx by remember(info) { mutableIntStateOf(0) }
+    var genderIdx by remember(info) { mutableIntStateOf(0) }
+    var ageIdx by remember(info) { mutableIntStateOf(0) }
+    var talentIdx by remember(info) { mutableIntStateOf(0) }
+    if (info.nameOptions.isNotEmpty()) {
+        Text("姓名", color = p.inkSoft, style = TextType.caption)
+        C11Segmented(
+            info.nameOptions.take(5),
+            nameIdx.coerceIn(0, minOf(4, info.nameOptions.lastIndex))
+        ) { nameIdx = it }
+    }
+    if (info.genderOptions.isNotEmpty()) {
+        Text("性别", color = p.inkSoft, style = TextType.caption)
+        C11Segmented(info.genderOptions.take(5), genderIdx) { genderIdx = it }
+    }
+    if (info.ageOptions.isNotEmpty()) {
+        Text("年龄段", color = p.inkSoft, style = TextType.caption)
+        C11Segmented(info.ageOptions.take(5), ageIdx) { ageIdx = it }
+    }
+    if (info.talentOptions.isNotEmpty()) {
+        Text("天赋", color = p.inkSoft, style = TextType.caption)
+        info.talentOptions.forEachIndexed { idx, talent ->
+            C03OptionButton(
+                TextOption(
+                    talent, "", "",
+                    consequence = if (idx == talentIdx) "已选" else ""
+                ),
+                onCommand = { talentIdx = idx },
+                selected = idx == talentIdx
+            )
+        }
+        if (info.rerollNote.isNotBlank()) Text(
+            info.rerollNote, color = p.inkFaint, style = TextType.caption
+        )
+    }
+    if (info.attributeLines.isNotEmpty()) {
+        Text("初始属性", color = p.gold, style = TextType.h2)
+        info.attributeLines.forEach { C06LedgerRow(it) }
+    }
+    val command = info.confirmTemplate
+        .replace("{name}", info.nameOptions.getOrNull(nameIdx) ?: "")
+        .replace("{gender}", info.genderOptions.getOrNull(genderIdx) ?: "")
+        .replace("{age}", info.ageOptions.getOrNull(ageIdx) ?: "")
+        .replace("{talent}", info.talentOptions.getOrNull(talentIdx) ?: "")
+    C03OptionButton(
+        if (info.confirmTemplate.isNotBlank() && !command.contains("{")) {
+            TextOption("确认入世", "触发童年/开场事件牌", command)
+        } else {
+            TextOption("确认入世", "触发童年/开场事件牌", "", enabled = false,
+                disabledReason = "创建指令模板待宿主接线")
+        },
+        onCommand
+    )
+}
+
+/** batch6 真模板：出身/姓名/性别/年龄/天赋/属性分配 + 校验确认。 */
+@Composable
+private fun P04TemplateCreate(info: TextCreateInfo, onCommand: (String) -> Unit) {
+    val p = textPalette
+    var originIdx by remember(info) {
+        mutableIntStateOf(
+            info.originOptions.indexOfFirst { it.name == info.defaultOriginName }
+                .takeIf { it >= 0 } ?: 0
+        )
+    }
+    val origin = info.originOptions[originIdx.coerceIn(0, info.originOptions.lastIndex)]
+    var selectedName by remember(info) {
+        mutableStateOf(info.nameOptions.firstOrNull() ?: "")
+    }
+    var nameWindow by remember(info) { mutableIntStateOf(0) }
+    var genderIdx by remember(info) { mutableIntStateOf(0) }
+    var ageIdx by remember(info) {
+        mutableIntStateOf(
+            info.ageOptions.indexOfFirst { it.startsWith("16") }
+                .takeIf { it >= 0 } ?: 0
+        )
+    }
+    var talentSelected by remember(info) {
+        mutableStateOf(
+            if (info.talentPickLimit == 0) info.talents.map { it.id }.toSet()
+            else emptySet()
+        )
+    }
+    val defs = TextCreateCombat.attributeDefsFor(origin, info.attributePoints)
+    var attrValues by remember(info, originIdx) {
+        mutableStateOf(defs.associate { it.key to it.base })
+    }
+    val spent = defs.sumOf { ((attrValues[it.key] ?: it.base) - it.base).coerceAtLeast(0) }
+    val remaining = info.attributePoints - spent
+
+    Text("出身（身份决定难度与接触面）", color = p.gold, style = TextType.h2)
+    info.originOptions.forEachIndexed { idx, opt ->
+        C03OptionButton(
+            TextOption(
+                label = opt.name,
+                detail = listOf(
+                    opt.familyText, opt.birthplaceText, opt.difficultyText
+                ).filter { it.isNotBlank() }.joinToString(" · "),
+                command = "",
+                enabled = opt.command.isNotBlank(),
+                disabledReason = if (opt.command.isBlank()) {
+                    "该出身指令待宿主接线"
+                } else "",
+                consequence = if (idx == originIdx) "已选" else ""
+            ),
+            onCommand = { originIdx = idx },
+            selected = idx == originIdx
+        )
+    }
+    if (origin.relationsText.isNotBlank()) Text(
+        origin.relationsText, color = p.inkSoft, style = TextType.bodyS
+    )
+
+    Text("姓名", color = p.gold, style = TextType.h2)
+    if (info.nameOptions.isNotEmpty()) {
+        val window = (0 until 5).map {
+            info.nameOptions[(nameWindow + it) % info.nameOptions.size]
+        }.distinct()
+        C11Segmented(
+            window,
+            window.indexOf(selectedName).takeIf { it >= 0 } ?: 0
+        ) { selectedName = window[it] }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextGhostButton(
+                "换一批", Modifier.weight(1f),
+                enabled = info.nameOptions.size > 5
+            ) {
+                nameWindow = (nameWindow + 5) % info.nameOptions.size
+                selectedName = info.nameOptions[nameWindow]
+            }
+            Text(
+                "已选：" + selectedName.ifBlank { "未选" },
+                color = p.ink, style = TextType.body,
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+    if (info.customNameAllowed) {
+        C09FreeInput(placeholder = "自填姓名（1至8字）", sendLabel = "用此名") {
+            selectedName = it.trim()
+        }
+    }
+
+    if (info.genderOptions.isNotEmpty()) {
+        Text("性别", color = p.gold, style = TextType.h2)
+        C11Segmented(info.genderOptions.take(5), genderIdx) { genderIdx = it }
+    }
+    if (info.ageOptions.isNotEmpty()) {
+        Text("年龄", color = p.gold, style = TextType.h2)
+        C11Segmented(info.ageOptions.take(5), ageIdx) { ageIdx = it }
+    }
+
+    Text("天赋", color = p.gold, style = TextType.h2)
+    if (info.talents.isEmpty()) {
+        Text(
+            info.rerollNote.ifBlank { "天赋尚未抽选，未抽不影响开局。" },
+            color = p.inkSoft, style = TextType.bodyS
+        )
+    } else {
+        info.talents.forEach { talent ->
+            val picked = talent.id in talentSelected
+            C03OptionButton(
+                TextOption(
+                    label = TextCreateCombat.talentLabel(talent),
+                    detail = "",
+                    command = "",
+                    enabled = info.talentPickLimit > 0,
+                    disabledReason = if (info.talentPickLimit == 0) {
+                        "抽选全取，不可增减"
+                    } else "",
+                    consequence = if (picked) "已选" else ""
+                ),
+                onCommand = {
+                    talentSelected = if (picked) talentSelected - talent.id
+                    else talentSelected + talent.id
+                },
+                selected = picked
+            )
+        }
+        if (info.rerollNote.isNotBlank()) Text(
+            info.rerollNote, color = p.inkFaint, style = TextType.caption
+        )
+    }
+
+    Text(
+        "属性分配（剩余 " + remaining + " / " + info.attributePoints + " 点）",
+        color = p.gold, style = TextType.h2
+    )
+    Text(
+        TextCreateCombat.baselineNoteFor(origin),
+        color = p.inkFaint, style = TextType.caption
+    )
+    defs.forEach { def ->
+        val value = attrValues[def.key] ?: def.base
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    def.label + " " + value +
+                        if (value > def.base) "（基线" + def.base + "+" +
+                            (value - def.base) + "）" else "（基线" + def.base + "）",
+                    color = p.ink, style = TextType.body
+                )
+                Text(def.detail, color = p.inkFaint, style = TextType.caption)
+            }
+            TextGhostButton(
+                "−", Modifier.width(52.dp), enabled = value > def.min
+            ) { attrValues = attrValues + (def.key to value - 1) }
+            TextGhostButton(
+                "+", Modifier.width(52.dp),
+                enabled = value < def.max && remaining > 0
+            ) { attrValues = attrValues + (def.key to value + 1) }
+        }
+    }
+
+    val selection = TextCreateCombat.CreateSelection(
+        originName = origin.name,
+        name = selectedName,
+        gender = info.genderOptions.getOrNull(genderIdx) ?: "",
+        age = info.ageOptions.getOrNull(ageIdx)
+            ?.filter { it.isDigit() }?.toIntOrNull() ?: 16,
+        talentIds = info.talents.map { it.id }.filter { it in talentSelected },
+        attributes = attrValues
+    )
+    val errors = TextCreateCombat.validateCreate(info, selection)
+    if (errors.isNotEmpty()) Text(
+        errors.joinToString("；"), color = p.cinnabar, style = TextType.bodyS
+    )
+    C03OptionButton(
+        if (errors.isEmpty()) {
+            TextOption(
+                "确认入世", "以此出身、姓名与属性开局",
+                TextCreateCombat.buildConfirmCommand(info, selection)
+            )
+        } else {
+            TextOption(
+                "确认入世", "以此出身、姓名与属性开局", "",
+                enabled = false, disabledReason = errors.first()
+            )
+        },
+        onCommand
+    )
+}
+
 
 // ---------------------------------------------------------------- P18
 

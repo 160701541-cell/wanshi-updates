@@ -71,7 +71,7 @@ fun P05WorldPage(
         // 机会卡/情境选项在操作区内滚动，底部 24dp padding 避让自由
         // 输入框，卡片底文不再被输入框截断（模拟器截图缺陷修）。
         Column(Modifier.weight(1f).fillMaxWidth()) {
-            Box(Modifier.weight(1f).fillMaxWidth()) {
+            Box(Modifier.weight(1.25f).fillMaxWidth()) {
                 WorldNarrative(ui, settings, onCommand)
             }
             Column(
@@ -206,18 +206,13 @@ private fun WorldActions(
     val cards = ui.opportunityCards.take(3)
     if (cards.isNotEmpty()) {
         Text("本时辰机会", color = p.inkSoft, style = TextType.caption)
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            cards.forEach { card ->
-                C04OpportunityCard(
-                    card, selected = pickedCard == card.command,
-                    modifier = Modifier.width(168.dp)
-                ) {
-                    pickedCard = card.command
-                    onCommand(card.command)
-                }
+        cards.forEach { card ->
+            C04OpportunityCard(
+                card, selected = pickedCard == card.command,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                pickedCard = card.command
+                onCommand(card.command)
             }
         }
     }

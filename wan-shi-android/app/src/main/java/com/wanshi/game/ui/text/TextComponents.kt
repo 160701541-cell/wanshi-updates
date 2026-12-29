@@ -82,88 +82,63 @@ fun TextSeal(text: String, modifier: Modifier = Modifier, sizeDp: Int = 48) {
     }
 }
 
-/** C01 状态行：地点·时辰·天气·季节 / 境界·银两·体力 / 设置钮。 */
+/** C01 状态行 -> batch11 HUD：常驻四项（时间/地点/气血/银两），余进展开层，离线只徽标。 */
 @Composable
 fun C01StatusLine(ui: TextUiState, onOpenSettings: () -> Unit) {
-    val p = textPalette
-    Column(
-        Modifier.fillMaxWidth().background(p.bgCard)
-            .border(1.dp, p.line)
-            .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 6.dp)
-    ) {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = TextSpace.STATUS_HEIGHT.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            val hierarchy = listOf(
-                ui.countryName, ui.provinceName, ui.prefectureName,
-                ui.countyName, ui.locationName
-            ).filter { it.isNotBlank() }.distinct().joinToString(" · ")
-            Column(Modifier.weight(1f)) {
-                Text(
-                    hierarchy, color = p.ink, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis, style = TextType.h2
-                )
-                Text(
-                    listOf(ui.dateText, ui.hourText, ui.seasonText, ui.weatherText)
-                        .filter { it.isNotBlank() }.joinToString(" · ") +
-                        if (ui.offline) " · 离线" else "",
-                    color = p.inkSoft, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis, style = TextType.caption
-                )
-            }
-            if (ui.offline) C18ChannelBadge(TextChannel.OFFLINE)
-            Box(
-                Modifier.size(48.dp)
-                    .semantics { contentDescription = "打开设置" }
-                    .clickable { onOpenSettings() },
-                contentAlignment = Alignment.Center
-            ) { Text("⚙", color = p.daiqing, style = TextType.h2) }
-        }
-        Text(
-            listOf(ui.playerName, ui.realmText, ui.silverText, ui.staminaText, ui.healthText)
-                .filter { it.isNotBlank() }.joinToString(" · "),
-            color = p.inkSoft, maxLines = 2, style = TextType.mono
-        )
-        if (ui.menaces.isNotEmpty()) {
-            Spacer(Modifier.height(4.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                ui.menaces.forEach { m ->
-                    Text(
-                        m.label + " " + m.value + "/" + m.max,
-                        color = if (m.max > 0 && m.value * 10 >= m.max * 7) p.cinnabar else p.gold,
-                        style = TextType.caption
-                    )
-                }
-            }
-        }
-    }
+    fun num(s: String): Int = Regex("-?\\d+").find(s)?.value?.toIntOrNull() ?: -1
+    fun denom(s: String): Int = Regex("/(\\d+)").find(s)?.groupValues?.get(1)?.toIntOrNull() ?: -1
+    TextHud(
+        HudState(
+            hourText = ui.hourText, hourValue = ui.hourValue,
+            locationName = ui.locationName,
+            healthValue = num(ui.healthText), healthMax = denom(ui.healthText),
+            silverText = ui.silverText, offline = ui.offline,
+            playerName = ui.playerName, realmText = ui.realmText,
+            dateText = ui.dateText, seasonText = ui.seasonText,
+            weatherText = ui.weatherText,
+            weather = when {
+                ui.weatherText.contains("雾") -> HudWeather.FOG
+                ui.weatherText.contains("雨") -> HudWeather.RAIN
+                ui.weatherText.contains("雪") -> HudWeather.SNOW
+                ui.weatherText.contains("风") -> HudWeather.WIND
+                ui.weatherText.isNotBlank() -> HudWeather.CLEAR
+                else -> HudWeather.UNKNOWN
+            },
+            locationFull = listOf(ui.countryName, ui.provinceName, ui.prefectureName,
+                ui.countyName, ui.locationName).filter { it.isNotBlank() }.distinct(),
+            staminaValue = num(ui.staminaText), staminaMax = denom(ui.staminaText),
+            menaces = ui.menaces.map { HudMenace(it.label, it.value, it.max) },
+            channelText = if (ui.offline) "对话走离线回应，联网后自动恢复" else ""
+        ),
+        onOpenSettings = onOpenSettings
+    )
 }
 
-/** C02 叙事段：类型色签 场景(墨)/事件(朱砂)/机缘(金)/隐患(黛青)/回响(玉)。 */
+/** C02 叙事段 -> batch8 五类文本分离；调试类名（ink·…）永不外露，归场景。 */
 @Composable
 fun C02NarrativePara(para: TextNarrativePara, novelStyle: Boolean = false) {
-    val p = textPalette
-    val tagColor = when (para.kind) {
-        "事件" -> p.cinnabar
-        "机缘" -> p.gold
-        "隐患" -> p.daiqing
-        "回响" -> p.jade
-        else -> p.inkSoft
-    }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(Modifier.width(3.dp).heightIn(min = 26.dp).background(tagColor))
-        Column(Modifier.weight(1f)) {
-            if (para.kind.isNotBlank() && para.kind != "场景") {
-                Text(para.kind, color = tagColor, style = TextType.caption)
-            }
-            // 小说式排版：段首缩进两字（全角空格），行距 body 16/26。
-            Text(
-                if (novelStyle) "　　" + para.text else para.text,
-                color = p.ink, style = TextType.body
-            )
+    val kind = if (para.kind.contains("·") || para.kind.startsWith("ink") ||
+        para.kind.contains("兜底")) "场景" else para.kind
+    when (kind) {
+        "台词" -> {
+            val sep = para.text.indexOf("：")
+            if (sep in 1..8) StreamDialogue(
+                speakerId = para.text.substring(0, sep),
+                speakerName = para.text.substring(0, sep),
+                text = para.text.substring(sep + 1).trim().trim('「', '」'))
+            else StreamDialogue(speakerId = "旁白", speakerName = "", text = para.text)
         }
+        "事件", "机缘", "隐患", "回响" -> StreamWorldEvent(
+            category = when (kind) {
+                "机缘" -> StreamEventCategory.JOY
+                "隐患" -> StreamEventCategory.FAMINE
+                "回响" -> StreamEventCategory.RUMOR
+                else -> StreamEventCategory.TREND
+            },
+            title = kind, body = para.text)
+        "系统" -> StreamSystemNote(para.text)
+        "账本" -> StreamLedgerDelta(listOf(TextLedgerLine(para.text, "", "")))
+        else -> StreamNarrative(TextNarrativePara(kind, para.text), dropCap = novelStyle)
     }
 }
 
@@ -973,21 +948,6 @@ fun TextPageStateGate(
     val p = textPalette
     var errorDismissed by remember(ui.pageState.errorText) { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
-        if (ui.offline) {
-            Row(
-                Modifier.fillMaxWidth().background(p.bgCard)
-                    .border(1.dp, p.line)
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                C18ChannelBadge(TextChannel.OFFLINE)
-                Text(
-                    "离线可玩：全玩法可用，对话走离线回应并明示，不冒充真对话。",
-                    color = p.inkSoft, style = TextType.caption
-                )
-            }
-        }
         when {
             ui.pageState.loading -> TextLoadingState(ui.pageState.loadingText)
             ui.pageState.errorText.isNotBlank() && !errorDismissed ->

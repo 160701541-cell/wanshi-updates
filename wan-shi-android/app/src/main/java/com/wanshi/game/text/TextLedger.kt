@@ -223,7 +223,10 @@ object GameplayRegistry {
             settlementFeedback = "修为增长回显；突破用「突破」，业障到顶绝慧无法突破并在账本明示"),
         GameplayEntry(6, "买卖/商队", "集市/米行等场景选项（缺货定价/商队差价/跨州价差）",
             EntryStatus.OPEN_COMMAND, command = "买{item}",
-            settlementFeedback = "成交价/银钱/库存回显；卖货用「卖{item}」、查价用「看物价」、去集市用「去集市」"),
+            settlementFeedback = "成交价/银钱/库存回显；卖货用「卖{item}」、查价用「看物价」、去集市用「去集市」；" +
+                "batch6商队组队已真接线：「招募商队队友{target}」（在场+好感/定金门槛）、" +
+                "「商队组队出发{location}投{amount}两」（路线/货物/天数/途中劫匪天气货损/收益分成真结算）、" +
+                "「商队状态」、「解散商队」，抵达分账自动解散"),
         GameplayEntry(7, "背包/装备", "行囊页（物品311件/装备/药品/关键物品保护）",
             EntryStatus.OPEN_COMMAND, command = "使用物品:{item}",
             settlementFeedback = "batch4已接线：行囊页分类/使用/装备（装备物品:{item}）/出售（卖{item}1）真指令，关键物品禁赠明示，数量变化明码回显"),
