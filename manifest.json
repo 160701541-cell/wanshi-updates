@@ -6,20 +6,21 @@
   "minimum_client_version": 1,
   "maximum_client_version": 9999,
   "release_notes": [
-    "HD-2D接管:精灵村落默认呈现,不再手绘不再闪退",
-    "闪退熔断防循环,真3D保留开关",
+    "白屏修复: Hd2dScene tint改Multiply, 村子恢复原色",
+    "合入批86包+IsoScene编译修复",
+    "已知缺陷: 地面大面积空白/三角棋盘格, 部分人物白贴片, 诊断条占屏",
     "固定签名直接覆盖勿卸载"
   ],
   "packages": [],
   "signature": {
     "key_id": "wanshi-release-1",
-    "value": "MEYCIQD+y9i3x+dOP/7Na0cqKwK2sKTRlSQWLILmZoGZ3HHZiAIhAJgKF0uzqI9DNihTz/70+2o8hao4GcnxUe9k8MRFxu6n"
+    "value": "MEUCIQD2oXLEoG6o4lVVZsgMasaPXh1jYPy65zyIhUpuccboqQIgGLpNXLUTaW+3ycAt86PWFSAUdcZ7fHJd5NS8283QhII="
   },
   "apk": {
-    "version_code": 67,
-    "version_name": "0.4.45",
-    "url": "https://gh-proxy.com/https://github.com/160701541-cell/wanshi-updates/releases/download/v0.4.45/wanshi-debug-v0.4.45.apk",
-    "size": 47019038,
-    "sha256": "3a08632b4e9720c5aecfcaa2db94cbd0012e6d35de76c2cffd9cb6ac30c32504"
+    "version_code": 68,
+    "version_name": "0.4.46",
+    "url": "https://gh-proxy.com/https://github.com/160701541-cell/wanshi-updates/releases/download/v0.4.46/wanshi-debug-v0.4.46.apk",
+    "size": 47019034,
+    "sha256": "6223fe2470526b2228f4e029f40d244a838dbed4b9e9d0c757196dbfc842dca5"
   }
 }
