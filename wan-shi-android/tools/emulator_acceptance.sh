@@ -15,7 +15,8 @@ SCRIPT_START=$(date +%s)
 SCRIPT_DEADLINE_S="${SCRIPT_DEADLINE_S:-1500}"
 elapsed() { echo $(( $(date +%s) - SCRIPT_START )); }
 stamp() { echo "[t+$(elapsed)s] $*"; }
-adb() { timeout "${ADB_TIMEOUT:-60}" command adb "$@"; }
+ADB_BIN="$(command -v adb || echo adb)"
+adb() { timeout "${ADB_TIMEOUT:-60}" "$ADB_BIN" "$@"; }
 check_deadline() {
   if [ "$(elapsed)" -gt "$SCRIPT_DEADLINE_S" ]; then
     echo "::error::script deadline ${SCRIPT_DEADLINE_S}s exceeded at $1; exiting so artifacts upload"
@@ -53,11 +54,21 @@ wait_device() {
 }
 
 wait_device
-adb shell getprop sys.boot_completed || true
+stamp "adb sanity: $($ADB_BIN devices 2>&1 | tr '\n' ' ')"
+if ! adb shell getprop sys.boot_completed; then
+  echo "::error::adb sanity failed: cannot talk to emulator; early fail"
+  save_logcat "adb-sanity-fail" || true
+  exit 1
+fi
 adb shell wm size 1080x2400 || true
 adb shell wm density 420 || true
 
-ADB_TIMEOUT=300 adb install -r -t "$APK" || { wait_device; ADB_TIMEOUT=300 adb install -r -t "$APK" || true; }
+ADB_TIMEOUT=300 adb install -r -t "$APK" || { wait_device; ADB_TIMEOUT=300 adb install -r -t "$APK"; } || {
+  echo "::error::APK install failed twice; early fail with logcat"
+  save_logcat "install-fail" || true
+  exit 1
+}
+stamp "APK installed"
 adb shell pm list packages | grep -i wanshi || true
 adb shell dumpsys package com.wanshi.game 2>/dev/null | grep -E "versionCode|versionName" | head -4 || true
 
