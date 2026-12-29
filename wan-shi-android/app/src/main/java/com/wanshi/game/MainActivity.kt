@@ -526,6 +526,15 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}, onFontScale: (Float)
             gameSettings.musicVolume, gameSettings.sfxVolume)
         com.wanshi.game.settings.SettingsSources.haptics = gameSettings.hapticsEnabled
     }
+    // batch3 文字版主线: 开关状态以 gameSettings.textModeEnabled 为唯一
+    // 真源 (默认开=文字主屏, 老存档亦然; HD-2D 保留可切回),
+    // 切换/改字号详略自动推进统一经此落盘, 重启保留。
+    fun persistGameSettings(updated: GameSettings) {
+        gameSettings = updated
+        val editor = context.getSharedPreferences(GameSettings.PREFS_NAME, 0).edit()
+        updated.encode().forEach { (k, v) -> editor.putString(k, v) }
+        editor.apply()
+    }
     var lastApiRequestMs by remember { mutableStateOf(0L) }
     val appScope = rememberCoroutineScope()
 
@@ -952,7 +961,184 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}, onFontScale: (Float)
         }
 
     val currentRevision = revision
-    Scaffold(
+    // batch3 文字版渲染分支: 状态行/叙事/机会牌/情境选项/舆图/行囊/
+    // 人物双栏账本/纪事全部从 state 现组装 (revision 变化即重组),
+    // 指令经 runAction 走 WorldEngine.perform, 与 HD-2D 同源结算。
+    // 世界规模百州百国: 17 地点只是首批详细层, 舆图分层
+    // 当前一带->县府->州->天下, 州名眼界未解锁留空只显传闻轮廓。
+    if (gameSettings.textModeEnabled) {
+        val scene = WorldEnvironment.profile(state.location)
+        val presentPeople = state.people.filter { it.location == state.location }
+        val seasonLabel = when (Seasons.of(state).season) {
+            Seasons.Season.SPRING -> "春"
+            Seasons.Season.SUMMER -> "夏"
+            Seasons.Season.AUTUMN -> "秋"
+            Seasons.Season.WINTER -> "冬"
+        }
+        val farPlaces = setOf("青河县", "临江府", "北境边塞", "南疆药谷",
+            "东海渔港", "修仙坊市")
+        Box(Modifier.fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing)) {
+            TextModeScreen(
+                ui = TextUiState(
+                    playerName = state.name,
+                    locationName = state.location,
+                    countyName = "青河县",
+                    prefectureName = "临江府",
+                    provinceName = "",
+                    countryName = state.dynastyName,
+                    dateText = state.dateText(),
+                    hourText = state.hour.toString().padStart(2, '0') + "时",
+                    weatherText = Weather.of(state).label,
+                    seasonText = seasonLabel,
+                    realmText = Cultivation.realm(state).label + "·" +
+                        Cultivation.layer(state) + "层",
+                    silverText = "银 " + Money.formatSilver(state.silver),
+                    staminaText = "体力 " + state.stamina + "/" +
+                        LifeCycle.staminaCap(state),
+                    healthText = "气血 " + state.health,
+                    narrativeBrief = latestResult,
+                    narrative = scene.description +
+                        if (latestResult.isNotEmpty()) "\n\n" + latestResult else "",
+                    narrativeDetail = scene.description +
+                        "\n眼前：" + scene.visibleDetails.joinToString(" · ") +
+                        "\n在场：" + if (presentPeople.isEmpty()) "无熟识人物"
+                            else presentPeople.joinToString("、") {
+                                it.name + "（" + it.occupation + "，" +
+                                    it.activity + "）" } +
+                        if (latestResult.isNotEmpty()) "\n\n" + latestResult else "",
+                    objectiveText = MainQuestEngine.objective(state.mainQuestStage),
+                    opportunityCards = Origins.primaryActions(state).take(3).map {
+                        TextOption(it.title, it.subtitle, it.command, it.enabled)
+                    },
+                    contextOptions = listOfNotNull(
+                        TextOption("观察四周", "看清眼前动静", "观察四周"),
+                        TextOption("打听消息", "听听近来风声", "打听消息"),
+                        presentPeople.firstOrNull()?.let {
+                            TextOption("与" + it.name + "交谈", it.activity,
+                                "询问" + it.name + "：近况") },
+                        TextOption("吐纳修炼", "原位调息", "吐纳修炼"),
+                        TextOption("看物价", "集市行情", "看物价"),
+                        TextOption("休息", "恢复体力", "休息")
+                    ).take(6),
+                    places = Travel.destinations.map { name ->
+                        TextPlace(
+                            name = name,
+                            detail = WorldEnvironment.profile(name).description,
+                            estimate = if (name == state.location) ""
+                                else Travel.estimateText(state, name),
+                            command = "去" + name,
+                            isCurrent = name == state.location,
+                            tier = if (name in farPlaces) 1 else 0
+                        )
+                    }.sortedWith(compareBy({ it.tier }, { !it.isCurrent })),
+                    equippedText = listOf(
+                        "武器" to state.equippedWeapon,
+                        "工具" to state.equippedTool,
+                        "衣着" to state.equippedClothing
+                    ).filter { it.second.isNotBlank() }
+                        .joinToString(" · ") { it.first + "：" + it.second }
+                        .ifBlank { "未装备武器/工具/衣着" },
+                    items = state.inventory.entries
+                        .filter { it.value > 0 }
+                        .sortedBy { it.key }
+                        .map { TextItem(it.key, it.value, "",
+                            "使用物品:" + it.key) },
+                    family = state.family.map { member ->
+                        val actual = FamilyEntities.actualLocation(member, state.hour)
+                        TextPerson(
+                            name = member.name,
+                            relationLabel = member.relation,
+                            detail = member.age.toString() + "岁 · " +
+                                member.occupation + " · 亲近" + member.affinity +
+                                (if (member.alive) "" else " · 已故") +
+                                (if (member.debt > 0)
+                                    " · 欠他" + member.debt + "两" else "") +
+                                " · 现于" + actual,
+                            command = if (actual == state.location) {
+                                if (member.alive) "拜访" + member.relation
+                                else "祭拜" + member.relation
+                            } else "去" + actual,
+                            present = actual == state.location
+                        )
+                    },
+                    relations = state.people.map { person ->
+                        TextPerson(
+                            name = person.name,
+                            relationLabel = person.occupation,
+                            detail = person.activity + " · 现于" + person.location +
+                                " · 好感" + person.affinity +
+                                " · " + person.lastMemory,
+                            command = if (person.location == state.location)
+                                "询问" + person.name + "：近况"
+                            else "去" + person.location,
+                            present = person.location == state.location,
+                            occupation = person.occupation,
+                            locationName = person.location
+                        )
+                    }.sortedByDescending { it.present },
+                    ledger = buildList {
+                        add(TextLedgerLine("现银",
+                            Money.formatSilver(state.silver)))
+                        state.family.filter { it.debt > 0 }.forEach {
+                            add(TextLedgerLine("欠" + it.relation + it.name,
+                                it.debt.toString() + "两")) }
+                        state.npcDebts.filterValues { it > 0 }.forEach { (id, amt) ->
+                            val who = state.people.firstOrNull { it.id == id }
+                                ?.name ?: id
+                            add(TextLedgerLine("赊欠" + who, amt.toString() + "两")) }
+                        if (state.loanSilver > 0) add(TextLedgerLine("钱庄贷款",
+                            state.loanSilver.toString() + "两"))
+                        if (state.taxDebt > 0) add(TextLedgerLine("欠税",
+                            state.taxDebt.toString() + "两"))
+                    },
+                    journal = state.journal.take(80),
+                    latestResult = latestResult,
+                    // 子路G 规格接线: 时辰驱动昼夜套, 在场人物条真数据;
+                    // 其余新页数据(势力/国势/商店/商队/任务账本等)引擎侧
+                    // 尚未组装, UI 明示待接线, 不在此编造。
+                    hourValue = state.hour,
+                    presentPeople = presentPeople.map { person ->
+                        TextPerson(
+                            name = person.name,
+                            relationLabel = person.occupation,
+                            detail = person.activity,
+                            command = "询问" + person.name + "：近况",
+                            present = true,
+                            occupation = person.occupation,
+                            locationName = person.location
+                        )
+                    }
+                ),
+                textFontScale = gameSettings.textFontScale,
+                textNarrativeDetail = gameSettings.textNarrativeDetail,
+                textAutoAdvance = gameSettings.textAutoAdvance,
+                onCommand = { runAction(it) },
+                onExitTextMode = {
+                    persistGameSettings(
+                        gameSettings.copy(textModeEnabled = false))
+                },
+                onTextSettingsChange = { fontScale, detail, autoAdvance ->
+                    persistGameSettings(gameSettings.copy(
+                        textFontScale = fontScale,
+                        textNarrativeDetail = detail,
+                        textAutoAdvance = autoAdvance))
+                },
+                textThemeMode = gameSettings.textThemeMode,
+                textMotionEnabled = gameSettings.textMotionEnabled,
+                textTypingSpeed = gameSettings.textTypingSpeed,
+                onTextUiSettingsChange = { uiSettings ->
+                    persistGameSettings(gameSettings.copy(
+                        textFontScale = uiSettings.fontScale,
+                        textNarrativeDetail = uiSettings.narrativeDetail,
+                        textAutoAdvance = uiSettings.autoAdvance,
+                        textThemeMode = uiSettings.themeMode,
+                        textMotionEnabled = uiSettings.motionEnabled,
+                        textTypingSpeed = uiSettings.typingSpeed))
+                }
+            )
+        }
+    } else Scaffold(
         // 紧急整改C(安全区): targetSdk36 强制 edge-to-edge(无退出开关), 状态栏/导航栏/
         // 横屏刘海都会压住 HUD。关掉 Scaffold 自带 insets 防双重 padding,
         // 改由根布局与底栏显式 windowInsetsPadding(safeDrawing) 分工。
@@ -2032,6 +2218,23 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}, onFontScale: (Float)
                                 // 点中心落到场景上只关菜单不导航。现: 核心2行+页签
                                 // 4列2行=4行全可见; 显示开关保留帧率/触摸(分区框
                                 // 开关在设置页), 时速固定为无操作死键移除。
+                                // batch3 入口: 文字版/HD-2D 切换 (规则共用引擎,
+                                // 切换不丢进度; 文字版内设置页可切回)
+                                Text(if (gameSettings.textModeEnabled)
+                                        "切回 HD-2D 版" else "文字版（五页叙事）",
+                                    color = Color(0xFFFFD76A), maxLines = 1,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    modifier = Modifier.fillMaxWidth()
+                                        .heightIn(min = HudLayoutV2.MENU_ITEM_MIN_H_DP.dp)
+                                        .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
+                                        .semantics { contentDescription = "切换文字版" }
+                                        .safeClickable("文字版切换", 0L) {
+                                            persistGameSettings(gameSettings.copy(
+                                                textModeEnabled =
+                                                    !gameSettings.textModeEnabled))
+                                            showMoreMenu = false
+                                        }
+                                        .padding(horizontal = 6.dp, vertical = 8.dp))
                                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text("自由行动", color = Color(0xFFFFD76A),
                                         style = MaterialTheme.typography.labelLarge, maxLines = 1,

@@ -37,6 +37,19 @@ data class GameSettings(
     val worldClockSpeed: Float = 1.0f,
     val ambushWarning: Boolean = true,
     val warReportDetail: Int = 1,
+    // 纯文字版先行主线 (batch3, 2026-12-29 用户拍板): 文字版是游戏
+    // 主界面, 开局即文字世界; HD-2D 代码保留不删、设置/菜单可切回,
+    // 不作主屏。规则共用引擎。字号只缩放文字版整页, 叙事详略
+    // 0简/1常/2详真切换叙事文本量, 自动推进真控制叙事自动滚到最新。
+    val textModeEnabled: Boolean = true, // 默认开: 老存档无此键也进文字主屏
+    val textFontScale: Float = 1.0f,
+    val textNarrativeDetail: Int = 1,
+    val textAutoAdvance: Boolean = false,
+    // 子路G 规格施工: 昼夜套 0跟随时辰/1锁昼/2锁夜, 动效开关,
+    // 流式速度 0慢/1常/2快 —— 全部真接线文字版 UI, 缺键走默认。
+    val textThemeMode: Int = 0,
+    val textMotionEnabled: Boolean = true,
+    val textTypingSpeed: Int = 1,
     // 界面状态
     val lastTab: String = "life"
 ) {
@@ -57,6 +70,13 @@ data class GameSettings(
         "joySensitivity" to joySensitivity.toString(),
         "joyScale" to joyScale.toString(),
         "hapticsEnabled" to hapticsEnabled.toString(),
+        "textModeEnabled" to textModeEnabled.toString(),
+        "textFontScale" to textFontScale.toString(),
+        "textNarrativeDetail" to textNarrativeDetail.toString(),
+        "textAutoAdvance" to textAutoAdvance.toString(),
+        "textThemeMode" to textThemeMode.toString(),
+        "textMotionEnabled" to textMotionEnabled.toString(),
+        "textTypingSpeed" to textTypingSpeed.toString(),
         "lastTab" to lastTab
     )
 
@@ -102,6 +122,22 @@ data class GameSettings(
                 joySensitivity = fields["joySensitivity"]?.toFloatOrNull()?.coerceIn(0.6f, 1.6f) ?: defaults.joySensitivity,
                 joyScale = fields["joyScale"]?.toFloatOrNull()?.coerceIn(0.65f, 1.15f) ?: defaults.joyScale,
                 hapticsEnabled = fields["hapticsEnabled"]?.toBooleanStrictOrNull() ?: defaults.hapticsEnabled,
+                // 旧档无文字版四键: 缺键走默认(开/1.0/常/关)进文字主屏;
+                // 用户显式切回 HD-2D 落盘的 false 照常尊重, 不强拉回。
+                textModeEnabled = fields["textModeEnabled"]?.toBooleanStrictOrNull()
+                    ?: defaults.textModeEnabled,
+                textFontScale = fields["textFontScale"]?.toFloatOrNull()
+                    ?.coerceIn(0.85f, 1.5f) ?: defaults.textFontScale,
+                textNarrativeDetail = fields["textNarrativeDetail"]?.toIntOrNull()
+                    ?.coerceIn(0, 2) ?: defaults.textNarrativeDetail,
+                textAutoAdvance = fields["textAutoAdvance"]?.toBooleanStrictOrNull()
+                    ?: defaults.textAutoAdvance,
+                textThemeMode = fields["textThemeMode"]?.toIntOrNull()
+                    ?.coerceIn(0, 2) ?: defaults.textThemeMode,
+                textMotionEnabled = fields["textMotionEnabled"]?.toBooleanStrictOrNull()
+                    ?: defaults.textMotionEnabled,
+                textTypingSpeed = fields["textTypingSpeed"]?.toIntOrNull()
+                    ?.coerceIn(0, 2) ?: defaults.textTypingSpeed,
                 lastTab = fields["lastTab"]?.takeIf { it.isNotBlank() } ?: defaults.lastTab
             )
         }
