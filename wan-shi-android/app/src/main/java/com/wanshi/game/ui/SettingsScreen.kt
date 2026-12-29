@@ -22,7 +22,7 @@ import com.wanshi.game.BuildInfo
 import com.wanshi.game.HotUpdate
 import com.wanshi.game.HotUpdateAndroid
 import com.wanshi.game.NpcApi
-import com.wanshi.game.SystemRegistry
+import com.wanshi.game.core.SystemRegistry
 import com.wanshi.game.settings.GameSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
