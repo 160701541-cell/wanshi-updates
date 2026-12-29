@@ -51,6 +51,14 @@ object Combat {
     const val STAMINA_PER_ROUND = 4
     const val MIN_STAMINA = 12
 
+    // 战术修正（batch2b-D 致命10 残余：游斗此前与搏斗逐值相同=假战术）。
+    // UI 说明文案直接读这组常量，与结算同源，改数值两边一起变。
+    const val AGGRESSIVE_HIT_BONUS = 5
+    const val AGGRESSIVE_DAMAGE_BONUS = 3
+    const val AGGRESSIVE_EVASION_PENALTY = 4
+    const val SKIRMISH_HIT_PENALTY = 6
+    const val SKIRMISH_EVASION_BONUS = 8
+
     // ---- equipment -------------------------------------------------
     private val weaponPower = mapOf(
         "青锋灵剑" to 30, "下品飞剑" to 18, "符文剑" to 12, "灵木剑" to 12, "铁剑" to 8, "猎弓" to 7,
@@ -169,6 +177,154 @@ object Combat {
         return text
     }
 
+    // ---- named-NPC attack (HUD attack engine settlement) -----------
+    /**
+     * 审计致命8引擎侧: HUD 攻击此前只改 MainActivity 本地 targetHp,
+     * 不进引擎(打人不付代价)。真指令为「攻击<具名NPC>」(亦可
+     * 「袭击<具名NPC>」), 经 WorldEngine.perform -> settleAction
+     * 结算。HUD 调用侧只需 runAction("攻击" + selectedTargetName),
+     * 不得再维护本地 targetHp 冒充气血。
+     *
+     * 结算: 同地点门检/体力健康门检/同人每日一次(combatDays 键
+     * "npc:<id>", 沿用既有持久化, 无新存档字段); 至多三回合确定性
+     * 交手(命中/伤害同 foe 战斗公式); 对人默认击退/倒地认输不致死
+     * (与 resolveFight 致死意图位口径一致); 关系(亲近/信任/敬重
+     * 下降、怨恨上升)、长期记忆、心情精力、恶名/名声/治安/警戒、
+     * 纪事与胜负记录全部真结算。目标不在身边/查无此人明确拒绝,
+     * 零耗时零消耗, 不虚构命中。
+     */
+    fun namedAttackTargetName(input: String): String? {
+        val text = input.trim()
+        val verb = listOf("攻击", "袭击").firstOrNull { text.startsWith(it) }
+            ?: return null
+        val name = text.removePrefix(verb).trim()
+            .removeSuffix("。").trim()
+        // 野兽/护卫走既有 foe 战斗(攻击野兽/搏斗), 不在此拦截。
+        if (name.isBlank() || name in setOf("野兽", "护卫", "货仓护卫")) {
+            return null
+        }
+        return name
+    }
+
+    fun performNamedAttack(
+        state: GameState, input: String, seed: Int
+    ): ActionOutcome? {
+        val name = namedAttackTargetName(input) ?: return null
+        val person = state.people
+            .filter { name.contains(it.name) || it.name.contains(name) }
+            .maxByOrNull { it.name.length }
+            ?: return ActionOutcome(
+                "你身边没有叫「" + name + "」的人,无从下手。先点选身边的人再攻击。",
+                0, false
+            )
+        if (person.location != state.location) {
+            return ActionOutcome(
+                person.name + "现在在" + person.location +
+                    ",不在你所在的" + state.location + "。先过去再说。",
+                0, false
+            )
+        }
+        if (state.stamina < MIN_STAMINA) {
+            return ActionOutcome(
+                "体力不足（交手至少需要" + MIN_STAMINA + "，现有" +
+                    state.stamina + "），先休息或吃点东西。", 0, false
+            )
+        }
+        if (state.health <= 5) {
+            return ActionOutcome(
+                "你伤势太重（健康 " + state.health +
+                    "），再动手怕是要倒在这里。先养伤。", 0, false
+            )
+        }
+        val dayKey = "npc:" + person.id
+        if (state.combatDays[dayKey] == Relationships.absoluteDay(state)) {
+            return ActionOutcome(
+                "你今日已经对" + person.name +
+                    "动过手了,对方有了防备,旁人也盯着你,今日再打只会招来官府。",
+                0, false
+            )
+        }
+        val npcMove = CombatMoves.npcMove(person.occupation)
+        val npcAttackPower = when (person.occupation) {
+            "猎户" -> 12
+            "修士", "修士商贩" -> 14
+            "工匠" -> 10
+            else -> 7
+        } + npcMove.damageBonus
+        val npcDefence = when (person.occupation) {
+            "修士", "修士商贩" -> 4
+            "猎户", "工匠" -> 2
+            else -> 1
+        }
+        val npcEvasion = 6 + npcMove.hitBonus
+        var npcHp = 30 + npcDefence * 5
+        var dealt = 0
+        var taken = 0
+        var rounds = 0
+        while (rounds < 3 && npcHp > 0 && state.health > 5) {
+            rounds++
+            if (roll(seed, rounds, 0) <
+                hitChance(playerAccuracy(state), npcEvasion)
+            ) {
+                val dmg = damage(playerAttack(state), npcDefence)
+                npcHp -= dmg
+                dealt += dmg
+            }
+            if (npcHp <= 0) break
+            if (roll(seed, rounds, 1) <
+                hitChance(10 + npcMove.hitBonus, playerEvasion(state))
+            ) {
+                val dmg = damage(npcAttackPower, playerDefence(state))
+                taken += dmg
+                // 败退不致死: 与 npcAttack/resolveFight 同口径保底1。
+                state.health = maxOf(1, state.health - dmg)
+            }
+        }
+        state.injuryLevel = injuryFor(state.injuryLevel, taken)
+        state.combatDays[dayKey] = Relationships.absoluteDay(state)
+        val won = npcHp <= 0
+        if (won) state.combatWins++ else state.combatLosses++
+        // 代价: 当众打人必留痕——关系/记忆/恶名/治安/警戒。
+        Relationships.changePerson(
+            state, person, closenessDelta = -10, trustDelta = -8,
+            respectDelta = -5, resentmentDelta = 25
+        )
+        person.mood = (person.mood - 20).coerceIn(0, 100)
+        person.fatigue = (person.fatigue + 10).coerceIn(0, 100)
+        NpcMemories.remember(
+            person, "被你在" + state.location + "无故攻击",
+            state.dateText(), state.location
+        )
+        state.notoriety = (state.notoriety.toLong() + 6)
+            .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        state.reputation = (state.reputation - 3).coerceAtLeast(0)
+        state.townSecurity = (state.townSecurity - 3).coerceIn(0, 100)
+        raiseAlert(state, 10)
+        state.lastCombatResult = person.name + "·" +
+            if (won) "被你打倒认输" else "与你交手未分胜负"
+        val message = "你对" + person.name + "出手！" + rounds +
+            "回合交手,你造成" + dealt + "点伤害" +
+            (if (taken > 0) ",自己也受了" + taken + "点伤害（伤势" +
+                injuryLabel(state.injuryLevel) + "）" else ",未受伤害") +
+            "。" + if (won) {
+                person.name + "被打倒在地,连声认输——你没有下死手。"
+            } else {
+                person.name + "使「" + npcMove.name +
+                    "」招架住了,退开几步怒目而视,没有倒下。"
+            } + "旁人看在眼里:恶名+6、名声-3," + person.name +
+            "对你的怨恨大涨,此地警戒上升。"
+        state.journal.add(0, "战斗·在" + state.location + "攻击" +
+            person.name + "（" + rounds + "回合," +
+            (if (won) "对方倒地认输" else "未分胜负") +
+            ",伤势" + injuryLabel(state.injuryLevel) + "）。")
+        while (state.journal.size > 200) {
+            state.journal.removeAt(state.journal.lastIndex)
+        }
+        return ActionOutcome(
+            message, rounds * 6, won, -(rounds * STAMINA_PER_ROUND)
+        )
+    }
+
     // ---- command routing -------------------------------------------
     fun foeAt(state: GameState): Foe? = when (state.location) {
         "山林" -> Foe.BEAST
@@ -226,8 +382,13 @@ object Combat {
         }
         state.combatDays[enemy.name] = Relationships.absoluteDay(state)
         state.lastCombatResult = enemy.label + "·" + result.outcome
+        val tacticTag = when {
+            input.contains("游斗") -> "·游斗"
+            input.contains("强攻") -> "·强攻"
+            else -> ""
+        }
         state.journal.add(0, "战斗·在" + state.location + "与" + enemy.label +
-            result.outcome + "（" + result.rounds + "回合，伤势" +
+            result.outcome + tacticTag + "（" + result.rounds + "回合，伤势" +
             injuryLabel(state.injuryLevel) + "）。")
         return ActionOutcome(result.message, result.minutes,
             result.outcome == "胜利" || result.outcome == "逃脱",
@@ -283,6 +444,9 @@ object Combat {
         var arrowsUsed = 0
         val playerFirst = playerSpeed(state) >= foe.speed
         val aggressive = input.contains("强攻")
+        // 游斗真修正：周旋拉扯，命中-6、闪避+8，与搏斗/强攻数值皆不同；
+        // 与强攻同现（自由输入）时两组修正叠加，结算文案一并明示。
+        val skirmish = input.contains("游斗")
         // T06: 指定招式先过门槛(武器/修为/体力/距离), 不过则降级普攻并明示;
         // 未指定按武器选已解锁最高阶攻击招。招式体力另扣, 不免费。
         val wanted = CombatMoves.parse(input)
@@ -291,13 +455,34 @@ object Combat {
             else CombatMoves.defaultFor(state, weapon)
         val foeMove = CombatMoves.foeMove(foe)
         var foeControlled = false
-        // Medicine: one dose of herbs mid-fight if the player asked.
+        // Medicine: 战中用药读行囊药品（batch2b-D：此前写死常见草药）。
+        // 指令「用药搏斗:<物品名>」指定药品；无指定兼容旧指令用常见草药（回8）。
+        // 其余药品按 ItemUse 规格回血/减伤，与行囊「使用物品」同源数值。
+        val medicineRequested = input.contains("用药") || input.contains("敷药")
+        val medicineName = when {
+            input.contains("用药搏斗:") ->
+                input.substringAfter("用药搏斗:").trim()
+                    .substringBefore(" ").substringBefore("，")
+            input.contains("敷药:") ->
+                input.substringAfter("敷药:").trim()
+                    .substringBefore(" ").substringBefore("，")
+            else -> "常见草药"
+        }
+        val medicineSpec = ItemUse.specFor(medicineName)
         var healed = 0
-        if ((input.contains("用药") || input.contains("敷药")) &&
-            (state.inventory["常见草药"] ?: 0) > 0) {
-            state.inventory["常见草药"] = (state.inventory["常见草药"] ?: 0) - 1
-            healed = 8
+        var medicineUsed = ""
+        if (medicineRequested && (state.inventory[medicineName] ?: 0) > 0 &&
+            (medicineName == "常见草药" || medicineSpec?.slot == "medicine")) {
+            state.inventory[medicineName] =
+                (state.inventory[medicineName] ?: 0) - 1
+            healed = if (medicineName == "常见草药") 8
+                else medicineSpec?.healthDelta ?: 0
             state.health = minOf(100, state.health + healed)
+            val injuryDelta = if (medicineName == "常见草药") 0
+                else medicineSpec?.injuryDelta ?: 0
+            if (injuryDelta != 0) state.injuryLevel =
+                (state.injuryLevel + injuryDelta).coerceIn(0, 3)
+            medicineUsed = medicineName
         }
         while (rounds < MAX_ROUNDS && foeHp > 0 && state.health > 0) {
             rounds++
@@ -311,10 +496,12 @@ object Combat {
                         arrowsUsed++
                     }
                     val acc = playerAccuracy(state) + move.hitBonus +
-                        if (aggressive) 5 else 0
+                        (if (aggressive) AGGRESSIVE_HIT_BONUS else 0) -
+                        (if (skirmish) SKIRMISH_HIT_PENALTY else 0)
                     if (roll(seed, rounds, 0) < hitChance(acc, foe.evasion)) {
                         val dmg = damage(playerAttack(state) + move.damageBonus +
-                            if (aggressive) 3 else 0, foe.defence)
+                            (if (aggressive) AGGRESSIVE_DAMAGE_BONUS else 0),
+                            foe.defence)
                         foeHp -= dmg; dealt += dmg
                         if (move.controlChance > 0 &&
                             roll(seed, rounds, 2) < move.controlChance) foeControlled = true
@@ -325,7 +512,8 @@ object Combat {
                     if (foeControlled) { foeControlled = false; continue }
                     if (distance > 1) { distance--; continue }
                     val ev = playerEvasion(state) + move.guardBonus -
-                        if (aggressive) 4 else 0
+                        (if (aggressive) AGGRESSIVE_EVASION_PENALTY else 0) +
+                        (if (skirmish) SKIRMISH_EVASION_BONUS else 0)
                     if (roll(seed, rounds, 1) < hitChance(10 + foeMove.hitBonus, ev)) {
                         val dmg = damage(foe.attack + foeMove.damageBonus,
                             playerDefence(state) + move.guardBonus)
@@ -341,7 +529,26 @@ object Combat {
         }
         state.injuryLevel = injuryFor(state.injuryLevel, taken)
         val staminaDelta = -(rounds * STAMINA_PER_ROUND + move.staminaCost)
-        val healText = if (healed > 0) "，敷药恢复" + healed + "健康" else ""
+        val healText = when {
+            medicineUsed.isNotEmpty() ->
+                "，战中用" + medicineUsed + "恢复" + healed + "健康"
+            medicineRequested ->
+                "，行囊里没有可用的" + medicineName + "，未能敷药"
+            else -> ""
+        }
+        // 战术明示进结算文案：玩家能看出游斗/强攻真改了数值。
+        val tacticText = buildString {
+            if (aggressive) append("强攻（命中+" + AGGRESSIVE_HIT_BONUS +
+                "、伤害+" + AGGRESSIVE_DAMAGE_BONUS +
+                "、闪避-" + AGGRESSIVE_EVASION_PENALTY + "）")
+            if (skirmish) {
+                if (isNotEmpty()) append("兼")
+                append("游斗（命中-" + SKIRMISH_HIT_PENALTY +
+                    "、闪避+" + SKIRMISH_EVASION_BONUS + "）")
+            }
+        }
+        val tacticSuffix = if (tacticText.isEmpty()) ""
+            else "（" + tacticText + "）"
         return if (foeHp <= 0) {
             state.combatWins++
             val lootText = if (foe == Foe.BEAST) {
@@ -361,7 +568,7 @@ object Combat {
             val debtText = if (lethal) Karma.settleLethal(state,
                 victimIsBeast = foe == Foe.BEAST) else ""
             Result("胜利", rounds, dealt, taken, playerFirst,
-                "你以" + weapon + "使「" + move.name + "」" +
+                "你以" + weapon + "使「" + move.name + "」" + tacticSuffix +
                     (if (moveGate != null) "（" + moveGate + "）" else "") +
                     "与" + foe.label + "（" + foeMove.name + "）缠斗" + rounds +
                     "回合（" + if (playerFirst) "你先手" else "对方先手" +
@@ -386,7 +593,7 @@ object Combat {
                 "野兽将你扑倒撕咬，你挣脱后退到林缘，保住性命。"
             }
             Result("败退", rounds, dealt, taken, playerFirst,
-                "你使「" + move.name + "」与" + foe.label + "缠斗" + rounds + "回合，造成" + dealt +
+                "你使「" + move.name + "」" + tacticSuffix + "与" + foe.label + "缠斗" + rounds + "回合，造成" + dealt +
                     "伤害、承受" + taken + "伤害" + healText + "，终究不敌。" +
                     consequence + "伤势" + injuryLabel(state.injuryLevel) +
                     "，需静养恢复。",

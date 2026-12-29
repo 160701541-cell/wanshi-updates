@@ -3,7 +3,9 @@ package com.wanshi.game.ui
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -96,7 +98,21 @@ fun BootSplashOverlay(progress: Float, modifier: Modifier = Modifier) {
             shown = progress // Surface 重建盖屏档
         }
     }
-    val dismiss = BootProgress.shouldDismiss(progress)
+    // batch2b 超时/跳过出口(审计 F5): 控制器挂起不报错时旧版永久盖屏吞触摸,
+    // 只能杀进程。现每段盖屏(冷启动/Surface 重建)14 秒未呈现自动撤层,
+    // 点按任意处立即跳过; 呈现后计时取消, 再次盖屏重新计时不沿用旧超时。
+    var timedOut by remember { mutableStateOf(false) }
+    var skipped by remember { mutableStateOf(false) }
+    val presented = BootProgress.shouldDismiss(progress)
+    LaunchedEffect(presented) {
+        if (!presented) {
+            timedOut = false
+            skipped = false
+            delay(14_000L)
+            timedOut = true
+        }
+    }
+    val dismiss = presented || timedOut || skipped
     val alpha by animateFloatAsState(
         targetValue = if (dismiss) 0f else 1f,
         animationSpec = tween(600),
@@ -114,11 +130,10 @@ fun BootSplashOverlay(progress: Float, modifier: Modifier = Modifier) {
         modifier
             .fillMaxSize()
             .alpha(alpha)
-            // 加载期屏障: 触摸不穿透到摇杆/HUD, 入世后再放行
+            // 加载期屏障: 触摸不穿透到摇杆/HUD; batch2b 点按=跳过撤层
+            // (detectTapGestures 消费点按, 不穿透下层), 入世后放行。
             .pointerInput(dismiss) {
-                if (!dismiss) awaitPointerEventScope {
-                    while (true) awaitPointerEvent().changes.forEach { it.consume() }
-                }
+                if (!dismiss) detectTapGestures { skipped = true }
             }
             .background(
                 Brush.verticalGradient(
@@ -145,9 +160,13 @@ fun BootSplashOverlay(progress: Float, modifier: Modifier = Modifier) {
                 letterSpacing = 4.sp
             )
             Spacer(Modifier.height(42.dp))
+            // batch2b 进度条宽自适应: 旧版固定 420dp, 竖屏 <420dp 被裁;
+            // 现取屏宽 72% 与 420dp 上限的较小值。
+            BoxWithConstraints {
+                val barWidth = minOf(maxWidth * 0.72f, 420.dp)
             Box(
                 Modifier
-                    .width(420.dp)
+                    .width(barWidth)
                     .height(5.dp)
                     .clip(RoundedCornerShape(3.dp))
                     .background(Color(0xFF2A3830))
@@ -164,6 +183,7 @@ fun BootSplashOverlay(progress: Float, modifier: Modifier = Modifier) {
                         )
                 )
             }
+            }
             Spacer(Modifier.height(14.dp))
             Text(
                 BootProgress.label(progress) +
@@ -172,6 +192,13 @@ fun BootSplashOverlay(progress: Float, modifier: Modifier = Modifier) {
                 fontFamily = FontFamily.Serif,
                 fontSize = 14.sp,
                 modifier = Modifier.padding(horizontal = 16.dp)
+            )
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "加载久候可点按任意处跳过",
+                color = Color(0xFF7E938A),
+                fontFamily = FontFamily.Serif,
+                fontSize = 12.sp
             )
         }
     }

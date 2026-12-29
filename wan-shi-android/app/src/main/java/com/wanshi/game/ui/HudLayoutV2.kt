@@ -71,7 +71,7 @@ object HudLayoutV2 {
 
     /** 顶栏状态胶囊最大宽：给时辰胶囊+菜单留位，竖屏自动收窄。 */
     fun statusMaxWidthDp(screenWDp: Float): Float =
-        min(344f, screenWDp * 0.52f).coerceAtLeast(160f)
+        min(452f, screenWDp * 0.60f).coerceAtLeast(160f)
 
     /** 菜单/视角面板最大高：底边避开右下簇(托盘44+间距12+主键60+底8)。 */
     fun panelMaxHeightDp(screenHDp: Float): Float =

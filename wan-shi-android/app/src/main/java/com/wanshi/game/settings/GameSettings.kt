@@ -24,6 +24,15 @@ data class GameSettings(
     // 测试分区框（摇杆/镜头/按钮彩色框+触摸点轨迹）：默认关隐藏，
     // 2026-12-17用户判定测试框挡画面；需要排查触摸时设置/菜单手动开。
     val showTouchZones: Boolean = false,
+    // 画质/帧率/声音/操作 (v0.4.50 设置重做, 全部真接线见 README)
+    val qualityTier: Int = 2, // 0流畅 1均衡 2精致 -> crowdTier 1/2/3
+    val frameCap: Int = 0, // 0不限 30/60/120 -> 场景动画帧节流
+    val masterVolume: Float = 1.0f,
+    val musicVolume: Float = 0.75f,
+    val sfxVolume: Float = 1.0f,
+    val joySensitivity: Float = 1.0f,
+    val joyScale: Float = 0.82f,
+    val hapticsEnabled: Boolean = true,
     // 玩法
     val worldClockSpeed: Float = 1.0f,
     val ambushWarning: Boolean = true,
@@ -40,6 +49,14 @@ data class GameSettings(
         "worldClockSpeed" to worldClockSpeed.toString(),
         "ambushWarning" to ambushWarning.toString(),
         "warReportDetail" to warReportDetail.toString(),
+        "qualityTier" to qualityTier.toString(),
+        "frameCap" to frameCap.toString(),
+        "masterVolume" to masterVolume.toString(),
+        "musicVolume" to musicVolume.toString(),
+        "sfxVolume" to sfxVolume.toString(),
+        "joySensitivity" to joySensitivity.toString(),
+        "joyScale" to joyScale.toString(),
+        "hapticsEnabled" to hapticsEnabled.toString(),
         "lastTab" to lastTab
     )
 
@@ -77,6 +94,14 @@ data class GameSettings(
                     ?: defaults.ambushWarning,
                 warReportDetail = fields["warReportDetail"]?.toIntOrNull()
                     ?.coerceIn(0, 2) ?: defaults.warReportDetail,
+                qualityTier = fields["qualityTier"]?.toIntOrNull()?.coerceIn(0, 2) ?: defaults.qualityTier,
+                frameCap = fields["frameCap"]?.toIntOrNull()?.takeIf { it in setOf(0, 30, 60, 120) } ?: defaults.frameCap,
+                masterVolume = fields["masterVolume"]?.toFloatOrNull()?.coerceIn(0f, 1f) ?: defaults.masterVolume,
+                musicVolume = fields["musicVolume"]?.toFloatOrNull()?.coerceIn(0f, 1f) ?: defaults.musicVolume,
+                sfxVolume = fields["sfxVolume"]?.toFloatOrNull()?.coerceIn(0f, 1f) ?: defaults.sfxVolume,
+                joySensitivity = fields["joySensitivity"]?.toFloatOrNull()?.coerceIn(0.6f, 1.6f) ?: defaults.joySensitivity,
+                joyScale = fields["joyScale"]?.toFloatOrNull()?.coerceIn(0.65f, 1.15f) ?: defaults.joyScale,
+                hapticsEnabled = fields["hapticsEnabled"]?.toBooleanStrictOrNull() ?: defaults.hapticsEnabled,
                 lastTab = fields["lastTab"]?.takeIf { it.isNotBlank() } ?: defaults.lastTab
             )
         }
@@ -88,6 +113,7 @@ object SettingsSources {
     @Volatile var zones: String = "default"
     @Volatile var fpsHud: String = "default"
     @Volatile var touchFb: String = "default"
+    @Volatile var haptics: Boolean = true
 }
 
 internal fun sourceOf(fields: Map<String, String?>, key: String): String =

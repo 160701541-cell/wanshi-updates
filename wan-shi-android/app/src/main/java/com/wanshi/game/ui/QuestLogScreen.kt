@@ -38,6 +38,12 @@ fun QuestLogScreen(state: GameState, onAction: (String) -> Unit) {
     val completed = (state.mainQuestStage - 1).coerceIn(0, QuestGraph.nodes.size)
     val progress = completed.toFloat() / QuestGraph.nodes.size.coerceAtLeast(1)
     val blocked = node?.let { QuestGraph.gateFailure(state, it) } ?: ""
+    // batch2b-5: 执行指令空守卫。纯叙事/等待节点 actionMarkers 可为空，
+    // 旧版 .first() 点击即 NoSuchElementException 崩溃；改 firstOrNull，
+    // 空时禁用并明示下一步。blocked 与上方「当前阻碍」同源禁用执行钮，
+    // 不再显示受阻却照常可点（前往任务地点是解阻路径，保持可点）。
+    val actionMarker = node?.actionMarkers?.firstOrNull()
+    val canExecute = blocked.isBlank()
     LazyColumn(
         modifier = Modifier.fillMaxWidth(),
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
@@ -81,21 +87,29 @@ fun QuestLogScreen(state: GameState, onAction: (String) -> Unit) {
                                 5 -> {
                                     Text("古观门前的选择会影响后续局势。", color = muted, style = MaterialTheme.typography.bodySmall)
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        OutlinedButton(onClick = { onAction("潜入古观") }, modifier = Modifier.weight(1f)) { Text("潜入") }
-                                        OutlinedButton(onClick = { onAction("敲门求见") }, modifier = Modifier.weight(1f)) { Text("交涉") }
-                                        OutlinedButton(onClick = { onAction("强闯古观") }, modifier = Modifier.weight(1f)) { Text("强闯") }
+                                        OutlinedButton(onClick = { onAction("潜入古观") }, enabled = canExecute, modifier = Modifier.weight(1f)) { Text("潜入") }
+                                        OutlinedButton(onClick = { onAction("敲门求见") }, enabled = canExecute, modifier = Modifier.weight(1f)) { Text("交涉") }
+                                        OutlinedButton(onClick = { onAction("强闯古观") }, enabled = canExecute, modifier = Modifier.weight(1f)) { Text("强闯") }
                                     }
                                 }
                                 9 -> {
                                     Text("选择接近货仓的方式。", color = muted, style = MaterialTheme.typography.bodySmall)
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        OutlinedButton(onClick = { onAction("潜入货仓走后巷") }, modifier = Modifier.weight(1f)) { Text("后巷潜入") }
-                                        OutlinedButton(onClick = { onAction("屋顶潜入货仓") }, modifier = Modifier.weight(1f)) { Text("屋顶潜入") }
-                                        OutlinedButton(onClick = { onAction("出示货单交涉") }, modifier = Modifier.weight(1f)) { Text("交涉") }
+                                        OutlinedButton(onClick = { onAction("潜入货仓走后巷") }, enabled = canExecute, modifier = Modifier.weight(1f)) { Text("后巷潜入") }
+                                        OutlinedButton(onClick = { onAction("屋顶潜入货仓") }, enabled = canExecute, modifier = Modifier.weight(1f)) { Text("屋顶潜入") }
+                                        OutlinedButton(onClick = { onAction("出示货单交涉") }, enabled = canExecute, modifier = Modifier.weight(1f)) { Text("交涉") }
                                     }
                                 }
-                                else -> Button(onClick = { onAction(node.actionMarkers.first()) }, modifier = Modifier.fillMaxWidth()) {
-                                    Text("执行当前目标")
+                                else -> Button(
+                                    onClick = { actionMarker?.let(onAction) },
+                                    enabled = canExecute && actionMarker != null,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(when {
+                                        actionMarker == null -> "等待时机 · 先与人交谈打听"
+                                        !canExecute -> "当前受阻 · 先解上方阻碍"
+                                        else -> "执行当前目标"
+                                    })
                                 }
                             }
                         }

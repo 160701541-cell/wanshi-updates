@@ -59,6 +59,7 @@ import com.wanshi.game.render3d.FrameDiag
 import com.wanshi.game.render3d.Interior
 import com.wanshi.game.render3d.VillageMesh
 import com.wanshi.game.audio.AudioCueCatalog
+import com.wanshi.game.audio.AudioBridge
 import com.wanshi.game.audio.AudioDirector
 import com.wanshi.game.audio.ProceduralAudioBackend
 import java.util.concurrent.Executors
@@ -94,20 +95,36 @@ class MainActivity : ComponentActivity() {
             ).also { director ->
                 director.attachToEvents()
                 director.setScene("village_day")
+                // v0.4.50: AudioBridge 此前从未 register, 音量/事件音全死线
+                AudioBridge.register(director)
+                val s = com.wanshi.game.settings.GameSettings.decode(
+                    getSharedPreferences(
+                        com.wanshi.game.settings.GameSettings.PREFS_NAME, 0)
+                        .all.mapValues { it.value?.toString() })
+                AudioBridge.setVolumes(s.masterVolume, s.musicVolume, s.sfxVolume)
             }
         }.onFailure {
             BugReport.recordBreadcrumb(this, "audio-init-failed ${it.javaClass.simpleName}")
         }.getOrNull()
         setContent {
+            var fontScale by androidx.compose.runtime.remember {
+                androidx.compose.runtime.mutableFloatStateOf(1f) }
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides
+                    androidx.compose.ui.unit.Density(density.density, fontScale)
+            ) {
             WanshiTheme {
                 // 开场层顶层盖住场景+HUD: 真进度到首帧呈现后淡入,
                 // 崩溃/热更新弹窗仍在开场层之上(优先级不被盖)。
                 var bootProgress by remember { mutableFloatStateOf(0.05f) }
                 Box(Modifier.fillMaxSize()) {
-                    WanshiApp(onBootProgress = { bootProgress = it })
+                    WanshiApp(onBootProgress = { bootProgress = it },
+                        onFontScale = { fontScale = it })
                     BootSplashOverlay(progress = bootProgress)
                     AutoUpdateHost(); CrashGate(); SaveGate()
                 }
+            }
             }
         }
     }
@@ -290,7 +307,8 @@ private fun HudSlotButton(
                 if (pressed) HudC(HudTokens.TEXT_MAIN) else HudC(HudTokens.BORDER_GOLD),
                 CircleShape)
             .clickable(interactionSource = interaction, indication = null) {
-                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                if (com.wanshi.game.settings.SettingsSources.haptics)
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 HudTapGuard.safeTap(description) { onClick() }
             },
         contentAlignment = Alignment.Center
@@ -303,7 +321,7 @@ private fun HudSlotButton(
 
 
 @Composable
-private fun WanshiApp(onBootProgress: (Float) -> Unit = {}) {
+private fun WanshiApp(onBootProgress: (Float) -> Unit = {}, onFontScale: (Float) -> Unit = {}) {
     val context = LocalContext.current
     // hud A段 cleanHud 验收模式: 仅启动 extra 开启, 不改 GameSettings 铁律默认开。
     val cleanHud = remember { (context as? ComponentActivity)?.intent?.getBooleanExtra("wanshi_clean_hud", false) ?: false }
@@ -333,17 +351,36 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}) {
         backup ?: primary
     }
     val state = remember { loadedSave.state }
-    val preservedSaveFields = remember { loadedSave.unknownFields }
+    // batch2b: var 而非 val——清档时须一并丢弃旧档未知字段, 防新人生存档混入旧字段。
+    var preservedSaveFields by remember { mutableStateOf(loadedSave.unknownFields) }
 
     var revision by remember { mutableIntStateOf(0) }
     var selectedTab by remember { mutableStateOf(AppTab.LIFE) }
     var action by remember { mutableStateOf("") }
     var latestResult by remember { mutableStateOf("左摇杆走动，右拖转镜头，双指缩放，点目标自动寻路，点人交谈。") } // v0.4.2 开局引导
+    // batch2b 结果反馈: 展开看全文/手动关闭; 新结果到达自动重置展开与关闭态。
+    var resultExpanded by remember { mutableStateOf(false) }
+    var resultDismissedText by remember { mutableStateOf<String?>(null) }
+    // batch2b 清档墓碑: 清档后本次运行内 save()/persistStudy() 全成 no-op,
+    // ON_PAUSE/时钟/行动自动存档不得把内存旧人生写回复活; 显式开新人生才解除。
+    var suppressSave by remember { mutableStateOf(false) }
     // HUD V3: 半空/冷却/起落这类短提示 1.8 秒自动淡出；战斗结算、对话、
     // 任务等需要读完的结果文字常驻，直到被下一条替换。
+    // batch2b: 长结果未展开时 15 秒自动消退(展开阅读中不消退), 防横幅长期占屏;
+    // 纪事里 minutesSpent>0 的结算仍可回看。
+    // 新结果到达才重置关闭/展开态(与自动消退 effect 分开, 防关闭时改
+    // resultExpanded 触发重置把刚关的横幅又放出来)。
     LaunchedEffect(latestResult) {
+        resultDismissedText = null
+        resultExpanded = false
+    }
+    LaunchedEffect(latestResult, resultExpanded) {
+        if (latestResult.isEmpty()) return@LaunchedEffect
         if (HudTokens.isTransientHint(latestResult)) {
             delay(HudTokens.TRANSIENT_HINT_MS)
+            latestResult = ""
+        } else if (!resultExpanded) {
+            delay(15_000L)
             latestResult = ""
         }
     }
@@ -396,6 +433,7 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}) {
     var studyTick by remember { mutableIntStateOf(0) }
     var studyAnimKey by remember { mutableIntStateOf(0) }
     fun persistStudy() {
+        if (suppressSave) return // batch2b 清档后不许把书房状态写回已清 prefs
         prefs.edit().putString("studySetV1", StudySet.encode(studyState)).apply()
     }
     // 抽屉滑动/茶壶倾倒动画: 触发后 0.6s 内逐帧推进状态并刷新快照
@@ -409,8 +447,8 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}) {
         studyTilt = 0f
         persistStudy()
     }
-    var targetHp by remember { mutableIntStateOf(90) }
-    var targetHpByName by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
+    // batch2b: 删除本地假气血 targetHp/targetHpByName(恒90起、只在内存扣、
+    // 不进引擎不进存档); 攻击改走引擎「搏斗」结算, 气血只认引擎文案。
     var jumpState by remember { mutableStateOf(PlayerController.JumpState()) }
     var lastAttackMs by remember { mutableLongStateOf(0L) }
     var lastInteractMs by remember { mutableLongStateOf(0L) }
@@ -481,10 +519,20 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}) {
     }
     // 屏幕反馈检测状态（触摸点/分区/触→帧延迟），观察器与覆盖层共用。
     val touchFeedbackHolder = remember { TouchFeedbackHolder() }
+    var showInteractMenu by remember { mutableStateOf(false) }
+    LaunchedEffect(gameSettings) {
+        onFontScale(gameSettings.fontScale)
+        AudioBridge.setVolumes(gameSettings.masterVolume,
+            gameSettings.musicVolume, gameSettings.sfxVolume)
+        com.wanshi.game.settings.SettingsSources.haptics = gameSettings.hapticsEnabled
+    }
     var lastApiRequestMs by remember { mutableStateOf(0L) }
     val appScope = rememberCoroutineScope()
 
     fun save() {
+        // batch2b 清档墓碑: 清档后 ON_PAUSE/时钟跨日/任意行动的自动存档全拦截,
+        // 否则内存里旧人生立刻写回主档+备份槽, 清档等于没清(审计 F2)。
+        if (suppressSave) return
         // 写主档前把上一份可用存档轮转到备份槽，损坏可回退。
         // 守卫(save-land-1222): 当前主档 checksum 已坏时禁止轮转,
         // 否则唯一好备份被坏档覆盖, 回退形同虚设。
@@ -561,6 +609,7 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}) {
     // 移动循环：摇杆（步态×地表系数）优先打断寻路；点地沿 A* 路径走。
     LaunchedEffect(Unit) {
         var lastMs = System.currentTimeMillis()
+        var sceneAcc = 0f; var scenePublished = 0f
         var velX = 0f; var velZ = 0f // 当前速度(m/s,渲染世界坐标),平滑积分
         val velocityController = VelocityController() // 黑板组4速度积分器:dt钳制+子步防瞬移
         var prevPlayerX = Float.NaN; var prevPlayerY = Float.NaN // 真位移测速(STUCK)
@@ -570,7 +619,12 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}) {
             delay(16L)
             val now = System.currentTimeMillis()
             val rawDt = ((now - lastMs) / 1000f).coerceIn(0f, 0.05f); lastMs = now
-            sceneTimeSec += rawDt // 固定流速:场景/NPC动画只认真实时间,无倍速档
+            // 帧率上限真接线: 只节流场景/NPC动画时间发布, 移动积分仍真实dt不卡手
+            sceneAcc += rawDt
+            val cap = gameSettings.frameCap
+            if (cap <= 0 || sceneAcc - scenePublished >= 1f / cap) {
+                sceneTimeSec = sceneAcc; scenePublished = sceneAcc
+            }
             val dt = rawDt // 摇杆移动用真实时间, 世界倍速不放大步速(防瞬移感)
             // 飞行高度渐变（起飞-巡航-降落）
             val targetAlt = if (flying) 18f else 0f
@@ -869,6 +923,8 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}) {
     // VerifyError 修复: 包装必须是 lambda(独立类)不能是局部函数(合成方法寄存器溢出)。
     val startNewLife: (String, String, List<String>, List<String>, Reincarnation.Path?) -> Unit =
         { origin, mode, talentIds, packIds, rebirthPath ->
+        // batch2b: 显式开新人生=恢复存档(清档后同会话开新局须能存), 先解墓碑再结算存档。
+        suppressSave = false
         latestResult = NewLifeCore.start(
             NewLifeCore.Request(state, origin, mode, talentIds, packIds, rebirthPath)
         )
@@ -997,7 +1053,7 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}) {
                 Village3DScene(
                     state = state, tSec = sceneTimeSec,
                     modifier = Modifier.fillMaxSize(),
-                    crowdTier = if (gameSettings.animationsEnabled) 3 else 1,
+                    crowdTier = if (gameSettings.animationsEnabled) gameSettings.qualityTier + 1 else 1,
                     highlightSeed = highlightCrowdSeed,
                     onCrowdTap = { agent ->
                         // 紧急整改C: 面板/菜单展开时点场景=点外关闭, 不交谈不移动。
@@ -1008,7 +1064,6 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}) {
                         highlightCrowdSeed = agent.seed
                         // 点选只选中: 互动/攻击走技能键查距离, 不隔街直接对话绕过门控。
                         selectedTargetName = agent.name
-                        targetHp = targetHpByName[agent.name] ?: 90
                         latestResult = Crowd.describe(agent, state.location) +
                             // 他人境界只显示上次所知标记，不直露（SenseProbe）。
                             (if (agent.eventTag.startsWith("修士可见"))
@@ -1135,14 +1190,13 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}) {
                         modifier = Modifier.widthIn(max = HudLayoutV2.statusMaxWidthDp(screenWDp).dp)
                             .clip(RoundedCornerShape(4.dp))
                             // 无硬边框：左实右渐隐的深色底衬 + 文字阴影，亮暗场景都可读。
-                            .background(Brush.horizontalGradient(listOf(
-                                HudC(HudTokens.PANEL), HudC(HudTokens.PANEL_FADE), Color.Transparent)))
+                            .background(Color(0xD90D1611), RoundedCornerShape(10.dp))
                             .safeClickable("状态胶囊", 300L) {
                                 showMoreMenu = false; showControlPanel = false
                                 selectedTab = AppTab.CHARACTER
                             }
                             .semantics { contentDescription = "角色面板，点按查看完整角色信息" }
-                            .padding(start = 6.dp, end = 24.dp, top = 6.dp, bottom = 6.dp)) {
+                            .padding(start = 6.dp, end = 10.dp, top = 6.dp, bottom = 6.dp)) {
                         // 左侧 2dp 暗金竖线标出状态仪起点，代替整圈描边。
                         Box(Modifier.width(2.dp).height(36.dp)
                             .background(HudC(HudTokens.BORDER_GOLD)))
@@ -1274,12 +1328,35 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}) {
                             style = MaterialTheme.typography.labelSmall,
                             modifier = Modifier.background(Color(0x800D1210), RoundedCornerShape(10.dp))
                                 .padding(horizontal = 8.dp, vertical = 3.dp))
-                        if (latestResult.isNotEmpty()) Text(latestResult, color = HudC(HudTokens.TEXT_MAIN),
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 1,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                            modifier = Modifier.background(Color(0x800D1210), RoundedCornerShape(12.dp))
-                                .padding(horizontal = 10.dp, vertical = 5.dp))
+                        // batch2b: 结果浮签至少 3 行, 点按展开全文(限高滚动)/再点收起,
+                        // 右侧 ✕ 关闭; 旧版 maxLines=1 把对话/战斗/任务长文截成一行。
+                        if (latestResult.isNotEmpty() &&
+                            latestResult != resultDismissedText) Row(
+                            Modifier.background(Color(0xD90D1210), RoundedCornerShape(12.dp))
+                                .padding(start = 10.dp, end = 4.dp, top = 5.dp, bottom = 5.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Text(latestResult, color = HudC(HudTokens.TEXT_MAIN),
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = if (resultExpanded) Int.MAX_VALUE else 3,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                                    .heightIn(max = if (resultExpanded) 180.dp else 72.dp)
+                                    .then(if (resultExpanded)
+                                        Modifier.verticalScroll(rememberScrollState())
+                                        else Modifier)
+                                    .semantics { contentDescription = "行动结果，点按展开或收起" }
+                                    .safeClickable("结果浮签展开", 200L) {
+                                        resultExpanded = !resultExpanded })
+                            Text("✕", color = HudC(HudTokens.TEXT_MAIN),
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.size(44.dp)
+                                    .semantics { contentDescription = "关闭行动结果" }
+                                    .safeClickable("结果浮签关闭", 200L) {
+                                        resultDismissedText = latestResult
+                                        resultExpanded = false }
+                                    .padding(horizontal = 12.dp, vertical = 8.dp))
+                        }
                     }
                 }
                 if (selectedTab == AppTab.LIFE && !showLifeDetail &&
@@ -1367,8 +1444,8 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}) {
                     FpsHudOverlay(
                         enabled = gameSettings.showFpsHud && !cleanHud,
                         modifier = Modifier.align(Alignment.TopStart)
-                            .padding(start = 12.dp, top = 64.dp)
-                            .widthIn(max = 280.dp),
+                            .padding(start = 8.dp, top = 60.dp)
+                            .widthIn(max = 150.dp),
                         expanded = debugExpanded,
                         touchText = touchFeedbackHolder.panelText,
                         onToggle = { debugExpanded = !debugExpanded },
@@ -1394,24 +1471,15 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}) {
                         ) {
                             Canvas(Modifier.fillMaxSize()) {
                                 val mw = size.width; val mh = size.height
-                                drawRect(HudC(HudTokens.MINIMAP_BG))
-                                for (k in 0 until 24) {
-                                    val fx = k / 23f
-                                    drawCircle(HudC(HudTokens.MAP_WATER), 2.2f,
-                                        Offset(fx * mw, mh * (0.62f + 0.10f * kotlin.math.sin(fx * 5f))))
-                                }
-                                drawLine(HudC(HudTokens.MAP_ROAD), Offset(mw * 0.08f, mh * 0.78f),
-                                    Offset(mw * 0.92f, mh * 0.30f), strokeWidth = 3f)
-                                drawLine(HudC(HudTokens.MAP_ROAD), Offset(mw * 0.5f, mh * 0.05f),
-                                    Offset(mw * 0.5f, mh * 0.95f), strokeWidth = 3f)
-                                for (i in 0 until 30) {
-                                    val hx = SceneDynamics.hash01(i * 37 + state.location.hashCode())
-                                    val hy = SceneDynamics.hash01(i * 53 + 7)
-                                    drawRect(HudC(HudTokens.MAP_BUILDING),
-                                        Offset(mw * (0.14f + hx * 0.72f), mh * (0.12f + hy * 0.62f)),
-                                        androidx.compose.ui.geometry.Size(3.5f, 3.5f))
-                                }
-                                // 玩家：暖白箭头 + 暗描边；任务点：暗金菱形。
+                                // batch2b 小地图去假: 场景层无真地理坐标数据可接
+                                // (河/路/建筑散点/任务菱形旧版全是装饰假图, 审计 F4),
+                                // 降级为大地图入口——只画宣纸底+玩家真位置箭头
+                                // (pf0 场景归一化坐标)+北向+「地图 ›」, 不画假地形假任务点。
+                                // 真任务标记在大地图页(WorldScreen 按 objective 匹配真地点)。
+                                drawRect(Color(0xFFCFC39E))
+                                drawCircle(Color(0xFF9DB27E), radius = mw * 0.34f,
+                                    center = Offset(mw * 0.5f, mh * 0.5f),
+                                    style = androidx.compose.ui.graphics.drawscope.Stroke(2f))
                                 val px = mw * pf0.x.coerceIn(0.12f, 0.88f)
                                 val py = mh * (1f - pf0.y.coerceIn(0.4f, 1.05f) + 0.4f).coerceIn(0.12f, 0.88f)
                                 val arrow = androidx.compose.ui.graphics.Path().apply {
@@ -1420,14 +1488,6 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}) {
                                 }
                                 drawPath(arrow, HudC(HudTokens.TEXT_MAIN))
                                 drawPath(arrow, HudC(HudTokens.INK_SLOT),
-                                    style = androidx.compose.ui.graphics.drawscope.Stroke(1.5f))
-                                val qx = mw * 0.76f; val qy = mh * 0.30f
-                                val diamond = androidx.compose.ui.graphics.Path().apply {
-                                    moveTo(qx, qy - 5f); lineTo(qx + 5f, qy)
-                                    lineTo(qx, qy + 5f); lineTo(qx - 5f, qy); close()
-                                }
-                                drawPath(diamond, HudC(HudTokens.QUEST_GOLD))
-                                drawPath(diamond, HudC(HudTokens.INK_SLOT),
                                     style = androidx.compose.ui.graphics.drawscope.Stroke(1.5f))
                             }
                             Text("北", color = HudC(HudTokens.TEXT_SUB),
@@ -1445,7 +1505,7 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}) {
                             ContextActions.contextOf(selectedTargetName, false),
                             immersiveHud).questTracker)
                     hudRects[NormalGameHudLayout.Element.QUEST]?.let { r ->
-                        Text("◆ " + MainQuestEngine.objective(state.mainQuestStage) + " · 点此导航",
+                        Text("◆ " + MainQuestEngine.objective(state.mainQuestStage),
                             color = HudC(HudTokens.TEXT_MAIN),
                             style = MaterialTheme.typography.labelMedium.copy(shadow = HudTextShadow),
                             maxLines = 1,
@@ -1456,11 +1516,32 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}) {
                                 .offset(x = r.left.dp, y = r.top.dp)
                                 .width(r.width.dp).heightIn(min = r.height.dp)
                                 .semantics { contentDescription = "任务目标自动寻路" }
-                                .background(
-                                    Brush.horizontalGradient(listOf(
-                                        HudC(HudTokens.PANEL), HudC(HudTokens.PANEL), Color.Transparent)),
-                                    RoundedCornerShape(4.dp))
-                                .safeClickable("任务条", 300L) { startRoute(0.70f, 0.70f, "目标地点") }
+                                .background(Color(0xD90D1611), RoundedCornerShape(8.dp))
+                                .safeClickable("任务条", 300L) {
+                                    // batch2b 真导航: 目标地点从 objective 匹配真地点名
+                                    // (与 batch2 地图 WorldScreen 同口径同名单), 旧版写死
+                                    // (0.70,0.70) 假导航删除。异地走引擎旅行结算
+                                    // (runAction「去X」, 与地图前往同一路径, 耗时/体力/
+                                    // 拒绝原因进结果横幅); 已在目标地/匹配不到明示不导航。
+                                    val objective = MainQuestEngine.objective(state.mainQuestStage)
+                                    val questPlace = listOf("北境边塞", "临江府", "修仙坊市",
+                                        "东海渔港", "青河县", "集市", "镇外田地", "柳溪镇",
+                                        "山中古观", "溪边", "山林", "南疆药谷")
+                                        .firstOrNull { objective.contains(it) }
+                                    when {
+                                        questPlace == null -> {
+                                            latestResult = "当前目标「" + objective +
+                                                "」未指向已知地点，无法自动导航；点征途页看详情。"
+                                            revision++
+                                        }
+                                        questPlace == state.location -> {
+                                            latestResult = "目标就在" + questPlace +
+                                                "，你已在此地，按目标行事即可。"
+                                            revision++
+                                        }
+                                        else -> runAction("去" + questPlace)
+                                    }
+                                }
                                 .padding(horizontal = 10.dp, vertical = 12.dp))
                     }
                     // 选中条: 名字+距离+可及判定, 互动攻击门控一眼可见。
@@ -1470,7 +1551,7 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}) {
                     Text(
                         selectedTargetName + " · " +
                             VillageLoop.rangeText(selectedDistM, VillageLoop.INTERACT_RANGE_M) +
-                            " · 气血" + targetHp + " · " +
+                            " · " +
                             HudModes.plan(selectedTargetName, selectedDistM,
                                 VillageLoop.ATTACK_RANGE_M, VillageLoop.INTERACT_RANGE_M,
                                 state.stamina).hint,
@@ -1592,14 +1673,16 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}) {
                             // ③touch slop后才锚原点,轻推方向被slop吃掉。
                             // key 含屏宽高: 横竖屏切换重启手势, tracker 区尺寸不 stale
                             // (残余 joy 向量由上方 LaunchedEffect 同步清零)。
-                            .pointerInput(screenWDp, screenHDp) {
-                                val radiusPx = Controls.JOY_RADIUS_DP * density
+                            .pointerInput(screenWDp, screenHDp, gameSettings.joyScale) {
+                                val radiusPx = Controls.JOY_RADIUS_DP * gameSettings.joyScale * density
                                 val tracker = JoystickPointerTracker(
                                     radiusPx, size.width.toFloat(), size.height.toFloat())
                                 fun publish() {
                                     val v = tracker.vector
                                     joyActive = tracker.active
-                                    joyDx = v.x; joyDy = v.y
+                                    val sens = gameSettings.joySensitivity
+                                    joyDx = (v.x * sens).coerceIn(-1f, 1f)
+                                    joyDy = (v.y * sens).coerceIn(-1f, 1f)
                                     joyOriginX = tracker.origin.x / density
                                     joyOriginY = (size.height - tracker.origin.y) / density
                                     if (v.x != 0f || v.y != 0f) {
@@ -1636,8 +1719,9 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}) {
                         // 摇杆底盘:未触摸时停在左下默认位,触摸时跟到落指处
                         Box(
                             Modifier.align(Alignment.BottomStart)
-                                .offset(x = (joyOriginX - 46f).dp, y = -(joyOriginY - 46f).dp)
-                                .size(92.dp).clip(CircleShape)
+                                .offset(x = (joyOriginX - 46f * gameSettings.joyScale).dp,
+                                    y = -(joyOriginY - 46f * gameSettings.joyScale).dp)
+                                .size((92f * gameSettings.joyScale).dp).clip(CircleShape)
                                 .background(HudC(if (joyActive) HudTokens.JOYSTICK_BASE_ACTIVE
                                     else HudTokens.JOYSTICK_BASE_IDLE))
                                 .border(1.dp, HudC(HudTokens.BORDER_GOLD), CircleShape),
@@ -1645,9 +1729,9 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}) {
                         ) {
                             Box(
                                 Modifier.offset(
-                                    x = (joyDx * Controls.JOY_RADIUS_DP).dp,
-                                    y = (joyDy * Controls.JOY_RADIUS_DP).dp)
-                                    .size(44.dp).clip(CircleShape)
+                                    x = (joyDx * Controls.JOY_RADIUS_DP * gameSettings.joyScale).dp,
+                                    y = (joyDy * Controls.JOY_RADIUS_DP * gameSettings.joyScale).dp)
+                                    .size((44f * gameSettings.joyScale).dp).clip(CircleShape)
                                     // 摇杆帽：暗青玉径向渐变（中心亮、边缘深）。
                                     .background(Brush.radialGradient(listOf(
                                         HudC(HudTokens.JADE_HI), HudC(HudTokens.JADE))), CircleShape)
@@ -1688,21 +1772,18 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}) {
                                     "），走近再出手。"; revision++
                             }
                             VillageLoop.RangeVerdict.IN_RANGE -> {
-                                if (targetHp <= 0) {
-                                    latestResult = "对方已倒地认输，别再打了。"; revision++
-                                } else if (!atkAction.enabled) {
+                                if (!atkAction.enabled) {
                                     latestResult = atkAction.disabledReason; revision++
+                                } else if (Combat.foeAt(state) == null) {
+                                    // batch2b C路已补引擎命名攻击: 具名NPC真结算
+                                    // (代价/关系/警戒/纪事), crowd路人引擎明示拒绝。
+                                    runAction("攻击" + (atkAction.targetName
+                                        ?: selectedTargetName ?: ""))
                                 } else {
-                                    val hit = VillageLoop.strike(
-                                        atkAction.targetName ?: "对方", targetHp,
-                                        state.cultivation,
-                                        (System.currentTimeMillis() % 100000).toInt())
-                                    targetHp = hit.targetHpAfter
-                                    targetHpByName = targetHpByName +
-                                        ((atkAction.targetName ?: "对方") to hit.targetHpAfter)
-                                    latestResult = hit.text
-                                    state.journal.add(0, state.dateText() + " · " + hit.text)
-                                    save(); revision++
+                                    // batch2b: 与战斗页「正面交手」同一引擎指令,
+                                    // 体力/时间/武器/反击/伤势/胜负/纪事/存档全由
+                                    // WorldEngine 结算(runAction 内 save), 不绕过引擎。
+                                    runAction("搏斗")
                                 }
                             }
                         }
@@ -1727,10 +1808,17 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}) {
                                     VillageLoop.rangeText(selectedDistM, VillageLoop.INTERACT_RANGE_M) +
                                     "），走近再搭话。"; revision++
                             }
-                            target != null -> runAction("询问" + target.name + "：近况")
+                            selectedTargetName != null &&
+                                VillageLoop.interactVerdict(selectedDistM) !=
+                                    VillageLoop.RangeVerdict.IN_RANGE -> {
+                                // batch2b: 距离未测得(null=NO_TARGET)按太远处理,
+                                // 不再隔空开互动菜单(审计 F4)。
+                                latestResult = "还没走到" + selectedTargetName +
+                                    "跟前，走近再搭话。"; revision++
+                            }
                             selectedTargetName != null -> {
-                                latestResult = "你看着" + selectedTargetName + "，他点头致意。"
-                                revision++
+                                // v0.4.50 互动菜单真打开 (旧版只点头致意一句)
+                                showInteractMenu = true; revision++
                             }
                             // 可交互书房: 无选中 NPC 且走近首栋民居书房时,
                             // 互动键循环 拉抽屉→倒茶→读书→搬椅子 (NPC 优先不变)
@@ -2033,6 +2121,48 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}) {
                             }
                     }
                 }
+                if (showInteractMenu && selectedTargetName != null) {
+                    Column(
+                        Modifier.align(Alignment.BottomEnd)
+                            .padding(end = 12.dp, bottom = 150.dp)
+                            .width(196.dp)
+                            .background(Color(0xF20D1611), RoundedCornerShape(14.dp))
+                            .border(1.dp, Color(0x88D8B878), RoundedCornerShape(14.dp))
+                            .consumeHudTouches().padding(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(selectedTargetName!! + " · " +
+                            VillageLoop.rangeText(selectedDistM, VillageLoop.INTERACT_RANGE_M),
+                            color = Color(0xFFD8B878),
+                            style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                        val named = state.people.firstOrNull {
+                            it.name == selectedTargetName && it.location == state.location }
+                        listOf<Pair<String, () -> Unit>>(
+                            // batch2b: 路人无命名对话实体, 标签明示实际结算路径
+                            (if (named != null) "交谈" else "交谈（打听近况）") to {
+                                showInteractMenu = false
+                                if (named != null) runAction("询问" + named.name + "：近况")
+                                else {
+                                    // batch2b: 路人不在 state.people 无命名对话实体,
+                                    // 不再一句假寒暄零状态变化; 走引擎「打听消息」
+                                    // 真结算(耗时/见闻/纪事), 与菜单打听同一路径。
+                                    runAction("打听消息")
+                                }
+                            },
+                            "打听消息" to { showInteractMenu = false; runAction("打听消息") },
+                            "查看关系" to { showInteractMenu = false; selectedTab = AppTab.PEOPLE },
+                            "取消" to { showInteractMenu = false }
+                        ).forEach { (label, act) ->
+                            Text(label, color = Color(0xFFF0E6D2), maxLines = 1,
+                                style = MaterialTheme.typography.labelLarge,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                    .background(Color(0xFF1C2A22), RoundedCornerShape(8.dp))
+                                    .semantics { contentDescription = "互动-" + label }
+                                    .safeClickable("互动菜单-" + label, 200L) { act() }
+                                    .padding(horizontal = 12.dp, vertical = 12.dp))
+                        }
+                    }
+                }
                 // 触摸数字小字(默认开可关)+测试分区框(默认关隐藏, 用户判定)
                 if (selectedTab == AppTab.LIFE && !showLifeDetail) {
                     TouchFeedbackOverlay(
@@ -2087,6 +2217,37 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}) {
                     selectedTab = AppTab.LIFE
                 }
             }
+            // batch2b 全局反馈横幅: 非 LIFE 页(地图/行囊/角色/征途等)行动结果
+            // 原先只写 latestResult 而当页不显示=零反馈(审计 F2); 现页头下常驻
+            // 结果区, 3 行不截断要害、点按展开全文、✕ 关闭、15 秒自动消退。
+            if (selectedTab != AppTab.LIFE && latestResult.isNotEmpty() &&
+                latestResult != resultDismissedText) Row(
+                Modifier.fillMaxWidth().background(Color(0xFF1B2922))
+                    .border(1.dp, Color(0xFF8C7434))
+                    .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                Text(latestResult, color = Color(0xFFF0E6D2),
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = if (resultExpanded) Int.MAX_VALUE else 3,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                        .heightIn(max = if (resultExpanded) 220.dp else 84.dp)
+                        .then(if (resultExpanded)
+                            Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                        .semantics { contentDescription = "行动结果，点按展开或收起" }
+                        .safeClickable("结果横幅展开", 200L) {
+                            resultExpanded = !resultExpanded }
+                        .padding(vertical = 4.dp))
+                Text("✕", color = Color(0xFFD8B878),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.size(44.dp)
+                        .semantics { contentDescription = "关闭行动结果" }
+                        .safeClickable("结果横幅关闭", 200L) {
+                            resultDismissedText = latestResult
+                            resultExpanded = false }
+                        .padding(horizontal = 12.dp, vertical = 8.dp))
+            }
             when (selectedTab) {
                 AppTab.LIFE -> if (showLifeDetail) {
                     Row(Modifier.fillMaxWidth().background(Color(0xFF101613))
@@ -2112,7 +2273,8 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}) {
                     revision = currentRevision
                     )
                 }
-                AppTab.WORLD -> WorldScreen(state = state, onTravel = { runAction("去" + it) })
+                AppTab.WORLD -> WorldScreen(state = state, onTravel = { runAction("去" + it) },
+                    onClose = { selectedTab = AppTab.LIFE })
                 AppTab.PEOPLE -> PeopleScreen(state = state, latestResult = latestResult, onPersonAction = { person, topic ->
                     if (person.location == state.location) runAction("询问" + person.name + "：" + topic)
                     else runAction("去" + person.location)
@@ -2165,8 +2327,18 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}) {
                     revision = currentRevision,
                     onNewLife = { showNewLifeDialog = true },
                     onClearSave = {
-                        prefs.edit().clear().apply()
-                        latestResult = "存档已清除，重启游戏后从新人生开始。"
+                        // batch2b 清档真清(审计 F2): 先置墓碑抑制自动存档,
+                        // 再同步 commit 清主档+备份槽(旧版只 apply 清主档,
+                        // ON_PAUSE/行动 save 立刻把内存旧人生写回=复活)。
+                        // 内存 state 不重建(全闭包捕获 val, 重建须重启进程),
+                        // 故明示重启; 同会话显式开新人生会解除抑制并正常存档。
+                        suppressSave = true
+                        prefs.edit().clear().commit()
+                        backupPrefs.edit().clear().commit()
+                        preservedSaveFields = emptyMap()
+                        studyState = StudySet.decode(null)
+                        latestResult = "存档与备份已全部清除，本次运行不再自动存档。" +
+                            "请重启游戏从新人生开始；重启前继续行动不会保存。"
                         revision++
                     }
                 )

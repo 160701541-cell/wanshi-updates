@@ -234,45 +234,68 @@ object Origins {
         )
     }
 
-    data class IdentityAction(val glyph: String, val title: String, val subtitle: String, val command: String)
+    data class IdentityAction(
+        val glyph: String, val title: String, val subtitle: String, val command: String,
+        /** false = 明示未开放的禁用态（LifeScreen 渲染禁用钮，不发指令）。 */
+        val enabled: Boolean = true
+    )
+
+    /**
+     * batch2b-4: 「探望家人」旧指令不含家人姓名/称谓，
+     * FamilyInteractions.findMentioned 必然落空、最终回「暂无门路」假按钮。
+     * 改为按当前家人生成真指令「探望<称谓>」（不在同一地点时引擎给
+     * 「先过去再探望」真拒绝文案）；无在世家人时祭拜已故家人，
+     * 完全无家人时明示未开放禁用，不再点了才知道是假的。
+     */
+    private fun familyAction(state: GameState): IdentityAction {
+        val alive = state.family.firstOrNull { it.alive }
+        if (alive != null) return IdentityAction(
+            "家", "探望家人", "探望" + alive.relation + " · 温情叙话", "探望" + alive.relation
+        )
+        val deceased = state.family.firstOrNull()
+        if (deceased != null) return IdentityAction(
+            "家", "祭拜家人", "祭拜" + deceased.relation + " · 追忆故人", "祭拜" + deceased.relation
+        )
+        return IdentityAction("家", "探望家人", "暂无家人 · 未开放", "", enabled = false)
+    }
 
     /** 首屏行动宫格：按身份呈现，不再所有人同一套。 */
     fun primaryActions(state: GameState): List<IdentityAction> = when (currentWorld(state)) {
         World.FARM -> listOf(
             IdentityAction("田", "去镇外田地", "耕作采药 · 看天吃饭", "去镇外田地"),
             IdentityAction("集", "赶集", "卖收成 · 买种子盐巴", "去集市"),
-            IdentityAction("家", "探望家人", "温情叙话 · 回复心境", "探望家人"),
+            familyAction(state),
             IdentityAction("药", "采药", "田边山野 · 补贴家用", "采药")
         )
         World.HUNT -> listOf(
             IdentityAction("猎", "进山狩猎", "弓箭兽皮 · 山里讨生活", "去山林"),
             IdentityAction("集", "赶集卖货", "兽皮药材 · 换银钱", "去集市"),
-            IdentityAction("家", "探望家人", "温情叙话 · 回复心境", "探望家人"),
+            familyAction(state),
             IdentityAction("药", "采药", "止血草药 · 猎户本事", "采药")
         )
         World.TRADE -> listOf(
             IdentityAction("市", "看行情", "集市买卖 · 低买高卖", "去集市"),
             IdentityAction("行", "前往临江府", "府城大生意 · 路途遥远", "去临江府"),
-            IdentityAction("家", "探望家人", "温情叙话 · 回复心境", "探望家人"),
+            familyAction(state),
             IdentityAction("账", "看物价账本", "行情物价 · 商会许可", "看物价")
         )
         World.SCHOLAR -> listOf(
             IdentityAction("读", "读书温习", "学识积累 · 科举根基", "读书"),
             IdentityAction("考", "参加科举", "每年三月 · 功名正途", "参加科举"),
             IdentityAction("斋", "去书斋", "借书会友 · 文人圈子", "去书斋"),
-            IdentityAction("家", "探望家人", "温情叙话 · 回复心境", "探望家人")
+            familyAction(state)
         )
         World.COURT -> listOf(
             IdentityAction("考", "参加科举", "功名再进 · 入朝为官", "参加科举"),
             IdentityAction("税", "处理赋税", "田税商税 · 官府往来", "缴税"),
             IdentityAction("读", "读书温习", "学识积累 · 朝堂根基", "读书"),
-            IdentityAction("家", "探望家人", "温情叙话 · 回复心境", "探望家人")
+            familyAction(state)
         )
         World.JIANGHU -> listOf(
             IdentityAction("武", "习武练功", "内功招式 · 江湖立身", "习武"),
             IdentityAction("派", "门派任务", "攒声望 · 门派贡献", "门派任务"),
             IdentityAction("体", "锻体", "筋骨皮膜 · 体修一线", "锻体"),
-            IdentityAction("家", "探望家人", "温情叙话 · 回复心境", "探望家人")
+            familyAction(state)
         )
         World.CULTIVATE -> listOf(
             IdentityAction("修", "修炼", "闭关打坐 · 增长修为", "修炼"),

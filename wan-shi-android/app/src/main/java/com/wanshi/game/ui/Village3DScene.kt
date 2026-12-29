@@ -152,7 +152,8 @@ fun Village3DScene(
         Hd2dVillageScene(state, tSec, modifier, crowdTier, highlightSeed, onCrowdTap,
             playerAgent, playerX, playerY, playerFacing, onGroundTap, pathIso,
             playerSpeedMs, camZoom, camPanX, camPanY, camAzimuthDeg, camPitch,
-            playerAltM, onTransform, hudPanelOpen)
+            playerAltM, onTransform, hudPanelOpen,
+            onTargetDistance = onTargetDistance) // v0.4.50: HD-2D 路径回传目标距离, 旧版恒 null 致互动门控失真
         return
     }
     val agents = remember(state.location, state.year, state.month, state.day, state.hour, crowdTier) {

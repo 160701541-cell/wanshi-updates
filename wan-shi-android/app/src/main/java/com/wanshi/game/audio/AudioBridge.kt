@@ -27,6 +27,17 @@ object AudioBridge {
         lastSceneId = null
     }
 
+    /** 设置页音量真接线: 主/音乐/音效 -> AudioDirector.setMix (环境音随主音量)。 */
+    fun setVolumes(master: Float, music: Float, sfx: Float) {
+        runCatching {
+            directorRef?.get()?.setMix(AudioMix(
+                master = master.coerceIn(0f, 1f),
+                music = music.coerceIn(0f, 1f),
+                ambience = 0.8f,
+                sfx = sfx.coerceIn(0f, 1f)))
+        }
+    }
+
     fun unregister() {
         directorRef = null
         lastSceneId = null

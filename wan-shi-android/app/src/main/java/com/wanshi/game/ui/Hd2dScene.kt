@@ -5,6 +5,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
@@ -88,7 +89,8 @@ fun Hd2dVillageScene(
     camAzimuthDeg: Float = 0f, camPitch: Float = 0.5f,
     playerAltM: Float = 0f,
     onTransform: ((Float, Float, Float, Float) -> Unit)? = null,
-    hudPanelOpen: Boolean = false
+    hudPanelOpen: Boolean = false,
+    onTargetDistance: ((Float?) -> Unit)? = null
 ) {
     val sprites = rememberHd2dSprites()
     val agents = remember(state.location, state.year, state.month, state.day, state.hour, crowdTier) {
@@ -116,6 +118,18 @@ fun Hd2dVillageScene(
     // 相机真值与 Iso 同口径：玩家归一化坐标→世界米
     val camWx = 1.4f + playerX * 33f + camPanX
     val camWy = 3.8f + (playerY - 0.58f) * 57f + camPanY
+    // v0.4.50 扎堆分离: 绘制与点选共用同一份分离后位置 (确定性, 两遍推开至>=0.9m)
+    val agentPos = hd2dSeparatedPositions(agents, tSec)
+    val agentPosState = rememberUpdatedState(agentPos)
+    val camState = rememberUpdatedState(floatArrayOf(camWx, camWy, camZoom, camPanX, camPanY))
+    LaunchedEffect(highlightSeed, tSec) {
+        val cb = onTargetDistance ?: return@LaunchedEffect
+        val idx = agents.indexOfFirst { it.seed == highlightSeed }
+        if (idx < 0) cb(null) else {
+            val p = agentPos[idx]
+            cb(kotlin.math.hypot(p[0] - (camWx - camPanX), p[1] - (camWy - camPanY)))
+        }
+    }
     val agentsState = rememberUpdatedState(agents)
     val onCrowdTapState = rememberUpdatedState(onCrowdTap)
     val onGroundTapState = rememberUpdatedState(onGroundTap)
@@ -140,17 +154,21 @@ fun Hd2dVillageScene(
                 if (!change.pressed) break
             }
             if (!moved && up != null) {
-                // 屏幕→世界逆投影后就近选 NPC（半径 2.2m），否则点地寻路
-                val pxPerM = size.width / 46f
+                // 屏幕→世界逆投影: 必须与绘制 project() 严格互逆。
+                // 旧版漏加 camWx/camWy 与 camZoom, 算出的是近原点坐标,
+                // 与 NPC 绝对世界坐标比距离永远点不中 (互动动不了根因1)。
+                val cam = camState.value
+                val pxPerM = size.width / 46f * cam[2].coerceIn(0.6f, 2.2f)
                 val sx = (up.x - size.width / 2f) / pxPerM
                 val sy = (up.y - size.height * 0.52f) / pxPerM
                 val a = sx / COS45; val b = sy / (SIN40 * 0.5f)
-                val wx = (a + b) / 2f; val wy = (b - a) / 2f
-                var best: Crowd.Agent? = null; var bestD = 2.2f
-                for (agent in agentsState.value) {
-                    val p = Crowd.posAt(agent, tSecState.value)
-                    val ax = 1.4f + p.x * 33f; val ay = 3.8f + (p.y - 0.58f) * 57f
-                    val d = kotlin.math.hypot(ax - wx, ay - wy)
+                val wx = cam[0] + (a + b) / 2f; val wy = cam[1] + (b - a) / 2f
+                var best: Crowd.Agent? = null
+                var bestD = maxOf(2.2f, 26f / pxPerM) // 指宽下限
+                val positions = agentPosState.value
+                for ((i, agent) in agentsState.value.withIndex()) {
+                    val p = positions.getOrNull(i) ?: continue
+                    val d = kotlin.math.hypot(p[0] - wx, p[1] - wy)
                     if (d < bestD) { bestD = d; best = agent }
                 }
                 if (best != null) onCrowdTapState.value(best)
@@ -181,8 +199,14 @@ fun Hd2dVillageScene(
             0f, 0f, 1f - night * 0.18f, 0f, 0f,
             0f, 0f, 0f, 1f, 0f
         )))
-        // 天空底（精灵场景地面铺满，顶部留远景带）
-        drawRect(Color(0xFF8FA3B8).copy(alpha = 1f - night * 0.55f), size = size)
+        // 地面底色=草地色 (旧版蓝灰天空底从瓦片透明半边漏出=灰白棋盘格);
+        // 顶部留一条远景天带。夜色按 night 压暗。
+        val gBase = Color(
+            (0.36f * (1f - night * 0.5f)), (0.47f * (1f - night * 0.45f)),
+            (0.28f * (1f - night * 0.3f)))
+        drawRect(gBase, size = size)
+        drawRect(Color(0xFF8FA3B8).copy(alpha = (1f - night * 0.55f) * 0.9f),
+            size = Size(w, h * 0.14f))
         val pxPerM = w / 46f * camZoom.coerceIn(0.6f, 2.2f)
         fun project(wx: Float, wy: Float): Offset {
             val dx = wx - camWx; val dy = wy - camWy
@@ -192,11 +216,12 @@ fun Hd2dVillageScene(
             )
         }
         // 地面瓦片：iso 菱形网格，街道带 road、两侧 grass/dirt 交错
-        val tileM = 6f
+        val tileM = 3f // 旧6m巨菱形; 3m+对比压缩+半透明混合压棋盘 (seamproof: 接缝可修, 重复感靠混合)
+        val groundFilter = hd2dMatrix(night, sat = 0.55f, contrast = 0.55f, lift = 0.16f)
         val grass = sprites["tile_grass"]; val dirt = sprites["tile_dirt"]
         val road = sprites["tile_road"]
         if (grass != null) {
-            val range = 10
+            val range = 16
             // 原点吸附世界网格：否则瓦片以相机为原点、project 减相机精确抵消，
             // 地面屏幕锁定不随世界滚动、路带跟着人走
             val baseGx = kotlin.math.floor(camWx / tileM).toInt()
@@ -208,15 +233,17 @@ fun Hd2dVillageScene(
                 if (c.x < -tileM * pxPerM || c.x > w + tileM * pxPerM ||
                     c.y < -tileM * pxPerM || c.y > h + tileM * pxPerM) continue
                 val img = when {
-                    kotlin.math.abs(wy) < 7f -> road ?: grass
-                    (cellX + cellY) % 3 == 0 -> dirt ?: grass
+                    kotlin.math.abs(wy) < 2.2f -> road ?: grass // 路带收窄到一行
+                    // 哈希噪声斑块 (粗格聚类), 不再每三格规则交错成棋盘
+                    SceneDynamics.hash01((cellX / 3) * 131 + (cellY / 3) * 17 + 7) < 0.22f &&
+                        SceneDynamics.hash01(cellX * 37 + cellY * 91) < 0.75f -> dirt ?: grass
                     else -> grass
                 }
                 val tw = (tileM * 2f * COS45 * pxPerM).roundToInt()
                 val th = (tileM * 2f * SIN40 * 0.5f * pxPerM).roundToInt()
                 drawImage(img, dstOffset = IntOffset(
                     (c.x - tw / 2f).roundToInt(), (c.y - th / 2f).roundToInt()),
-                    dstSize = IntSize(tw, th), colorFilter = tint)
+                    dstSize = IntSize(tw, th), alpha = 0.62f, colorFilter = groundFilter)
             }
         }
         // 实体 painter 排序：建筑/NPC/玩家/家畜统一按 (x+y)
@@ -228,15 +255,19 @@ fun Hd2dVillageScene(
             val c = project(house.wx, house.wy)
             val dw = 17.5f * pxPerM * house.scale
             val dh = dw * img.height / img.width
+            // 房屋精灵降饱和压对比; poor 档额外抬黑位, 烘死的黑踏石至少变深灰
+            val houseFilter = hd2dMatrix(night, sat = 0.72f, contrast = 0.82f,
+                lift = if (house.tier == 0) 0.10f else 0.04f)
             draws += Hd2dDraw(house.wx + house.wy) {
                 drawImage(img, dstOffset = IntOffset(
                     (c.x - dw / 2f).roundToInt(), (c.y - dh * 0.82f).roundToInt()),
                     dstSize = IntSize(dw.roundToInt(), dh.roundToInt()),
-                    colorFilter = tint)
+                    colorFilter = houseFilter)
             }
         }
         fun personDraw(wx: Float, wy: Float, facing: Float, moving: Boolean,
-                       highlight: Boolean, scale: Float = 1f) {
+                       highlight: Boolean, scale: Float = 1f, seed: Int = 0,
+                       heightScale: Float = 1f) {
             val dir = when {
                 moving && facing > 0 -> "person_e"
                 moving -> "person_w"
@@ -245,9 +276,14 @@ fun Hd2dVillageScene(
             }
             val img = sprites[dir] ?: return
             val c = project(wx, wy)
-            val dh = 1.75f * pxPerM * 2.1f * scale
-            val dw = dh * img.width / img.height
-            val bob = if (moving) sin(tSec * 9f) * pxPerM * 0.05f else 0f
+            val dh = 1.75f * pxPerM * 2.1f * heightScale
+            val dw = dh * img.width / img.height * scale // 宽高分离: 胖瘦只改宽
+            val phase = (seed % 628) / 100f
+            val bob = if (moving) sin(tSec * (8f + (seed % 5) * 0.5f) + phase) *
+                pxPerM * 0.05f else 0f
+            val robe = HD2D_ROBES[((seed % 8) + 8) % 8]
+            val personFilter = hd2dMatrix(night, sat = 0.9f, contrast = 0.95f,
+                lift = 0f, mulR = robe[0], mulG = robe[1], mulB = robe[2])
             draws += Hd2dDraw(wx + wy + 0.01f) {
                 // 脚底影（椭圆，非手绘人物）
                 drawOval(Color.Black.copy(alpha = 0.22f),
@@ -257,28 +293,35 @@ fun Hd2dVillageScene(
                 val anchorY = when (dir) {
                     "person_e" -> 0.803f; "person_w" -> 0.799f; else -> 0.863f
                 }
+                if (highlight) {
+                    // 选中反馈: 金色脚底环 + 头顶菱形 (旧版只有看不见的微染)
+                    drawOval(Color(0xFFFFD76A), topLeft = Offset(c.x - dw * 0.34f, c.y - pxPerM * 0.16f),
+                        size = Size(dw * 0.68f, pxPerM * 0.32f),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(pxPerM * 0.07f))
+                    val my = c.y - dh * anchorY - pxPerM * 0.35f + bob
+                    val ms = pxPerM * 0.22f
+                    val diamond = androidx.compose.ui.graphics.Path().apply {
+                        moveTo(c.x, my - ms); lineTo(c.x + ms * 0.7f, my)
+                        lineTo(c.x, my + ms); lineTo(c.x - ms * 0.7f, my); close()
+                    }
+                    drawPath(diamond, Color(0xFFFFD76A))
+                }
                 drawImage(img, dstOffset = IntOffset(
                     (c.x - dw / 2f).roundToInt(), (c.y - dh * anchorY + bob).roundToInt()),
                     dstSize = IntSize(dw.roundToInt(), dh.roundToInt()),
-                    // 高亮同样 colorMatrix 暖色微染保透明，禁用 tint（见上）
-                    colorFilter = if (highlight) ColorFilter.colorMatrix(
-                        ColorMatrix(floatArrayOf(
-                            1f, 0f, 0f, 0f, 0f,
-                            0f, 0.97f, 0f, 0f, 0f,
-                            0f, 0f, 0.86f, 0f, 0f,
-                            0f, 0f, 0f, 1f, 0f
-                        ))) else tint)
+                    colorFilter = personFilter)
             }
         }
-        for (agent in agents) {
+        for ((i, agent) in agents.withIndex()) {
             val p = Crowd.posAt(agent, tSec)
-            val ax = 1.4f + p.x * 33f; val ay = 3.8f + (p.y - 0.58f) * 57f
-            personDraw(ax, ay, p.facing, p.moving, agent.seed == highlightSeed,
-                scale = agent.bodyWidth.coerceIn(0.85f, 1.15f))
+            val pos = agentPos[i]
+            personDraw(pos[0], pos[1], p.facing, p.moving, agent.seed == highlightSeed,
+                scale = agent.bodyWidth.coerceIn(0.8f, 1.3f), seed = agent.seed,
+                heightScale = agent.stage.heightScale)
         }
         // 玩家（同真值坐标，动作姿态帧第二刀接 meditate/attack 精灵）
         personDraw(camWx - camPanX, camWy - camPanY, playerFacing,
-            playerSpeedMs > 0.1f, highlight = true)
+            playerSpeedMs > 0.1f, highlight = false, seed = 3)
         // 院落家畜（黄牛/土狗静态帧，walk/eat 帧第二刀）
         for ((i, house) in houses.withIndex()) {
             if (i % 3 != 0) continue
@@ -329,3 +372,55 @@ fun Hd2dVillageScene(
 
 private val COS45 = cos(PI / 4).toFloat()
 private val SIN40 = sin(40.0 * PI / 180.0).toFloat()
+
+/** 袍色 8 档 RGB 乘子 (colorMatrix, 禁 tint 守 EVO-012)。 */
+private val HD2D_ROBES = arrayOf(
+    floatArrayOf(1.0f, 1.0f, 1.0f), floatArrayOf(0.72f, 0.85f, 1.05f),
+    floatArrayOf(1.08f, 0.82f, 0.70f), floatArrayOf(0.78f, 1.02f, 0.80f),
+    floatArrayOf(1.05f, 0.95f, 0.72f), floatArrayOf(0.88f, 0.78f, 1.08f),
+    floatArrayOf(1.12f, 1.05f, 0.92f), floatArrayOf(0.80f, 0.88f, 0.82f)
+)
+
+/** 饱和/对比/抬黑位/昼夜乘色合一 colorMatrix, alpha 行恒等保透明。 */
+private fun hd2dMatrix(night: Float, sat: Float, contrast: Float, lift: Float,
+                       mulR: Float = 1f, mulG: Float = 1f, mulB: Float = 1f): ColorFilter {
+    val lr = 0.299f; val lg = 0.587f; val lb = 0.114f
+    val nr = (1f - night * 0.45f) * mulR; val ng = (1f - night * 0.38f) * mulG
+    val nb = (1f - night * 0.18f) * mulB
+    fun row(unit: Int, mul: Float): FloatArray {
+        val base = floatArrayOf(lr, lg, lb)
+        return FloatArray(4) { i ->
+            contrast * mul * ((1f - sat) * base[i] + if (i == unit) sat else 0f)
+        }
+    }
+    val r = row(0, nr); val g = row(1, ng); val b = row(2, nb)
+    val off = lift * 255f
+    return ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
+        r[0], r[1], r[2], 0f, off,
+        g[0], g[1], g[2], 0f, off,
+        b[0], b[1], b[2], 0f, off,
+        0f, 0f, 0f, 1f, 0f
+    )))
+}
+
+/** NPC 分离 steering: 确定性两遍推开, 最小间距 0.9m。绘制/点选/距离共用。 */
+private fun hd2dSeparatedPositions(agents: List<Crowd.Agent>, tSec: Float): List<FloatArray> {
+    val pos = agents.map { agent ->
+        val p = Crowd.posAt(agent, tSec)
+        floatArrayOf(1.4f + p.x * 33f, 3.8f + (p.y - 0.58f) * 57f)
+    }
+    repeat(2) {
+        for (i in pos.indices) for (j in i + 1 until pos.size) {
+            val dx = pos[j][0] - pos[i][0]; val dy = pos[j][1] - pos[i][1]
+            val d = kotlin.math.hypot(dx, dy)
+            if (d < 0.9f) {
+                val push = (0.9f - d) / 2f
+                val ux = if (d > 0.001f) dx / d else 1f
+                val uy = if (d > 0.001f) dy / d else 0f
+                pos[i][0] -= ux * push; pos[i][1] -= uy * push
+                pos[j][0] += ux * push; pos[j][1] += uy * push
+            }
+        }
+    }
+    return pos
+}

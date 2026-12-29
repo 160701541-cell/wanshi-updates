@@ -31,6 +31,55 @@ import kotlinx.coroutines.withContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import com.wanshi.game.*
 
+/**
+ * batch2b-4: 场景活动「展示文案」与「引擎指令」分离。
+ * WorldEnvironment.commonActivities 是展示文案，旧版直接当指令发，
+ * 多数无路由落「暂无门路」/买卖格式错误（假按钮）。逐条核对引擎
+ * 指令表（WorldEngine.perform 路由 + 各子引擎 is*Command 谓词）后：
+ * 有真落点的原样发；文案对不上指令的映射到真指令（必要时改按钮
+ * 文案与实际行为一致）；无落点的 enabled=false 明示未开放。
+ * 核对表见 batch2b NOTES.md。未知新文案默认禁用未开放，宁缺勿假。
+ */
+private data class SceneAction(val label: String, val command: String, val enabled: Boolean = true)
+
+private fun sceneAction(activity: String, state: GameState): SceneAction = when (activity) {
+    // 原文案即真指令：打听/询问/拜访对话分支、前往旅行、采集狩猎、
+    // 观察调查、求医、制作配方、休息睡觉、读书、主线询问等。
+    "打听消息", "拜访熟人", "前往集市", "打听行情", "采药", "钓鱼",
+    "观察水流", "伐木", "采矿", "狩猎", "追踪脚印", "观察院墙",
+    "求医问诊", "制作止血散", "读书", "吐纳修炼", "询问修行之事",
+    "休息", "睡觉", "打听县城消息", "前往修仙坊市", "询问玄市执事",
+    "打听灵材来源", "打听边军消息", "求医问药", "捕鱼", "打听海上消息",
+    "打听府城消息", "拜访城中人物", "观察环境", "询问当地人" ->
+        SceneAction(activity, activity)
+    // 主线阶段条件落点：仅 stage5 古观抉择真接线，其余阶段明示时机未到。
+    "潜入古观", "敲门求见" ->
+        if (state.mainQuestStage == 5) SceneAction(activity, activity)
+        else SceneAction(activity + "（时机未到）", "", enabled = false)
+    // 买卖类原文案撞买卖正则回格式错误：改看物价（Economy 真结算），
+    // 按钮文案同步改「看物价」，与点下去看到的一致。
+    "买卖货物", "买卖药材", "购买工具", "购买书籍", "买卖修行物资",
+    "买卖皮货马匹", "买卖珍稀药材", "买卖渔获珍珠" ->
+        SceneAction("看物价", "看物价")
+    // 文案无路由、映射到语义等价的真指令（按钮文案保留原意）。
+    "与商贩交谈" -> SceneAction(activity, "询问商贩")
+    "查看农事" -> SceneAction(activity, "观察四周")
+    "寻找林婶" -> SceneAction(activity, "询问林婶")
+    "检查岸边" -> SceneAction(activity, "观察四周")
+    "找木匠" -> SceneAction(activity, "询问木匠")
+    "请教读书人" -> SceneAction(activity, "询问读书人")
+    "查看符纸" -> SceneAction(activity, "观察四周")
+    "寻找客栈" -> SceneAction(activity, "打听客栈")
+    "寻找商路" -> SceneAction(activity, "打听商路")
+    // 「制作家具」无此配方（引擎只回配方表）：落到真配方并改文案。
+    "制作家具" -> SceneAction("制作木凳", "制作木凳")
+    // 「狩猎采矿」会被资源路由按采矿先拦截：拆成狩猎真指令。
+    "狩猎采矿" -> SceneAction("狩猎", "狩猎")
+    // 无任何引擎落点：明示未开放禁用，不点了才知道假。
+    "整理行囊" -> SceneAction(activity + "（未开放）", "", enabled = false)
+    else -> SceneAction(activity + "（未开放）", "", enabled = false)
+}
+
 @Composable
 fun LifeScreen(
     state: GameState,
@@ -63,7 +112,9 @@ fun LifeScreen(
                         style = MaterialTheme.typography.bodySmall, color = Color(0xFFC0C5B9))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         sceneProfile.commonActivities.take(3).forEach { act ->
-                            WanshiActionButton(act, Modifier.weight(1f)) { onQuestAction(act) }
+                            val sceneAct = sceneAction(act, state)
+                            WanshiActionButton(sceneAct.label, Modifier.weight(1f),
+                                enabled = sceneAct.enabled) { onQuestAction(sceneAct.command) }
                         }
                     }
                 }
@@ -122,8 +173,14 @@ fun LifeScreen(
             Origins.primaryActions(state).chunked(2).forEach { rowActions ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     rowActions.forEach { a ->
-                        ActionTile(a.glyph, a.title, a.subtitle, Modifier.weight(1f)) {
-                            onQuestAction(a.command)
+                        if (a.enabled) {
+                            ActionTile(a.glyph, a.title, a.subtitle, Modifier.weight(1f)) {
+                                onQuestAction(a.command)
+                            }
+                        } else {
+                            // batch2b-4: 未开放明示禁用态，不渲染可点假钮。
+                            WanshiActionButton(a.title + " · " + a.subtitle,
+                                Modifier.weight(1f), enabled = false) {}
                         }
                     }
                 }
@@ -318,10 +375,11 @@ fun LifeScreen(
                         style = MaterialTheme.typography.bodySmall
                     )
                     if (WorldClock.isOnline(state)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            WanshiActionButton("PK（待服务器开通）", Modifier.weight(1f), enabled = false) {}
-                            WanshiActionButton("组队打怪（待开通）", Modifier.weight(1f), enabled = false) {}
-                        }
+                        // batch2b-4: PK/组队无引擎落点，不再摆 disabled 假钮占位，
+                        // 改纯文本明示未开放（服务器开通后再接真入口）。
+                        Text("联机 PK / 组队打怪：未开放（待服务器开通）",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFF9AA79D))
                     }
                     Text("存档运行编号：$revision", style = MaterialTheme.typography.bodySmall)
                     Text(
@@ -528,7 +586,9 @@ fun LifeScreen(
                     scene.visibleDetails.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
                     Text("此刻在场人物（${present.size}）", style = MaterialTheme.typography.titleSmall)
                     Text(if (present.isEmpty()) "眼下没有熟识人物在此。" else present.joinToString("、") { it.name + "（" + it.occupation + "，" + it.activity + "）" }, style = MaterialTheme.typography.bodySmall)
-                    Text("可尝试：${scene.commonActivities.joinToString("、")}", style = MaterialTheme.typography.bodySmall)
+                    Text("可尝试：" + scene.commonActivities.joinToString("、") {
+                        sceneAction(it, state).label
+                    }, style = MaterialTheme.typography.bodySmall)
                 }
             }
         }

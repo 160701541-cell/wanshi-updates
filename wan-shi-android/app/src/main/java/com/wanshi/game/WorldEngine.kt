@@ -1026,6 +1026,12 @@ object WorldEngine {
             FamilyInteractions.findMentioned(state, input) != null -> {
                 FamilyInteractions.visit(state, FamilyInteractions.findMentioned(state, input)!!, seed)
             }
+            Combat.namedAttackTargetName(input) != null -> {
+                // 审计致命8: HUD「攻击<具名NPC>」进引擎真结算,
+                // 不再只改本地 targetHp。拒绝亦在此明确返回。
+                Combat.performNamedAttack(state, input, seed)
+                    ?: ActionOutcome("先点选身边的人再攻击。", 0, false)
+            }
             Combat.isCombatCommand(input) -> {
                 Combat.perform(state, input, seed)
             }

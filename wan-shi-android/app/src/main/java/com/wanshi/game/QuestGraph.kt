@@ -193,6 +193,40 @@ object QuestGraph {
         state.questClues.any { it.id == clueId }
 
     /**
+     * 主线关键物品全集: 线索实物凭据 + 节点 requiredItem。赠礼/出售等
+     * 任何把物品移出行囊的路径都必须排除本集(见 FamilyActions.GIFT、
+     * DialogueConsequences.performGift), 否则 stage8 凭据被自动送走后
+     * 无补领=主线永久软锁(审计致命4)。
+     */
+    val keyItems: Set<String> =
+        (clueCatalogue.values.map { it.evidenceItem } +
+            nodes.map { it.requiredItem })
+            .filter { it.isNotBlank() }.toSet()
+
+    fun isKeyItem(item: String): Boolean = item in keyItems
+
+    /**
+     * 已软锁旧档恢复: 当前节点需要凭据、凭据不在包内、但取得该凭据
+     * 的线索已经记录(或阶段已推进到本节点, ensure 回填后必然成立)
+     * 时补领 1 份。凭据无合法消耗路径(stage9 出示不消耗), 故补领
+     * 不会刷物; 包内已有时不动作、不重复记纪事。返回补领物名。
+     */
+    fun recoverMissingRequiredEvidence(state: GameState): String? {
+        val node = node(state.mainQuestStage) ?: return null
+        val item = node.requiredItem
+        if (item.isBlank() || (state.inventory[item] ?: 0) >= 1) return null
+        val earned = node.requiredClues.all { hasClue(state, it) }
+        if (!earned) return null
+        state.inventory[item] = 1
+        state.journal.add(0, "主线·你翻遍行囊,凭着已记录的线索补回了" +
+            item + ",总算没有误了正事。")
+        while (state.journal.size > 200) {
+            state.journal.removeAt(state.journal.lastIndex)
+        }
+        return item
+    }
+
+    /**
      * Backfill clues implied by the stage already reached (old saves,
      * or stages set before this graph existed). Never removes clues
      * and never re-grants inventory evidence.
@@ -213,6 +247,9 @@ object QuestGraph {
                 state.questNpcKnowledge[npcId] = level
             }
         }
+        // 审计致命4恢复路径: ensure 在读档(SaveGame)与主线门检时
+        // 都会调用, 已把凭据送走的旧档在此自动补领, 不再软锁。
+        recoverMissingRequiredEvidence(state)
     }
 
     /** Record a clue with acquisition metadata; idempotent per id. */

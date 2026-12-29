@@ -189,6 +189,14 @@ object DialogueConsequences {
                     state.location + "。", 0, false
             )
         }
+        if (QuestGraph.isKeyItem(item)) {
+            // 审计致命4类推: 主线凭据不可赠(当前凭据不在物品目录,
+            // findGiftCommand 本就匹配不到; 此为引擎层双保险, 防
+            // 日后凭据入目录后被送走软锁)。
+            return ActionOutcome(
+                item + "是查案的主线凭据,不能拿来送人。", 0, false
+            )
+        }
         if (definition == null || !definition.tradable) {
             return ActionOutcome("这样东西不适合拿来送人。", 0, false)
         }

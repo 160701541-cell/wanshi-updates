@@ -1,261 +1,167 @@
 package com.wanshi.game.ui
 
-import android.os.Bundle
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import com.wanshi.game.*
 
+/**
+ * v0.4.50 地图重做: 全屏舆图一屏看全, 禁长列表上下滚当主交互。
+ * 双指缩放+拖动 (WanshiRegionalMap transformable) + 按钮缩放保底;
+ * 点标记出底部小卡片 (名称/路程/前往); 生活场所与详情收侧边抽屉。
+ * 标记数据只用真地点/真任务, 无传送点数据不编造。
+ */
 @Composable
-fun WorldScreen(state: GameState, onTravel: (String) -> Unit) {
-    // Twelve destinations live on the regional map (including 临江府
-    // and the P4.9 百州 regions); the rest are listed below it.
-    // Together they cover all 17 places.
+fun WorldScreen(state: GameState, onTravel: (String) -> Unit, onClose: () -> Unit = {}) {
     val additionalPlaces = listOf("医馆", "作坊", "书斋", "静室", "住处")
-    val scene = WorldEnvironment.profile(state.location)
     var selectedDestination by remember { mutableStateOf<String?>(null) }
+    var drawerOpen by remember { mutableStateOf(false) }
+    val objective = MainQuestEngine.objective(state.mainQuestStage)
+    val questPlace = listOf("北境边塞", "临江府", "修仙坊市", "东海渔港", "青河县",
+        "集市", "镇外田地", "柳溪镇", "山中古观", "溪边", "山林", "南疆药谷")
+        .firstOrNull { objective.contains(it) }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        item {
-            WanshiSectionHeading("山河大地图", "点选地点看路程并确认出发 · 上滑查看此刻所在与附近地点")
-        }
-        item {
-            WanshiRegionalMap(
-                currentLocation = state.location,
-                selectedLocation = selectedDestination,
-                onSelect = { destination ->
-                    selectedDestination = destination.takeIf { it != state.location }
-                }
-            )
-        }
-        selectedDestination?.let { destination ->
-            item {
-                val destinationScene = WorldEnvironment.profile(destination)
-                Card(
-                    modifier = Modifier.fillMaxWidth().border(1.dp, Color(0xFFD8B878), RoundedCornerShape(14.dp)),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF1B2922))
-                ) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Column {
-                                Text("已选目的地", color = Color(0xFFD8B878), style = MaterialTheme.typography.labelSmall)
-                                Text(destination, style = MaterialTheme.typography.titleLarge, color = Color(0xFFF0E6D2))
-                            }
-                            Text("行旅", color = Color(0xFF9AA79D), style = MaterialTheme.typography.labelSmall)
-                        }
-                        Text(destinationScene.description, style = MaterialTheme.typography.bodySmall, color = Color(0xFFC0C5B9), maxLines = 3)
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                            WanshiMetricChip("预计路程", Travel.estimateText(state, destination), Modifier.weight(1f))
-                            WanshiMetricChip("可进行", destinationScene.commonActivities.take(1).joinToString().ifBlank { "探索" }, Modifier.weight(1f))
-                        }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = { selectedDestination = null }, modifier = Modifier.weight(1f)) {
-                                Text("取消选择")
-                            }
-                            Button(onClick = {
-                                onTravel(destination)
-                                selectedDestination = null
-                            }, modifier = Modifier.weight(1.2f)) {
-                                Text("确认出发")
-                            }
-                        }
-                    }
-                }
+    Box(Modifier.fillMaxSize().background(Color(0xFF101613))) {
+        WanshiRegionalMap(
+            currentLocation = state.location,
+            selectedLocation = selectedDestination,
+            questLocation = questPlace,
+            fillHeight = true,
+            modifier = Modifier.fillMaxSize(),
+            onSelect = { destination ->
+                selectedDestination = destination.takeIf { it != state.location }
             }
+        )
+        // 区域名 + 任务 (左上)
+        Column(
+            Modifier.align(Alignment.TopStart).padding(10.dp)
+                .background(Color(0xD90D1611), RoundedCornerShape(10.dp))
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+        ) {
+            Text(state.location, color = Color(0xFFD8B878),
+                style = MaterialTheme.typography.titleMedium)
+            Text("⚑ " + objective, color = Color(0xFFFFD76A), maxLines = 1,
+                style = MaterialTheme.typography.labelMedium)
         }
-        item {
-            WanshiSectionHeading("此刻所在", "当前落脚之处与风物概况")
+        // 关闭 (右上大按钮固定) + 抽屉开关
+        Row(Modifier.align(Alignment.TopEnd).padding(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(
+                Modifier.size(52.dp).background(Color(0xD90D1611), CircleShape)
+                    .border(1.dp, Color(0xFFD8B878), CircleShape)
+                    .semantics { contentDescription = "地点列表" }
+                    .clickable { drawerOpen = !drawerOpen },
+                contentAlignment = Alignment.Center
+            ) { Text("☰", color = Color(0xFFF0E6D2),
+                style = MaterialTheme.typography.titleMedium) }
+            Box(
+                Modifier.size(52.dp).background(Color(0xD90D1611), CircleShape)
+                    .border(1.dp, Color(0xFFD8B878), CircleShape)
+                    .semantics { contentDescription = "关闭地图" }
+                    .clickable { onClose() },
+                contentAlignment = Alignment.Center
+            ) { Text("✕", color = Color(0xFFF0E6D2),
+                style = MaterialTheme.typography.titleMedium) }
         }
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth()
-                    .border(1.dp, Color(0xFF8A744A), RoundedCornerShape(12.dp)),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF16201C))
+        // 侧边抽屉: 生活场所 + 此刻所在 + 风物 (辅助, 非主交互)
+        if (drawerOpen) {
+            Column(
+                Modifier.align(Alignment.TopEnd).fillMaxHeight().width(248.dp)
+                    .background(Color(0xF20D1611))
+                    .verticalScroll(rememberScrollState()).padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(
-                    modifier = Modifier.padding(12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    ProceduralScene(state = state, tSec = rememberFrameTime(true),
-                        modifier = Modifier.weight(1.25f).height(150.dp)
-                            .clip(RoundedCornerShape(10.dp)), crowdTier = 2)
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Text("此刻所在", style = MaterialTheme.typography.labelMedium, color = Color(0xFFD8B878))
-                        Text(state.location, style = MaterialTheme.typography.headlineSmall, color = Color(0xFFF0E6D2))
-                        Text(scene.description, style = MaterialTheme.typography.bodySmall, color = Color(0xFFC0C5B9), maxLines = 3)
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            WanshiMetricChip("时辰", state.dateText())
-                            WanshiMetricChip("银钱", Money.formatSilver(state.silver))
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            WanshiMetricChip("时令", Seasons.of(state).season.label + "季·" + Seasons.of(state).phase)
-                            WanshiMetricChip("天气", Weather.of(state).label)
-                        }
-                    }
-                }
-            }
-        }
-        item {
-            WanshiSectionHeading("附近与其他地点", "地图之外的生活场所，以及更远的旅途目的地")
-            var showTravelDetail by remember { mutableStateOf(false) }
-            TextButton(onClick = { showTravelDetail = !showTravelDetail }) {
-                Text(if (showTravelDetail) "收起旅途详情 ▴" else "旅途 · 容量 · 百州详情 ▾")
-            }
-            if (showTravelDetail) {
-                Text(Travel.summary(state), style = MaterialTheme.typography.bodySmall)
-                Text(SiteCapacity.summary(state), style = MaterialTheme.typography.bodySmall)
-                Text(Regions.summary(state), style = MaterialTheme.typography.bodySmall)
-            }
-        }
-        items(additionalPlaces.chunked(2)) { rowPlaces ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(9.dp)
-            ) {
-                rowPlaces.forEach { place ->
-                    Card(
-                        modifier = Modifier.weight(1f),
-                        onClick = { if (place != state.location) selectedDestination = place }
+                Text("镇内场所", color = Color(0xFFD8B878),
+                    style = MaterialTheme.typography.titleSmall)
+                additionalPlaces.forEach { place ->
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                            .background(Color(0xFF1C2A22), RoundedCornerShape(9.dp))
+                            .semantics { contentDescription = "目的地" + place }
+                            .clickable {
+                                if (place != state.location) selectedDestination = place
+                                drawerOpen = false
+                            }.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Text(place, style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                WorldEnvironment.profile(place).commonActivities.take(2).joinToString(" · "),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2
-                            )
-                            if (place != state.location) {
-                                Text(
-                                    Travel.estimateText(state, place),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Text(
-                                if (place == state.location) "当前位置" else "前往此地  →",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary
-                            )
+                        Column(Modifier.weight(1f)) {
+                            Text(place, color = Color(0xFFF0E6D2),
+                                style = MaterialTheme.typography.bodyLarge)
+                            Text(WorldEnvironment.profile(place).commonActivities
+                                .take(2).joinToString(" · "),
+                                color = Color(0xFF9AA79D), maxLines = 1,
+                                style = MaterialTheme.typography.bodySmall)
                         }
+                        Text(if (place == state.location) "在此" else "›",
+                            color = Color(0xFFD8B878))
                     }
                 }
-                if (rowPlaces.size == 1) Spacer(Modifier.weight(1f))
-            }
-        }
-        item {
-            WanshiSectionHeading("小地图 · " + state.location, "河流 / 道路 / 房屋 / 你家 / 你的位置")
-            Card(Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF16201C))) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Canvas(Modifier.fillMaxWidth().height(220.dp)
-                        .clip(RoundedCornerShape(10.dp))) {
-                        val w = size.width; val h = size.height
-                        drawRect(Color(0xFF24352A), size = size)
-                        // 田块
-                        for (i in 0 until 5) for (j in 0 until 2)
-                            drawRect(if ((i + j) % 2 == 0) Color(0xFF3A5238) else Color(0xFF46603C),
-                                Offset(w * (0.04f + i * 0.11f), h * (0.68f + j * 0.14f)),
-                                Size(w * 0.10f, h * 0.12f))
-                        // 河流(南)
-                        val river = Path().apply {
-                            moveTo(0f, h * 0.88f)
-                            cubicTo(w * 0.3f, h * 0.78f, w * 0.55f, h * 0.96f, w, h * 0.82f)
-                        }
-                        drawPath(river, Color(0xFF4E7FA6), style = Stroke(width = 14f, cap = StrokeCap.Round))
-                        // 主街 + 巷道
-                        drawLine(Color(0xFFC9B58A), Offset(w * 0.05f, h * 0.55f), Offset(w * 0.95f, h * 0.45f), 10f, StrokeCap.Round)
-                        drawLine(Color(0xFFB3A078), Offset(w * 0.5f, h * 0.06f), Offset(w * 0.52f, h * 0.9f), 7f, StrokeCap.Round)
-                        drawLine(Color(0xFFB3A078), Offset(w * 0.2f, h * 0.12f), Offset(w * 0.24f, h * 0.62f), 5f, StrokeCap.Round)
-                        drawLine(Color(0xFFB3A078), Offset(w * 0.78f, h * 0.1f), Offset(w * 0.8f, h * 0.6f), 5f, StrokeCap.Round)
-                        // 房屋(种子落位,避开主街)
-                        for (i in 0 until 46) {
-                            val hx = SceneDynamics.hash01(i * 37 + state.location.hashCode())
-                            val hy = SceneDynamics.hash01(i * 53 + 7)
-                            val px = w * (0.06f + hx * 0.88f); val py = h * (0.08f + hy * 0.5f)
-                            if (kotlin.math.abs(py - h * 0.5f) < h * 0.05f) continue
-                            drawRect(Color(0xFFE8D9A8), Offset(px, py), Size(13f, 10f))
-                            val roof = Path().apply {
-                                moveTo(px - 2f, py); lineTo(px + 6.5f, py - 7f); lineTo(px + 15f, py); close()
-                            }
-                            drawPath(roof, Color(0xFF5A6A7A))
-                        }
-                        // 祠堂(中轴) + 你家 + 你
-                        drawRect(Color(0xFFD8B878), Offset(w * 0.47f, h * 0.2f), Size(26f, 18f))
-                        drawCircle(Color(0xFFFFD76A), 9f, Offset(w * 0.3f, h * 0.38f))
-                        drawCircle(Color(0xFF8C3B2E), 5f, Offset(w * 0.3f, h * 0.38f))
-                        drawCircle(Color.White, 8f, Offset(w * 0.52f, h * 0.5f))
-                        drawCircle(Color(0xFF2E7D6B), 5.5f, Offset(w * 0.52f, h * 0.5f))
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("● 你", color = Color(0xFF7FC8A8), style = MaterialTheme.typography.labelSmall)
-                        Text("● 你家", color = Color(0xFFFFD76A), style = MaterialTheme.typography.labelSmall)
-                        Text("■ 祠堂", color = Color(0xFFD8B878), style = MaterialTheme.typography.labelSmall)
-                        Text("━ 主街", color = Color(0xFFC9B58A), style = MaterialTheme.typography.labelSmall)
-                        Text("〰 河流", color = Color(0xFF7FA8C9), style = MaterialTheme.typography.labelSmall)
-                        Text("▦ 田地", color = Color(0xFF9FC49A), style = MaterialTheme.typography.labelSmall)
-                    }
-                    Text("点选上方路线图上的地点，即可查看路程并出发；此图仅示意街巷格局。",
-                        color = Color(0xFF8A978C),
-                        style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                val scene = WorldEnvironment.profile(state.location)
+                Text("此刻所在 · " + state.location, color = Color(0xFFD8B878),
+                    style = MaterialTheme.typography.titleSmall)
+                Text(scene.description, color = Color(0xFFC0C5B9),
+                    style = MaterialTheme.typography.bodySmall)
+                Text(state.dateText() + " · " + Weather.of(state).label + " · 银 " +
+                    Money.formatSilver(state.silver),
+                    color = Color(0xFF9AA79D), style = MaterialTheme.typography.bodySmall)
+                Text("当地风物", color = Color(0xFFD8B878),
+                    style = MaterialTheme.typography.titleSmall)
+                scene.visibleDetails.forEach { detail ->
+                    Text("· " + detail, color = Color(0xFFC0C5B9),
+                        style = MaterialTheme.typography.bodySmall)
                 }
+                Text("可进行：" + scene.commonActivities.joinToString("  ·  "),
+                    color = Color(0xFF9AA79D), style = MaterialTheme.typography.bodySmall)
+                Text(Travel.summary(state), color = Color(0xFF9AA79D),
+                    style = MaterialTheme.typography.bodySmall)
             }
         }
-        item {
-            WanshiSectionHeading("当地风物", "眼前可见的环境与可进行的活动")
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    scene.visibleDetails.forEach { detail ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("·", color = MaterialTheme.colorScheme.primary)
-                            Text(detail, style = MaterialTheme.typography.bodyMedium)
-                        }
-                    }
-                    HorizontalDivider()
-                    Text("可进行", style = MaterialTheme.typography.titleSmall)
-                    Text(scene.commonActivities.joinToString("  ·  "), style = MaterialTheme.typography.bodySmall)
+        // 点标记小卡片 (底部)
+        selectedDestination?.let { destination ->
+            val scene = WorldEnvironment.profile(destination)
+            Column(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    .padding(12.dp)
+                    .background(Color(0xF21B2922), RoundedCornerShape(14.dp))
+                    .border(1.dp, Color(0xFFD8B878), RoundedCornerShape(14.dp))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(destination, color = Color(0xFFF0E6D2),
+                        style = MaterialTheme.typography.titleLarge)
+                    Text(Travel.estimateText(state, destination),
+                        color = Color(0xFFD8B878),
+                        style = MaterialTheme.typography.labelLarge)
+                }
+                Text(scene.description, color = Color(0xFFC0C5B9), maxLines = 2,
+                    style = MaterialTheme.typography.bodySmall)
+                Row(Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { selectedDestination = null },
+                        modifier = Modifier.weight(1f).heightIn(min = 52.dp)) {
+                        Text("取消") }
+                    Button(onClick = {
+                        onTravel(destination); selectedDestination = null
+                    }, modifier = Modifier.weight(1.4f).heightIn(min = 52.dp)) {
+                        Text("前往") }
                 }
             }
         }
     }
 }
-

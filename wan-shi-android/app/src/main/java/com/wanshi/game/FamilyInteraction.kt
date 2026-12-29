@@ -197,9 +197,22 @@ object FamilyActions {
                     member.name + "直说有你搭手，活计轻省多了。（亲近 " + member.affinity + "）", 120, true, -12)
             }
             FamilyAction.GIFT -> {
-                val item = state.inventory.entries.filter { it.value > 0 }
+                // 审计致命4: 自动选礼按字典序取第一件, 主线凭据
+                // (如玄市货单残页)会被无意送走且无补领致 stage8
+                // 软锁。选择层排除关键物品, 引擎层再拦截一次双保险。
+                val item = state.inventory.entries
+                    .filter { it.value > 0 && !QuestGraph.isKeyItem(it.key) }
                     .sortedBy { it.key }.firstOrNull()
-                    ?: return reject("你的行囊里没有可以送人的东西。")
+                    ?: return reject(
+                        if (state.inventory.entries.any {
+                                it.value > 0 && QuestGraph.isKeyItem(it.key)
+                            }
+                        ) "行囊里只剩主线凭据,那是查案的证据,不能拿来送人。"
+                        else "你的行囊里没有可以送人的东西。"
+                    )
+                if (QuestGraph.isKeyItem(item.key)) {
+                    return reject(item.key + "是主线凭据,不能送人。")
+                }
                 state.inventory[item.key] = item.value - 1
                 Relationships.changeFamily(state, member, closenessDelta = 3, trustDelta = 1)
                 journal(state, "你送给" + member.relation + member.name + "一份" + item.key + "。")

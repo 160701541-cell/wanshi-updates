@@ -80,6 +80,8 @@ fun WanshiRegionalMap(
     currentLocation: String,
     onSelect: (String) -> Unit,
     selectedLocation: String? = null,
+    questLocation: String? = null,
+    fillHeight: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val nodes = MAP_NODES
@@ -114,7 +116,7 @@ fun WanshiRegionalMap(
             .semantics { contentDescription = "山河舆图，双指可缩放拖动" }
     ) {
         val mapWidth = maxWidth
-        val mapHeight: Dp = (mapWidth * 0.74f).coerceIn(300.dp, 460.dp)
+        val mapHeight: Dp = if (fillHeight) maxHeight else (mapWidth * 0.74f).coerceIn(300.dp, 460.dp)
         Box(
             Modifier
                 .fillMaxWidth()
@@ -205,6 +207,25 @@ fun WanshiRegionalMap(
                             drawCircle(Color(0xFFD8B878).copy(alpha = .35f), 13.dp.toPx(), center)
                             drawCircle(Color(0xFF8C3B2E), 10.dp.toPx(), center,
                                 style = Stroke(width = 2.dp.toPx()))
+                        }
+                        if (node.name == questLocation) {
+                            val qs = 9.dp.toPx()
+                            val diamond = Path().apply {
+                                moveTo(center.x, center.y - qs - 10.dp.toPx())
+                                lineTo(center.x + qs * 0.7f, center.y - 10.dp.toPx())
+                                lineTo(center.x, center.y + qs - 10.dp.toPx())
+                                lineTo(center.x - qs * 0.7f, center.y - 10.dp.toPx()); close()
+                            }
+                            drawPath(diamond, Color(0xFFFFD76A))
+                        }
+                        if (isCurrent) {
+                            val arrow = Path().apply {
+                                moveTo(center.x, center.y - 12.dp.toPx())
+                                lineTo(center.x + 6.dp.toPx(), center.y + 4.dp.toPx())
+                                lineTo(center.x, center.y)
+                                lineTo(center.x - 6.dp.toPx(), center.y + 4.dp.toPx()); close()
+                            }
+                            drawPath(arrow, Color.White)
                         }
                         drawCircle(
                             color = when {
@@ -317,19 +338,25 @@ fun WanshiRegionalMap(
                     )
                 }
             }
-            if (scale > 1.01f) {
-                Surface(
-                    onClick = { scale = 1f; panX = 0f; panY = 0f },
-                    modifier = Modifier.align(Alignment.TopEnd).padding(top = 34.dp, end = 10.dp)
-                        .semantics { contentDescription = "复位地图缩放" },
-                    shape = RoundedCornerShape(7.dp),
-                    color = Color(0xE62E3B33)
-                ) {
-                    Text(
-                        "复位", color = Color(0xFFF0E6D2),
-                        style = MaterialTheme.typography.labelSmall,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                    )
+            // 按钮缩放保底 (双指之外) + 复位, 触控>=48dp
+            androidx.compose.foundation.layout.Column(
+                Modifier.align(Alignment.CenterEnd).padding(end = 10.dp),
+                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)
+            ) {
+                listOf<Pair<String, () -> Unit>>(
+                    "+" to { scale = (scale * 1.3f).coerceIn(1f, 2.5f) },
+                    "−" to { scale = (scale / 1.3f).coerceIn(1f, 2.5f)
+                        if (scale <= 1.01f) { panX = 0f; panY = 0f } },
+                    "复位" to { scale = 1f; panX = 0f; panY = 0f }
+                ).forEach { (label, act) ->
+                    Surface(onClick = act,
+                        modifier = Modifier
+                            .semantics { contentDescription = "地图缩放" + label },
+                        shape = RoundedCornerShape(9.dp), color = Color(0xE62E3B33)) {
+                        Text(label, color = Color(0xFFF0E6D2),
+                            style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp))
+                    }
                 }
             }
             Surface(
@@ -348,6 +375,8 @@ fun WanshiRegionalMap(
                         color = Color(0xFF8C3B2E))
                     Text("〰 溪流", style = MaterialTheme.typography.labelSmall, color = Color(0xFF5A4A2E))
                     Text("◎ 你在此地", style = MaterialTheme.typography.labelSmall, color = Color(0xFF8C3B2E))
+                    if (questLocation != null) Text("◆ 任务目标",
+                        style = MaterialTheme.typography.labelSmall, color = Color(0xFF8C6A1E))
                 }
             }
         }
