@@ -5,6 +5,25 @@
 # tolerant and we wait/reconnect instead of aborting the whole run.
 set -uo pipefail
 mkdir -p ci-artifacts/screenshots ci-artifacts/logs
+# hud-gate-timeout fix (2026-12-29 v0.4.50 run 52539709377: 45min job timeout,
+# annotations stuck hud gate round 1/6->2/6, no artifact): every adb op now
+# has a hard timeout (uiautomator dump/input/screencap previously unbounded and
+# can hang for minutes on swiftshader when the app main thread is saturated),
+# the script self-terminates before the 45min job timeout so the always()
+# artifact upload still runs, and each stage logs elapsed time.
+SCRIPT_START=$(date +%s)
+SCRIPT_DEADLINE_S="${SCRIPT_DEADLINE_S:-1500}"
+elapsed() { echo $(( $(date +%s) - SCRIPT_START )); }
+stamp() { echo "[t+$(elapsed)s] $*"; }
+adb() { timeout "${ADB_TIMEOUT:-60}" command adb "$@"; }
+check_deadline() {
+  if [ "$(elapsed)" -gt "$SCRIPT_DEADLINE_S" ]; then
+    echo "::error::script deadline ${SCRIPT_DEADLINE_S}s exceeded at $1; exiting so artifacts upload"
+    save_logcat "deadline-$1" || true
+    ls -R ci-artifacts || true
+    exit 1
+  fi
+}
 APK="wan-shi-android/app/build/outputs/apk/debug/app-debug.apk"
 ls -lh "$APK" || true
 cp "$APK" ci-artifacts/wanshi-debug-emulator.apk || true
@@ -38,7 +57,7 @@ adb shell getprop sys.boot_completed || true
 adb shell wm size 1080x2400 || true
 adb shell wm density 420 || true
 
-adb install -r -t "$APK" || { wait_device; adb install -r -t "$APK" || true; }
+ADB_TIMEOUT=300 adb install -r -t "$APK" || { wait_device; ADB_TIMEOUT=300 adb install -r -t "$APK" || true; }
 adb shell pm list packages | grep -i wanshi || true
 adb shell dumpsys package com.wanshi.game 2>/dev/null | grep -E "versionCode|versionName" | head -4 || true
 
@@ -57,6 +76,8 @@ adb shell run-as com.wanshi.game sh -c '
 
 shot() {
   name="$1"
+  stamp "shot $name"
+  check_deadline "shot-$name"
   wait_device
   adb exec-out screencap -p > "ci-artifacts/screenshots/${name}.png" 2>/dev/null || true
   if [ ! -s "ci-artifacts/screenshots/${name}.png" ]; then
@@ -74,7 +95,9 @@ shot() {
         > "ci-artifacts/screenshots/${name}.diag.txt" || true
   fi
   ls -lh "ci-artifacts/screenshots/${name}.diag.txt" || true
-  save_logcat "$name" || true
+  # per-shot full logcat dump removed: 40 shots x up-to-20s timeouts starved
+  # the hud gate; logcat is saved on gate failure / deadline / final instead.
+  if [ "${SHOT_LOGCAT:-0}" = "1" ]; then save_logcat "$name" || true; fi
   return 0
 }
 
@@ -112,6 +135,8 @@ HUD_GATE_MAX="${HUD_GATE_MAX:-6}"
 wait_hud_gate() {
   round=1
   while [ "$round" -le "$HUD_GATE_MAX" ]; do
+    stamp "hud gate round $round/$HUD_GATE_MAX"
+    check_deadline "hud-gate-$round"
     dump_descs "pre-menu-$round"
     if grep -q 'content-desc="摇杆"\|content-desc="打开大地图"' \
         "ci-artifacts/logs/pre-menu-$round.xml" 2>/dev/null; then
@@ -121,6 +146,12 @@ wait_hud_gate() {
     fi
     echo "::warning::hud gate: no HUD marker round $round/$HUD_GATE_MAX"
     if [ "$round" -eq "$HUD_GATE_MAX" ]; then break; fi
+    if [ "$round" -eq 3 ]; then
+      # recovery: Back may have exited the app or a dialog loop may own the
+      # top window (dump then shows only the dialog, no HUD markers).
+      stamp "hud gate: relaunch recovery"
+      launch; sleep 12; dismiss_dialogs; shot "14a-hud-gate-relaunch" || true
+    fi
     dismiss_dialogs
     adb shell input keyevent 4 || true; sleep 2
     dismiss_dialogs
@@ -205,7 +236,7 @@ swipe() { wait_device; adb shell input swipe "$1" "$2" "$3" "$4" "${5:-350}" || 
 # + 游戏更新弹窗稍后再说三层挡住，旧脚本竖屏坐标(540,2100)在横屏2400x1080
 # 全部点空。改为 dump UI 按文本找按钮中心逐个点掉，最多6轮。
 dismiss_dialogs() {
-  for round in 1 2 3 4 5 6; do
+  for round in 1 2 3; do
     wait_device
     adb shell uiautomator dump /sdcard/dismiss.xml >/dev/null 2>&1 || true
     adb pull /sdcard/dismiss.xml ci-artifacts/logs/dismiss-$round.xml >/dev/null 2>&1 || true
@@ -230,7 +261,8 @@ launch
 sleep 12
 dismiss_dialogs
 shot 00-launch
-dump_ui 00-launch
+dump_descs 00-launch
+stamp "early hud probe done (marker presence in dump above distinguishes never-entered-HUD from later taps leaving HUD)"
 
 tap 1200 900 2
 shot 01-after-dismiss
