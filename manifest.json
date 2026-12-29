@@ -6,19 +6,19 @@
   "minimum_client_version": 1,
   "maximum_client_version": 9999,
   "release_notes": [
-    "v0.4.47 地面修复：空白/三角棋盘格/人物白贴片消失",
-    "已知缺陷：地面贴图棋盘格纹、人物同模、诊断条占屏"
+    "v0.4.48 诊断条收起一行、地面随滚动、光照对齐、脚底贴地",
+    "已知缺陷：地面贴图棋盘格纹、人物同模、帧率待真机判"
   ],
   "packages": [],
   "signature": {
     "key_id": "wanshi-release-1",
-    "value": "MEYCIQC4ZSd7lss4wJdBUuXLZ6J51aiRLqesWvY+yK6D4on2UAIhANUK8d+3wjlcfiq6HuBs4ri4DH36DXc4SP2bzGkPMxpl"
+    "value": "MEYCIQDj5tRdEVUB5d2EHbW0wWdEBOXHIx+Bvd8cuxQ7nvDnbQIhAMVDOptmLaF9Obv1vBGqJNmGqaSTjJNHpFI0lhACDIJU"
   },
   "apk": {
-    "version_code": 69,
-    "version_name": "0.4.47",
-    "url": "https://gh-proxy.com/https://github.com/160701541-cell/wanshi-updates/releases/download/v0.4.47/wanshi-debug-v0.4.47.apk",
+    "version_code": 70,
+    "version_name": "0.4.48",
+    "url": "https://gh-proxy.com/https://github.com/160701541-cell/wanshi-updates/releases/download/v0.4.48/wanshi-debug-v0.4.48.apk",
     "size": 47019038,
-    "sha256": "1cde5dc8744a6b908163800c5fa39d7adcf85713016eaf6f1701ce059e61124b"
+    "sha256": "343ef6d15dc9b6efa06b8238239197e10433160efcc92d9e00436f90bf690156"
   }
 }
