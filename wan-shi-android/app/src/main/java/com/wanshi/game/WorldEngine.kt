@@ -648,6 +648,7 @@ object WorldEngine {
         // Consequences 抽象作恶路由之前，防具名目标被借名拦截不落账。
         if (VerbActions.isVerbCommand(input)) {
             return settleAction(state, VerbActions.command(state, input, seed))
+        }
         // 商队组队（batch6）：招募/出发/解散/状态，见 CaravanParty。
         // 在 NPC 日程同步之后路由，招募在场判定才准。
         if (CaravanParty.isCaravanCommand(input)) {
