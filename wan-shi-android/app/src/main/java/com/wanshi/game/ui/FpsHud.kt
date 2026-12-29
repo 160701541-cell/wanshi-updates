@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wanshi.game.render3d.FrameDiag
@@ -116,7 +117,7 @@ fun formatDebugCompact(fpsText: String, touchText: String,
     // 截断保留前 48 字, 枚举前缀 (forcedCanvas/emulatorLike/
     // filamentFailed:...) 在最前面, 截断不丢判定类别。
     return if (renderReason == "normal" || renderReason.isEmpty())
-        "$head ▸" else "$head · ${renderReason.take(300)} ▸"
+        "$head ▸" else "$head · ${renderReason.substringBefore('(').take(48)} ▸"
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -161,9 +162,10 @@ fun FpsHudOverlay(
         color = color,
         fontSize = if (expanded) 11.sp else 9.sp,
         fontFamily = FontFamily.Monospace,
-        // code66: 异常时多行换行全文可见; normal 仍一行不变。
-        maxLines = if (FrameDiag.renderReason == "normal") 1
-            else if (expanded) 4 else 3,
+        // 收起态恒一行省略（诊断条占屏修复）；展开态异常多行全文。
+        maxLines = if (!expanded) 1
+            else if (FrameDiag.renderReason == "normal") 1 else 4,
+        overflow = TextOverflow.Ellipsis,
         modifier = modifier
             .semantics { contentDescription = "帧率显示 $shown，点按展开或收起调试信息，长按复制bug码" }
             .background(

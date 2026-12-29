@@ -162,7 +162,8 @@ fun Hd2dVillageScene(
         }
     }) {
         val w = size.width; val h = size.height
-        val fracHour = SceneDynamics.fractionalHour(state.hour, state.minute, tSec)
+        // state.hour 已被 WorldClock 推进，再加 tSec 是双重计数（tint 流速翻倍）
+        val fracHour = SceneDynamics.fractionalHour(state.hour, state.minute, 0f)
         val light = SceneDynamics.lightAt(fracHour)
         val weather = Weather.of(state)
         // 昼夜色调：tintAlpha 0 白天→1 深夜，精灵乘色 + 夜幕。
@@ -172,7 +173,9 @@ fun Hd2dVillageScene(
         // NPC 白色矩形贴片，2026-12-29 模拟器截图定案）。
         // 正解是 colorMatrix 对角乘色：RGB 乘因子、alpha 行恒等保透明。
         val night = light.tintAlpha.coerceIn(0f, 1f)
-        val tint = ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
+        // 白天近恒等乘色直接直绘，省逐精灵 colorFilter 成本
+        val tint: ColorFilter? = if (night < 0.03f) null
+        else ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
             1f - night * 0.45f, 0f, 0f, 0f, 0f,
             0f, 1f - night * 0.38f, 0f, 0f, 0f,
             0f, 0f, 1f - night * 0.18f, 0f, 0f,
@@ -193,15 +196,20 @@ fun Hd2dVillageScene(
         val grass = sprites["tile_grass"]; val dirt = sprites["tile_dirt"]
         val road = sprites["tile_road"]
         if (grass != null) {
-            val range = 9
+            val range = 10
+            // 原点吸附世界网格：否则瓦片以相机为原点、project 减相机精确抵消，
+            // 地面屏幕锁定不随世界滚动、路带跟着人走
+            val baseGx = kotlin.math.floor(camWx / tileM).toInt()
+            val baseGy = kotlin.math.floor(camWy / tileM).toInt()
             for (gx in -range..range) for (gy in -range..range) {
-                val wx = camWx + gx * tileM; val wy = camWy + gy * tileM
+                val cellX = baseGx + gx; val cellY = baseGy + gy
+                val wx = cellX * tileM; val wy = cellY * tileM
                 val c = project(wx, wy)
                 if (c.x < -tileM * pxPerM || c.x > w + tileM * pxPerM ||
                     c.y < -tileM * pxPerM || c.y > h + tileM * pxPerM) continue
                 val img = when {
                     kotlin.math.abs(wy) < 7f -> road ?: grass
-                    (gx + gy) % 3 == 0 -> dirt ?: grass
+                    (cellX + cellY) % 3 == 0 -> dirt ?: grass
                     else -> grass
                 }
                 val tw = (tileM * 2f * COS45 * pxPerM).roundToInt()
@@ -245,8 +253,12 @@ fun Hd2dVillageScene(
                 drawOval(Color.Black.copy(alpha = 0.22f),
                     topLeft = Offset(c.x - dw * 0.22f, c.y - pxPerM * 0.12f),
                     size = Size(dw * 0.44f, pxPerM * 0.24f))
+                // 精灵底边有透明垫，锚点按方向实测脚底比例，防悬空
+                val anchorY = when (dir) {
+                    "person_e" -> 0.803f; "person_w" -> 0.799f; else -> 0.863f
+                }
                 drawImage(img, dstOffset = IntOffset(
-                    (c.x - dw / 2f).roundToInt(), (c.y - dh + bob).roundToInt()),
+                    (c.x - dw / 2f).roundToInt(), (c.y - dh * anchorY + bob).roundToInt()),
                     dstSize = IntSize(dw.roundToInt(), dh.roundToInt()),
                     // 高亮同样 colorMatrix 暖色微染保透明，禁用 tint（见上）
                     colorFilter = if (highlight) ColorFilter.colorMatrix(
@@ -270,13 +282,15 @@ fun Hd2dVillageScene(
         // 院落家畜（黄牛/土狗静态帧，walk/eat 帧第二刀）
         for ((i, house) in houses.withIndex()) {
             if (i % 3 != 0) continue
-            val img = sprites[if (i % 6 == 0) "cow" else "dog"] ?: continue
+            val beast = if (i % 6 == 0) "cow" else "dog"
+            val img = sprites[beast] ?: continue
             val ax = house.wx + 6f; val ay = house.wy + if (house.wy > 0) -4f else 4f
             val c = project(ax, ay)
             val dh = 1.4f * pxPerM * 1.6f; val dw = dh * img.width / img.height
             draws += Hd2dDraw(ax + ay) {
                 drawImage(img, dstOffset = IntOffset(
-                    (c.x - dw / 2f).roundToInt(), (c.y - dh * 0.9f).roundToInt()),
+                    (c.x - dw / 2f).roundToInt(),
+                    (c.y - dh * if (beast == "cow") 0.719f else 0.715f).roundToInt()),
                     dstSize = IntSize(dw.roundToInt(), dh.roundToInt()),
                     colorFilter = tint)
             }

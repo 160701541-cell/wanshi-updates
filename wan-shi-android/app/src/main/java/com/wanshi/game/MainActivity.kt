@@ -1367,7 +1367,8 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}) {
                     FpsHudOverlay(
                         enabled = gameSettings.showFpsHud && !cleanHud,
                         modifier = Modifier.align(Alignment.TopStart)
-                            .padding(start = 12.dp, top = 64.dp),
+                            .padding(start = 12.dp, top = 64.dp)
+                            .widthIn(max = 280.dp),
                         expanded = debugExpanded,
                         touchText = touchFeedbackHolder.panelText,
                         onToggle = { debugExpanded = !debugExpanded },
