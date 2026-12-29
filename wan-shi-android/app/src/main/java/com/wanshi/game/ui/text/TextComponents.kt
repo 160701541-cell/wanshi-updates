@@ -262,6 +262,19 @@ fun C03OptionButton(
     }
 }
 
+/** C03 重载（batch5 CI 修）：尾随 lambda 形态 C03OptionButton(option) { ... }。
+ * 主签名末参 selected:Boolean 使尾随 lambda 错位绑定（TextPagesFlow P01
+ * L60/69/70 参数类型错位+onCommand 未传值）；本重载末参 onClick:()->Unit
+ * 承接尾随 lambda，位置式 (option,onCommand) 与具名 onCommand= 调用不变。 */
+@Composable
+fun C03OptionButton(
+    option: TextOption,
+    selected: Boolean = false,
+    onClick: () -> Unit
+) {
+    C03OptionButton(option, onCommand = { onClick() }, selected = selected)
+}
+
 /** C04 机会牌：题名+一句话+类型印章；选中上抬 4dp+朱砂描边。 */
 @Composable
 fun C04OpportunityCard(

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -29,6 +30,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,46 +58,33 @@ fun P05WorldPage(
     onOpenDialogue: (TextPerson) -> Unit,
     onOpenRoute: (String) -> Unit = {}
 ) {
-    Column(Modifier.fillMaxSize()) {
+    // batch5 竖屏定案：文字模式锁竖屏，P05 恒单栏（叙事上/操作下/输入底），
+    // 横屏双栏布局在文字模式不启用；imePadding 使键盘弹出时整页上推，
+    // 叙事区与输入框同时可见（manifest 另须 adjustResize，见 README）。
+    Column(Modifier.fillMaxSize().imePadding()) {
         if (ui.latestResult.isNotEmpty()) {
             Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                 C05FeedbackBanner(ui.latestResult)
             }
         }
-        // 场景图位预留（规格 7.4）：现阶段零高折叠，HD-2D 回归同 id 嵌入。
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            if (maxWidth >= 840.dp) {
-                // 横屏双栏 6:4（规格 §五）：左叙事右操作
-                Row(Modifier.fillMaxSize()) {
-                    Box(Modifier.weight(0.6f).fillMaxHeight()) {
-                        WorldNarrative(ui, settings, onCommand)
-                    }
-                    Column(
-                        Modifier.weight(0.4f).fillMaxHeight()
-                            .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        WorldActions(ui, onCommand, onOpenPerson, onOpenDialogue, onOpenRoute)
-                    }
-                }
-            } else {
-                Column(Modifier.fillMaxSize()) {
-                    Box(Modifier.weight(1f).fillMaxWidth()) {
-                        WorldNarrative(ui, settings, onCommand)
-                    }
-                    Column(
-                        Modifier.fillMaxWidth()
-                            .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        WorldActions(ui, onCommand, onOpenPerson, onOpenDialogue, onOpenRoute)
-                    }
-                }
+        // 竖屏单栏：叙事区与操作区各占剩余高度一半、各自内滚，
+        // 机会卡/情境选项在操作区内滚动，底部 24dp padding 避让自由
+        // 输入框，卡片底文不再被输入框截断（模拟器截图缺陷修）。
+        Column(Modifier.weight(1f).fillMaxWidth()) {
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                WorldNarrative(ui, settings, onCommand)
+            }
+            Column(
+                Modifier.weight(1f).fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp)
+                    .padding(top = 8.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                WorldActions(ui, onCommand, onOpenPerson, onOpenDialogue, onOpenRoute)
             }
         }
-        Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Box(Modifier.padding(horizontal = 16.dp).padding(top = 4.dp, bottom = 8.dp)) {
             C09FreeInput { onCommand(it) }
         }
     }
@@ -110,6 +100,7 @@ private fun WorldNarrative(ui: TextUiState, settings: TextUiSettings, onCommand:
         else -> ui.narrative
     }
     val scroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
     var unseen by remember { mutableStateOf(false) }
     LaunchedEffect(ui.latestResult, text) {
         if (settings.autoAdvance) {
@@ -120,7 +111,9 @@ private fun WorldNarrative(ui: TextUiState, settings: TextUiSettings, onCommand:
     Box(Modifier.fillMaxSize()) {
         Column(
             Modifier.fillMaxSize().verticalScroll(scroll)
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(horizontal = 16.dp)
+                // 底部 64dp 避让「看最新」浮钮，末段文字可滚出钮下不被遮
+                .padding(top = 8.dp, bottom = 64.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (ui.objectiveText.isNotBlank()) Text(
@@ -162,12 +155,19 @@ private fun WorldNarrative(ui: TextUiState, settings: TextUiSettings, onCommand:
             Spacer(Modifier.height(4.dp))
         }
         if (unseen && !settings.autoAdvance) Box(
-            Modifier.align(Alignment.BottomEnd).padding(12.dp)
-                .heightIn(min = 48.dp)
-                .background(p.cinnabar, RoundedCornerShape(TextSpace.RADIUS_BUTTON.dp))
+            // 半透明小浮钮贴右下角（原实心大钮遮正文）；点按真滚到底
+            Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 10.dp)
+                .heightIn(min = 40.dp)
+                .background(
+                    p.cinnabar.copy(alpha = 0.85f),
+                    RoundedCornerShape(TextSpace.RADIUS_BUTTON.dp)
+                )
                 .semantics { contentDescription = "看最新叙事" }
-                .clickable { unseen = false }
-                .padding(horizontal = 14.dp),
+                .clickable {
+                    unseen = false
+                    scope.launch { scroll.animateScrollTo(scroll.maxValue) }
+                }
+                .padding(horizontal = 12.dp, vertical = 6.dp),
             contentAlignment = Alignment.Center
         ) { Text("看最新 ↓", color = p.onCinnabar, style = TextType.bodyS) }
     }
@@ -255,7 +255,7 @@ fun P06DialoguePage(
     onBack: () -> Unit
 ) {
     val p = textPalette
-    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+    Column(Modifier.fillMaxSize().imePadding().padding(horizontal = 16.dp)) {
         TextPageHeader(npc.name, onBack)
         Row(
             Modifier.fillMaxWidth(),

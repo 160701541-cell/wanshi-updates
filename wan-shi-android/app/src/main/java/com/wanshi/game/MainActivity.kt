@@ -1,5 +1,6 @@
 package com.wanshi.game
 
+import android.content.pm.ActivityInfo
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -71,7 +72,14 @@ import com.wanshi.game.text.IntentStatus
 import com.wanshi.game.text.TextSaveCodec
 import com.wanshi.game.text.TextSaveState
 import com.wanshi.game.text.SelfLedgerSnapshot
-import com.wanshi.game.text.RelationLedgerSnapshot
+import com.wanshi.game.text.RelationLedger
+// batch5 B路 ink 宿主接线（账本/变量双向/beat/存档见 text/InkHost.kt）
+import com.wanshi.game.text.BladeInkStory
+import com.wanshi.game.text.EngineInkLedger
+import com.wanshi.game.text.InkHostBeat
+import com.wanshi.game.text.InkHostConfig
+import com.wanshi.game.text.InkHostController
+import com.wanshi.game.text.InkSessionSnapshot
 import com.wanshi.game.text.JournalEntrySnapshot
 import com.wanshi.game.text.CardSnapshot
 import com.wanshi.game.text.CardContext
@@ -430,6 +438,54 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}, onFontScale: (Float)
     var dialogueLinesState by remember {
         mutableStateOf<List<TextDialogueLine>>(emptyList()) }
 
+    // batch5 B路 ink 启动加载：assets/ink/main.ink.json（inklecate 编译
+    // 产物）-> BladeInkStory + InkSession(EngineInkLedger 真账本)。
+    // 分片缺失/JSON 损坏/构造异常一律不崩：控制器 session=null +
+    // loadError 明示，叙事回落手搓层且来源标注（InkFallback 口径）。
+    val inkStoryJson: String? = remember {
+        runCatching {
+            context.assets.open(InkHostConfig.ASSET_PATH)
+                .bufferedReader().use { it.readText() }
+        }.getOrNull()
+    }
+    var inkLedgerDirty by remember { mutableStateOf(false) }
+    fun makeInkController(): InkHostController {
+        val json = inkStoryJson
+            ?: return InkHostController(
+                null, null, InkHostConfig.ASSET_PATH + " 缺失")
+        return try {
+            val ledger = EngineInkLedger(state) { inkLedgerDirty = true }
+            InkHostController(
+                InkSession(BladeInkStory(json), ledger), ledger)
+        } catch (e: Exception) {
+            InkHostController(null, null,
+                "构造异常 " + e.javaClass.simpleName + ": " + e.message)
+        }
+    }
+    var inkController by remember { mutableStateOf(makeInkController()) }
+    var inkBeat by remember { mutableStateOf<InkHostBeat?>(null) }
+    var inkBeatLocation by remember { mutableStateOf<String?>(null) }
+    // 启动恢复 ink state（老档无 ink 字段=新故事；版本对不上/损坏
+    // 丢弃重开并留痕，见 InkHostController.restoreState）。
+    val inkRestoreNote = remember {
+        inkController.restoreState(
+            loadedTextSave.state.inkStoryId,
+            loadedTextSave.state.inkStateJson)
+    }
+    LaunchedEffect(Unit) {
+        if (!inkController.isReady) {
+            BugReport.recordBreadcrumb(context,
+                "ink-unavailable " + inkController.loadError)
+        } else {
+            BugReport.recordBreadcrumb(context,
+                "ink-ready externals=" + inkController.boundExternalCount)
+        }
+        if (inkRestoreNote != null) {
+            BugReport.recordBreadcrumb(context,
+                "ink-restore " + inkRestoreNote)
+        }
+    }
+
     var revision by remember { mutableIntStateOf(0) }
     var selectedTab by remember { mutableStateOf(AppTab.LIFE) }
     var action by remember { mutableStateOf("") }
@@ -611,6 +667,16 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}, onFontScale: (Float)
         updated.encode().forEach { (k, v) -> editor.putString(k, v) }
         editor.apply()
     }
+    // batch5 用户拍板：文字游戏竖屏。文字模式锁 portrait，HD-2D 才
+    // landscape；切换即时生效（Android 16 大屏可能忽略，手机竖屏为准）。
+    LaunchedEffect(gameSettings.textModeEnabled) {
+        (context as? ComponentActivity)?.requestedOrientation =
+            if (gameSettings.textModeEnabled) {
+                ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            } else {
+                ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            }
+    }
     var lastApiRequestMs by remember { mutableStateOf(0L) }
     val appScope = rememberCoroutineScope()
 
@@ -665,18 +731,23 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}, onFontScale: (Float)
                     weather = Weather.of(state).label, season = seasonForSave,
                     hazardTags = textHazardTags(state),
                     relationTags = textRelationTags(state),
-                    day = todayForSave),
-                TextCards.seedFor(TEXT_WORLD_SEED, todayForSave,
+                    day = todayForSave.toInt()),
+                TextCards.seedFor(TEXT_WORLD_SEED, todayForSave.toInt(),
                     state.hour, state.location))
         }.getOrNull()
+        // batch5 B路 ink 存档：session 在场写当前 state；分片缺失时
+        // 保留存档旧 ink state 不清（分片回来可续，不静默丢进度）。
+        val inkSave = inkController.saveState()
         val textSnapshot = textSaveState.copy(
+            inkStoryId = inkSave?.first ?: textSaveState.inkStoryId,
+            inkStateJson = inkSave?.second ?: textSaveState.inkStateJson,
             hand = handForSave?.map { card ->
                 CardSnapshot(card.template.id, card.template.title,
                     card.weight, card.matchedTags)
             } ?: textSaveState.hand,
-            handSeed = TextCards.seedFor(TEXT_WORLD_SEED, todayForSave,
-                state.hour, state.location),
-            handDay = todayForSave,
+            handSeed = TextCards.seedFor(TEXT_WORLD_SEED,
+                todayForSave.toInt(), state.hour, state.location),
+            handDay = todayForSave.toInt(),
             handHour = state.hour,
             handLocation = state.location,
             selfLedger = SelfLedgerSnapshot(
@@ -695,7 +766,7 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}, onFontScale: (Float)
                         .coerceIn(0, 100))
             },
             journal = state.journal.take(200).map { entry ->
-                JournalEntrySnapshot(todayForSave, state.hour, "纪事", entry)
+                JournalEntrySnapshot(todayForSave.toInt(), state.hour, "纪事", entry)
             })
         for ((key, value) in TextSaveCodec.encode(textSnapshot)) {
             editor.putString(key, value)
@@ -1061,6 +1132,97 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}, onFontScale: (Float)
         }
     }
 
+    // batch5 B路 ink 动作：推进/选择/跳转前先 syncVars 注入引擎真值
+    // （地名/时辰/天气/季节/在场NPC三值/银两/境界/业障，12 VAR 全表），
+    // beat 后统一 save（ink state+账本落账同档）+ revision 刷新。
+    fun inkSyncVars() {
+        val npcName = state.people.firstOrNull { it.name == dialogueNpcName }
+            ?.name
+            ?: state.people.firstOrNull { it.location == state.location }?.name
+            ?: ""
+        val shichenLabel = listOf("子", "丑", "寅", "卯", "辰", "巳", "午",
+            "未", "申", "酉", "戌", "亥")[(state.hour + 1) / 2 % 12] + "时"
+        val seasonLabel = when (Seasons.of(state).season) {
+            Seasons.Season.SPRING -> "春"
+            Seasons.Season.SUMMER -> "夏"
+            Seasons.Season.AUTUMN -> "秋"
+            Seasons.Season.WINTER -> "冬"
+        }
+        inkController.syncFromEngine(
+            state, npcName, shichenLabel,
+            Weather.of(state).label, seasonLabel)
+    }
+    fun inkAfterBeat(beat: InkHostBeat) {
+        inkBeat = beat
+        if (inkLedgerDirty) inkLedgerDirty = false
+        inkController.proposalLog.takeLast(3).forEach { note ->
+            BugReport.recordBreadcrumb(context, "ink-proposal " + note)
+        }
+        save()
+        revision++
+    }
+    // 进场景（地点变化/首次进文字模式）推进一拍；同地点不重复推进，
+    // 防 alternatives 轮换计数被重组刷掉、叙事每小时翻回兜底。
+    LaunchedEffect(gameSettings.textModeEnabled, state.location) {
+        if (gameSettings.textModeEnabled &&
+            inkBeatLocation != state.location) {
+            inkBeatLocation = state.location
+            inkSyncVars()
+            inkAfterBeat(inkController.advanceOrFallback())
+        }
+    }
+    val handleInkCommand: (String) -> Boolean = { raw ->
+        when {
+            raw.startsWith("ink:choose:") -> {
+                val index = raw.removePrefix("ink:choose:").toIntOrNull()
+                if (index == null) false else {
+                    inkSyncVars()
+                    inkAfterBeat(inkController.chooseOrFallback(index))
+                    true
+                }
+            }
+            raw.startsWith("ink:jump:") -> {
+                inkSyncVars()
+                inkAfterBeat(inkController.jumpOrFallback(
+                    raw.removePrefix("ink:jump:")))
+                true
+            }
+            // batch5 C路：事件触发/交谈桥段经 InkRouting 路由，
+            // 无映射/缺失/异常回落手搓明示（sourceLabel 进叙事段首）。
+            raw.startsWith("ink:event:") -> {
+                inkSyncVars()
+                inkAfterBeat(inkController.routeEventOrFallback(
+                    raw.removePrefix("ink:event:")))
+                true
+            }
+            raw.startsWith("ink:dialogue:") -> {
+                inkSyncVars()
+                inkAfterBeat(inkController.routeDialogueOrFallback(
+                    raw.removePrefix("ink:dialogue:")))
+                true
+            }
+            else -> false
+        }
+    }
+    // 新人生/删档：ink 故事重开（旧 state 不带入新人生）。
+    fun resetInkStory() {
+        inkController = makeInkController()
+        inkBeat = null
+        inkBeatLocation = null
+    }
+    // 读档：按新读入的 textSaveState 恢复 ink state（同槽往返）。
+    fun restoreInkFromSave() {
+        inkController = makeInkController()
+        val note = inkController.restoreState(
+            textSaveState.inkStoryId, textSaveState.inkStateJson)
+        inkBeat = null
+        inkBeatLocation = null
+        if (note != null) {
+            BugReport.recordBreadcrumb(context, "ink-restore " + note)
+            latestResult = note
+        }
+    }
+
     // VerifyError 修复: 包装必须是 lambda(独立类)不能是局部函数(合成方法寄存器溢出)。
     val startNewLife: (String, String, List<String>, List<String>, Reincarnation.Path?) -> Unit =
         { origin, mode, talentIds, packIds, rebirthPath ->
@@ -1069,6 +1231,7 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}, onFontScale: (Float)
         // batch4 整合 TextSave 清档：显式新人生置空文字状态并清
         // preserved 里的 text.* 键，防旧人生手牌/纪事混入新人生。
         textSaveState = TextSaveState()
+        resetInkStory() // batch5 B路：新人生 ink 故事重开
         preservedSaveFields = preservedSaveFields.filterKeys {
             !it.startsWith(TextSaveCodec.KEY_PREFIX) }
         dialogueNpcName = ""
@@ -1107,7 +1270,26 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}, onFontScale: (Float)
             if (latestResult.isNotBlank()) {
                 lines += TextDialogueLine(false, latestResult)
             }
-            if (!apiConfig.enabled && seedLines.isNotEmpty() &&
+            // batch5 C路交谈入口：近况/闲聊先经 InkRouting.routeDialogue
+            // 走 dialogue_chat_start（开场白+话题选项，选项回世界页
+            // 情境区点选推进）；ink 不可用/空拍回落下方种子闲谈并留痕。
+            var inkChatUsed = false
+            if (topic in setOf("", "近况", "闲聊") &&
+                inkController.isReady) {
+                inkSyncVars()
+                val routed = inkController.routeDialogueOrFallback("chat_start")
+                if (routed.isInk) {
+                    routed.beat!!.lines.forEach { line ->
+                        lines += TextDialogueLine(false, line)
+                    }
+                    inkChatUsed = true
+                    inkAfterBeat(routed)
+                }
+                BugReport.recordBreadcrumb(context,
+                    "ink-dialogue-fallback " + routed.sourceLabel)
+            }
+            if (!inkChatUsed && !apiConfig.enabled &&
+                seedLines.isNotEmpty() &&
                 topic in setOf("", "近况", "闲聊")) {
                 val group = TextNpcGen.OccupationGroup.values()
                     .firstOrNull {
@@ -1145,6 +1327,13 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}, onFontScale: (Float)
         val raw = rawInput.trim()
         val shopQty = Regex("^(买|卖)(.+):(\\d+)$").find(raw)
         when {
+            // batch5 B路：ink 选项/事件跳转指令（不经意图解析/引擎指令）
+            raw.startsWith("ink:") -> {
+                if (!handleInkCommand(raw)) {
+                    latestResult = "ink 指令未识别，未结算。"
+                    revision++
+                }
+            }
             raw.startsWith("出身:") -> {
                 val origin = raw.removePrefix("出身:")
                 if (Origins.ALL.any { it.name == origin }) {
@@ -1212,6 +1401,7 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}, onFontScale: (Float)
                         dialogueNpcName = ""
                         dialogueLinesState = emptyList()
                         state.restoreFrom(decoded.state)
+                        restoreInkFromSave() // batch5 B路 ink state 同槽恢复
                         latestResult = "已读档：" + state.name + " · " +
                             state.dateText() + " · " + state.location
                         revision++
@@ -1226,6 +1416,7 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}, onFontScale: (Float)
                 preservedSaveFields = emptyMap()
                 // batch4 整合：删档同步清文字状态（墓碑同引擎）
                 textSaveState = TextSaveState()
+                resetInkStory() // batch5 B路：删档 ink 故事重开
                 dialogueNpcName = ""
                 dialogueLinesState = emptyList()
                 studyState = StudySet.decode(null)
@@ -1378,6 +1569,65 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}, onFontScale: (Float)
                     "接委托 " + o.npcName))
             }
         }
+        // batch5 截图缺陷修：HD-2D 教程横幅（latestResult 初值「左摇杆
+        // 走动…」）在文字模式隐藏——原先横幅+叙事段重复出现两次。
+        val displayResult =
+            if (latestResult.startsWith("左摇杆走动")) "" else latestResult
+        // batch5 B路 ink beat -> 叙事区/情境选项：正文行成段（段首标
+        // ink·scene·mood 来源），choices 成 TextOption（ink:choose:N
+        // 点选推进）；beat 结束无选项时给种子事件跳转入口；ink 不可用/
+        // 空拍时叙事回落手搓场景描写且段首明示来源，不冒充 ink。
+        val ink = inkBeat
+        val inkParaKind = listOfNotNull(
+            "ink", ink?.scene?.ifBlank { null }, ink?.mood?.ifBlank { null }
+        ).joinToString("·")
+        val inkLines = ink?.beat?.lines.orEmpty()
+        val narrativeParasForHost = buildList {
+            if (inkLines.isNotEmpty()) {
+                inkLines.forEach { add(TextNarrativePara(inkParaKind, it)) }
+            } else {
+                add(TextNarrativePara(
+                    ink?.sourceLabel ?: "场景（手搓兜底）", scene.description))
+            }
+            if (displayResult.isNotEmpty()) {
+                add(TextNarrativePara("事件", displayResult))
+            }
+        }
+        val inkOptions: List<TextOption> = when {
+            ink?.beat?.choices?.isNotEmpty() == true ->
+                ink.beat.choices.map { choice ->
+                    TextOption(
+                        label = choice.text,
+                        detail = listOfNotNull(
+                            ink.scene.ifBlank { null }?.let { "场景 " + it },
+                            ink.mood.ifBlank { null }?.let { "氛围 " + it }
+                        ).joinToString(" · "),
+                        command = "ink:choose:" + choice.index,
+                        kind = "ink")
+                }
+            inkController.isReady -> buildList {
+                // batch5 C路事件触发点：隐患/旧怨达阈值才摆对应 ink
+                // 事件（积攒到阈值才爆发口径），经 InkRouting.routeEvent
+                // 按模板 id 路由；其余为种子触发键/对话桥段路由。
+                if (state.hazardFamine >= 40) {
+                    add(TextOption("饥荒年景", "ink事件·隐患已积攒",
+                        "ink:event:hazard-famine", kind = "ink"))
+                }
+                if (presentPeople.any {
+                        (state.relationships[it.id]?.resentment ?: 0) >= 40 }) {
+                    add(TextOption("旧怨寻仇", "ink事件·仇家在场",
+                        "ink:event:daily-revenge", kind = "ink"))
+                }
+                add(TextOption("听听市井动静", "ink事件·商队迟到",
+                    "ink:event:caravan_late", kind = "ink"))
+                add(TextOption("去坊市看看", "ink事件·坊市捡漏",
+                    "ink:event:market_bargain", kind = "ink"))
+                add(TextOption("听听流言", "ink对话·市井流言",
+                    "ink:dialogue:rumor", kind = "ink"))
+            }
+            else -> emptyList()
+        }
+        val inkNarrativeText = inkLines.joinToString("\n\n")
         Box(Modifier.fillMaxSize()
             .windowInsetsPadding(WindowInsets.safeDrawing)) {
             TextModeScreen(
@@ -1403,21 +1653,24 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}, onFontScale: (Float)
                     staminaText = "体力 " + state.stamina + "/" +
                         LifeCycle.staminaCap(state),
                     healthText = "气血 " + state.health,
-                    narrativeBrief = latestResult,
-                    narrative = scene.description +
-                        if (latestResult.isNotEmpty()) "\n\n" + latestResult else "",
-                    narrativeDetail = scene.description +
+                    narrativeBrief = displayResult.ifBlank {
+                        inkLines.firstOrNull() ?: scene.description },
+                    narrative = (if (inkLines.isNotEmpty()) inkNarrativeText
+                        else scene.description) +
+                        if (displayResult.isNotEmpty()) "\n\n" + displayResult else "",
+                    narrativeDetail = (if (inkLines.isNotEmpty()) inkNarrativeText
+                        else scene.description) +
                         "\n眼前：" + scene.visibleDetails.joinToString(" · ") +
                         "\n在场：" + if (presentPeople.isEmpty()) "无熟识人物"
                             else presentPeople.joinToString("、") {
                                 it.name + "（" + it.occupation + "，" +
                                     it.activity + "）" } +
-                        if (latestResult.isNotEmpty()) "\n\n" + latestResult else "",
+                        if (displayResult.isNotEmpty()) "\n\n" + displayResult else "",
                     objectiveText = MainQuestEngine.objective(state.mainQuestStage),
                     opportunityCardsFallback = Origins.primaryActions(state).take(3).map {
                         TextOption(it.title, it.subtitle, it.command, it.enabled)
                     },
-                    contextOptions = (questActionOptions + listOfNotNull(
+                    contextOptions = (inkOptions + questActionOptions + listOfNotNull(
                         TextOption("观察四周", "看清眼前动静", "观察四周"),
                         TextOption("打听消息", "听听近来风声", "打听消息"),
                         presentPeople.firstOrNull()?.let {
@@ -1575,7 +1828,7 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}, onFontScale: (Float)
                             state.inheritancePoints.toString()))
                     },
                     journal = state.journal.take(80),
-                    latestResult = latestResult,
+                    latestResult = displayResult,
                     // batch4 A路: 势力/国势/修炼/商店/商队/任务/出身/
                     // 存档/死亡/惩罚/天下 全页真数据组装(见下), 7宿主页清零。
                     presentPeople = presentPeople.map { person ->
@@ -1598,11 +1851,7 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}, onFontScale: (Float)
                     },
                     // ---- batch4 A路 16项宿主页真数据 ----
                     offline = !apiConfig.enabled,
-                    narrativeParas = buildList {
-                        add(TextNarrativePara("场景", scene.description))
-                        if (latestResult.isNotEmpty())
-                            add(TextNarrativePara("事件", latestResult))
-                    },
+                    narrativeParas = narrativeParasForHost,
                     // 恶名/伤势/业障三量表组装层按 self 真值生成；
                     // 警戒为引擎独有量表，经 extraMenaces 追加。
                     extraMenaces = listOf(
@@ -1893,7 +2142,7 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}, onFontScale: (Float)
                         backupPrefs.contains("saveInitialized"),
                     // ---- batch4 整合宿主契约补齐（README-B 逐项）----
                     worldSeed = TEXT_WORLD_SEED,
-                    day = todayAbs,
+                    day = todayAbs.toInt(),
                     hour = state.hour,
                     realmTier = Cultivation.realmIndex(state),
                     identityRank = Diplomacy.horizonLevel(state),
@@ -3405,6 +3654,7 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}, onFontScale: (Float)
                         backupPrefs.edit().clear().commit()
                         preservedSaveFields = emptyMap()
                         textSaveState = TextSaveState()
+                        resetInkStory() // batch5 B路：清档 ink 故事重开
                         dialogueNpcName = ""
                         dialogueLinesState = emptyList()
                         studyState = StudySet.decode(null)
