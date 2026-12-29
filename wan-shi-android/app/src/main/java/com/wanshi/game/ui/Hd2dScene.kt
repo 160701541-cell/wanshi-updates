@@ -10,6 +10,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
@@ -164,10 +165,14 @@ fun Hd2dVillageScene(
         val fracHour = SceneDynamics.fractionalHour(state.hour, state.minute, tSec)
         val light = SceneDynamics.lightAt(fracHour)
         val weather = Weather.of(state)
-        // 昼夜色调：tintAlpha 0 白天→1 深夜，精灵乘法叠加 + 夜幕
+        // 昼夜色调：tintAlpha 0 白天→1 深夜，精灵乘法叠加 + 夜幕。
+        // 必须显式 Multiply：ColorFilter.tint 默认 BlendMode.SrcIn，
+        // 会把精灵原色整片替换成 tint 色（白天近白=全场景白剪影，
+        // v0.4.45 起主世界白屏化根因，2026-12-26 模拟器截图定案）。
         val night = light.tintAlpha.coerceIn(0f, 1f)
         val tint = ColorFilter.tint(
-            Color(1f - night * 0.45f, 1f - night * 0.38f, 1f - night * 0.18f)
+            Color(1f - night * 0.45f, 1f - night * 0.38f, 1f - night * 0.18f),
+            BlendMode.Multiply
         )
         // 天空底（精灵场景地面铺满，顶部留远景带）
         drawRect(Color(0xFF8FA3B8).copy(alpha = 1f - night * 0.55f), size = size)
@@ -239,7 +244,9 @@ fun Hd2dVillageScene(
                 drawImage(img, dstOffset = IntOffset(
                     (c.x - dw / 2f).roundToInt(), (c.y - dh + bob).roundToInt()),
                     dstSize = IntSize(dw.roundToInt(), dh.roundToInt()),
-                    colorFilter = if (highlight) ColorFilter.tint(Color(1.15f, 1.1f, 0.9f)) else tint)
+                    // 高亮同样 Multiply 暖色微染；SrcIn 会把玩家刷成淡黄剪影
+                    colorFilter = if (highlight) ColorFilter.tint(
+                        Color(1f, 0.97f, 0.86f), BlendMode.Multiply) else tint)
             }
         }
         for (agent in agents) {
