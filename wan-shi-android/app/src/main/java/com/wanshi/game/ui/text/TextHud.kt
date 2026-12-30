@@ -143,9 +143,9 @@ fun TextHud(
         Row(
             Modifier.fillMaxWidth().heightIn(min = 52.dp)
                 .clickable { expanded = !expanded }
-                .padding(start = 16.dp, end = 4.dp),
+                .padding(start = 12.dp, end = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             if (state.hourText.isNotBlank()) {
                 Box(
@@ -161,8 +161,9 @@ fun TextHud(
             // 地点占剩余宽，可换行撑高，永不截断
             Text(
                 state.locationName, color = p.ink,
-                style = VisualType.cardTitle.copy(fontSize = 17.sp),
-                modifier = Modifier.weight(1f)
+                style = VisualType.cardTitle.copy(fontSize = 16.sp),
+                modifier = Modifier.weight(1f),
+                softWrap = false
             )
             if (state.healthValue >= 0) {
                 HudVital(
@@ -172,7 +173,7 @@ fun TextHud(
             }
             if (state.silverText.isNotBlank()) {
                 Text(
-                    "银" + state.silverText, color = p.inkSoft,
+                    state.silverText, color = p.inkSoft,
                     style = VisualType.ledger.copy(fontSize = 14.sp),
                     softWrap = false
                 )
@@ -189,7 +190,7 @@ fun TextHud(
                 }
             }
             Box(
-                Modifier.size(48.dp)
+                Modifier.size(40.dp)
                     .semantics { contentDescription = if (expanded) "收起状态面板" else "展开状态面板" }
                     .clickable { expanded = !expanded },
                 contentAlignment = Alignment.Center
@@ -197,7 +198,7 @@ fun TextHud(
                 Text(if (expanded) "⌃" else "⌄", color = p.inkSoft, style = VisualType.cardTitle)
             }
             Box(
-                Modifier.size(48.dp)
+                Modifier.size(40.dp)
                     .semantics { contentDescription = "打开设置" }
                     .clickable { onOpenSettings() },
                 contentAlignment = Alignment.Center

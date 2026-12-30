@@ -71,11 +71,11 @@ fun P05WorldPage(
         // 机会卡/情境选项在操作区内滚动，底部 24dp padding 避让自由
         // 输入框，卡片底文不再被输入框截断（模拟器截图缺陷修）。
         Column(Modifier.weight(1f).fillMaxWidth()) {
-            Box(Modifier.weight(1.25f).fillMaxWidth()) {
+            Box(Modifier.weight(1f).fillMaxWidth()) {
                 WorldNarrative(ui, settings, onCommand)
             }
             Column(
-                Modifier.weight(1f).fillMaxWidth()
+                Modifier.weight(1.2f).fillMaxWidth()
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp)
                     .padding(top = 8.dp, bottom = 24.dp),
@@ -287,9 +287,8 @@ fun P06DialoguePage(
         ) {
             if (lines.isEmpty()) item {
                 C15EmptyState(
-                    npc.name, "尚未开口。先打个招呼，或问问近况。",
-                    "问近况"
-                ) { onCommand("询问" + npc.name + "：近况") }
+                    npc.name, "尚未开口。先打个招呼，或问问近况。"
+                )
             }
             items(lines) { line ->
                 C10DialogueBubble(
@@ -628,7 +627,7 @@ fun P10MapPage(
             }
         }
         Row(
-            Modifier.padding(bottom = 8.dp),
+            Modifier.padding(top = 8.dp, bottom = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             TextGhostButton("国势", Modifier.weight(1f)) { onOpenNation() }
