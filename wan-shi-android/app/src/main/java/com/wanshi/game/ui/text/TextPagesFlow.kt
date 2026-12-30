@@ -81,7 +81,7 @@ fun P01TitlePage(
         Text(
             listOf(ui.versionText, ui.updateText)
                 .filter { it.isNotBlank() }.joinToString(" · ")
-                .ifBlank { "版本信息待宿主填入" },
+                .ifBlank { "版本信息暂无" },
             color = p.inkFaint, style = TextType.mono
         )
     }
@@ -106,7 +106,7 @@ fun P02OriginPage(
             if (ui.origins.isEmpty()) {
                 C15EmptyState(
                     "生",
-                    "出身池待宿主填入：11 种身份的家境、出生地与关系网填入后在此选择。"
+                    "出身池暂无：11 种身份的家境、出生地与关系网填入后在此选择。"
                 )
             }
             ui.origins.forEachIndexed { idx, origin ->
@@ -120,7 +120,7 @@ fun P02OriginPage(
                         command = "",
                         enabled = origin.command.isNotBlank(),
                         disabledReason = if (origin.command.isBlank()) {
-                            "该出身指令待宿主接线"
+                            "该出身指令尚未开放"
                         } else "",
                         consequence = if (idx == selected) "已选" else ""
                     ),
@@ -218,7 +218,7 @@ fun P04CharacterCreatePage(
         TextPageHeader("开局 · 人物创建", onBack)
         if (info == null) {
             Text(
-                "姓名、性别、年龄段与天赋抽取的真选项待宿主填入；" +
+                "姓名、性别、年龄段与天赋抽取的真选项暂无；" +
                     "填入后在此创建，不先摆假表单。",
                 color = p.inkSoft, style = TextType.bodyS
             )
@@ -227,7 +227,7 @@ fun P04CharacterCreatePage(
             C06LedgerRow(TextLedgerLine("出生地", ui.locationName))
             C03OptionButton(
                 TextOption("确认入世", "触发童年/开场事件牌", "", enabled = false,
-                    disabledReason = "创建数据待宿主填入"),
+                    disabledReason = "创建数据暂无"),
                 onCommand
             )
         } else if (info.originOptions.isEmpty()) {
@@ -292,7 +292,7 @@ private fun P04LegacyCreate(info: TextCreateInfo, onCommand: (String) -> Unit) {
             TextOption("确认入世", "触发童年/开场事件牌", command)
         } else {
             TextOption("确认入世", "触发童年/开场事件牌", "", enabled = false,
-                disabledReason = "创建指令模板待宿主接线")
+                disabledReason = "创建指令模板尚未开放")
         },
         onCommand
     )
@@ -344,7 +344,7 @@ private fun P04TemplateCreate(info: TextCreateInfo, onCommand: (String) -> Unit)
                 command = "",
                 enabled = opt.command.isNotBlank(),
                 disabledReason = if (opt.command.isBlank()) {
-                    "该出身指令待宿主接线"
+                    "该出身指令尚未开放"
                 } else "",
                 consequence = if (idx == originIdx) "已选" else ""
             ),
@@ -534,13 +534,14 @@ fun P18SettingsPage(
             } else {
                 Column(Modifier.fillMaxSize()) {
                     // 竖屏顶部分段（6 类分两行，避免挤压触控）
-                    C11Segmented(categories.take(3), category.coerceAtMost(2)) {
-                        category = it
-                    }
+                    C11Segmented(
+                        categories.take(3),
+                        if (category < 3) category else -1
+                    ) { category = it }
                     Spacer(Modifier.height(6.dp))
                     C11Segmented(
                         categories.drop(3),
-                        (category - 3).coerceIn(0, 2)
+                        if (category >= 3) category - 3 else -1
                     ) { category = it + 3 }
                     Spacer(Modifier.height(8.dp))
                     Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -584,11 +585,8 @@ private fun SettingsBody(
     ) {
         when (category) {
             0 -> { // 画面：全部真接线
-                SettingBlock("昼夜套", "跟随时辰自动切换，或锁定一套") {
-                    C11Segmented(
-                        listOf("跟随时辰", "锁昼", "锁夜"),
-                        settings.themeMode.coerceIn(0, 2)
-                    ) { onSettings(settings.copy(themeMode = it)) }
+                SettingBlock("界面", "全页深色游戏框架") {
+                    Text("深色", color = p.gold, style = TextType.body)
                 }
                 SettingBlock("字号", "小 0.9 / 中 1.0 / 大 1.15，全页生效") {
                     val scales = listOf(0.9f, 1.0f, 1.15f)
@@ -622,7 +620,7 @@ private fun SettingsBody(
                     }
                 } else {
                     Text(
-                        "音量滑杆待宿主接线（音频引擎落点确认后启用）；" +
+                        "音量滑杆尚未开放（音频引擎落点确认后启用）；" +
                             "当前不显示假滑杆：调了没声音的开关不摆。",
                         color = p.inkSoft, style = TextType.bodyS
                     )
@@ -653,7 +651,7 @@ private fun SettingsBody(
                     ) { onSettings(settings.copy(worldClockAuto = it)) }
                 } else {
                     Text(
-                        "世界时钟自动推进（现实 5 分钟=1 天）的开关待宿主接线后在此显示。",
+                        "世界时钟自动推进（现实 5 分钟=1 天）的开关尚未开放后在此显示。",
                         color = p.inkFaint, style = TextType.caption
                     )
                 }
@@ -670,7 +668,7 @@ private fun SettingsBody(
                     }
                 } else {
                     Text(
-                        "难度等游戏开关待宿主给真落点后才摆，不摆假开关。",
+                        "难度等游戏开关尚未开放。",
                         color = p.inkSoft, style = TextType.bodyS
                     )
                 }
@@ -705,7 +703,7 @@ private fun SettingsBody(
                     }
                 } else {
                     Text(
-                        "Key 填入与连通测试待宿主接线（KeyStore 回调确认后启用）。",
+                        "Key 填入与连通测试尚未开放（KeyStore 回调确认后启用）。",
                         color = p.inkSoft, style = TextType.bodyS
                     )
                 }
@@ -713,10 +711,10 @@ private fun SettingsBody(
             else -> { // 存档与账号
                 TextGhostButton("存档管理", Modifier.fillMaxWidth()) { onOpenSave() }
                 C06LedgerRow(
-                    TextLedgerLine("版本", ui.versionText.ifBlank { "待宿主填入" })
+                    TextLedgerLine("版本", ui.versionText.ifBlank { "暂无" })
                 )
                 C06LedgerRow(
-                    TextLedgerLine("热更新", ui.updateText.ifBlank { "待宿主填入" })
+                    TextLedgerLine("热更新", ui.updateText.ifBlank { "暂无" })
                 )
                 TextGhostButton("恢复默认设置", Modifier.fillMaxWidth()) {
                     onSettings(TextUiSettings())
@@ -838,7 +836,7 @@ fun P20DeathPage(ui: TextUiState, onCommand: (String) -> Unit, onBack: () -> Uni
             )
             if (death.options.isEmpty()) {
                 Text(
-                    "轮回选择指令待宿主接线（魂穿/身穿/全新人生）。",
+                    "轮回选择指令尚未开放（魂穿/身穿/全新人生）。",
                     color = p.inkSoft, style = TextType.bodyS
                 )
             } else {

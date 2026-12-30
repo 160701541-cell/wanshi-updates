@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -76,7 +77,8 @@ fun P05WorldPage(
     onCommand: (String) -> Unit,
     onOpenPerson: (TextPerson) -> Unit,
     onOpenDialogue: (TextPerson) -> Unit,
-    onOpenRoute: (String) -> Unit = {}
+    onOpenRoute: (String) -> Unit = {},
+    onOpenSettings: () -> Unit = {}
 ) {
     Column(
         Modifier.fillMaxSize().imePadding().background(
@@ -112,6 +114,22 @@ fun P05WorldPage(
                     }
                 }
             }
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (ui.healthText.isNotBlank()) SceneChip("气血 " + ui.healthText)
+                if (ui.silverText.isNotBlank()) SceneChip(ui.silverText)
+                if (ui.offline) SceneChip("离线")
+                Spacer(Modifier.weight(1f))
+                Box(
+                    Modifier.size(44.dp)
+                        .background(Color.Black.copy(alpha = 0.35f), CircleShape)
+                        .border(1.dp, GameGold.copy(alpha = 0.65f), CircleShape)
+                        .semantics { contentDescription = "打开设置" }
+                        .clickable { onOpenSettings() },
+                    contentAlignment = Alignment.Center
+                ) { Text("⚙", color = GameCream, style = TextStyle(fontSize = 20.sp)) }
+            }
             if (ui.objectiveText.isNotBlank()) {
                 Spacer(Modifier.height(8.dp))
                 Row(
@@ -140,7 +158,7 @@ fun P05WorldPage(
         }
         // ---- 叙事窗：金双框 + 深底，文字如游戏对白窗 ----
         Box(
-            Modifier.weight(1.15f).fillMaxWidth()
+            Modifier.weight(1f).fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 6.dp)
                 .background(Color.Black.copy(alpha = 0.38f), RoundedCornerShape(10.dp))
                 .border(1.5.dp, GameGold.copy(alpha = 0.85f), RoundedCornerShape(10.dp))
@@ -156,7 +174,7 @@ fun P05WorldPage(
         }
         // ---- 行动坞：拇指区，游戏选项钮 + 在场头像条 + 自由输入 ----
         Column(
-            Modifier.weight(1f).fillMaxWidth()
+            Modifier.fillMaxWidth()
                 .background(
                     Brush.verticalGradient(
                         listOf(Color(0xFF16241E), Color(0xFF0C1511))
@@ -170,17 +188,12 @@ fun P05WorldPage(
                 .padding(horizontal = 14.dp)
                 .padding(top = 10.dp, bottom = 8.dp)
         ) {
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                Column(
-                    Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                        .padding(bottom = 32.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    WorldActions(ui, onCommand, onOpenPerson, onOpenDialogue, onOpenRoute)
-                }
-                VisualTheme(VisualPalettes.Night) {
-                    ScrollFadeBottom(Modifier.align(Alignment.BottomCenter))
-                }
+            // 机会卡不切：行动坞定高内容全显，不再滚动边缘硬切
+            Column(
+                Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                WorldActions(ui, onCommand, onOpenPerson, onOpenDialogue, onOpenRoute)
             }
             Spacer(Modifier.height(8.dp))
             VisualTheme(VisualPalettes.Night) {
@@ -369,13 +382,16 @@ private fun WorldActions(
     // 在场人物：头像印章条（点头像对话，长按语义走详情钮）
     val present = ui.presentPeople.ifEmpty { ui.relations.filter { it.present } }
     if (present.isNotEmpty()) {
+        Text("在场", color = GameGold,
+            style = TextStyle(fontSize = 13.sp, fontFamily = FontFamily.Serif,
+                fontWeight = FontWeight.Bold))
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             present.forEach { person ->
                 Column(
-                    Modifier.width(76.dp)
+                    Modifier.width(84.dp)
                         .semantics { contentDescription = "在场-" + person.name + "，点按对话" }
                         .clickable { onOpenDialogue(person) }
                         .padding(vertical = 2.dp),
@@ -413,7 +429,7 @@ private fun WorldActions(
         }
     }
     // 机会牌与情境选项：统一游戏选项钮
-    val cards = ui.opportunityCards.take(3)
+    val cards = ui.opportunityCards.take(2)
     cards.forEach { card ->
         GameOptionButton(
             card,
@@ -423,7 +439,7 @@ private fun WorldActions(
             onCommand(cmd)
         }
     }
-    ui.contextOptions.take(6).forEach { opt ->
+    ui.contextOptions.take(2).forEach { opt ->
         GameOptionButton(opt, seal = "行", onCommand = onCommand)
     }
     if (cards.isEmpty() && ui.contextOptions.isEmpty()) {
@@ -735,7 +751,7 @@ fun P08PersonDetailPage(
                 TextOption("赠礼", "送礼明码记账", person.giftCommand)
             } else {
                 TextOption("赠礼", "", "", enabled = false,
-                    disabledReason = "赠礼指令待宿主接线（送<物>给<名>）")
+                    disabledReason = "赠礼指令尚未开放（送<物>给<名>）")
             },
             onCommand
         )
@@ -745,7 +761,7 @@ fun P08PersonDetailPage(
                     consequence = "有风险")
             } else {
                 TextOption("神识探查", "范围内必被发现", "", enabled = false,
-                    disabledReason = "探查指令待宿主接线")
+                    disabledReason = "探查指令尚未开放")
             },
             onCommand
         )
@@ -863,45 +879,162 @@ fun P10MapPage(
     var tier by remember { mutableIntStateOf(0) }
     var selected by remember { mutableStateOf<TextPlace?>(null) }
     val tiers = listOf("当前一带", "县府", "州", "天下")
-    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        TextPageHeader("舆图", trailing = ui.locationName)
-        C11Segmented(tiers, tier) { tier = it; selected = null }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            "图例：▲你 ◆任务 ▣城 ○镇 ░眼界未及。眼界随身份境界展开，未解锁只显雾面传闻。",
-            color = p.inkFaint, style = TextType.caption
-        )
-        Spacer(Modifier.height(8.dp))
-        val places = ui.places.filter { it.tier == tier }
-        LazyColumn(
-            Modifier.weight(1f).fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(bottom = 12.dp)
+    val places = ui.places.filter { it.tier == tier }
+    val shown = selected?.takeIf { s -> places.any { it.name == s.name } }
+        ?: places.firstOrNull { it.isCurrent } ?: places.firstOrNull()
+    Column(Modifier.fillMaxSize().background(
+        Brush.verticalGradient(listOf(Color(0xFF0E1A16), Color(0xFF16241E), Color(0xFF0C1511)))
+    )) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            if (places.isEmpty()) item {
-                C15EmptyState(
-                    "图",
-                    when (tier) {
-                        2 -> "眼界未及更远的州：境界与身份提升后，舆图逐州展开（未解锁不显假数据）。"
-                        3 -> "眼界未及他国：商队、游侠与邸报会慢慢拼出天下轮廓。"
-                        else -> "暂无已知地点。观察四周、打听消息后舆图展开。"
-                    }
-                )
+            Text("舆图", color = GameCream,
+                style = TextStyle(fontSize = 24.sp, fontFamily = FontFamily.Serif,
+                    fontWeight = FontWeight.Bold), modifier = Modifier.weight(1f))
+            if (ui.locationName.isNotBlank()) SceneChip(ui.locationName)
+        }
+        Box(Modifier.padding(horizontal = 16.dp)) {
+            C11Segmented(tiers, tier) { tier = it; selected = null }
+        }
+        Spacer(Modifier.height(8.dp))
+        // 全屏真图：地形底 + 道路连线 + 地点节点，点节点看详情
+        BoxWithConstraints(
+            Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp)
+                .background(Color(0xFF1A2B20), RoundedCornerShape(12.dp))
+                .border(1.5.dp, GameGold.copy(alpha = 0.8f), RoundedCornerShape(12.dp))
+        ) {
+            val w = maxWidth; val h = maxHeight
+            // 确定性布局：当前地居中，其余按名哈希散布环带
+            fun posOf(place: TextPlace, idx: Int): Pair<Float, Float> {
+                if (place.isCurrent) return 0.5f to 0.52f
+                val seed = (place.name.hashCode() and 0x7fffffff) + idx * 7919
+                val ang = (seed % 360) * Math.PI / 180.0
+                val rad = 0.24f + (seed % 100) / 100f * 0.20f
+                val x = (0.5 + rad * kotlin.math.cos(ang)).toFloat().coerceIn(0.10f, 0.90f)
+                val y = (0.52 + rad * 1.25 * kotlin.math.sin(ang)).toFloat().coerceIn(0.08f, 0.92f)
+                return x to y
             }
-            items(places) { place ->
-                C08PlaceCard(
-                    place,
-                    onGo = if (place.command.isNotBlank()) {
-                        { onCommand(place.command) }
-                    } else null,
-                    onNation = if (place.nationName.isNotBlank()) onOpenNation else null,
-                    selected = selected?.name == place.name,
-                    onSelect = { selected = place }
-                )
+            val positions = places.mapIndexed { i, pl -> posOf(pl, i) }
+            androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                // 山峦/水系装饰（程序地形，非数据）
+                val hill = Color(0xFF24382E)
+                for (i in 0..7) {
+                    val cx = size.width * ((i * 37 % 100) / 100f)
+                    val cy = size.height * ((i * 53 % 100) / 100f)
+                    drawCircle(hill, radius = size.minDimension * 0.16f,
+                        center = androidx.compose.ui.geometry.Offset(cx, cy))
+                }
+                drawLine(Color(0xFF2E4A5A), 
+                    androidx.compose.ui.geometry.Offset(size.width * 0.05f, size.height * 0.85f),
+                    androidx.compose.ui.geometry.Offset(size.width * 0.95f, size.height * 0.15f),
+                    strokeWidth = 10f)
+                // 道路：各节点连当前地
+                val cur = positions.getOrNull(places.indexOfFirst { it.isCurrent })
+                    ?: (0.5f to 0.52f)
+                positions.forEach { (x, y) ->
+                    drawLine(GameGold.copy(alpha = 0.45f),
+                        androidx.compose.ui.geometry.Offset(size.width * cur.first, size.height * cur.second),
+                        androidx.compose.ui.geometry.Offset(size.width * x, size.height * y),
+                        strokeWidth = 3f)
+                }
+            }
+            if (places.isEmpty()) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(
+                        when (tier) {
+                            2 -> "眼界未及更远的州。"
+                            3 -> "天下轮廓尚在雾中。"
+                            else -> "暂无已知地点。"
+                        },
+                        color = GameMuted,
+                        style = TextStyle(fontSize = 16.sp, fontFamily = FontFamily.Serif)
+                    )
+                }
+            }
+            places.forEachIndexed { i, place ->
+                val (fx, fy) = positions[i]
+                val isSel = shown?.name == place.name
+                Column(
+                    Modifier
+                        .offset(x = w * fx - 44.dp, y = h * fy - 30.dp)
+                        .width(88.dp)
+                        .semantics { contentDescription = "舆图地点-" + place.name }
+                        .clickable { selected = place },
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(
+                        Modifier.size(if (place.isCurrent) 34.dp else 26.dp)
+                            .background(
+                                when {
+                                    place.isCurrent -> Color(0xFF9E2B1E)
+                                    place.locked -> Color(0xFF3A3A34)
+                                    isSel -> GameGold
+                                    else -> Color(0xFF22382E)
+                                }, CircleShape)
+                            .border(if (isSel) 2.5.dp else 1.5.dp, GameGold, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            when {
+                                place.isCurrent -> "▲"
+                                place.hasQuest -> "◆"
+                                place.locked -> "░"
+                                else -> "○"
+                            },
+                            color = if (isSel && !place.isCurrent) Color(0xFF241A08) else GameCream,
+                            style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        )
+                    }
+                    Text(
+                        place.name,
+                        color = if (place.locked) GameMuted else GameCream,
+                        maxLines = 1,
+                        style = TextStyle(fontSize = 13.sp, fontFamily = FontFamily.Serif,
+                            fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal)
+                    )
+                }
+            }
+        }
+        // 选中地点详情条
+        if (shown != null) {
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
+                    .background(Color(0xFF1B2B23), RoundedCornerShape(10.dp))
+                    .border(1.dp, GameGold.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(shown.name, color = GameCream, style = TextType.h2,
+                        modifier = Modifier.weight(1f))
+                    Text(
+                        when {
+                            shown.isCurrent -> "你在此"
+                            shown.locked -> "眼界未及"
+                            else -> shown.distanceText
+                        }, color = GameGold, style = TextType.caption)
+                }
+                val sub = listOf(shown.detail, shown.estimate, shown.roadText,
+                    shown.priceText, shown.rumor)
+                    .filter { it.isNotBlank() }.joinToString(" · ")
+                if (sub.isNotBlank()) Text(sub, color = p.inkSoft, style = TextType.bodyS)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (shown.command.isNotBlank() && !shown.isCurrent && !shown.locked) {
+                        TextPrimaryButton("前往", Modifier.weight(1f)) {
+                            onCommand(shown.command)
+                        }
+                    }
+                    if (shown.nationName.isNotBlank()) {
+                        TextGhostButton("国势 · " + shown.nationName, Modifier.weight(1f)) {
+                            onOpenNation()
+                        }
+                    }
+                }
             }
         }
         Row(
-            Modifier.padding(top = 8.dp, bottom = 8.dp),
+            Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             TextGhostButton("国势", Modifier.weight(1f)) { onOpenNation() }

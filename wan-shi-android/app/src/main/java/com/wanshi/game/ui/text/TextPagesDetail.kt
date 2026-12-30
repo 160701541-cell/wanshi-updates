@@ -102,7 +102,7 @@ fun P12FactionsPage(ui: TextUiState, onCommand: (String) -> Unit, onBack: () -> 
                             }
                         } else {
                             TextGhostButton(
-                                "进入秘境（未开放：入口指令待宿主接线）",
+                                "进入秘境（未开放：入口指令尚未开放）",
                                 Modifier.fillMaxWidth(), enabled = false
                             ) {}
                         }
@@ -167,7 +167,7 @@ fun P13NationPage(ui: TextUiState, onBack: () -> Unit) {
             if (nation.playerRuled) {
                 Text("治理", color = p.gold, style = TextType.h2)
                 Text(
-                    "建国治理面板（税赋/兵源/任命/外交）待宿主接线，未接线不摆假开关。",
+                    "建国治理面板（税赋/兵源/任命/外交）尚未开放，未接线不摆假开关。",
                     color = p.inkSoft, style = TextType.bodyS
                 )
             }
@@ -212,7 +212,7 @@ fun P14CultivationPage(ui: TextUiState, onCommand: (String) -> Unit, onBack: () 
         if (info == null) {
             Text(ui.realmText.ifBlank { "境界未明" }, color = p.gold, style = TextType.h1)
             Text(
-                "境界层进度与功法列待宿主填入真值；吐纳与修炼可直接进行。",
+                "境界层进度与功法列暂无真值；吐纳与修炼可直接进行。",
                 color = p.inkSoft, style = TextType.bodyS
             )
         } else {
@@ -250,7 +250,7 @@ fun P14CultivationPage(ui: TextUiState, onCommand: (String) -> Unit, onBack: () 
                     info.seclusionCommand)
             } else {
                 TextOption("闭关快进", "时长选择与出关摘要", "", enabled = false,
-                    disabledReason = "闭关指令待宿主接线")
+                    disabledReason = "闭关指令尚未开放")
             },
             onCommand
         )
@@ -259,7 +259,7 @@ fun P14CultivationPage(ui: TextUiState, onCommand: (String) -> Unit, onBack: () 
                 TextOption("丹药辅助", "从行囊取丹药辅助行功", info.elixirCommand)
             } else {
                 TextOption("丹药辅助", "从行囊取丹药辅助行功", "", enabled = false,
-                    disabledReason = "丹药指令待宿主接线")
+                    disabledReason = "丹药指令尚未开放")
             },
             onCommand
         )
@@ -476,7 +476,7 @@ fun P16ShopPage(ui: TextUiState, onCommand: (String) -> Unit, onBack: () -> Unit
                         }
                         if (goods.buyCommand.isBlank() && goods.sellCommand.isBlank()) {
                             Text(
-                                "买卖指令待宿主接线",
+                                "买卖指令尚未开放",
                                 color = p.inkFaint, style = TextType.caption
                             )
                         }
@@ -487,7 +487,7 @@ fun P16ShopPage(ui: TextUiState, onCommand: (String) -> Unit, onBack: () -> Unit
         Box(Modifier.padding(bottom = 8.dp)) {
             C03OptionButton(
                 TextOption("议价", "凭关系与口才判定", "", enabled = false,
-                    disabledReason = "议价指令待宿主接线"),
+                    disabledReason = "议价指令尚未开放"),
                 onCommand
             )
         }
@@ -578,7 +578,7 @@ fun P21PunishmentPage(ui: TextUiState, onCommand: (String) -> Unit, onBack: () -
                 }
             } else {
                 Text(
-                    "恶名/伤势/业障量表待宿主填入真值后在此明码呈现。",
+                    "恶名/伤势/业障量表暂无真值后在此明码呈现。",
                     color = p.inkSoft, style = TextType.bodyS
                 )
             }

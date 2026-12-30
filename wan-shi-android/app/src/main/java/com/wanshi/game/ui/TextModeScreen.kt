@@ -246,7 +246,9 @@ private fun TextShell(
         route is TextRoute.Death
 
     Column(Modifier.fillMaxSize().background(p.bgPaper)) {
-        if (!isFlow) {
+        // 去重复 HUD：世界页场景题字已含地名/时辰/气血/银两/设置，
+        // 顶栏只在其它页出现，避免双层状态条。
+        if (!isFlow && !(stack.isEmpty() && tab == TextTab.WORLD)) {
             C01StatusLine(ui) { push(TextRoute.Settings) }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -297,6 +299,7 @@ private fun TextShell(
                 null -> when (tab) {
                     TextTab.WORLD -> P05WorldPage(
                         ui, settings, onCommand,
+                        onOpenSettings = { push(TextRoute.Settings) },
                         onOpenPerson = { push(TextRoute.PersonDetail(it)) },
                         onOpenDialogue = { push(TextRoute.Dialogue(it)) },
                         onOpenRoute = { name ->

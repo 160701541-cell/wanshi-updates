@@ -30,6 +30,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -553,7 +554,7 @@ fun TextGhostButton(
     Box(
         modifier.heightIn(min = TextSpace.OPTION_MIN.dp)
             .background(p.bgCard, RoundedCornerShape(TextSpace.RADIUS_BUTTON.dp))
-            .border(1.dp, if (enabled) p.daiqing else p.disabled,
+            .border(1.dp, if (enabled) p.gold else p.disabled,
                 RoundedCornerShape(TextSpace.RADIUS_BUTTON.dp))
             .semantics { contentDescription = label }
             .clickable(enabled = enabled) { click() }
@@ -561,7 +562,7 @@ fun TextGhostButton(
         contentAlignment = Alignment.Center
     ) {
         Text(
-            label, color = if (enabled) p.daiqing else p.inkFaint,
+            label, color = if (enabled) p.ink else p.inkFaint,
             style = TextType.body, maxLines = 1
         )
     }
@@ -591,7 +592,13 @@ fun C09FreeInput(
             modifier = Modifier.weight(1f).heightIn(min = 52.dp)
                 .semantics { contentDescription = "自由输入" },
             placeholder = { Text(placeholder, color = p.inkFaint) },
-            singleLine = true
+            singleLine = true,
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = p.ink, unfocusedTextColor = p.ink,
+                focusedContainerColor = p.bgCard, unfocusedContainerColor = p.bgCard,
+                focusedBorderColor = p.gold, unfocusedBorderColor = p.line,
+                cursorColor = p.gold
+            )
         )
         if (history.isNotEmpty()) Box(
             Modifier.size(48.dp)
@@ -663,6 +670,11 @@ fun C11Segmented(options: List<String>, selected: Int, onPick: (Int) -> Unit) {
                 Modifier.weight(1f).heightIn(min = 48.dp)
                     .background(
                         if (on) p.cinnabar else Color.Transparent,
+                        RoundedCornerShape(7.dp)
+                    )
+                    .border(
+                        if (on) 1.5.dp else 0.dp,
+                        if (on) p.gold else Color.Transparent,
                         RoundedCornerShape(7.dp)
                     )
                     .semantics { contentDescription = "分段-" + label }
@@ -747,7 +759,13 @@ fun C14SearchFilter(
             modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
                 .semantics { contentDescription = "搜索" },
             placeholder = { Text("搜索名字…", color = p.inkFaint) },
-            singleLine = true
+            singleLine = true,
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = p.ink, unfocusedTextColor = p.ink,
+                focusedContainerColor = p.bgCard, unfocusedContainerColor = p.bgCard,
+                focusedBorderColor = p.gold, unfocusedBorderColor = p.line,
+                cursorColor = p.gold
+            )
         )
         if (filters.isNotEmpty()) C11Segmented(filters, selected, onFilter)
     }
@@ -916,7 +934,7 @@ fun TextErrorState(
 fun TextUnwiredNote(what: String) {
     val p = textPalette
     Text(
-        "待接线：" + what + "的数据尚未接入文字版，接入后此处显示真数据。",
+        what + "暂未开放。",
         color = p.gold, style = TextType.bodyS,
         modifier = Modifier.fillMaxWidth()
             .background(p.bgCard, RoundedCornerShape(TextSpace.RADIUS_BANNER.dp))

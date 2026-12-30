@@ -1006,7 +1006,7 @@ object TextDataAssembly {
                 if (host.locationName.isNotBlank()) {
                     "出生地：" + host.locationName +
                         if (host.countryName.isNotBlank()) "（" + host.countryName + "）" else ""
-                } else "出生地待宿主填入"
+                } else "出生地暂无"
             ),
             done = true
         )

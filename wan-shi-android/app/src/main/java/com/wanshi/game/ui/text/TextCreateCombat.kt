@@ -193,7 +193,7 @@ object TextCreateCombat {
         if (origin == null) {
             errors += "出身「" + sel.originName + "」不在身份池"
         } else if (origin.command.isBlank()) {
-            errors += "出身「" + origin.name + "」指令待宿主接线"
+            errors += "出身「" + origin.name + "」指令尚未开放"
         }
         if (!isValidName(sel.name)) {
             errors += "姓名须为1至8字且不含分隔符"
@@ -434,7 +434,7 @@ object TextCreateCombat {
             tacticOptions = tacticOptions(snapshot),
             movesNoteText = when {
                 snapshot.moves.isEmpty() ->
-                    "招式表待宿主填入（CombatMoves 66招），暂以通用搏斗结算"
+                    "招式表暂无（CombatMoves 66招），暂以通用搏斗结算"
                 snapshot.movesTotal > 0 ->
                     "已学 " + learned + " / " + snapshot.movesTotal + " 招"
                 else -> "已学 " + learned + " 招"

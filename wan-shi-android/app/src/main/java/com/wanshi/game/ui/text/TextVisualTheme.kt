@@ -330,11 +330,20 @@ object VisualPalettes {
      * themeMode 0=跟随时辰（走 12 时辰渐变）1=锁昼 2=锁夜；
      * hour<0（整合层未给时辰）按昼套，不猜夜。
      */
-    fun resolve(themeMode: Int, hour: Float): VisualPalette = when (themeMode) {
-        1 -> Day
-        2 -> Night
-        else -> if (hour < 0f) Day else forHour(hour)
-    }
+    /** 全页统一深色游戏框架（2026-12-30 打回修复）：人物/对话/舆图/设置
+     * 与主屏同骨架，禁止昼间米色卡片。时辰只影响主屏场景渐变。 */
+    val GameDark = Night.copy(
+        label = "深色游戏框架",
+        bgDeep = Color(0xFF0C1511), bgPaper = Color(0xFF0E1A16),
+        bgCard = Color(0xFF1B2B23), bgRaised = Color(0xFF22382E),
+        inkDeep = Color(0xFFF2E7CC), ink = Color(0xFFE8DFC8),
+        inkSoft = Color(0xFFC9BFA3), inkFaint = Color(0xFFA99E83),
+        gold = Color(0xFFD9A94A),
+        lineSoft = Color(0xFF24382E), line = Color(0xFF3D5546),
+        lineStrong = Color(0xFFC9A24B)
+    )
+
+    fun resolve(themeMode: Int, hour: Float): VisualPalette = GameDark
 }
 
 // ---------------------------------------------------------------------------
@@ -839,7 +848,7 @@ object VisualShape {
 // 7. CompositionLocal 接入（与 batch5 TextTheme 并存，B 路渐进切换）
 // ---------------------------------------------------------------------------
 
-val LocalVisualPalette = staticCompositionLocalOf { VisualPalettes.Day }
+val LocalVisualPalette = staticCompositionLocalOf { VisualPalettes.GameDark }
 
 /**
  * 视觉主题入口：同时提供新 [LocalVisualPalette] 与旧 [LocalTextPalette]
