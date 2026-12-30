@@ -1,6 +1,7 @@
 package com.wanshi.game.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -17,10 +18,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -35,6 +38,12 @@ import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -48,6 +57,17 @@ import androidx.compose.ui.unit.dp
  */
 
 // ---------------------------------------------------------------- P05
+// 主屏框架重做（2026-12-30 用户判「像 HTML 不像手游」后）：
+// 全屏深色场景区（时辰渐变底+场景题字+金框叙事窗）+ 底部行动坞
+// （游戏选项钮，非卡片堆）+ 自由输入。禁止浅纸底细边圆角卡纵向堆叠、
+// 网页式小标题分节、表单式输入。数据与指令接线不变。
+
+private val SceneInk = Color(0xFF0E1A16)
+private val SceneTeal = Color(0xFF1C332A)
+private val SceneWarm = Color(0xFF3A2E1E)
+private val GameGold = Color(0xFFC9A24B)
+private val GameCream = Color(0xFFF2E7CC)
+private val GameMuted = Color(0xFFB7AB8C)
 
 @Composable
 fun P05WorldPage(
@@ -58,39 +78,202 @@ fun P05WorldPage(
     onOpenDialogue: (TextPerson) -> Unit,
     onOpenRoute: (String) -> Unit = {}
 ) {
-    // batch5 竖屏定案：文字模式锁竖屏，P05 恒单栏（叙事上/操作下/输入底），
-    // 横屏双栏布局在文字模式不启用；imePadding 使键盘弹出时整页上推，
-    // 叙事区与输入框同时可见（manifest 另须 adjustResize，见 README）。
-    Column(Modifier.fillMaxSize().imePadding()) {
-        if (ui.latestResult.isNotEmpty()) {
-            Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                C05FeedbackBanner(ui.latestResult)
+    Column(
+        Modifier.fillMaxSize().imePadding().background(
+            Brush.verticalGradient(listOf(SceneInk, SceneTeal, SceneWarm))
+        )
+    ) {
+        // ---- 场景题字区：地名大字 + 时辰天气牌 + 目标缎带 ----
+        Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        ui.locationName.ifBlank { "江湖" },
+                        color = GameCream,
+                        style = TextStyle(
+                            fontSize = 30.sp, lineHeight = 36.sp,
+                            fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold
+                        )
+                    )
+                    val sub = listOf(ui.countryName, ui.countyName, ui.dateText)
+                        .filter { it.isNotBlank() }.distinct().joinToString(" · ")
+                    if (sub.isNotBlank()) Text(
+                        sub, color = GameMuted,
+                        style = TextStyle(fontSize = 13.sp, fontFamily = FontFamily.Serif)
+                    )
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    if (ui.hourText.isNotBlank()) SceneChip(ui.hourText)
+                    val hw = listOf(ui.seasonText, ui.weatherText)
+                        .filter { it.isNotBlank() }.joinToString(" · ")
+                    if (hw.isNotBlank()) {
+                        Spacer(Modifier.height(6.dp))
+                        SceneChip(hw)
+                    }
+                }
+            }
+            if (ui.objectiveText.isNotBlank()) {
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    Modifier.fillMaxWidth()
+                        .background(Color(0xFF5A1F18).copy(alpha = 0.85f), RoundedCornerShape(6.dp))
+                        .border(1.dp, GameGold.copy(alpha = 0.7f), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("⚑", color = GameGold, style = TextStyle(fontSize = 16.sp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        ui.objectiveText, color = GameCream,
+                        style = TextStyle(
+                            fontSize = 15.sp, lineHeight = 21.sp,
+                            fontFamily = FontFamily.Serif, fontWeight = FontWeight.SemiBold
+                        )
+                    )
+                }
             }
         }
-        // 竖屏单栏：叙事区与操作区各占剩余高度一半、各自内滚，
-        // 机会卡/情境选项在操作区内滚动，底部 24dp padding 避让自由
-        // 输入框，卡片底文不再被输入框截断（模拟器截图缺陷修）。
-        Column(Modifier.weight(1f).fillMaxWidth()) {
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                WorldNarrative(ui, settings, onCommand)
-                ScrollFadeBottom(Modifier.align(Alignment.BottomCenter))
+        if (ui.latestResult.isNotEmpty()) {
+            Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                VisualTheme(VisualPalettes.Night) { C05FeedbackBanner(ui.latestResult) }
             }
-            Box(Modifier.weight(1.2f).fillMaxWidth()) {
+        }
+        // ---- 叙事窗：金双框 + 深底，文字如游戏对白窗 ----
+        Box(
+            Modifier.weight(1.15f).fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 6.dp)
+                .background(Color.Black.copy(alpha = 0.38f), RoundedCornerShape(10.dp))
+                .border(1.5.dp, GameGold.copy(alpha = 0.85f), RoundedCornerShape(10.dp))
+                .padding(4.dp)
+                .border(0.75.dp, GameGold.copy(alpha = 0.45f), RoundedCornerShape(7.dp))
+        ) {
+            VisualTheme(VisualPalettes.Night) {
+                Box(Modifier.fillMaxSize()) {
+                    WorldNarrative(ui, settings, onCommand)
+                    ScrollFadeBottom(Modifier.align(Alignment.BottomCenter))
+                }
+            }
+        }
+        // ---- 行动坞：拇指区，游戏选项钮 + 在场头像条 + 自由输入 ----
+        Column(
+            Modifier.weight(1f).fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color(0xFF16241E), Color(0xFF0C1511))
+                    ),
+                    RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+                )
+                .border(
+                    1.dp, GameGold.copy(alpha = 0.55f),
+                    RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+                )
+                .padding(horizontal = 14.dp)
+                .padding(top = 10.dp, bottom = 8.dp)
+        ) {
+            Box(Modifier.weight(1f).fillMaxWidth()) {
                 Column(
-                    Modifier.fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp)
-                        .padding(top = 8.dp, bottom = 32.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                        .padding(bottom = 32.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     WorldActions(ui, onCommand, onOpenPerson, onOpenDialogue, onOpenRoute)
                 }
-                ScrollFadeBottom(Modifier.align(Alignment.BottomCenter))
+                VisualTheme(VisualPalettes.Night) {
+                    ScrollFadeBottom(Modifier.align(Alignment.BottomCenter))
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            VisualTheme(VisualPalettes.Night) {
+                C09FreeInput { onCommand(it) }
             }
         }
-        Box(Modifier.padding(horizontal = 16.dp).padding(top = 4.dp, bottom = 8.dp)) {
-            C09FreeInput { onCommand(it) }
+    }
+}
+
+@Composable
+private fun SceneChip(text: String) {
+    Box(
+        Modifier.background(Color.Black.copy(alpha = 0.35f), RoundedCornerShape(20.dp))
+            .border(1.dp, GameGold.copy(alpha = 0.65f), RoundedCornerShape(20.dp))
+            .padding(horizontal = 12.dp, vertical = 5.dp)
+    ) {
+        Text(
+            text, color = GameCream,
+            style = TextStyle(
+                fontSize = 14.sp, fontFamily = FontFamily.Serif,
+                fontWeight = FontWeight.SemiBold
+            )
+        )
+    }
+}
+
+/** 游戏选项钮：深底金边+左侧印章字，非网页卡片。 */
+@Composable
+private fun GameOptionButton(
+    option: TextOption,
+    seal: String,
+    onCommand: (String) -> Unit
+) {
+    val click = rememberDebouncedClick { onCommand(option.command) }
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 62.dp)
+            .background(
+                if (option.enabled) Color(0xFF22382E) else Color(0xFF1A1F1C),
+                RoundedCornerShape(10.dp)
+            )
+            .border(
+                1.dp,
+                if (option.enabled) GameGold.copy(alpha = 0.8f)
+                else GameMuted.copy(alpha = 0.35f),
+                RoundedCornerShape(10.dp)
+            )
+            .semantics { contentDescription = "选项-" + option.label }
+            .clickable(enabled = option.enabled && option.command.isNotBlank()) { click() }
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(
+            Modifier.size(42.dp)
+                .background(
+                    if (option.enabled) Color(0xFF9E2B1E) else Color(0xFF3A3A34),
+                    RoundedCornerShape(8.dp)
+                )
+                .border(1.dp, GameGold.copy(alpha = 0.7f), RoundedCornerShape(8.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                seal.take(1).ifBlank { "行" }, color = GameCream,
+                style = TextStyle(
+                    fontSize = 19.sp, fontFamily = FontFamily.Serif,
+                    fontWeight = FontWeight.Bold
+                )
+            )
         }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                option.label,
+                color = if (option.enabled) GameCream else GameMuted,
+                style = TextStyle(
+                    fontSize = 18.sp, lineHeight = 24.sp,
+                    fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold
+                )
+            )
+            val sub = when {
+                !option.enabled && option.disabledReason.isNotBlank() ->
+                    "未开放：" + option.disabledReason
+                else -> option.detail
+            }
+            if (sub.isNotBlank()) Text(
+                sub, color = GameMuted,
+                style = TextStyle(fontSize = 14.sp, lineHeight = 19.sp)
+            )
+        }
+        if (option.consequence.isNotBlank()) Text(
+            option.consequence, color = GameGold,
+            style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        )
+        Text("›", color = GameGold, style = TextStyle(fontSize = 22.sp))
     }
 }
 
@@ -120,9 +303,6 @@ private fun WorldNarrative(ui: TextUiState, settings: TextUiSettings, onCommand:
                 .padding(top = 8.dp, bottom = 64.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            if (ui.objectiveText.isNotBlank()) Text(
-                "⚑ " + ui.objectiveText, color = p.gold, style = TextType.bodyS
-            )
             when {
                 ui.pageState.loading -> TextLoadingState(ui.pageState.loadingText)
                 ui.pageState.errorText.isNotBlank() ->
@@ -185,50 +365,74 @@ private fun WorldActions(
     onOpenDialogue: (TextPerson) -> Unit,
     onOpenRoute: (String) -> Unit = {}
 ) {
-    val p = textPalette
     var pickedCard by remember(ui.opportunityCards) { mutableStateOf<String?>(null) }
-    // 在场人物条（规格 P05）：横滑卡，点进详情，长按快捷对话
+    // 在场人物：头像印章条（点头像对话，长按语义走详情钮）
     val present = ui.presentPeople.ifEmpty { ui.relations.filter { it.present } }
     if (present.isNotEmpty()) {
-        Text("在场", color = p.inkSoft, style = TextType.caption)
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             present.forEach { person ->
-                C07NpcCard(
-                    person,
-                    modifier = Modifier.width(240.dp),
-                    onOpen = { onOpenPerson(person) },
-                    onQuickTalk = { onOpenDialogue(person) },
-                    fillWidth = false
-                )
+                Column(
+                    Modifier.width(76.dp)
+                        .semantics { contentDescription = "在场-" + person.name + "，点按对话" }
+                        .clickable { onOpenDialogue(person) }
+                        .padding(vertical = 2.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Box(
+                        Modifier.size(56.dp)
+                            .background(Color(0xFF9E2B1E), CircleShape)
+                            .border(2.dp, GameGold, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            person.name.take(1).ifBlank { "人" }, color = GameCream,
+                            style = TextStyle(
+                                fontSize = 24.sp, fontFamily = FontFamily.Serif,
+                                fontWeight = FontWeight.Bold
+                            )
+                        )
+                    }
+                    Text(
+                        person.name, color = GameCream, maxLines = 1,
+                        style = TextStyle(
+                            fontSize = 14.sp, fontFamily = FontFamily.Serif,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    )
+                    Text(
+                        person.occupation.ifBlank { person.relationLabel },
+                        color = GameMuted, maxLines = 1,
+                        style = TextStyle(fontSize = 12.sp)
+                    )
+                }
             }
         }
     }
-    // 机会牌 3 选 1（C04）
+    // 机会牌与情境选项：统一游戏选项钮
     val cards = ui.opportunityCards.take(3)
-    if (cards.isNotEmpty()) {
-        Text("本时辰机会", color = p.inkSoft, style = TextType.caption)
-        cards.forEach { card ->
-            C04OpportunityCard(
-                card, selected = pickedCard == card.command,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                pickedCard = card.command
-                onCommand(card.command)
-            }
+    cards.forEach { card ->
+        GameOptionButton(
+            card,
+            seal = card.kind.ifBlank { "机" }
+        ) { cmd ->
+            pickedCard = cmd
+            onCommand(cmd)
         }
     }
-    // 情境选项 <=6 全宽（C03；「下一时辰」由整合层置首位）
     ui.contextOptions.take(6).forEach { opt ->
-        C03OptionButton(opt, onCommand)
+        GameOptionButton(opt, seal = "行", onCommand = onCommand)
     }
     if (cards.isEmpty() && ui.contextOptions.isEmpty()) {
-        C15EmptyState("世", "本时辰暂无机会牌与情境选项。观察四周，或自由输入想做的事。", "观察四周") { onCommand("观察四周") }
+        GameOptionButton(
+            TextOption("观察四周", "看看眼下有什么人、什么事", "观察四周"),
+            seal = "观", onCommand = onCommand
+        )
     }
-    // 去处入口（规格 P12–P17/P21 入口：场景选项的固定落点）
-    Text("去处", color = p.inkSoft, style = TextType.caption)
+    // 去处：横排游戏功能钮
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -238,7 +442,23 @@ private fun WorldActions(
             "combat" to "战斗", "factions" to "势力", "nation" to "国势",
             "punishment" to "惩罚区"
         ).forEach { (route, label) ->
-            TextGhostButton(label) { onOpenRoute(route) }
+            Box(
+                Modifier.heightIn(min = 50.dp)
+                    .background(Color(0xFF1E2E26), RoundedCornerShape(10.dp))
+                    .border(1.dp, GameGold.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+                    .semantics { contentDescription = "去处-" + label }
+                    .clickable { onOpenRoute(route) }
+                    .padding(horizontal = 18.dp, vertical = 10.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    label, color = GameCream,
+                    style = TextStyle(
+                        fontSize = 16.sp, fontFamily = FontFamily.Serif,
+                        fontWeight = FontWeight.Bold
+                    )
+                )
+            }
         }
     }
 }

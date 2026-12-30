@@ -136,6 +136,16 @@ fun TextHud(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    // 游戏 HUD 恒深色条（不随昼夜纸面），与主屏场景区同骨架
+    VisualTheme(VisualPalettes.Night) { TextHudInner(state, onOpenSettings, modifier) }
+}
+
+@Composable
+private fun TextHudInner(
+    state: HudState,
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier
+) {
     val p = visualPalette
     var expanded by remember { mutableStateOf(false) }
     Column(modifier.fillMaxWidth().background(p.bgCard)) {

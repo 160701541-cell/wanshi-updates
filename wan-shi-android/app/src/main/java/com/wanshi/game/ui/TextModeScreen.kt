@@ -337,8 +337,8 @@ private fun TextShell(
         // 底部主导航恒 5 项（流程页无主导航，规格 2.1）
         if (!isFlow) {
             Row(
-                Modifier.fillMaxWidth().background(p.bgCard)
-                    .border(1.dp, p.line)
+                Modifier.fillMaxWidth().background(Color(0xFF0C1511))
+                    .border(1.dp, Color(0xFFC9A24B).copy(alpha = 0.55f))
                     .padding(horizontal = 4.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly
             ) {
@@ -347,7 +347,7 @@ private fun TextShell(
                     Column(
                         Modifier.weight(1f).heightIn(min = 56.dp)
                             .background(
-                                if (selected) p.cinnabar else Color.Transparent,
+                                if (selected) Color(0xFF9E2B1E) else Color.Transparent,
                                 androidx.compose.foundation.shape.RoundedCornerShape(10.dp)
                             )
                             .semantics { contentDescription = "主导航-" + t.title }
@@ -361,12 +361,12 @@ private fun TextShell(
                     ) {
                         Text(
                             t.seal,
-                            color = if (selected) p.onCinnabar else p.inkSoft,
+                            color = if (selected) Color(0xFFF2E7CC) else Color(0xFFB7AB8C),
                             style = TextType.h2
                         )
                         Text(
                             t.title,
-                            color = if (selected) p.onCinnabar else p.inkSoft,
+                            color = if (selected) Color(0xFFF2E7CC) else Color(0xFFB7AB8C),
                             style = TextType.caption, maxLines = 1
                         )
                     }
