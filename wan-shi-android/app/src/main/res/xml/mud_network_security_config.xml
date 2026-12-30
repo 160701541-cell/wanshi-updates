@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  MUD 客户端明文放行（备料）：炎黄服务端默认 ws:// 明文（无 TLS 证书时），
+  Android 9+ 默认拦明文，必须放行才能连。两种合并方式二选一（见 REPORT.md）：
+  A) application 加 android:networkSecurityConfig="@xml/mud_network_security_config"
+     —— 注意：若仓库已有 networkSecurityConfig，不要覆盖，须把下面 base-config 合并进去。
+  B) application 加 android:usesCleartextTraffic="true"（更粗，全应用明文）。
+  公网正式部署应给服务端配 TLS 走 wss://，届时可收紧此配置；应用内明文开关
+  （SharedPreferences allowCleartext）是应用层门禁，不替代本系统层放行。
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

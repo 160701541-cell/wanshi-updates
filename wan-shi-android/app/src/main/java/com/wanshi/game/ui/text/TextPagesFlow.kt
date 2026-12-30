@@ -22,7 +22,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import android.content.Intent
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 
 /**
@@ -671,6 +673,14 @@ private fun SettingsBody(
                         "难度等游戏开关尚未开放。",
                         color = p.inkSoft, style = TextType.bodyS
                     )
+                }
+                SettingBlock("江湖联机", "连接炎黄 MUD 服务端，华夏江湖真人同场") {
+                    val ctx = LocalContext.current
+                    TextPrimaryButton("进入江湖联机", Modifier.fillMaxWidth()) {
+                        ctx.startActivity(
+                            Intent(ctx, com.wanshi.game.mudclient.MudClientActivity::class.java)
+                        )
+                    }
                 }
                 SettingBlock("呈现形式", "文字版为当前主界面；HD-2D 保留可切回，进度不丢") {
                     TextGhostButton("切回 HD-2D 版", Modifier.fillMaxWidth()) {

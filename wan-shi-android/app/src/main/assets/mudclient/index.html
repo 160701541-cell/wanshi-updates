@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>万世 MUD 客户端</title>
+<!--
+  万世 MUD 客户端页（APK assets 版，2026-12-31 备料）
+  来源：~/workspace/mud-realrun/client/index.html（ascii 原型已真验连通）升级。
+  协议依据：mud-realrun/system-archive/42-协议.md（炎黄 FluffOS，WS 8888）。
+
+  两种子协议（URL 参数或设置栏切换，默认 telnet）：
+  - telnet（正式方向）：帧内完整 Telnet 字节流。本页内嵌流式解析器
+    （逻辑移植 oiuv-mud/www/client.js 的 TelnetStream/negotiate/handleSubnegotiation，
+     该文件随炎黄仓分发；此处为等价重写，未引入 xterm.js）：
+     * 协商只认 ECHO(1)/SGA(3)/TTYPE(24)/NAWS(31)/CHARSET(42)/GMCP(201)/MSP(90)，其余 WILL->DONT、DO->WONT；
+     * ECHO 开 = 密码隐藏（input 切 password、不记历史、不回显命令），关 = 恢复；
+     * SGA 开 = get_char 逐字模式（每键立即发出，不等回车）；
+     * TTYPE 回 "xterm-256color"（切勿 vt100/mushclient，会被服务端强制 GBK 乱码）；
+     * CHARSET 选 UTF-8；NAWS 报列x行（255 转义）；命令以 \r\n 结尾、0xFF 双写；
+     * GMCP 解析 Core.Hello / Room.Info（房间名+出口高亮）/ Char.Vitals（气血条），
+       协商成功后发 Core.Hello，可主动发 Room.Info.Get / Char.Vitals.Get；
+     * ANSI SGR 转 HTML span（16 色+256 色+真彩），其余 VT 序列剥离（vi/TUI 全屏不在本页范围）。
+  - ascii（原型兜底，已真验）：纯文本帧、无协商、无 ECHO/GMCP/逐字，命令以 \n 结尾。
+     驱动拒绝二进制帧；无子协议则不建游戏会话（实测 0 字节），必须带子协议名。
+
+  配置注入：原生壳以 file:///android_asset/mudclient/index.html?server=ws://HOST:8888/&proto=telnet
+  打开；server/proto 也可在页内设置栏改，存 localStorage（原生壳 SharedPreferences 为准，
+  每次打开以 URL 参数覆盖）。默认占位 ws://127.0.0.1:8888/ 仅供本地验证，真机须改服务器地址。
+  登录是纯文本问答状态机，无结构化鉴权；断线重连 = 重新登录（可能顶号确认），本页不存密码、不自动登录。
+-->
+<style>
+*{box-sizing:border-box}body{margin:0;background:#1a120b;color:#ddd;font-family:serif;height:100dvh;display:flex;flex-direction:column}
+#chan{max-height:72px;overflow:hidden;border-bottom:1px solid #5a3a1a;padding:4px 8px;font-size:13px}
+#roombar{display:flex;gap:6px;align-items:center;padding:6px 8px;background:#2a1a0d}
+#roombar b{font-size:20px;color:#ffd76a;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+button{background:#3a2410;color:#ffd76a;border:1px solid #8a5a2a;border-radius:4px;padding:6px 8px;font-size:14px}
+button:disabled{opacity:.35}
+#mid{flex:1;display:flex;min-height:0}
+#present{width:76px;border-right:1px solid #5a3a1a;padding:4px;display:flex;flex-direction:column;gap:4px;overflow:auto}
+#log{flex:1;overflow:auto;padding:8px;white-space:pre-wrap;word-break:break-all;font-size:15px;line-height:1.5;font-family:ui-monospace,monospace}
+#exits{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:6px}
+#exits .c{color:#7f7;text-align:center;padding:8px}
+#exits button.on{border-color:#7f7;color:#afa}
+.bars{padding:4px 8px;font-size:12px;display:flex;gap:10px;flex-wrap:wrap}
+.barwrap{display:inline-block;width:90px;height:10px;background:#333;vertical-align:middle}
+.bar{display:block;height:100%;background:#c33}
+#func{display:flex;gap:4px;padding:6px;overflow:auto}
+#input{display:flex;gap:4px;padding:6px}
+#input input{flex:1;background:#000;color:#7f7;border:1px solid #5a3a1a;padding:10px;font-size:16px;min-width:0}
+#settings{display:none;gap:4px;padding:6px;background:#241608;flex-wrap:wrap}
+#settings.open{display:flex}
+#settings input,#settings select{background:#000;color:#ffd76a;border:1px solid #5a3a1a;padding:8px;font-size:14px}
+#settings input{flex:1;min-width:160px}
+.sys{color:#fc6}
+</style></head><body>
+<div id="chan"><span style="color:#6cf">【闲聊】</span>江湖频道<br><span style="color:#f66">【系统】</span>万世开服<br><span style="color:#ff6">【问答】</span>新手看指南</div>
+<div id="roombar"><b id="room">万世江湖</b><span id="conn" class="sys">未连接</span>
+<button onclick="cmd('look')">环顾</button><button onclick="cmd('help')">指南</button>
+<button onclick="toggleSettings()">设置</button></div>
+<div id="settings">
+  <input id="server" placeholder="ws://服务器:8888/">
+  <select id="proto"><option value="telnet">telnet</option><option value="ascii">ascii</option></select>
+  <button onclick="applySettings()">保存并重连</button>
+  <button onclick="connect()">重连</button>
+</div>
+<div id="mid"><div id="present">
+<button onclick="cmd('look')">环顾四周</button><button onclick="cmd('hp')">气血状态</button>
+<button onclick="cmd('skills')">所学武功</button><button onclick="cmd('quest2')">任务日志</button>
+</div><div id="log"></div></div>
+<div id="exits"></div>
+<div class="bars" id="bars">状态：telnet 模式下由 GMCP Char.Vitals 填充；ascii 无结构化数据，不显示假血条。</div>
+<div id="input"><input id="inp" placeholder="输入指令" autocomplete="off" autocapitalize="off">
+<button onclick="send()">发送</button></div>
+<div id="func">
+<button onclick="cmd('hp')">常用</button><button onclick="cmd('skills')">技能</button>
+<button onclick="cmd('fight')">战斗</button><button onclick="cmd('quest2')">任务</button>
+<button onclick="cmd('help')">指南</button><button onclick="cmd('save')">系统</button>
+</div>
+<script>
+"use strict";
+/*PARSER-BEGIN*/
+// ---- Telnet 流式解析器（等价移植 www/client.js 逻辑；WS 帧边界 != Telnet/UTF-8 边界）----
+const TELNET = Object.freeze({IAC:255,DONT:254,DO:253,WONT:252,WILL:251,SB:250,SE:240,
+  ECHO:1,SGA:3,TTYPE:24,NAWS:31,CHARSET:42,MSP:90,GMCP:201});
+class TelnetStream {
+  constructor(onCommand,onSubnegotiation){this.onCommand=onCommand;this.onSubnegotiation=onSubnegotiation;
+    this.state="data";this.subData=[];this.overflow=false;this.command=0;this.subType=0;}
+  feed(bytes){const text=[];
+    for(const byte of bytes){switch(this.state){
+      case "data": if(byte===TELNET.IAC)this.state="iac"; else text.push(byte); break;
+      case "iac":
+        if(byte===TELNET.IAC){text.push(byte);this.state="data";}
+        else if([TELNET.DO,TELNET.DONT,TELNET.WILL,TELNET.WONT].includes(byte)){this.command=byte;this.state="option";}
+        else if(byte===TELNET.SB){this.state="subType";this.subData=[];this.overflow=false;}
+        else this.state="data"; // GA/NOP 等两字节命令
+        break;
+      case "option": this.onCommand(this.command,byte); this.state="data"; break;
+      case "subType": this.subType=byte; this.state="subData"; break;
+      case "subData": if(byte===TELNET.IAC)this.state="subIac"; else this.appendSub(byte); break;
+      case "subIac":
+        if(byte===TELNET.SE){ if(!this.overflow)this.onSubnegotiation(this.subType,this.subData);
+          this.subData=[];this.state="data"; }
+        else { if(byte===TELNET.IAC)this.appendSub(byte); this.state="subData"; }
+        break;
+    }}
+    return Uint8Array.from(text);}
+  appendSub(b){ if(this.subData.length<65536)this.subData.push(b); else this.overflow=true; }
+}
+// ANSI SGR -> HTML（先转义再上色；游戏文本不直接当 HTML）
+function esc(s){return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");}
+const SGR16=["#000","#c33","#3c3","#cc3","#36c","#c3c","#3cc","#ccc",
+             "#666","#f66","#6f6","#ff6","#69f","#f6f","#6ff","#fff"];
+function ansiToHtml(s){
+  let out="",open=false;
+  const parts=s.split(/(\x1b\[[0-9;]*[A-Za-z])/);
+  for(const p of parts){
+    const m=p.match(/^\x1b\[([0-9;]*)m$/);
+    if(m){ const codes=(m[1]===""?"0":m[1]).split(";").map(Number); let css="";
+      for(let i=0;i<codes.length;i++){const c=codes[i];
+        if(c===0)css="";
+        else if(c===1)css+="font-weight:bold;";
+        else if(c>=30&&c<=37)css+="color:"+SGR16[c-30]+";";
+        else if(c>=90&&c<=97)css+="color:"+SGR16[c-90+8]+";";
+        else if(c>=40&&c<=47)css+="background:"+SGR16[c-40]+";";
+        else if(c>=100&&c<=107)css+="background:"+SGR16[c-100+8]+";";
+        else if((c===38||c===48)&&codes[i+1]===5){const n=codes[i+2]||0;
+          css+=(c===38?"color:":"background:")+"rgb("+((n%6)*51)+","+(((n/6|0)%6)*51)+","+(((n/36|0)%6)*51)+");";i+=2;}
+        else if((c===38||c===48)&&codes[i+1]===2){
+          css+=(c===38?"color:":"background:")+"rgb("+(codes[i+2]||0)+","+(codes[i+3]||0)+","+(codes[i+4]||0)+");";i+=4;}
+      }
+      if(open){out+="</span>";open=false;}
+      if(css){out+='<span style="'+css+'">';open=true;}
+    } else if(p.startsWith("\x1b")) { /* 其余 VT 序列剥离 */ }
+    else out+=esc(p);
+  }
+  if(open)out+="</span>";
+  return out;
+}
+/*PARSER-END*/
+
+// ---- 配置：URL 参数（原生壳注入）> localStorage > 占位默认 ----
+const qs=new URLSearchParams(location.search);
+let serverUrl=qs.get("server")||localStorage.getItem("mud.server")||"ws://127.0.0.1:8888/";
+let proto=qs.get("proto")||localStorage.getItem("mud.proto")||"telnet";
+if(proto!=="ascii")proto="telnet";
+document.getElementById("server").value=serverUrl;
+document.getElementById("proto").value=proto;
+
+const logEl=document.getElementById("log"), inp=document.getElementById("inp");
+const DIRS=[["northwest","西北"],["north","北"],["northeast","东北"],["west","西"],null,
+            ["east","东"],["southwest","西南"],["south","南"],["southeast","东南"]];
+const exitsEl=document.getElementById("exits"); const dirBtns={};
+for(const d of DIRS){ if(!d){const c=document.createElement("div");c.className="c";c.textContent="当前位置";exitsEl.appendChild(c);}
+  else{const b=document.createElement("button");b.textContent=d[1];b.onclick=()=>cmd(d[0]);
+       dirBtns[d[0]]=b;exitsEl.appendChild(b);} }
+
+function showHtml(html){logEl.innerHTML+=html;logEl.scrollTop=1e9;
+  if(logEl.innerHTML.length>400000)logEl.innerHTML=logEl.innerHTML.slice(-200000);}
+function show(s){showHtml(ansiToHtml(s));}
+function sys(s){showHtml('<span class="sys">'+esc(s)+"</span>\n");}
+
+let ws=null, parser=null, decoder=new TextDecoder("utf-8");
+let echoHidden=false, charMode=false, gmcpOn=false, keepAlive=null;
+const remoteOpts={}, localOpts={};
+
+function rawSend(bytes){ if(ws&&ws.readyState===1)ws.send(Uint8Array.from(bytes)); }
+function sendSub(opt,payload){ const out=[TELNET.IAC,TELNET.SB,opt];
+  for(const b of payload){ out.push(b); if(b===TELNET.IAC)out.push(TELNET.IAC); }
+  out.push(TELNET.IAC,TELNET.SE); rawSend(out); }
+function sendGMCP(module,data){ if(!gmcpOn)return;
+  const text=data===undefined?module:module+" "+JSON.stringify(data);
+  sendSub(TELNET.GMCP,new TextEncoder().encode(text)); }
+function sendWindowSize(){ const cols=Math.max(20,Math.floor(logEl.clientWidth/9)||80);
+  const rows=Math.max(10,Math.floor(logEl.clientHeight/22)||24);
+  sendSub(TELNET.NAWS,[cols>>8,cols&255,rows>>8,rows&255]); }
+
+function negotiate(command,option){
+  if(command===TELNET.WILL||command===TELNET.WONT){
+    const accept=command===TELNET.WILL &&
+      [TELNET.ECHO,TELNET.SGA,TELNET.GMCP,TELNET.CHARSET,TELNET.MSP].includes(option);
+    if(remoteOpts[option]!==accept)rawSend([TELNET.IAC,accept?TELNET.DO:TELNET.DONT,option]);
+    remoteOpts[option]=accept;
+    if(option===TELNET.ECHO)setEchoHidden(accept);
+    if(option===TELNET.SGA)setCharMode(accept);
+  }else{ // DO / DONT：服务器问我们愿不愿意
+    const accept=command===TELNET.DO &&
+      [TELNET.TTYPE,TELNET.NAWS,TELNET.SGA,TELNET.GMCP].includes(option);
+    if(localOpts[option]!==accept)rawSend([TELNET.IAC,accept?TELNET.WILL:TELNET.WONT,option]);
+    const was=localOpts[option]; localOpts[option]=accept;
+    if(option===TELNET.NAWS&&accept&&was!==true)sendWindowSize();
+  }
+  const gmcp=!!(remoteOpts[TELNET.GMCP]||localOpts[TELNET.GMCP]);
+  if(gmcp&&!gmcpOn){ gmcpOn=true;
+    sendGMCP("Core.Hello",{client:"Wanshi-MudClient",version:"0.1"});
+    sys("[GMCP 已协商：Room.Info/Char.Vitals 将填充房间与气血条]"); }
+  if(!gmcp)gmcpOn=false;
+}
+function handleSubnegotiation(type,data){
+  if(type===TELNET.TTYPE&&localOpts[type]&&data[0]===1){
+    sendSub(TELNET.TTYPE,[0,...new TextEncoder().encode("xterm-256color")]);
+  }else if(type===TELNET.CHARSET&&remoteOpts[type]&&data[0]===1){
+    sendSub(TELNET.CHARSET,[2,...new TextEncoder().encode("UTF-8")]);
+  }else if(type===TELNET.GMCP&&gmcpOn){
+    const text=new TextDecoder().decode(Uint8Array.from(data));
+    const sp=text.indexOf(" "); const module=sp<0?text:text.slice(0,sp);
+    let obj=null; try{ if(sp>=0)obj=JSON.parse(text.slice(sp+1)); }catch(e){}
+    onGMCP(module,obj);
+  } // MSP 只记不播（与 www 客户端一致）
+}
+function onGMCP(module,obj){
+  if(module==="Room.Info"&&obj){
+    if(obj.name)document.getElementById("room").textContent=obj.name;
+    const ex=new Set(obj.exits||[]);
+    for(const k in dirBtns)dirBtns[k].classList.toggle("on",ex.has(k));
+  }else if(module==="Char.Vitals"&&obj){
+    const bar=(label,v,max,color)=>label+" "+v+"/"+max+
+      ' <span class="barwrap"><span class="bar" style="width:'+
+      (max>0?Math.max(0,Math.min(100,v*100/max)):0)+"%;background:"+color+'"></span></span>';
+    document.getElementById("bars").innerHTML=
+      bar("气血",obj.hp??"?",obj.max_hp??"?","#c33")+" "+
+      bar("精神",obj.jing??"?",obj.max_jing??"?","#36c")+" "+
+      bar("内力",obj.neili??"?",obj.max_neili??"?","#3a3")+
+      " 经验 "+(obj.exp??"?")+" 潜能 "+(obj.pot??"?");
+  }
+}
+function setEchoHidden(on){ echoHidden=on; inp.type=on?"password":"text";
+  inp.placeholder=on?"输入密码（已隐藏）":"输入指令"; }
+function setCharMode(on){ charMode=on; sys(on?"[逐字模式：按键即发]":"[按行模式]"); }
+
+function connect(){
+  if(ws){ try{ws.close();}catch(e){} ws=null; }
+  clearInterval(keepAlive); gmcpOn=false; setEchoHidden(false); charMode=false;
+  for(const k in remoteOpts)delete remoteOpts[k];
+  for(const k in localOpts)delete localOpts[k];
+  decoder=new TextDecoder("utf-8");
+  parser=new TelnetStream(negotiate,handleSubnegotiation);
+  document.getElementById("conn").textContent="连接中";
+  sys("[连接 "+serverUrl+" 子协议 "+proto+"]");
+  try{ ws=new WebSocket(serverUrl,[proto]); }catch(e){ sys("[地址无效："+e.message+"]"); return; }
+  ws.binaryType="arraybuffer";
+  ws.onopen=()=>{ document.getElementById("conn").textContent="已连接";
+    sys("[已连接炎黄服务端，按提示登录]");
+    keepAlive=setInterval(()=>{ if(ws&&ws.readyState===1)
+      ws.send(proto==="telnet"?new Uint8Array(0):""); },30000); };
+  ws.onmessage=e=>{
+    if(proto==="ascii"){ show(typeof e.data==="string"?e.data:decoder.decode(e.data)); return; }
+    const bytes=typeof e.data==="string"?new TextEncoder().encode(e.data):new Uint8Array(e.data);
+    const text=parser.feed(bytes);
+    if(text.length)show(decoder.decode(text,{stream:true}));
+  };
+  ws.onerror=()=>sys("[连接失败：检查服务器地址/端口/明文开关]");
+  ws.onclose=()=>{ document.getElementById("conn").textContent="已断开";
+    clearInterval(keepAlive); setEchoHidden(false);
+    sys("[连接已断开。点设置->重连，须重新登录]"); };
+}
+function cmd(c){
+  if(!ws||ws.readyState!==1){ sys("[未连接，指令未发送："+c+"]"); return; }
+  if(!echoHidden)show("> "+c+"\n"); // 密码不回显
+  if(proto==="ascii"){ ws.send(c+"\n"); return; }
+  const bytes=[...new TextEncoder().encode(c+"\r\n")];
+  const out=[]; for(const b of bytes){ out.push(b); if(b===255)out.push(255); }
+  rawSend(out);
+  if(c==="hp")sendGMCP("Char.Vitals.Get");
+  if(c==="look")sendGMCP("Room.Info.Get");
+}
+function send(){ const v=inp.value; if(v.trim()||echoHidden)cmd(echoHidden?v:v.trim()); inp.value=""; }
+inp.addEventListener("keydown",e=>{ if(e.key==="Enter"&&!charMode)send(); });
+inp.addEventListener("input",()=>{ // SGA 逐字模式：逐字直发
+  if(charMode&&proto==="telnet"&&inp.value){ rawSend([...new TextEncoder().encode(inp.value)]); inp.value=""; }});
+function toggleSettings(){ document.getElementById("settings").classList.toggle("open"); }
+function applySettings(){
+  serverUrl=document.getElementById("server").value.trim()||serverUrl;
+  proto=document.getElementById("proto").value;
+  localStorage.setItem("mud.server",serverUrl); localStorage.setItem("mud.proto",proto);
+  if(window.WanshiNative&&WanshiNative.saveConfig)WanshiNative.saveConfig(serverUrl,proto);
+  connect();
+}
+window.addEventListener("resize",()=>{ if(proto==="telnet"&&localOpts[TELNET.NAWS])sendWindowSize(); });
+connect();
+</script></body></html>
