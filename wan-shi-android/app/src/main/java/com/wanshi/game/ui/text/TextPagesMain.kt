@@ -73,15 +73,19 @@ fun P05WorldPage(
         Column(Modifier.weight(1f).fillMaxWidth()) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 WorldNarrative(ui, settings, onCommand)
+                ScrollFadeBottom(Modifier.align(Alignment.BottomCenter))
             }
-            Column(
-                Modifier.weight(1.2f).fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp)
-                    .padding(top = 8.dp, bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                WorldActions(ui, onCommand, onOpenPerson, onOpenDialogue, onOpenRoute)
+            Box(Modifier.weight(1.2f).fillMaxWidth()) {
+                Column(
+                    Modifier.fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp)
+                        .padding(top = 8.dp, bottom = 32.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    WorldActions(ui, onCommand, onOpenPerson, onOpenDialogue, onOpenRoute)
+                }
+                ScrollFadeBottom(Modifier.align(Alignment.BottomCenter))
             }
         }
         Box(Modifier.padding(horizontal = 16.dp).padding(top = 4.dp, bottom = 8.dp)) {
@@ -282,13 +286,46 @@ fun P06DialoguePage(
         val lines = ui.dialogueLines
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = if (lines.isEmpty())
+                Arrangement.Center else Arrangement.spacedBy(10.dp),
             contentPadding = PaddingValues(vertical = 8.dp)
         ) {
             if (lines.isEmpty()) item {
-                C15EmptyState(
-                    npc.name, "尚未开口。先打个招呼，或问问近况。"
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    C15EmptyState(
+                        npc.name, "尚未开口。先打个招呼，或问问近况。"
+                    )
+                    // 关系上下文卡：只摆真数据，空字段整行消失，不编造
+                    val ctxRows = listOf(
+                        "身份" to npc.occupation,
+                        "关系" to npc.relationLabel,
+                        "所在" to npc.locationName,
+                        "势力" to npc.factionName,
+                        "境界（上次所知）" to npc.knownRealmText,
+                        "上次往来" to npc.lastContact,
+                        "近况" to npc.detail
+                    ).filter { it.second.isNotBlank() }
+                    if (ctxRows.isNotEmpty() || npc.favor != null ||
+                        npc.grudge != null || npc.trust != null) {
+                        TextCardColumn {
+                            Text("与" + npc.name + "的账", color = p.gold,
+                                style = TextType.h2)
+                            ctxRows.forEach { (k, v) ->
+                                Text(k + "：" + v, color = p.inkSoft,
+                                    style = TextType.bodyS)
+                            }
+                            if (npc.favor != null || npc.grudge != null ||
+                                npc.trust != null) Text(
+                                listOfNotNull(
+                                    npc.favor?.let { "好感" + it },
+                                    npc.grudge?.let { "旧怨" + it },
+                                    npc.trust?.let { "信任" + it }
+                                ).joinToString(" · "),
+                                color = p.daiqing, style = TextType.bodyS
+                            )
+                        }
+                    }
+                }
             }
             items(lines) { line ->
                 C10DialogueBubble(
@@ -308,15 +345,32 @@ fun P06DialoguePage(
         val topics = ui.dialogueTopics.ifEmpty {
             listOf(TextOption("问近况", "", "询问" + npc.name + "：近况"))
         }
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            topics.forEach { topic ->
-                TextGhostButton(
-                    topic.label,
-                    enabled = topic.enabled && topic.command.isNotBlank()
-                ) { onCommand(topic.command) }
+        if (topics.size <= 6) {
+            Column(
+                Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                topics.forEach { topic ->
+                    C03OptionButton(
+                        topic.copy(
+                            enabled = topic.enabled &&
+                                topic.command.isNotBlank()
+                        ),
+                        onCommand = onCommand
+                    )
+                }
+            }
+        } else {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                topics.forEach { topic ->
+                    TextGhostButton(
+                        topic.label,
+                        enabled = topic.enabled && topic.command.isNotBlank()
+                    ) { onCommand(topic.command) }
+                }
             }
         }
         Spacer(Modifier.height(8.dp))

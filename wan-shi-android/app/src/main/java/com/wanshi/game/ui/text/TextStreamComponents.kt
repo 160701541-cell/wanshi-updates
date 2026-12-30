@@ -376,8 +376,7 @@ fun StreamWorldEvent(
                             )
                         )
                         Text(
-                            title, color = p.ink, maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
+                            title, color = p.ink,
                             style = TextStyle(
                                 fontSize = 17.sp, lineHeight = 24.sp,
                                 fontFamily = FontFamily.Serif, fontWeight = FontWeight.SemiBold
@@ -460,7 +459,7 @@ fun StreamSystemNote(
     ) {
         Box(Modifier.weight(1f).height(1.dp).background(p.line))
         Text(
-            text, color = noteColor, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            text, color = noteColor,
             style = TextStyle(fontSize = 12.sp, lineHeight = 18.sp, letterSpacing = 1.sp)
         )
         Box(Modifier.weight(1f).height(1.dp).background(p.line))
@@ -708,7 +707,7 @@ fun OpportunityFlipCard(
                 Text(
                     card.label,
                     color = if (card.enabled) p.ink else p.inkFaint,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    
                     style = TextStyle(
                         fontSize = 18.sp, lineHeight = 26.sp,
                         fontFamily = FontFamily.Serif, fontWeight = FontWeight.SemiBold
@@ -717,7 +716,7 @@ fun OpportunityFlipCard(
                 if (card.detail.isNotBlank()) {
                     Text(
                         card.detail, color = p.inkSoft,
-                        maxLines = 3, overflow = TextOverflow.Ellipsis,
+                        
                         style = TextStyle(fontSize = 14.sp, lineHeight = 22.sp)
                     )
                 }

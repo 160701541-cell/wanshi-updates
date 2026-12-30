@@ -1710,7 +1710,7 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}, onFontScale: (Float)
                     seasonText = seasonLabel,
                     realmText = Cultivation.realm(state).label + "·" +
                         Cultivation.layer(state) + "层",
-                    silverText = "银 " + Money.formatSilver(state.silver),
+                    silverText = Money.formatSilver(state.silver),
                     staminaText = "体力 " + state.stamina + "/" +
                         LifeCycle.staminaCap(state),
                     healthText = "气血 " + state.health,
@@ -2700,7 +2700,7 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}, onFontScale: (Float)
                             Text(latestResult, color = HudC(HudTokens.TEXT_MAIN),
                                 style = MaterialTheme.typography.bodySmall,
                                 maxLines = if (resultExpanded) Int.MAX_VALUE else 3,
-                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Visible,
                                 modifier = Modifier.weight(1f)
                                     .heightIn(max = if (resultExpanded) 180.dp else 72.dp)
                                     .then(if (resultExpanded)
@@ -3608,7 +3608,7 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}, onFontScale: (Float)
                 Text(latestResult, color = Color(0xFFF0E6D2),
                     style = MaterialTheme.typography.bodyMedium,
                     maxLines = if (resultExpanded) Int.MAX_VALUE else 3,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Visible,
                     modifier = Modifier.weight(1f)
                         .heightIn(max = if (resultExpanded) 220.dp else 84.dp)
                         .then(if (resultExpanded)

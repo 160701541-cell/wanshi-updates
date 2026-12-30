@@ -39,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -217,7 +218,7 @@ fun C03OptionButton(
     ) {
         Column(Modifier.weight(1f)) {
             Text(
-                option.label, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                option.label,
                 color = if (option.enabled) p.ink else p.inkFaint,
                 style = TextType.body
             )
@@ -227,8 +228,7 @@ fun C03OptionButton(
                 else -> option.detail
             }
             if (sub.isNotBlank()) Text(
-                sub, color = p.inkSoft, maxLines = 2,
-                overflow = TextOverflow.Ellipsis, style = TextType.bodyS
+                sub, color = p.inkSoft, style = TextType.bodyS
             )
         }
         if (option.consequence.isNotBlank()) Text(
@@ -285,11 +285,10 @@ fun C04OpportunityCard(
         )
         Text(
             card.label, color = if (card.enabled) p.ink else p.inkFaint,
-            maxLines = 2, overflow = TextOverflow.Ellipsis, style = TextType.h2
+            style = TextType.h2
         )
         if (card.detail.isNotBlank()) Text(
-            card.detail, color = p.inkSoft, maxLines = 3,
-            overflow = TextOverflow.Ellipsis, style = TextType.bodyS
+            card.detail, color = p.inkSoft, style = TextType.bodyS
         )
         if (!card.enabled && card.disabledReason.isNotBlank()) Text(
             "未开放：" + card.disabledReason, color = p.inkFaint, style = TextType.caption
@@ -322,7 +321,7 @@ fun C05FeedbackBanner(text: String, isLoss: Boolean = false) {
         Text(
             text, color = p.ink, style = TextType.bodyS,
             maxLines = if (expanded) Int.MAX_VALUE else 3,
-            overflow = TextOverflow.Ellipsis,
+            overflow = TextOverflow.Visible,
             modifier = Modifier.weight(1f)
                 .heightIn(min = 48.dp, max = if (expanded) 260.dp else 96.dp)
                 .then(if (expanded) Modifier.verticalScroll(rememberScrollState()) else Modifier)
@@ -432,11 +431,11 @@ fun C07NpcCard(
             ).filter { it.isNotBlank() }.distinct().joinToString(" · ")
             if (sub.isNotBlank()) Text(
                 sub, color = p.inkSoft, style = TextType.bodyS,
-                maxLines = 1, overflow = TextOverflow.Ellipsis
+                
             )
             if (person.detail.isNotBlank()) Text(
                 person.detail, color = p.inkSoft, style = TextType.caption,
-                maxLines = 2, overflow = TextOverflow.Ellipsis
+                
             )
             // 三值微条：整合层给了真值才画，不编造
             if (person.favor != null || person.grudge != null || person.trust != null) {
@@ -772,6 +771,17 @@ fun C15EmptyState(
             TextGhostButton(nextLabel) { onNext() }
         }
     }
+}
+
+/** 滚动区底部渐隐：提示下方还有内容，卡片切边不再像截断；不拦截触摸。 */
+@Composable
+fun ScrollFadeBottom(modifier: Modifier = Modifier) {
+    val p = textPalette
+    Box(
+        modifier.fillMaxWidth().height(28.dp).background(
+            Brush.verticalGradient(listOf(Color.Transparent, p.bgPaper))
+        )
+    )
 }
 
 /** C16 进度条：带数值与阶段名（境界层/伤势/刑期/生成进度）。 */
