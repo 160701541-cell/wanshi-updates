@@ -99,7 +99,7 @@ import com.wanshi.game.text.NarrativeAssembler
 import com.wanshi.game.text.PlayerTrack
 import com.wanshi.game.text.AiNeedsUtility
 import com.wanshi.game.text.NpcAiState
-import com.wanshi.game.text.Personality
+import com.wanshi.game.text.AiPersonality
 import com.wanshi.game.blackboard.*
 
 // batch4 整合：文字层世界种子。引擎未向宿主暴露世界种子，文字层
@@ -1622,7 +1622,7 @@ private fun WanshiApp(onBootProgress: (Float) -> Unit = {}, onFontScale: (Float)
                 id = hp?.id?.hashCode() ?: 0, name = h.name, age = 30,
                 job = h.occupation, silver = hp?.wealth ?: 0,
                 town = state.location,
-                personality = Personality(0.0, 0.0, 0.0, 0.0))
+                personality = AiPersonality(0.0, 0.0, 0.0, 0.0))
             AiNeedsUtility.scoreAll(ai, emptyList(), kotlin.random.Random(state.day))
                 .maxByOrNull { it.value }?.key?.name
         }

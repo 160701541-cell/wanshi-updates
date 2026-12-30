@@ -7,7 +7,7 @@ import kotlin.random.Random
 /** 内置AI个体层：需求驱动 + 效用AI。算法提议、引擎校验结算。离线本地、种子确定性。 */
 enum class Need { FOOD, MONEY, SAFETY, BELONG, DIGNITY, CULTIVATE, LIFESPAN }
 
-data class Personality(val brave: Double, val greedy: Double, val loyal: Double, val tough: Double) // 各 -1..1
+data class AiPersonality(val brave: Double, val greedy: Double, val loyal: Double, val tough: Double) // 各 -1..1
 
 enum class AiAction { WORK, TRADE, BORROW, STEAL, MIGRATE, JOIN_FACTION, COURT, MARRY, REVENGE, HELP, CULTIVATE, REST, FLEE }
 
@@ -15,7 +15,7 @@ data class NpcAiState(
     val id: Int, val name: String, var age: Int, val job: String,
     var silver: Int, var married: Boolean = false, var spouseId: Int = -1,
     var town: String = "柳溪镇", var alive: Boolean = true,
-    val personality: Personality,
+    val personality: AiPersonality,
     val needs: MutableMap<Need, Double> = Need.values().associateWith { 60.0 }.toMutableMap(), // 满足度0..100
     val grudges: MutableMap<Int, Double> = mutableMapOf(), // 对他人旧怨
     val favors: MutableMap<Int, Double> = mutableMapOf()
