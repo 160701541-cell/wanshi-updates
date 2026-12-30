@@ -97,7 +97,7 @@ fun P05WorldPage(
                             fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold
                         )
                     )
-                    val sub = listOf(ui.countryName, ui.countyName, ui.dateText)
+                    val sub = listOf(ui.countryName, ui.countyName, ui.dateText.replace(Regex("\\s*\\d{1,2}:\\d{2}$"), ""))
                         .filter { it.isNotBlank() }.distinct().joinToString(" · ")
                     if (sub.isNotBlank()) Text(
                         sub, color = GameMuted,
@@ -117,7 +117,7 @@ fun P05WorldPage(
             Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (ui.healthText.isNotBlank()) SceneChip("气血 " + ui.healthText)
+                if (ui.healthText.isNotBlank()) SceneChip(if (ui.healthText.startsWith("气血")) ui.healthText else "气血 " + ui.healthText)
                 if (ui.silverText.isNotBlank()) SceneChip(ui.silverText)
                 if (ui.offline) SceneChip("离线")
                 Spacer(Modifier.weight(1f))
@@ -229,7 +229,7 @@ private fun GameOptionButton(
 ) {
     val click = rememberDebouncedClick { onCommand(option.command) }
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 62.dp)
+        Modifier.fillMaxWidth().heightIn(min = 54.dp)
             .background(
                 if (option.enabled) Color(0xFF22382E) else Color(0xFF1A1F1C),
                 RoundedCornerShape(10.dp)
@@ -242,7 +242,7 @@ private fun GameOptionButton(
             )
             .semantics { contentDescription = "选项-" + option.label }
             .clickable(enabled = option.enabled && option.command.isNotBlank()) { click() }
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -391,7 +391,7 @@ private fun WorldActions(
         ) {
             present.forEach { person ->
                 Column(
-                    Modifier.width(84.dp)
+                    Modifier.width(132.dp)
                         .semantics { contentDescription = "在场-" + person.name + "，点按对话" }
                         .clickable { onOpenDialogue(person) }
                         .padding(vertical = 2.dp),
@@ -399,7 +399,7 @@ private fun WorldActions(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Box(
-                        Modifier.size(56.dp)
+                        Modifier.size(44.dp)
                             .background(Color(0xFF9E2B1E), CircleShape)
                             .border(2.dp, GameGold, CircleShape),
                         contentAlignment = Alignment.Center
@@ -407,7 +407,7 @@ private fun WorldActions(
                         Text(
                             person.name.take(1).ifBlank { "人" }, color = GameCream,
                             style = TextStyle(
-                                fontSize = 24.sp, fontFamily = FontFamily.Serif,
+                                fontSize = 19.sp, fontFamily = FontFamily.Serif,
                                 fontWeight = FontWeight.Bold
                             )
                         )
@@ -902,20 +902,25 @@ fun P10MapPage(
         BoxWithConstraints(
             Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp)
                 .background(Color(0xFF1A2B20), RoundedCornerShape(12.dp))
+                .androidx.compose.ui.draw.clip(RoundedCornerShape(12.dp))
                 .border(1.5.dp, GameGold.copy(alpha = 0.8f), RoundedCornerShape(12.dp))
         ) {
             val w = maxWidth; val h = maxHeight
             // 确定性布局：当前地居中，其余按名哈希散布环带
-            fun posOf(place: TextPlace, idx: Int): Pair<Float, Float> {
+            // 非当前地按哈希序均匀分角、双环交错，防标签扎堆重叠
+            val others = places.filter { !it.isCurrent }
+                .sortedBy { it.name.hashCode() }
+            fun posOf(place: TextPlace): Pair<Float, Float> {
                 if (place.isCurrent) return 0.5f to 0.52f
-                val seed = (place.name.hashCode() and 0x7fffffff) + idx * 7919
-                val ang = (seed % 360) * Math.PI / 180.0
-                val rad = 0.24f + (seed % 100) / 100f * 0.20f
-                val x = (0.5 + rad * kotlin.math.cos(ang)).toFloat().coerceIn(0.10f, 0.90f)
-                val y = (0.52 + rad * 1.25 * kotlin.math.sin(ang)).toFloat().coerceIn(0.08f, 0.92f)
+                val idx = others.indexOf(place).coerceAtLeast(0)
+                val n = others.size.coerceAtLeast(1)
+                val ang = -Math.PI / 2 + idx * 2 * Math.PI / n
+                val rad = if (idx % 2 == 0) 0.34f else 0.42f
+                val x = (0.5 + rad * kotlin.math.cos(ang)).toFloat().coerceIn(0.12f, 0.88f)
+                val y = (0.52 + rad * 1.15 * kotlin.math.sin(ang)).toFloat().coerceIn(0.09f, 0.91f)
                 return x to y
             }
-            val positions = places.mapIndexed { i, pl -> posOf(pl, i) }
+            val positions = places.map { posOf(it) }
             androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
                 // 山峦/水系装饰（程序地形，非数据）
                 val hill = Color(0xFF24382E)
