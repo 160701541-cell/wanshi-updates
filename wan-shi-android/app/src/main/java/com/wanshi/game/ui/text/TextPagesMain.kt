@@ -154,7 +154,7 @@ fun P05WorldPage(
         }
         if (ui.latestResult.isNotEmpty()) {
             Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                VisualTheme(VisualPalettes.Night) { C05FeedbackBanner(ui.latestResult) }
+                VisualTheme(VisualPalettes.GameDark) { C05FeedbackBanner(ui.latestResult) }
             }
         }
         // ---- 叙事窗：金双框 + 深底，文字如游戏对白窗 ----
@@ -166,7 +166,7 @@ fun P05WorldPage(
                 .padding(4.dp)
                 .border(0.75.dp, GameGold.copy(alpha = 0.45f), RoundedCornerShape(7.dp))
         ) {
-            VisualTheme(VisualPalettes.Night) {
+            VisualTheme(VisualPalettes.GameDark) {
                 Box(Modifier.fillMaxSize()) {
                     WorldNarrative(ui, settings, onCommand)
                     ScrollFadeBottom(Modifier.align(Alignment.BottomCenter))
@@ -197,7 +197,7 @@ fun P05WorldPage(
                 WorldActions(ui, onCommand, onOpenPerson, onOpenDialogue, onOpenRoute)
             }
             Spacer(Modifier.height(8.dp))
-            VisualTheme(VisualPalettes.Night) {
+            VisualTheme(VisualPalettes.GameDark) {
                 C09FreeInput { onCommand(it) }
             }
         }

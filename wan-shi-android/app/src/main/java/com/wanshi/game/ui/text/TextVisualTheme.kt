@@ -83,7 +83,7 @@ data class VisualPalette(
     val disabled: Color get() = inkFaint.copy(alpha = 0.4f)
 
     /** 朱砂底上的字（选中分段/主按钮/印章）。 */
-    val onCinnabar: Color get() = if (cinnabar == Color(0xFF9E2B1E)) Color(0xFFF2E7CC) else if (isNight) Color(0xFF241210) else Color(0xFFFBF6E9)
+    val onCinnabar: Color get() = if (cinnabar.red < 0.75f) Color(0xFFF2E7CC) else if (isNight) Color(0xFF241210) else Color(0xFFFBF6E9)
 
     /** 黛青底上的字（玩家气泡/次按钮选中态）。 */
     val onDaiqing: Color get() = if (isNight) Color(0xFF10202B) else Color(0xFFF4ECD8)
