@@ -6,20 +6,18 @@
   "minimum_client_version": 1,
   "maximum_client_version": 9999,
   "release_notes": [
-    "v0.4.53 纯文字版：竖屏主界面、ink叙事引擎接入、16项玩法全接线",
-    "百州百国世界、关键NPC两万、自由输入、机会牌与账本",
-    "已知缺陷：叙事标签外露、对话页重复按钮、顶栏截断，待真机判"
+    "v0.4.54 整合批：六动词商队种子、内置AI、UI五类文本、叙事绑定在场人、HUD四项"
   ],
   "packages": [],
   "signature": {
     "key_id": "wanshi-release-1",
-    "value": "MEUCIGk5lOdfV1VxVztM6FqdrP/hp1dFber72BRa12YRt3mcAiEAii0EHt7KjDqXx4ov24d0fF3dHj+4lLTZpwIHkLCo8qE="
+    "value": "MEUCIQCfb6mqeeI6YIg4NRpl2PAV7tjMLqLrKdIcaVtlYfS/pwIgR/V6RmZC5bTKlbvLInjED6sbUOIse+nUHVkBWgYf3qI="
   },
   "apk": {
-    "version_code": 75,
-    "version_name": "0.4.53",
-    "url": "https://gh-proxy.com/https://github.com/160701541-cell/wanshi-updates/releases/download/v0.4.53/wanshi-debug-v0.4.53.apk",
-    "size": 48087367,
-    "sha256": "d972c24b7cfabd49989ff32b409bb72623300fd776f998f436580c49bfa2aeee"
+    "version_code": 76,
+    "version_name": "0.4.54",
+    "url": "https://gh-proxy.com/https://github.com/160701541-cell/wanshi-updates/releases/download/v0.4.54/wanshi-debug-v0.4.54.apk",
+    "size": 48349507,
+    "sha256": "bfa3f9e66110217a0009831f31c71c67dcd2589e6a4c1f2b6a2d0cb2c0645514"
   }
 }
