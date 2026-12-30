@@ -39,6 +39,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -902,7 +903,7 @@ fun P10MapPage(
         BoxWithConstraints(
             Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp)
                 .background(Color(0xFF1A2B20), RoundedCornerShape(12.dp))
-                .androidx.compose.ui.draw.clip(RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(12.dp))
                 .border(1.5.dp, GameGold.copy(alpha = 0.8f), RoundedCornerShape(12.dp))
         ) {
             val w = maxWidth; val h = maxHeight
