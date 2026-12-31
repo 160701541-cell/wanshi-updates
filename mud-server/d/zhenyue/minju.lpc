@@ -1,0 +1,21 @@
+// Room: /d/zhenyue/minju.lpc 地图场景补齐（mapfix-pilot）
+
+inherit ROOM;
+
+void create() {
+    set("short", "山城民居");
+    set("long", @LONG
+山城民居依山而建，石屋层层叠叠，院墙用碎石垒成。家家门口堆着柴火，妇人背着竹篓上下石阶，炊烟贴着山坡飘。
+LONG);
+    set("exits", ([
+        "north": __DIR__ "mashi",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/laozhang": 1,
+    ]));
+    set("country", "zhenyue");
+    set("terrain", "town");
+    set("outdoors", "zhenyue");
+    setup();
+    replace_program(ROOM);
+}

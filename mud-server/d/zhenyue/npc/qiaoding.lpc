@@ -1,0 +1,20 @@
+// NPC: /d/zhenyue/npc/qiaoding.lpc 百国第四国试点：镇岳
+inherit NPC;
+
+void create() {
+    set_name("索桥桥丁", ({ "qiao ding" }));
+    set("gender", "男性");
+    set("age", 47);
+    set("long", "索桥桥丁，称货抽分，桥索维护费拖欠两年他比谁都清楚。\n");
+    set("combat_exp", 400);
+    set("attitude", "friendly");
+    set("country", "zhenyue");
+    set("inquiry", ([
+        "关税": "商税关税一年七十二万两，我这桥上抽的占一成。桥索维护费拖欠两年，哪天断了，全山断盐，账房才想起我。",
+        "家里": "住桥头棚子，婆娘送饭过桥都要称一称——规矩是我定的，称的是给人看的。",
+        "生计": "桥丁工钱从抽分里出，抽分涨我工钱不涨。骡夫骂我，我骂账房，账房骂王府，王府骂宗门，宗门不说话。",
+    ]));
+    setup();
+    carry_object("/d/items/cloth/buyi")->wear();
+    add_money("coin", 100);
+}

@@ -1,0 +1,22 @@
+// Room: /d/zhenyue/wangfu.lpc 百国第四国试点：镇岳
+
+inherit ROOM;
+
+void create() {
+    set("short", "镇岳王府");
+    set("long", @LONG
+王府不大，礼数倒全。镇岳王一年岁入六百二十万两，供奉镇岳宗就占一百五十万，王府的账房说，这不叫供奉，叫房租——山是人家的。
+LONG);
+    set("exits", ([
+        "east": __DIR__ "zhaijie",
+        "south": __DIR__ "yizhan",
+            "north": __DIR__ "yamen",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/zhangfang": 1,
+    ]));
+    set("country", "zhenyue");
+    set("outdoors", "zhenyue");
+    setup();
+    replace_program(ROOM);
+}

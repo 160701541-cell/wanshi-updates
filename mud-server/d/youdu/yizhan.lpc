@@ -1,0 +1,21 @@
+// Room: /d/youdu/yizhan.lpc 地图场景补齐（mapfix-pilot）
+
+inherit ROOM;
+
+void create() {
+    set("short", "雾驿");
+    set("long", @LONG
+雾中驿道旁的雾驿，驿卒在雾里摇铃引路，车马进站先饮水喂料。墙上价目牌写着各站车马钱，赶夜路的人在此等雾散。
+LONG);
+    set("exits", ([
+        "north": __DIR__ "yidao",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/fengshouye": 1,
+    ]));
+    set("country", "youdu");
+    set("terrain", "town");
+    set("outdoors", "youdu");
+    setup();
+    replace_program(ROOM);
+}

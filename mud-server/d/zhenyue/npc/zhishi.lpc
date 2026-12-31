@@ -1,0 +1,20 @@
+// NPC: /d/zhenyue/npc/zhishi.lpc 百国第四国试点：镇岳
+inherit NPC;
+
+void create() {
+    set_name("山门执事", ({ "zhi shi" }));
+    set("gender", "男性");
+    set("age", 39);
+    set("long", "镇岳宗山门执事，招徒测灵根，碑前说话比王府告示管用。\n");
+    set("combat_exp", 3000);
+    set("attitude", "friendly");
+    set("country", "zhenyue");
+    set("inquiry", ([
+        "拜师": "镇岳宗掌军政矿脉收徒。测灵根不论出身，测上了家里免三成赋。青冥宗在边境招徒，我们在药谷义诊守山，争的是孩子，也是三十年后的山门。",
+        "家里": "我出身矿工家，义诊测出来的。爹死在矿洞，我上山后矿上的抚恤才按时发——这话我只跟你说。",
+        "消息": "供奉一百五十万，王府说是房租。山军九万粮饷王府出、调兵令山上出。共治这盘棋，谁先掀桌谁先没饭吃。",
+    ]));
+    setup();
+    carry_object("/d/items/cloth/buyi")->wear();
+    add_money("coin", 100);
+}

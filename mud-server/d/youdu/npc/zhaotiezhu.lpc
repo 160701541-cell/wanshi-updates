@@ -1,0 +1,20 @@
+// NPC: /d/youdu/npc/zhaotiezhu.lpc 百国第二国试点：幽都
+inherit NPC;
+
+void create() {
+    set_name("赵铁柱", ({ "zhao tiezhu" }));
+    set("gender", "男性");
+    set("age", 46);
+    set("long", "屠户出身，管城东粥棚，盛粥的勺子稳得一滴不洒。\n");
+    set("combat_exp", 8000);
+    set("attitude", "friendly");
+    set("country", "youdu");
+    set("inquiry", ([
+        "粥棚": "灾年都城四门设粥棚，每棚日施八百碗。幽都十年九灾，朝廷开仓只够三成，余下靠大户施粥。",
+        "长明灯": "报个生辰，观里给您点盏长明灯。不报也成，粥照样喝。城东三千信众的八字登记，册子就压在粥桶边上。",
+        "香火": "许愿的心念连同八字，夜里顺着香火河汇进清心观。全境一年约四亿炷香火。",
+    ]));
+    setup();
+    carry_object("/d/items/cloth/buyi")->wear();
+    add_money("coin", 100);
+}

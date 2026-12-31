@@ -1,0 +1,21 @@
+// Room: /d/zhenyue/chaguan.lpc 地图场景补齐（mapfix-pilot）
+
+inherit ROOM;
+
+void create() {
+    set("short", "山驿茶馆");
+    set("long", @LONG
+山驿茶馆挨着客栈，赶山路的人在此喝碗粗茶歇脚，说着矿上与药市的消息。茶博士提着长嘴壶，添水如行云流水。
+LONG);
+    set("exits", ([
+        "north": __DIR__ "yizhan",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/dianjia": 1,
+    ]));
+    set("country", "zhenyue");
+    set("terrain", "town");
+    set("outdoors", "zhenyue");
+    setup();
+    replace_program(ROOM);
+}

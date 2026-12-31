@@ -1,0 +1,21 @@
+// Room: /d/zhenyue/linchang.lpc 地图场景补齐（mapfix-pilot）
+
+inherit ROOM;
+
+void create() {
+    set("short", "盘山林场");
+    set("long", @LONG
+盘山林场松林蔽日，伐木工的号子在山间回荡，圆木顺着滑道运下山。林场边有守林人的木屋，防着山火与盗伐。
+LONG);
+    set("exits", ([
+        "east": __DIR__ "shandao",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/luofu": 1,
+    ]));
+    set("country", "zhenyue");
+    set("terrain", "forest");
+    set("outdoors", "zhenyue");
+    setup();
+    replace_program(ROOM);
+}

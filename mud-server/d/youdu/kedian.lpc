@@ -1,0 +1,21 @@
+// Room: /d/youdu/kedian.lpc 地图场景补齐（mapfix-pilot）
+
+inherit ROOM;
+
+void create() {
+    set("short", "夜灯客栈");
+    set("long", @LONG
+临渊城的夜灯客栈整夜不熄灯，灯笼在雾里晕开一团黄光。掌柜拨着算盘，住店的商队把货卸在后院，灶上温着姜汤。
+LONG);
+    set("exits", ([
+        "south": __DIR__ "chengmen",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/luosangeng": 1,
+    ]));
+    set("country", "youdu");
+    set("terrain", "town");
+    set("outdoors", "youdu");
+    setup();
+    replace_program(ROOM);
+}

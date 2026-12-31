@@ -1,0 +1,20 @@
+// NPC: /d/youdu/npc/fengshouye.lpc 百国第二国试点：幽都
+inherit NPC;
+
+void create() {
+    set_name("冯守夜", ({ "feng shouye" }));
+    set("gender", "男性");
+    set("age", 63);
+    set("long", "城隍庙大庙祝，掌都城十九坊庙籍总册，朔日亲自坐堂过秤。\n");
+    set("combat_exp", 2000);
+    set("attitude", "friendly");
+    set("country", "youdu");
+    set("inquiry", ([
+        "香火": "全境庙观三百一十七座，一年约四亿炷香火。每户年缴香火钱一百二十文，可折三斤香或半日庙中劳役。",
+        "祭祀": "朔日各坊挑愿瓮来城隍庙过秤登记，封瓮送县、送郡、送都城，最后汇入北郊幽都观。劫香火瓮按劫官银论处。",
+        "庙籍": "庙籍记着每户的香火钱与夜游笔数。三更上街记一笔，三笔则全家香火钱加倍。",
+    ]));
+    setup();
+    carry_object("/d/items/cloth/buyi")->wear();
+    add_money("coin", 100);
+}

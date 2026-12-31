@@ -1,0 +1,24 @@
+// Room: /d/youdu/zhoupeng.lpc 百国第二国试点：幽都
+
+inherit ROOM;
+
+void create() {
+    set("short", "城东粥棚");
+    set("long", @LONG
+城东粥棚，灾年都城四门设棚，每棚日施八百碗，粥掺豆掺菜稠得
+立得住筷子。领粥孩子要先验身：管事摸手腕、看掌纹、问生辰，
+说是防疫病、防重复领取。西边是清心观山门。
+LONG);
+    set("exits", ([
+        "east": __DIR__ "dajie",
+        "west": __DIR__ "qingxin",
+            "north": __DIR__ "minju",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/zhaotiezhu": 1,
+    ]));
+    set("country", "youdu");
+    set("outdoors", "youdu");
+    setup();
+    replace_program(ROOM);
+}

@@ -1,0 +1,21 @@
+// Room: /d/youdu/tianye.lpc 地图场景补齐（mapfix-pilot）
+
+inherit ROOM;
+
+void create() {
+    set("short", "河滩田野");
+    set("long", @LONG
+黑水河滩边的田野一望无际，田埂纵横，水渠引河水灌田。农人在田里弯腰劳作，远处是送灯河湾的渔火。
+LONG);
+    set("exits", ([
+        "west": __DIR__ "hedi",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/tianajiu": 1,
+    ]));
+    set("country", "youdu");
+    set("terrain", "field");
+    set("outdoors", "youdu");
+    setup();
+    replace_program(ROOM);
+}

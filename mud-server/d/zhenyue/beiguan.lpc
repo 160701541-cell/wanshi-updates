@@ -1,0 +1,22 @@
+// Room: /d/zhenyue/beiguan.lpc 百国第四国试点：镇岳
+
+inherit ROOM;
+
+void create() {
+    set("short", "镇岳北关");
+    set("long", @LONG
+山道在此收口成关，关墙借着崖壁垒，守关的不是王军是镇岳宗外门弟子。王权弱、宗门强，镇岳的规矩第一条就写在关墙上：入山先拜山门，再拜王府。往东北回大晟边关，往南入镇岳境。
+LONG);
+    set("exits", ([
+        "northeast": "/d/dasheng/guankou",
+        "south": __DIR__ "shandao",
+        "east": __DIR__ "junying",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/shouguan": 1,
+    ]));
+    set("country", "zhenyue");
+    set("outdoors", "zhenyue");
+    setup();
+    replace_program(ROOM);
+}

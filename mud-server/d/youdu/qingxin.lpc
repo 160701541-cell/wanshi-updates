@@ -1,0 +1,26 @@
+// Room: /d/youdu/qingxin.lpc 百国第二国试点：幽都
+
+inherit ROOM;
+
+void create() {
+    set("short", "清心观山门");
+    set("long", @LONG
+都城东南清心观，王室供奉的清修之地，粥棚常开，观主亲自坐诊，
+香火钱账目贴在观门口。观里一百三十七名道士，山门前求长明灯、
+报生辰八字的人排成长队。往北入正殿。
+LONG);
+    set("exits", ([
+        "east": __DIR__ "zhoupeng",
+        "north": __DIR__ "qingxindian",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/aman": 1,
+    ]));
+    set("item_desc", ([
+        "zhangmu": "观门口贴着香火账：每户年缴香火钱一百二十文，可折三斤香或半日庙中劳役。",
+    ]));
+    set("country", "youdu");
+    set("outdoors", "youdu");
+    setup();
+    replace_program(ROOM);
+}

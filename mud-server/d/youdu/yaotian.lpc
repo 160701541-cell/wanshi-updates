@@ -1,0 +1,22 @@
+// Room: /d/youdu/yaotian.lpc 百国第二国试点：幽都
+
+inherit ROOM;
+
+void create() {
+    set("short", "低山药田");
+    set("long", @LONG
+成片的寒髓草与夜合花种在低山坡上，雾气里药香发苦。低山药田
+全境约六十万亩，多归三大药庄与豪强，佃农分成庄主得六、佃农得四，
+种子肥料由庄上赊给，秋后连本带利从分成里扣。
+LONG);
+    set("exits", ([
+        "south": __DIR__ "yidao",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/tianajiu": 1,
+    ]));
+    set("country", "youdu");
+    set("outdoors", "youdu");
+    setup();
+    replace_program(ROOM);
+}

@@ -1,0 +1,21 @@
+// Room: /d/zhenyue/heliu.lpc 地图场景补齐（mapfix-pilot）
+
+inherit ROOM;
+
+void create() {
+    set("short", "山溪石桥");
+    set("long", @LONG
+山溪从梯田边流过，水清见底，石桥横跨溪面。桥丁守着桥头，山民背着药材过桥，溪边有人洗衣捣衣。
+LONG);
+    set("exits", ([
+        "west": __DIR__ "titian",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/qiaoding": 1,
+    ]));
+    set("country", "zhenyue");
+    set("terrain", "river");
+    set("outdoors", "zhenyue");
+    setup();
+    replace_program(ROOM);
+}

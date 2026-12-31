@@ -1,0 +1,20 @@
+// NPC: /d/youdu/npc/luosanniang.lpc 百国第二国试点：幽都
+inherit NPC;
+
+void create() {
+    set_name("罗三娘", ({ "luo sanniang" }));
+    set("gender", "女性");
+    set("age", 36);
+    set("long", "黑水河畔沉香捞户，带两个儿子下河，绳索磨得掌心发亮。\n");
+    set("combat_exp", 500);
+    set("attitude", "friendly");
+    set("country", "youdu");
+    set("inquiry", ([
+        "黑水": "上游赤水含铁发红，过临渊城铁锈沉底，下游称黑水。一条河两个名字，养活两岸三种人。",
+        "沉香": "黑水沉香是河底沉木经阴水浸泡百年而成，线香一束十支售银三钱，香饼每块一两二钱。",
+        "送灯": "冬至全城送灯，纸灯顺河漂下，只写四字：借住者敬上。城底下是先民陵寝，这话只许心里说。",
+    ]));
+    setup();
+    carry_object("/d/items/cloth/buyi")->wear();
+    add_money("coin", 100);
+}

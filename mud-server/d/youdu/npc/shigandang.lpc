@@ -1,0 +1,20 @@
+// NPC: /d/youdu/npc/shigandang.lpc 百国第二国试点：幽都
+inherit NPC;
+
+void create() {
+    set_name("石敢当", ({ "shi gandang" }));
+    set("gender", "男性");
+    set("age", 44);
+    set("long", "城门守卒什长，眼睛毒，查夜牌从不看错。\n");
+    set("combat_exp", 3000);
+    set("attitude", "friendly");
+    set("country", "youdu");
+    set("inquiry", ([
+        "入境": "入境须双重关牒：本国路引加边关入境牌。商队另需十户联保、货单三份，驿站换马登记骑手去向。",
+        "幽都": "幽都九郡四十七县，在册人口三百一十八万。夜里能睡个整觉，去年全国拦路劫案仅四十七起。",
+        "夜牌": "夜牌五等：金牌王室宰辅，银牌三品以上，铜牌官吏军士，木牌商户匠人，纸牌一夜一换。",
+    ]));
+    setup();
+    carry_object("/d/items/cloth/buyi")->wear();
+    add_money("coin", 100);
+}

@@ -1,0 +1,123 @@
+// NPC: /d/zhenyue/npc/zhanglao.lpc 百国第四国试点：镇岳
+// 镇岳宗长老：测灵根/收徒/传镇岳引气诀（真拜师）
+inherit NPC;
+inherit F_MASTER;
+
+mixed ask_linggen();
+mixed ask_baishi();
+
+void create() {
+    set_name("镇岳宗长老", ({ "zhang lao" }));
+    set("gender", "男性");
+    set("age", 120);
+    set("long", "镇岳宗长老，寿元绵长，王府换了四任王爷他还在殿里记账。\n"
+        "山门收徒之事归他查问：先测灵根，再谈拜师。\n");
+    set("combat_exp", 200000);
+    set("attitude", "friendly");
+    set("country", "zhenyue");
+    set("str", 30);
+    set("int", 30);
+    set("con", 30);
+    set("dex", 26);
+    set("max_qi", 1800);
+    set("max_jing", 1200);
+    set("neili", 1800);
+    set("max_neili", 1800);
+    set_skill("force", 140);
+    set_skill("zhenyue-yinqi", 120);
+    set_skill("dodge", 100);
+    set_skill("parry", 110);
+    set_skill("unarmed", 100);
+    set_skill("literate", 100);
+    map_skill("force", "zhenyue-yinqi");
+    create_family("镇岳宗", 3, "长老");
+    set("inquiry", ([
+        "拜师": (: ask_baishi :),
+        "测灵根": (: ask_linggen :),
+        "灵根": (: ask_linggen :),
+        "镇岳宗": "镇岳宗掌山军调令与矿脉，王府出粮饷供奉，山上护国。"
+        "想入门，先向我打听测灵根，测出灵根再拜师，传你镇岳引气诀。",
+        "镇岳": "老夫记账一百多年：王府欠供奉的年份、矿上塌方的年份、药价大跌的年份，一笔不烂。凡人靠遗忘过日子，修士什么都记得——这话青冥宗的玄衡也说过，天下宗门都一个毛病。",
+        "家里": "家人早没了，山门就是家。弟子换了一茬又一茬，账本换了九本，字迹还是我的。",
+        "旧账": "供奉拖欠最久的一次十一个月，王府拿矿课抵的。老夫不急，老夫等得起，王爷等不起——他今年又咳血了。",
+    ]));
+    setup();
+    carry_object("/d/items/cloth/buyi")->wear();
+    add_money("coin", 100);
+}
+
+mixed ask_linggen() {
+    object me;
+    mapping r;
+    int already;
+
+    me = this_player();
+    me->delete_temp("pending/apprentice");
+    already = me->query("linggen/tested_at") ? 1 : 0;
+    // 灵根出生时已定死隐藏，测灵根只是揭示，测多少次结果一致
+    r = "/adm/daemons/linggen_d"->reveal(me);
+    if (!r["has"]) {
+        if (already)
+            return "上回就测过了：你没有灵根，测灵石不会看错第二次。"
+                "没有灵根引不了气，习武经商读书，照样是一世人生。";
+        message_vision("$N取出一块镇山石贴在$n掌心，石面黯然无光。
+",
+            this_object(), me);
+        return "测出来了：你没有灵根。凡人十有七八如此，引不了气入体，"
+            "入不了镇岳宗。习武、经商、读书、种地，照样是一世人生，"
+            "莫要灰心。";
+    }
+    if (already)
+        return "你已经测过了：" + r["grade"] + r["element"] + "灵根，测灵石不会看错第二次。";
+    message_vision("$N取出一块镇山石贴在$n掌心，石面泛起" +
+        r["element"] + "行灵光。
+", this_object(), me);
+    return "测出来了：" + r["grade"] + r["element"] + "灵根。"
+        "这是你出生时就定下的，想入我镇岳宗，就拜我为师吧。";
+}
+
+mixed ask_baishi() {
+    object me;
+
+    me = this_player();
+    if (me->query("family/family_name") == "镇岳宗")
+        return "你已是本宗弟子，勤修镇岳引气诀，莫要懈怠。";
+    if (!me->query("linggen/element"))
+        return "先测灵根。向我打听测灵根，测出灵根再谈拜师。";
+    return "你身具" + me->query("linggen/grade") + me->query("linggen/element") + "灵根，可以拜师了。用 bai zhang lao 向我行拜师之礼。";
+}
+
+void attempt_apprentice(object ob) {
+    if (ob->query("detach/镇岳宗") || ob->query("betrayer/镇岳宗")) {
+        ob->delete_temp("pending/apprentice");
+        command("say 你当初离开山门时是怎么说的？镇岳宗不收回头草。");
+        return;
+    }
+    if (ob->query("betrayer/times")) {
+        ob->delete_temp("pending/apprentice");
+        command("say 镇岳宗不接纳叛师之徒，请回吧。");
+        return;
+    }
+    if (ob->query("family/family_name") &&
+        ob->query("family/family_name") != "镇岳宗") {
+        ob->delete_temp("pending/apprentice");
+        command("say 你已经有了师门，还来镇岳宗做什么？");
+        return;
+    }
+    if (!ob->query("linggen/element")) {
+        ob->delete_temp("pending/apprentice");
+        command("say 先测灵根。向我打听测灵根，测出灵根再来拜师。");
+        return;
+    }
+    command("nod");
+    command("say " + ob->query("linggen/grade") +
+        ob->query("linggen/element") +
+        "灵根，资质可教。我便收你为徒，入我镇岳宗，引山气修行。");
+    command("recruit " + ob->query("id"));
+    if (ob->query("family/family_name") == "镇岳宗" &&
+        !ob->query("xiuxian/realm")) {
+        ob->set("xiuxian/realm", "引气");
+        ob->set("xiuxian/layer", 0);
+        ob->set("xiuxian/lifespan", 90);
+    }
+}

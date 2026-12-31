@@ -1,0 +1,55 @@
+// NPC: /d/youdu/npc/zhousuanpan.lpc 百国第二国试点：幽都
+inherit NPC;
+
+string accept_ask(object me, string topic) {
+    object d;
+    mapping b;
+    if (topic == "灾年" || topic == "流民" || topic == "战争") {
+        d = load_object("/adm/daemons/guozhang_d");
+        if (!d) return "国账房今日不开门，改日再问。";
+        return d->shock_line("youdu");
+    }
+    if (topic != "国账" && topic != "物价" && topic != "粮价" && topic != "人口")
+        return 0;
+    d = load_object("/adm/daemons/guozhang_d");
+    if (!d) return "国账房今日不开门，改日再问。";
+    b = d->query_book("youdu");
+    if (!b) return "账本找不着了。";
+    if (topic == "物价" || topic == "粮价")
+        return sprintf(
+            "市面米一石%d文、盐一斤%d文、粗布一匹%d文、工日钱%d文。这是第%d月结算的价。",
+            b["rice"],
+            b["salt"],
+            b["cloth"],
+            b["wage"],
+            b["month"]
+        );
+    if (topic == "人口")
+        return sprintf("编户%d万口，登记耕地%d万亩。册子上的数和实数差多少，户部自己也说不清。", b["pop"], b["land"]);
+    return sprintf(
+        "岁入%d万两、岁出%d万两，国库余%d万两，名册军%d万。账面看第%d月结算。",
+        b["income"],
+        b["expense"],
+        b["treasury"],
+        b["army"],
+        b["month"]
+    );
+}
+
+void create() {
+    set_name("周算盘", ({ "zhou suanpan" }));
+    set("gender", "男性");
+    set("age", 33);
+    set("long", "验香司账房，算盘拨得飞快，夜里睡不踏实。\n");
+    set("combat_exp", 600);
+    set("attitude", "friendly");
+    set("country", "youdu");
+    set("inquiry", ([
+        "验香": "出境药材香料必过验香司的秤，抽验三成，盖幽都验讫火漆印。验香司明面收银约九十万两，占岁入两成一。",
+        "岁入": "全国岁入约银四百二十万两、粮九十万石。田税二十税一，商税三十税一，账面年年略有盈余。",
+        "行商": "民队须领行商帖，年费银十两，一队不超过四十驮。贩药材香料出境、粮盐布帛入境，利润常年三成。",
+    ]));
+    setup();
+    carry_object("/d/items/cloth/buyi")->wear();
+    add_money("coin", 100);
+}

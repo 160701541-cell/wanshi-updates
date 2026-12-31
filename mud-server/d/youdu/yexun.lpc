@@ -1,0 +1,22 @@
+// Room: /d/youdu/yexun.lpc 百国第二国试点：幽都
+
+inherit ROOM;
+
+void create() {
+    set("short", "夜巡司");
+    set("long", @LONG
+京城夜巡司，巡夜人定额六千四百遍布各郡县，京城独占一千二百。
+更鼓、灯笼分色、暗号日换，坊墙悬铃，巷口沙盘留脚印。夜牌五等，
+金牌王室宰辅，纸牌一夜一换，须坊正与队正双签。
+LONG);
+    set("exits", ([
+        "west": __DIR__ "chenghuang",
+        "east": __DIR__ "junying",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/luosangeng": 1,
+    ]));
+    set("country", "youdu");
+    setup();
+    replace_program(ROOM);
+}

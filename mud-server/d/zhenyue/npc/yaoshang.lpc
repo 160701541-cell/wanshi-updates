@@ -1,0 +1,33 @@
+// NPC: /d/zhenyue/npc/yaoshang.lpc 百国第四国试点：镇岳
+inherit NPC;
+inherit F_DEALER;
+
+void create() {
+    set_name("药行东家", ({ "yao shang" }));
+    set("gender", "女性");
+    set("age", 41);
+    set("long", "药行东家，秤杆子下从不亏人，算盘珠子下从不亏自己。\n");
+    set("combat_exp", 900);
+    set("attitude", "friendly");
+    set("country", "zhenyue");
+    set("vendor_goods", ({
+        "/clone/misc/caoyao",
+        "/clone/food/baozi",
+        "/clone/misc/jinchuang",
+    }));
+    set("inquiry", ([
+        "买卖": "摊上药材都有，list 看货单。镇岳药出山换粮换盐，我这行一年过手药材占全谷一成。",
+        "药价": "药价一抖山里人家就抖。去年丹房抢购骨粉，药价涨三成，采药人笑，病人哭，我在中间两头不是人。",
+        "家里": "男人死在矿洞塌方，抚恤银够开这间药行。矿课一百二十万两一年，抚恤一年才几万，这账我记着呢。",
+    ]));
+    setup();
+    carry_object("/d/items/cloth/buyi")->wear();
+    add_money("coin", 100);
+}
+
+void init() {
+    add_action("do_list", "list");
+    add_action("do_buy", "buy");
+    add_action("do_sell", "sell");
+    add_action("do_value", "value");
+}

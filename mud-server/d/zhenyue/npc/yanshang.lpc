@@ -1,0 +1,20 @@
+// NPC: /d/zhenyue/npc/yanshang.lpc 百国第四国试点：镇岳
+inherit NPC;
+
+void create() {
+    set_name("盐驮商人", ({ "yan shang" }));
+    set("gender", "男性");
+    set("age", 38);
+    set("long", "盐驮商人，盐袋子比命还护得紧。\n");
+    set("combat_exp", 500);
+    set("attitude", "friendly");
+    set("country", "zhenyue");
+    set("inquiry", ([
+        "盐价": "镇岳盐全靠外运，一斤七十文，大晟才五十二。山里人家腌一缸菜，盐钱够买半石米。盐课一年五十万两，盐越贵私盐越凶，道理和大晟一模一样。",
+        "生计": "驮盐进山驮药出山，两头赚脚钱。索桥关称货抽分，桥索维护费却拖欠，哪天桥断了，全山断盐。",
+        "家里": "婆娘在寨街，娃娃三个。盐商的娃娃吃盐不愁，愁的是爹哪天从索桥上掉下去。",
+    ]));
+    setup();
+    carry_object("/d/items/cloth/buyi")->wear();
+    add_money("coin", 100);
+}

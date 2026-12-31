@@ -1,0 +1,20 @@
+// NPC: /d/zhenyue/npc/shouguan.lpc 百国第四国试点：镇岳
+inherit NPC;
+
+void create() {
+    set_name("守关弟子", ({ "shou guan" }));
+    set("gender", "男性");
+    set("age", 26);
+    set("long", "镇岳宗外门弟子，守关三年，验货先看药材后看人。\n");
+    set("combat_exp", 800);
+    set("attitude", "friendly");
+    set("country", "zhenyue");
+    set("inquiry", ([
+        "镇岳": "镇岳编户九百万，散在千山里。王府管户籍，山门管军政矿脉，入山先拜山门再拜王府——这话我说三年了，大晟来的人总要愣一下。",
+        "家里": "家里在梯田寨，爹娘种五亩梯田。我上山当外门，家里免三成田赋，这才是山里人送孩子上山的真理由。",
+        "旧账": "去年塌方断驿道一个月，关上存盐只够十天。王府的赈灾银四十万两预算，拨到关上时只剩三成，中间过手的人都说自己没拿。",
+    ]));
+    setup();
+    carry_object("/d/items/cloth/buyi")->wear();
+    add_money("coin", 100);
+}

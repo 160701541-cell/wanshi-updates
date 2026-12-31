@@ -1,0 +1,21 @@
+// Room: /d/youdu/tiejiang.lpc 地图场景补齐（mapfix-pilot）
+
+inherit ROOM;
+
+void create() {
+    set("short", "铸铁铺");
+    set("long", @LONG
+铸铁铺炉火通红，铁匠抡锤打着农具和夜巡刀，火星溅在水槽里滋滋作响。墙上挂着修好的镰刀锄头，等乡人来取。
+LONG);
+    set("exits", ([
+        "north": __DIR__ "yaofang",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/zhaotiezhu": 1,
+    ]));
+    set("country", "youdu");
+    set("terrain", "town");
+    set("outdoors", "youdu");
+    setup();
+    replace_program(ROOM);
+}

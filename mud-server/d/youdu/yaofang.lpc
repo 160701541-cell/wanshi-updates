@@ -1,0 +1,23 @@
+// Room: /d/youdu/yaofang.lpc 百国第二国试点：幽都
+
+inherit ROOM;
+
+void create() {
+    set("short", "都城药坊");
+    set("long", @LONG
+药坊里研磨声不断，寒髓草粉、夜合花粉分柜存放。都城县城药坊
+香坊四百余家，学徒三年无工钱只管饭，伙计月银八钱，师傅二两，
+大师傅五两起步还分红利。东边是香坊。
+LONG);
+    set("exits", ([
+        "north": __DIR__ "dajie",
+        "east": __DIR__ "xiangfang",
+            "south": __DIR__ "tiejiang",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/luyidao": 1,
+    ]));
+    set("country", "youdu");
+    setup();
+    replace_program(ROOM);
+}

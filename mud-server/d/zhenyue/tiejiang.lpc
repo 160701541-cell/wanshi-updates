@@ -1,0 +1,21 @@
+// Room: /d/zhenyue/tiejiang.lpc 地图场景补齐（mapfix-pilot）
+
+inherit ROOM;
+
+void create() {
+    set("short", "矿山铁匠铺");
+    set("long", @LONG
+矿山铁匠铺就开在矿洞口，矿石一车车推来，炉火把铁锭烧得透亮。匠人打着矿镐和山军长剑，锤声在山谷里回响。
+LONG);
+    set("exits", ([
+        "west": __DIR__ "kuangdong",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/kuanggong": 1,
+    ]));
+    set("country", "zhenyue");
+    set("terrain", "town");
+    set("outdoors", "zhenyue");
+    setup();
+    replace_program(ROOM);
+}

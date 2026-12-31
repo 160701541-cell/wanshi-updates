@@ -1,0 +1,22 @@
+// Room: /d/youdu/youduguan.lpc 百国第二国试点：幽都
+
+inherit ROOM;
+
+void create() {
+    set("short", "北郊幽都观");
+    set("long", @LONG
+北郊幽都观，国祭祖观，掌全境三百一十七座庙观的庙籍与香火解送，
+占地三百亩，院墙高三丈插满碎瓷片。前殿香火鼎盛，后院不许问、
+不许看、不许传，议论后院九口瓮，轻则掌嘴二十。
+LONG);
+    set("exits", ([
+        "south": __DIR__ "chenghuang",
+    ]));
+    set("item_desc", ([
+        "qiang": "三丈高墙上插满碎瓷片，墙后隐隐有低鸣，听久了耳朵发胀。",
+    ]));
+    set("country", "youdu");
+    set("outdoors", "youdu");
+    setup();
+    replace_program(ROOM);
+}

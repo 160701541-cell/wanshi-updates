@@ -1,0 +1,21 @@
+// Room: /d/zhenyue/yamen.lpc 地图场景补齐（mapfix-pilot）
+
+inherit ROOM;
+
+void create() {
+    set("short", "山城衙署");
+    set("long", @LONG
+山城衙署建在石台上，门前鸣冤鼓蒙着兽皮。文吏登记矿税与户籍，山民排队办路引，堂上挂着镇岳律令。
+LONG);
+    set("exits", ([
+        "south": __DIR__ "wangfu",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/zhishi": 1,
+    ]));
+    set("country", "zhenyue");
+    set("terrain", "town");
+    set("outdoors", "zhenyue");
+    setup();
+    replace_program(ROOM);
+}

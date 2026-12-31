@@ -1,0 +1,24 @@
+// Room: /d/youdu/chengmen.lpc 百国第二国试点：幽都
+
+inherit ROOM;
+
+void create() {
+    set("short", "临渊城东门");
+    set("long", @LONG
+幽都都城临渊城的东门，城三面环山，冬半年日照不足三个时辰，
+长年薄雾，白日点灯是常态。京城常住二十六万，城门守卒查夜牌
+比查路引还细。往西入城。
+LONG);
+    set("exits", ([
+        "east": __DIR__ "hetan",
+        "west": __DIR__ "dajie",
+            "north": __DIR__ "kedian",
+    ]));
+    set("item_desc", ([
+        "gaoshi": "告示：田税二十税一，商税三十税一；二更后夜行杖二十，三更后上街枷号三日。",
+    ]));
+    set("country", "youdu");
+    set("outdoors", "youdu");
+    setup();
+    replace_program(ROOM);
+}

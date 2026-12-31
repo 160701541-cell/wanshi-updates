@@ -1,0 +1,20 @@
+// NPC: /d/zhenyue/npc/zhangfang.lpc 百国第四国试点：镇岳
+inherit NPC;
+
+void create() {
+    set_name("王府账房", ({ "zhang fang" }));
+    set("gender", "男性");
+    set("age", 52);
+    set("long", "王府账房，算盘打了三十年，账面永远平，心里永远不平。\n");
+    set("combat_exp", 700);
+    set("attitude", "friendly");
+    set("country", "zhenyue");
+    set("inquiry", ([
+        "国账": "岁入六百二十万：田赋二百八十八、矿课一百二十、药材抽分九十、商税关税七十二、盐课五十。岁出六百二十万：山军一百八十、供奉一百五十、官俸七十、山道水利九十、赈灾四十、王室三十、预备六十。账平，日子不平——预备银年年被预备掉。",
+        "家里": "儿子在山学教书，女儿嫁了药行。账房的孩子不学算账，学算账的都睡不好觉。",
+        "旧账": "供奉一百五十万是房租，山是人家的。王爷私下说，等哪天王府有了自己的筑基，房租就能谈了。谈了三代人了。",
+    ]));
+    setup();
+    carry_object("/d/items/cloth/buyi")->wear();
+    add_money("coin", 100);
+}

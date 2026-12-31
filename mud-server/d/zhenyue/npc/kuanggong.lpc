@@ -1,0 +1,20 @@
+// NPC: /d/zhenyue/npc/kuanggong.lpc 百国第四国试点：镇岳
+inherit NPC;
+
+void create() {
+    set_name("矿洞矿工", ({ "kuang gong" }));
+    set("gender", "男性");
+    set("age", 33);
+    set("long", "矿工，肺里全是灰，说话先咳嗽。\n");
+    set("combat_exp", 800);
+    set("attitude", "friendly");
+    set("country", "zhenyue");
+    set("inquiry", ([
+        "生计": "矿课一年一百二十万两，我一月工钱折银一两。塌方抚恤十两，够家里吃一年——拿命换的账，矿上算得比谁都清。",
+        "家里": "婆娘在梯田，娃在山学。我下矿供他读书，读出来别下矿。",
+        "旧账": "宗门丹药治矿工的肺，药钱从工钱里扣。治好了下矿，下矿又坏肺，坏了再治。这圈子，药谷和矿洞是一家的。",
+    ]));
+    setup();
+    carry_object("/d/items/cloth/buyi")->wear();
+    add_money("coin", 100);
+}

@@ -1,0 +1,23 @@
+// Room: /d/zhenyue/shandao.lpc 百国第四国试点：镇岳
+
+inherit ROOM;
+
+void create() {
+    set("short", "盘山驿道");
+    set("long", @LONG
+驿道盘着山腰走，骡队铃铛响成一片。镇岳九百万编户散在千山里，驿道就是血管，塌一处，三个县的盐就断一个月。
+LONG);
+    set("exits", ([
+        "north": __DIR__ "beiguan",
+        "south": __DIR__ "zhaijie",
+        "east": __DIR__ "titian",
+            "west": __DIR__ "linchang",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/luofu": 1,
+    ]));
+    set("country", "zhenyue");
+    set("outdoors", "zhenyue");
+    setup();
+    replace_program(ROOM);
+}

@@ -1,0 +1,21 @@
+// Room: /d/youdu/futing.lpc 地图场景补齐（mapfix-pilot）
+
+inherit ROOM;
+
+void create() {
+    set("short", "临渊府衙");
+    set("long", @LONG
+临渊府衙门前立着鸣冤鼓，衙役按刀而立。堂上案牍堆积，文吏誊写着夜巡与户籍册子，百姓排队递状纸。
+LONG);
+    set("exits", ([
+        "east": __DIR__ "chenghuang",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/dutou": 1,
+    ]));
+    set("country", "youdu");
+    set("terrain", "town");
+    set("outdoors", "youdu");
+    setup();
+    replace_program(ROOM);
+}

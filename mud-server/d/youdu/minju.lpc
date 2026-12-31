@@ -1,0 +1,21 @@
+// Room: /d/youdu/minju.lpc 地图场景补齐（mapfix-pilot）
+
+inherit ROOM;
+
+void create() {
+    set("short", "送灯巷");
+    set("long", @LONG
+送灯巷是临渊城的民居巷子，家家门口挂着一盏小灯，雾夜里连成一条光带。院墙里传出织机声和孩子背书声。
+LONG);
+    set("exits", ([
+        "south": __DIR__ "zhoupeng",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/luosanniang": 1,
+    ]));
+    set("country", "youdu");
+    set("terrain", "town");
+    set("outdoors", "youdu");
+    setup();
+    replace_program(ROOM);
+}

@@ -1,0 +1,20 @@
+// NPC: /d/zhenyue/npc/xiansheng.lpc 百国第四国试点：镇岳
+inherit NPC;
+
+void create() {
+    set_name("山学先生", ({ "xian sheng" }));
+    set("gender", "男性");
+    set("age", 58);
+    set("long", "山学先生，教读书也筛灵根，两本名册都归他管。\n");
+    set("combat_exp", 500);
+    set("attitude", "friendly");
+    set("country", "zhenyue");
+    set("inquiry", ([
+        "山学": "山学是王府最后的体面。孩子读出来，一半进王府当吏，一半上山当弟子。灵根名册我送山上，科举名册我送王府，两边都说我偏心。",
+        "家里": "老妻在寨街，儿子在王府当吏。先生家的孩子读书最用功，怕丢爹的脸。",
+        "旧账": "束脩山里人家多拿药材抵，药价跌那年，我家吃了半年药材饭。",
+    ]));
+    setup();
+    carry_object("/d/items/cloth/buyi")->wear();
+    add_money("coin", 100);
+}

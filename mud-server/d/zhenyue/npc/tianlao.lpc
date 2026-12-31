@@ -1,0 +1,20 @@
+// NPC: /d/zhenyue/npc/tianlao.lpc 百国第四国试点：镇岳
+inherit NPC;
+
+void create() {
+    set_name("梯田老农", ({ "tian lao" }));
+    set("gender", "男性");
+    set("age", 63);
+    set("long", "种了一辈子梯田，淤泥骨粉的配比闭着眼都不会错。\n");
+    set("combat_exp", 300);
+    set("attitude", "friendly");
+    set("country", "zhenyue");
+    set("inquiry", ([
+        "生计": "五亩梯田，一亩收一石一斗九，交租交赋剩下的够吃。镇岳二千四百万亩梯田养九百万人，余粮不多，药材才是换盐的钱。",
+        "家里": "儿子在矿洞，孙子在药谷义诊棚排队测灵根。测上了，家里免赋；测不上，回来跟我学养地。",
+        "旧账": "骨粉阴土肥是祖上传的，宗门丹房收骨粉做药引，价钱年年涨。地里的肥和丹里的药抢同一批骨头，你说这账怎么算。",
+    ]));
+    setup();
+    carry_object("/d/items/cloth/buyi")->wear();
+    add_money("coin", 100);
+}

@@ -1,0 +1,20 @@
+// NPC: /d/zhenyue/npc/yaotong.lpc 百国第四国试点：镇岳
+inherit NPC;
+
+void create() {
+    set_name("义诊药童", ({ "yao tong" }));
+    set("gender", "男性");
+    set("age", 15);
+    set("long", "药谷义诊棚的药童，抓药快，眼睛总往排队孩子的眉心看。\n");
+    set("combat_exp", 200);
+    set("attitude", "friendly");
+    set("country", "zhenyue");
+    set("inquiry", ([
+        "义诊": "义诊不收钱，收的是人心和孩子。采药人的孩子测出灵根就上山，家里免三成赋。青冥宗在边境招徒，我们就在药谷义诊——师父说这叫守山。",
+        "家里": "我就是义诊测出来的，家里在矿洞那边。娘说上山好，至少不用下矿。",
+        "消息": "药材抽分一年九十万两，王府靠它补盐课的窟窿。今年药价跌，抽分跟着跌，王府账房的脸比药还苦。",
+    ]));
+    setup();
+    carry_object("/d/items/cloth/buyi")->wear();
+    add_money("coin", 100);
+}

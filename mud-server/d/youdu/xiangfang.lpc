@@ -1,0 +1,22 @@
+// Room: /d/youdu/xiangfang.lpc 百国第二国试点：幽都
+
+inherit ROOM;
+
+void create() {
+    set("short", "素珍香坊");
+    set("long", @LONG
+香坊里缝香囊、盘塔香，黑水沉香的凉气压得住满屋药味。线香一束
+十支售银三钱，香饼每块一两二钱，是邻国佛寺富户的抢手货。幽都
+年进口异香约四万斤，人均用量约为邻国三倍。东边是验香司。
+LONG);
+    set("exits", ([
+        "west": __DIR__ "yaofang",
+        "east": __DIR__ "yanxiang",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/suqiaoshou": 1,
+    ]));
+    set("country", "youdu");
+    setup();
+    replace_program(ROOM);
+}

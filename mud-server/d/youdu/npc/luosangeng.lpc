@@ -1,0 +1,20 @@
+// NPC: /d/youdu/npc/luosangeng.lpc 百国第二国试点：幽都
+inherit NPC;
+
+void create() {
+    set_name("罗三更", ({ "luo sangeng" }));
+    set("gender", "男性");
+    set("age", 63);
+    set("long", "京城西坊老队正，打更四十年，耳朵比眼睛灵。\n");
+    set("combat_exp", 4000);
+    set("attitude", "friendly");
+    set("country", "youdu");
+    set("inquiry", ([
+        "夜巡": "巡夜人定额六千四百，京城一千二百。更鼓定点、灯笼分色：巡夜青、火警红、丧事白、医者产婆黄。",
+        "三忌": "三忌律人人背得：一忌三更上街，二忌打听观后院，三忌给失踪者立衣冠冢。",
+        "禁军": "京城禁军定额三万，边军三万八千，巡夜人六千四百。三军年耗饷银约一百五十万两，占岁入三成半。",
+    ]));
+    setup();
+    carry_object("/d/items/cloth/buyi")->wear();
+    add_money("coin", 100);
+}

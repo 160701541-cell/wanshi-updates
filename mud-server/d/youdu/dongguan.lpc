@@ -1,0 +1,26 @@
+// Room: /d/youdu/dongguan.lpc 百国第二国试点：幽都
+
+inherit ROOM;
+
+void create() {
+    set("short", "幽都东关");
+    set("long", @LONG
+这里是幽都东境的关口，雾气贴着地面走，界碑上刻着「幽都」二字。
+入境要查双重关牒：本国路引加边关入境牌，商队另需十户联保、
+货单三份。往东是大晟边关，往西进入幽都腹地。
+LONG);
+    set("exits", ([
+        "east": "/d/dasheng/guankou",
+        "west": __DIR__ "yidao",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/shigandang": 1,
+    ]));
+    set("item_desc", ([
+        "jiebei": "界碑背面刻着幽都三忌：一忌三更上街，二忌打听观后院，三忌给失踪者立衣冠冢。",
+    ]));
+    set("country", "youdu");
+    set("outdoors", "youdu");
+    setup();
+    replace_program(ROOM);
+}

@@ -1,0 +1,21 @@
+// Room: /d/zhenyue/yaoshi.lpc 百国第四国试点：镇岳
+
+inherit ROOM;
+
+void create() {
+    set("short", "药市长街");
+    set("long", @LONG
+长街两边全是药行，秤杆与算盘声压过人声。镇岳药材出山换粮换盐，药价一抖，山里人家一年的盐钱就没了着落。
+LONG);
+    set("exits", ([
+        "north": __DIR__ "yaogu",
+        "west": __DIR__ "mashi",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/yaoshang": 1,
+    ]));
+    set("country", "zhenyue");
+    set("outdoors", "zhenyue");
+    setup();
+    replace_program(ROOM);
+}

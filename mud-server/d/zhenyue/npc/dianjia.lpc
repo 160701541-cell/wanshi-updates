@@ -1,0 +1,20 @@
+// NPC: /d/zhenyue/npc/dianjia.lpc 百国第四国试点：镇岳
+inherit NPC;
+
+void create() {
+    set_name("客栈店家", ({ "dian jia" }));
+    set("gender", "女性");
+    set("age", 35);
+    set("long", "山驿客栈店家，消息比酒还热。\n");
+    set("combat_exp", 400);
+    set("attitude", "friendly");
+    set("country", "zhenyue");
+    set("inquiry", ([
+        "消息": "山道通塞、药价涨跌、宗门招徒，都在我这张桌子上传。昨天索桥关称货又涨抽分，骡夫们骂了一夜。",
+        "家里": "男人赶骡队，十天回来一趟。客栈是我的，消息也是我的，男人回来先听我说一遍山里事才吃饭。",
+        "生计": "一间客栈养一家。米一石一两四钱，比大晟贵，客人还嫌房钱贵。山里什么都贵，除了人命和药材。",
+    ]));
+    setup();
+    carry_object("/d/items/cloth/buyi")->wear();
+    add_money("coin", 100);
+}

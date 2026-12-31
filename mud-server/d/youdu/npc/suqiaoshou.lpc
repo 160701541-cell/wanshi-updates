@@ -1,0 +1,34 @@
+// NPC: /d/youdu/npc/suqiaoshou.lpc 百国第二国试点：幽都
+inherit NPC;
+inherit F_DEALER;
+
+void create() {
+    set_name("苏巧手", ({ "su qiaoshou" }));
+    set("gender", "女性");
+    set("age", 28);
+    set("long", "香坊女师傅，缝香囊的手快得看不清。\n");
+    set("combat_exp", 800);
+    set("attitude", "friendly");
+    set("country", "youdu");
+    set("vendor_goods", ({
+        "/clone/misc/youdu-xiangnang",
+        "/clone/misc/youdu-xianxiang",
+        "/clone/misc/youdu-xiangbing",
+        "/clone/food/baozi",
+    }));
+    set("inquiry", ([
+        "香囊": "香囊、盘香、塔香样样精通。学手艺，先学闭嘴，问夹层的人多了，命就短了。",
+        "买卖": "柜台上都有，list 看货单，buy 买香，sell 也收。香囊线香香饼明码标价，灾年米面涨，香价不涨，敬神的心意不打折。",
+        "沉香": "黑水沉香香气沉静带凉。幽都年进口异香约四万斤，人均用量约为邻国三倍，礼部说是道场祭祀用度。",
+    ]));
+    setup();
+    carry_object("/d/items/cloth/buyi")->wear();
+    add_money("coin", 100);
+}
+
+void init() {
+    add_action("do_list", "list");
+    add_action("do_buy", "buy");
+    add_action("do_sell", "sell");
+    add_action("do_value", "value");
+}

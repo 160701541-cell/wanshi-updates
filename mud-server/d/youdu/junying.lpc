@@ -1,0 +1,26 @@
+// Room: /d/youdu/junying.lpc 幽都夜巡军大营
+// 军营系统：募兵入伍/操练/军饷/军需/巡防/军令/编制领兵/
+// 抚恤/晋升至将军/出征/退伍走 junying 指令（点选菜单翻译）。
+
+inherit ROOM;
+
+void create() {
+    set("short", "幽都夜巡军大营");
+    set("long", @LONG
+夜巡司东侧的夜巡军大营，校场四周挂满更鼓与分色灯笼，暗号牌一日一换。巡夜都头在募兵桌后查验籍贯夜牌，账房库房在东侧，北边是夜巡卒营房。幽都禁军、边军与巡夜人三军，京城夜里靠他们守着坊墙巷口。
+入伍 junying ruwu，操练 junying caolian，领饷 junying lingxiang，
+巡防 junying xunfang，接军令 junying junling，领兵 junying lingbing，
+领抚恤 junying fuxu，出征 junying chuzheng，退伍 junying tuiwu。
+LONG);
+    set("exits", ([
+        "west": __DIR__ "yexun",
+        "north": __DIR__ "yingfang",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/dutou": 1,
+    ]));
+    set("country", "youdu");
+    set("outdoors", "youdu");
+    setup();
+    replace_program(ROOM);
+}

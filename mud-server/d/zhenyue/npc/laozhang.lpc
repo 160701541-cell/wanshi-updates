@@ -1,0 +1,20 @@
+// NPC: /d/zhenyue/npc/laozhang.lpc 百国第四国试点：镇岳
+inherit NPC;
+
+void create() {
+    set_name("寨街老丈", ({ "lao zhang" }));
+    set("gender", "男性");
+    set("age", 71);
+    set("long", "寨街老人，戒律碑和王府告示都看了一辈子。\n");
+    set("combat_exp", 200);
+    set("attitude", "friendly");
+    set("country", "zhenyue");
+    set("inquiry", ([
+        "镇岳": "王权弱宗门强，我小时候就这样。王府岁入六百二十万，供奉宗门一百五十万，山军九万粮饷王府出、调兵令山上出。这叫共治，也叫寄人篱下，看你怎么说。",
+        "家里": "儿孙一半在山上，一半在寨里。过年一桌人，山上的说戒律，寨里的说赋税，我只管吃。",
+        "旧账": "王府欠宗门的供奉，宗门欠矿工的抚恤，矿工欠药行的赊账。镇岳的账一环扣一环，谁先翻脸谁先断粮。",
+    ]));
+    setup();
+    carry_object("/d/items/cloth/buyi")->wear();
+    add_money("coin", 100);
+}

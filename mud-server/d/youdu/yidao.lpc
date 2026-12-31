@@ -1,0 +1,22 @@
+// Room: /d/youdu/yidao.lpc 百国第二国试点：幽都
+
+inherit ROOM;
+
+void create() {
+    set("short", "雾中驿道");
+    set("long", @LONG
+驿道在雾里若隐若现，两旁是耐阴的黑豆田与低山药田。幽都九郡
+四十七县、在册人口三百一十八万，山多田少，雾多日少。北边岔路
+通向药田，西边渐近黑水河滩。
+LONG);
+    set("exits", ([
+        "east": __DIR__ "dongguan",
+        "west": __DIR__ "hetan",
+        "north": __DIR__ "yaotian",
+            "south": __DIR__ "yizhan",
+    ]));
+    set("country", "youdu");
+    set("outdoors", "youdu");
+    setup();
+    replace_program(ROOM);
+}

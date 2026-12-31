@@ -1,0 +1,32 @@
+// NPC: /d/youdu/npc/aman.lpc 百国第二国试点：幽都
+inherit NPC;
+
+mixed ask_zaiqing() {
+    object d;
+
+    d = load_object("/adm/daemons/guozhang_d");
+    if (!d)
+        return "粥棚的队我数得清，国账房的账我看不着。";
+    return d->shock_line("youdu");
+}
+
+
+void create() {
+    set_name("阿蛮", ({ "a man" }));
+    set("gender", "男性");
+    set("age", 19);
+    set("long", "清心观小道童，捧着灯册，眼睛总往灯上瞟。\n");
+    set("combat_exp", 5000);
+    set("attitude", "friendly");
+    set("country", "youdu");
+    set("inquiry", ([
+        "清心观": "清心观是王室供奉的清修之地，粥棚常开，观主亲自坐诊，香火钱一文不贪，账目贴在观门口。",
+        "灾年": (: ask_zaiqing :),
+        "流民": (: ask_zaiqing :),
+        "米价": (: ask_zaiqing :),
+        "长明灯": "今天的灯比昨天亮。报生辰八字点长明灯的人，名字都记在灯册上。",
+    ]));
+    setup();
+    carry_object("/d/items/cloth/buyi")->wear();
+    add_money("coin", 100);
+}

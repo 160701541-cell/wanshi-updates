@@ -1,0 +1,22 @@
+// Room: /d/youdu/dajie.lpc 百国第二国试点：幽都
+
+inherit ROOM;
+
+void create() {
+    set("short", "临渊大街");
+    set("long", @LONG
+临渊城的主街，青石板被雾气洇得发亮，街边灯笼白日也亮着。
+北边是城隍庙，南边药坊香坊，西边通向城东粥棚。幽都岁入约
+四百二十万两，账面年年略有盈余，街面安稳得不像边地。
+LONG);
+    set("exits", ([
+        "east": __DIR__ "chengmen",
+        "west": __DIR__ "zhoupeng",
+        "north": __DIR__ "chenghuang",
+        "south": __DIR__ "yaofang",
+    ]));
+    set("country", "youdu");
+    set("outdoors", "youdu");
+    setup();
+    replace_program(ROOM);
+}

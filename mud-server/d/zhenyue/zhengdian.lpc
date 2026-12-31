@@ -1,0 +1,20 @@
+// Room: /d/zhenyue/zhengdian.lpc 百国第四国试点：镇岳
+
+inherit ROOM;
+
+void create() {
+    set("short", "镇岳宗正殿");
+    set("long", @LONG
+正殿供着开山祖师，殿侧账房管着全山九万山军的粮饷。军费一百八十万两出自王府岁入，调兵的令却出自这座殿。
+LONG);
+    set("exits", ([
+        "down": __DIR__ "zongmen",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/zhanglao": 1,
+    ]));
+    set("country", "zhenyue");
+    set("outdoors", "zhenyue");
+    setup();
+    replace_program(ROOM);
+}

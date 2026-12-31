@@ -1,0 +1,22 @@
+// Room: /d/zhenyue/yaogu.lpc 百国第四国试点：镇岳
+
+inherit ROOM;
+
+void create() {
+    set("short", "岷山药谷");
+    set("long", @LONG
+药谷雾气终年不散，采药人的孩子在谷口义诊棚排队——镇岳宗的义诊收人心，也收有灵根的孩子。药材抽分一年九十万两，是朝廷第二条命。
+LONG);
+    set("exits", ([
+        "north": __DIR__ "titian",
+        "west": __DIR__ "zhaijie",
+        "south": __DIR__ "yaoshi",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/yaotong": 1,
+    ]));
+    set("country", "zhenyue");
+    set("outdoors", "zhenyue");
+    setup();
+    replace_program(ROOM);
+}

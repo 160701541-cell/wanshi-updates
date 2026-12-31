@@ -1,0 +1,21 @@
+// Room: /d/youdu/yanxiang.lpc 百国第二国试点：幽都
+
+inherit ROOM;
+
+void create() {
+    set("short", "验香司秤房");
+    set("long", @LONG
+验香司的秤房，药气冲鼻。出境药材香料必过这里的秤，抽验三成，
+盖「幽都验讫」火漆印，无印出关以私货论。验香司明面收银约九十万两，
+约占全国岁入四百二十万两的两成一。
+LONG);
+    set("exits", ([
+        "west": __DIR__ "xiangfang",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/zhousuanpan": 1,
+    ]));
+    set("country", "youdu");
+    setup();
+    replace_program(ROOM);
+}

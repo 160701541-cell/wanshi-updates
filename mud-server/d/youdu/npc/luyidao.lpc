@@ -1,0 +1,34 @@
+// NPC: /d/youdu/npc/luyidao.lpc 百国第二国试点：幽都
+inherit NPC;
+inherit F_DEALER;
+
+void create() {
+    set_name("鲁一刀", ({ "lu yidao" }));
+    set("gender", "男性");
+    set("age", 63);
+    set("long", "炮制大师傅，雾岭参九蒸九晒只有他火候最准，只收三徒。\n");
+    set("combat_exp", 1500);
+    set("attitude", "friendly");
+    set("country", "youdu");
+    set("vendor_goods", ({
+        "/clone/misc/caoyao",
+        "/clone/misc/jinchuang",
+        "/clone/misc/fashao",
+        "/clone/food/baozi",
+    }));
+    set("inquiry", ([
+        "药坊": "学徒三年无工钱只管饭，伙计月银八钱，师傅二两，大师傅五两起步还分红利。学艺先学德，偷药者断指。",
+        "买卖": "柜台上都有，list 看货单，buy 买药，sell 也收。平价草药三十文，穷人先用它顶着。",
+        "雾岭参": "雾岭参生于千丈以上背阴雾带，参须带淡青，补气不燥。采到一株百年老参，够全家吃用三年。",
+    ]));
+    setup();
+    carry_object("/d/items/cloth/buyi")->wear();
+    add_money("coin", 100);
+}
+
+void init() {
+    add_action("do_list", "list");
+    add_action("do_buy", "buy");
+    add_action("do_sell", "sell");
+    add_action("do_value", "value");
+}

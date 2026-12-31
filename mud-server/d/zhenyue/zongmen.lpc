@@ -1,0 +1,22 @@
+// Room: /d/zhenyue/zongmen.lpc 百国第四国试点：镇岳
+
+inherit ROOM;
+
+void create() {
+    set("short", "镇岳宗山门");
+    set("long", @LONG
+山门石阶三百级，碑上刻着镇岳宗掌军政矿脉收徒八个字。王权弱宗门强不是传闻，是这块碑的落款比王府的印还大。
+LONG);
+    set("exits", ([
+        "down": __DIR__ "zhaijie",
+        "west": __DIR__ "xueyuan",
+        "up": __DIR__ "zhengdian",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/zhishi": 1,
+    ]));
+    set("country", "zhenyue");
+    set("outdoors", "zhenyue");
+    setup();
+    replace_program(ROOM);
+}

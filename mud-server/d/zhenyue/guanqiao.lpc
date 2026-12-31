@@ -1,0 +1,21 @@
+// Room: /d/zhenyue/guanqiao.lpc 百国第四国试点：镇岳
+
+inherit ROOM;
+
+void create() {
+    set("short", "索桥关");
+    set("long", @LONG
+铁索桥横跨深涧，过桥先称货。关税在此抽分，商税关税一年七十二万两，桥索的维护费却年年拖欠。
+LONG);
+    set("exits", ([
+        "south": __DIR__ "kuangdong",
+        "north": __DIR__ "xueyuan",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/qiaoding": 1,
+    ]));
+    set("country", "zhenyue");
+    set("outdoors", "zhenyue");
+    setup();
+    replace_program(ROOM);
+}

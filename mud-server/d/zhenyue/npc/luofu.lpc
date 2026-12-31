@@ -1,0 +1,20 @@
+// NPC: /d/zhenyue/npc/luofu.lpc 百国第四国试点：镇岳
+inherit NPC;
+
+void create() {
+    set_name("骡队把头", ({ "luo fu" }));
+    set("gender", "男性");
+    set("age", 44);
+    set("long", "骡队把头，山道上走了二十年，骡铃一响就知道哪段路塌了。\n");
+    set("combat_exp", 600);
+    set("attitude", "friendly");
+    set("country", "zhenyue");
+    set("inquiry", ([
+        "生计": "一趟骡队十二头骡，驮盐进山驮药出山，工钱按趟算。山道塌一处，我这月就白干。山工日钱二十五文，还没大晟码头工高，命却贵些。",
+        "天气": "山里天气看云不看天。云压到梯田那层，三天内必有雨，驿道南段先塌——那段路的维护费，王府拖欠两年了。",
+        "家里": "婆娘在寨街开小吃摊，娃在山学读书。读出来进王府当吏也好，上山当弟子也好，别回来赶骡子。",
+    ]));
+    setup();
+    carry_object("/d/items/cloth/buyi")->wear();
+    add_money("coin", 100);
+}

@@ -1,0 +1,21 @@
+// Room: /d/youdu/qingxindian.lpc 百国第二国试点：幽都
+
+inherit ROOM;
+
+void create() {
+    set("short", "清心观正殿");
+    set("long", @LONG
+清心观正殿，香烟缭绕却不呛人，殿侧许愿簿与灯册分架存放。
+全境一年约四亿炷香火，摊到三百一十八万人头上每人一年约一百
+二十六炷。传功执事在此接待想拜师的散修。
+LONG);
+    set("exits", ([
+        "south": __DIR__ "qingxin",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/baizhi": 1,
+    ]));
+    set("country", "youdu");
+    setup();
+    replace_program(ROOM);
+}

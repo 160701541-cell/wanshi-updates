@@ -1,0 +1,16 @@
+// Room: /d/zhenyue/yingfang.lpc 山军营房
+
+inherit ROOM;
+
+void create() {
+    set("short", "山军营房");
+    set("long", @LONG
+营房通铺靠崖壁，墙上挂着山军服、水囊与登山索，角落堆着修剑的油石。夜里山风灌进来，铺盖都压着石头。在此 junying xiuxi 歇息，精气回满、气血恢复。
+LONG);
+    set("exits", ([
+        "south": __DIR__ "junying",
+    ]));
+    set("country", "zhenyue");
+    setup();
+    replace_program(ROOM);
+}

@@ -1,0 +1,16 @@
+// Room: /d/youdu/yingfang.lpc 夜巡军营房
+
+inherit ROOM;
+
+void create() {
+    set("short", "夜巡军营房");
+    set("long", @LONG
+营房里一溜通铺，墙上挂着夜行衣、水囊与备用灯笼，更鼓靠墙立着。白日里鼾声一片，夜里坊墙悬铃一响，全营披衣而起。在此 junying xiuxi 歇息，精气回满、气血恢复。
+LONG);
+    set("exits", ([
+        "south": __DIR__ "junying",
+    ]));
+    set("country", "youdu");
+    setup();
+    replace_program(ROOM);
+}

@@ -1,0 +1,167 @@
+// NPC: /d/youdu/npc/baizhi.lpc 幽都清心观传功执事（真拜师/测灵根/香火）
+inherit NPC;
+inherit F_MASTER;
+
+mixed ask_linggen();
+mixed ask_baishi();
+mixed ask_juanxiang();
+mixed ask_zaiqing();
+
+void create() {
+    set_name("白芷", ({ "bai zhi" }));
+    set("gender", "女性");
+    set("age", 38);
+    set("long", "清心观传功执事，在粥棚里长大，说话温和。\n"
+        "观里收徒之事归她查问：先测灵根，再谈拜师。\n");
+    set("combat_exp", 200000);
+    set("attitude", "friendly");
+    set("country", "youdu");
+    set("str", 26);
+    set("int", 30);
+    set("con", 28);
+    set("dex", 26);
+    set("max_qi", 1500);
+    set("max_jing", 1000);
+    set("neili", 1500);
+    set("max_neili", 1500);
+    set_skill("force", 120);
+    set_skill("qingxin-jue", 100);
+    set_skill("dodge", 100);
+    set_skill("sword", 80);
+    set_skill("parry", 100);
+    set_skill("unarmed", 80);
+    set_skill("literate", 100);
+    map_skill("force", "qingxin-jue");
+    create_family("清心观", 5, "传功执事");
+    set("inquiry", ([
+        "拜师": (: ask_baishi :),
+        "灵根": (: ask_linggen :),
+        "测灵根": (: ask_linggen :),
+        "清心观": "清心观是王室供奉的清修之地，粥棚常开，观主亲自坐诊。"
+        "想入门，先向我打听测灵根，测出灵根再拜师，学清心引气诀。",
+        "清心诀": "清心引气诀是观里传的正经道家功夫，清心寡欲，日日洗练。"
+        "拜师之后我自会传你，先把基本内功练到三级。",
+        "香火": "全境一年约四亿炷香火，每户年缴香火钱一百二十文，可折三斤香"
+        "或半日庙中劳役，账目贴在观门口。想捐香火，向我打听捐香火。",
+        "捐香火": (: ask_juanxiang :),
+        "灾年": (: ask_zaiqing :),
+        "流民": (: ask_zaiqing :),
+        "米价": (: ask_zaiqing :),
+        "家里": "我是在粥棚里长大的，爹娘逃荒到幽都，一碗粥救了命，就把我"
+        "留在了观里。如今我管传功，也管粥棚的账，灾年多施一碗是一碗。",
+    ]));
+    setup();
+    carry_object("/d/items/cloth/buyi")->wear();
+    add_money("coin", 100);
+}
+
+mixed ask_zaiqing() {
+    object d;
+
+    d = load_object("/adm/daemons/guozhang_d");
+    if (!d)
+        return "国账房的账我看不着，粥棚的队倒是日日看得见。";
+    return d->shock_line("youdu");
+}
+
+mixed ask_linggen() {
+    object me;
+    mapping r;
+    int already;
+
+    me = this_player();
+    me->delete_temp("pending/apprentice");
+    already = me->query("linggen/tested_at") ? 1 : 0;
+    // 灵根出生时已定死隐藏，测灵根只是揭示，测多少次结果一致
+    r = "/adm/daemons/linggen_d"->reveal(me);
+    if (!r["has"]) {
+        if (already)
+            return "上回就测过了：你没有灵根，测灵石不会看错第二次。"
+                "没有灵根引不了气，习武经商读书，照样是一世人生。";
+        message_vision("$N取出一块测灵石贴在$n掌心，石面黯然无光。
+",
+            this_object(), me);
+        return "测出来了：你没有灵根。凡人十有七八如此，引不了气入体，"
+            "入不了清心观。习武、经商、读书、种地，照样是一世人生，"
+            "莫要灰心。";
+    }
+    if (already)
+        return "你已经测过了：" + r["grade"] + r["element"] + "灵根，测灵石不会看错第二次。";
+    message_vision("$N取出一块测灵石贴在$n掌心，石面泛起" +
+        r["element"] + "行灵光。
+", this_object(), me);
+    return "测出来了：" + r["grade"] + r["element"] + "灵根。"
+        "这是你出生时就定下的，想入我清心观，就拜我为师吧。";
+}
+
+mixed ask_baishi() {
+    object me;
+
+    me = this_player();
+    if (me->query("family/family_name") == "清心观")
+        return "你已是本观弟子，勤修清心引气诀，莫要懈怠。";
+    if (!me->query("linggen/element"))
+        return "先测灵根。向我打听测灵根，测出灵根再谈拜师。";
+    return "你身具" + me->query("linggen/grade") + me->query("linggen/element") + "灵根，可以拜师了。用 bai bai zhi 向我行拜师之礼。";
+}
+
+void attempt_apprentice(object ob) {
+    if (ob->query("detach/清心观") || ob->query("betrayer/清心观")) {
+        ob->delete_temp("pending/apprentice");
+        command("say 你当初离开观门时是怎么说的？清心观不收回头草。");
+        return;
+    }
+    if (ob->query("betrayer/times")) {
+        ob->delete_temp("pending/apprentice");
+        command("say 清心观不接纳叛师之徒，请回吧。");
+        return;
+    }
+    if (ob->query("family/family_name") &&
+        ob->query("family/family_name") != "清心观") {
+        ob->delete_temp("pending/apprentice");
+        command("say 你已经有了师门，还来清心观做什么？");
+        return;
+    }
+    if (!ob->query("linggen/element")) {
+        ob->delete_temp("pending/apprentice");
+        command("say 先测灵根。向我打听测灵根，测出灵根再来拜师。");
+        return;
+    }
+    command("nod");
+    command("say " + ob->query("linggen/grade") +
+        ob->query("linggen/element") +
+        "灵根，心性可教。我便收你为徒，入我清心观，清心引气。");
+    command("recruit " + ob->query("id"));
+    if (ob->query("family/family_name") == "清心观" &&
+        !ob->query("xiuxian/realm")) {
+        ob->set("xiuxian/realm", "引气");
+        ob->set("xiuxian/layer", 0);
+        ob->set("xiuxian/lifespan", 90);
+    }
+}
+
+// 捐香火：一百二十文一户年缴口径，真扣钱、香火账落国账、
+// 玩家功德潜能+1，冷却六百秒防刷。
+mixed ask_juanxiang() {
+    object me;
+    object d;
+    int total;
+    int wait;
+
+    me = this_player();
+    wait = (int)me->query("youdu/xianghuo_last") + 600 - time();
+    if (wait > 0)
+        return "香火刚捐过，心意到了就好，约 " + (wait / 60 + 1) + " 分钟后再来添香吧。";
+    if (MONEY_D->player_pay(me, 120) != 1)
+        return "捐香火一户年缴一百二十文，你身上钱不够。心意我替观里领了，"
+            "宽裕了再来。";
+    d = load_object("/adm/daemons/guozhang_d");
+    total = d ? d->add_xianghuo("youdu", 120) : 0;
+    me->set("youdu/xianghuo_last", time());
+    me->add("youdu/xianghuo_count", 1);
+    me->add("potential", 1);
+    me->save();
+    message_vision("$N双手接过$n的香火钱，记进灯册，添了一盏长明灯。\n",
+        this_object(), me);
+    return "香火钱一百二十文收讫，记在灯册上。观里香火账累计 " + total + " 文，你这是第 " + (int)me->query("youdu/xianghuo_count") + " 回添香，功德潜能加一点。";
+}

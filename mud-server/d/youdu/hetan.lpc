@@ -1,0 +1,24 @@
+// Room: /d/youdu/hetan.lpc 百国第二国试点：幽都
+
+inherit ROOM;
+
+void create() {
+    set("short", "黑水河滩");
+    set("long", @LONG
+黑水河到这里水色转黑，河滩淤泥一年一层，是幽都粮田的命根子。
+上游赤水含铁发红，过临渊城铁锈沉底，下游便称黑水，河底沉木
+经阴水浸泡百年，捞出来是黑水沉香。南边是送灯河湾。
+LONG);
+    set("exits", ([
+        "east": __DIR__ "yidao",
+        "west": __DIR__ "chengmen",
+        "south": __DIR__ "hedi",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/luosanniang": 1,
+    ]));
+    set("country", "youdu");
+    set("outdoors", "youdu");
+    setup();
+    replace_program(ROOM);
+}

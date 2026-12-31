@@ -1,0 +1,29 @@
+// Room: /d/zhenyue/junying.lpc 镇岳山军大营
+// 军营系统：募兵入伍/操练/军饷/军需/巡防/军令/编制领兵/
+// 抚恤/晋升至将军/出征/退伍走 junying 指令（点选菜单翻译）。
+
+inherit ROOM;
+
+void create() {
+    set("short", "镇岳山军大营");
+    set(
+        "long",
+        @LONG
+镇岳北关东侧的山军大营，校场借着崖壁开出来，剑架成排，山风猎猎。镇岳王权弱、宗门强，山军粮饷一半王府出、一半镇岳宗供奉里出，守关的、护矿的、巡山道的都是他们。山军都头在募兵桌后看人，账房库房在东侧，北边是山军营房。
+入伍 junying ruwu，操练 junying caolian，领饷 junying lingxiang，
+巡防 junying xunfang，接军令 junying junling，领兵 junying lingbing，
+领抚恤 junying fuxu，出征 junying chuzheng，退伍 junying tuiwu。
+LONG
+    );
+    set("exits", ([
+        "west": __DIR__ "beiguan",
+        "north": __DIR__ "yingfang",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/dutou": 1,
+    ]));
+    set("country", "zhenyue");
+    set("outdoors", "zhenyue");
+    setup();
+    replace_program(ROOM);
+}

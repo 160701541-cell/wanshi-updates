@@ -1,0 +1,20 @@
+// NPC: /d/youdu/npc/tianajiu.lpc 百国第二国试点：幽都
+inherit NPC;
+
+void create() {
+    set_name("田阿九", ({ "tian ajiu" }));
+    set("gender", "男性");
+    set("age", 41);
+    set("long", "临渊药田佃农，种寒髓草十亩，手上全是药汁染的青。\n");
+    set("combat_exp", 300);
+    set("attitude", "friendly");
+    set("country", "youdu");
+    set("inquiry", ([
+        "药田": "低山药田约六十万亩，佃农分成庄主得六、佃农得四。我欠庄上种子债银十七两，不吃不喝要还四年。",
+        "寒髓草": "寒髓草卖给药坊每斤八十文，夜合花一百二十文。采药牌每牌银五钱，有效期一季，无牌采药罚银二两。",
+        "雾岭参": "雾岭参上等每斤银四十两，中等十八两，下等六两。禁采区只发三大药庄嫡系采药队，散户闯入轻则驱赶。",
+    ]));
+    setup();
+    carry_object("/d/items/cloth/buyi")->wear();
+    add_money("coin", 100);
+}

@@ -1,0 +1,23 @@
+// Room: /d/youdu/hedi.lpc 百国第二国试点：幽都
+
+inherit ROOM;
+
+void create() {
+    set("short", "送灯河湾");
+    set("long", @LONG
+临渊城南的河湾，冬至夜里全城来这里送灯，纸灯顺河漂下，只写
+四字：借住者敬上。城底下压着前朝幽篁群与暗河，官府文书称先民
+陵寝、潜龙水脉，谁说住在死人头上，轻则记名，重则以惑众论处。
+LONG);
+    set("exits", ([
+        "north": __DIR__ "hetan",
+            "east": __DIR__ "tianye",
+    ]));
+    set("item_desc", ([
+        "deng": "河湾石阶上还留着去年冬至的灯油渍，纸灯的竹骨卡在石缝里。",
+    ]));
+    set("country", "youdu");
+    set("outdoors", "youdu");
+    setup();
+    replace_program(ROOM);
+}
