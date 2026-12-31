@@ -1,0 +1,92 @@
+// wanshi_npc.lpc 万世注册表乡邻的近场投影模板
+// 本体只是临时克隆：身份、职业、家乡、先天骨架全从注册表记录灌入，
+// 玩家离开后由 npc2w_d 回收销毁；搭话次数记回注册表，不随克隆生灭。
+// 不带装备子对象，一人一个对象，近场人数有上限（见 npc2w_d）。
+
+inherit NPC;
+
+void create() {
+    set_name("乡邻", ({ "xiang lin" }));
+    set("gender", "男性");
+    set("age", 30);
+    set("long", "一位寻常乡邻。\n");
+    set("combat_exp", 100);
+    set("attitude", "friendly");
+    setup();
+}
+
+void init_from_record(mapping rec) {
+    set_name(rec["name"], ({ rec["id"] }));
+    set("gender", rec["gender"]);
+    set("age", rec["age"]);
+    set("country", rec["country"]);
+    set("npc2w_id", rec["id"]);
+    set("long", rec["name"] + "，" + rec["country"] + rec["hometown"] +
+        "人，今年" + rec["age"] + "岁，营生是" + rec["job"] +
+        "。性子" + rec["temper"] + "，是这附近登记在册的乡邻。\n");
+    set("inquiry", ([
+        "家乡": "我老家在" + rec["hometown"] + "，属" + rec["country"] +
+        "。离乡讨生活，也有些年头了。",
+        "营生": "我做" + rec["job"] + "的营生，混口饭吃，谈不上富贵。",
+        "性格": "旁人都说我性子" + rec["temper"] +
+        "，胆量" + rec["courage"] + "分，善心" + rec["kindness"] +
+        "分——这话你听听就好。",
+        "自己": "我叫" + rec["name"] + "，" + rec["age"] + "岁，" +
+        rec["hometown"] + "人，做" + rec["job"] + "的。" +
+        ((int)rec["talk_count"] > 0
+            ? "先前已有" + rec["talk_count"] + "回有人跟我搭话了。"
+            : "平日没什么人跟我搭话。"),
+        "家里": "/adm/daemons/npc2w_d"->query_family_summary(rec["id"]) +
+        "家里老小都指着我这份" + rec["job"] +
+        "营生过活，日子紧巴也得往前过。" +
+        ((int)rec["kindness"] >= 7
+            ? "邻里有难处，我能搭把手就搭把手。"
+            : "各家自扫门前雪，我也顾不了太多。"),
+        "家人": "/adm/daemons/npc2w_d"->query_family_summary(rec["id"]),
+        "父母": "/adm/daemons/npc2w_d"->query_family_summary(rec["id"]),
+        "配偶": "/adm/daemons/npc2w_d"->query_family_summary(rec["id"]),
+        "子女": "/adm/daemons/npc2w_d"->query_family_summary(rec["id"]),
+        "生计": "做" + rec["job"] + "的，一年到头挣的是辛苦钱。" +
+        ((int)rec["greed"] >= 7
+            ? "有赚头的事我都想掺一脚，机会不等人。"
+            : "够吃够穿就好，贪多了招祸。"),
+        "天气": "天时这事，靠天吃饭的都得看。晴雨顺不顺，"
+        "直接挂着一年的收成。",
+        "旧账": "旧账不提也罢，人情债最难还。" +
+        ((int)rec["talk_count"] > 2
+            ? "你常来搭话，往后有事招呼一声。"
+            : "头回见面，交浅不言深。"),
+        "消息": "近来" + rec["country"] + "地界还算太平，" +
+        ((int)rec["courage"] >= 7
+            ? "真有风吹草动，我也不怵。"
+            : "我胆子小，听个热闹就好。"),
+        "身世": "我" + rec["hometown"] + "人，属" + rec["country"] +
+        "，性子" + rec["temper"] + "，一路讨生活到这儿的。",
+    ]));
+    set("chat_chance", 2);
+    set("chat_msg", ({
+        rec["name"] + "叹了口气，望着远处出神。\n",
+        rec["name"] + "整了整衣衫，继续忙自己的营生。\n",
+    }));
+}
+
+// 被搭话时记账回注册表（ask 走 inquiry 前先过这里由指令层调用亦可，
+// 本模板在 init 里挂 ask 动作拦截记账再放行原指令）。
+void init() {
+    add_action("do_ask_note", "ask");
+}
+
+int do_ask_note(string arg) {
+    string id;
+    string who;
+    string topic;
+
+    id = query("npc2w_id");
+    if (stringp(id) && stringp(arg) && strsrch(arg, id) >= 0) {
+        topic = "";
+        if (sscanf(arg, "%s about %s", who, topic) != 2)
+            topic = "";
+        "/adm/daemons/npc2w_d"->note_talk(id, this_player()->query("id"), topic);
+    }
+    return 0;
+}

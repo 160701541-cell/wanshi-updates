@@ -1,0 +1,17 @@
+// ziyou_wu.lpc 自由动作产物：木料/碎片/组合物等通用物品
+inherit ITEM;
+
+void create() {
+    set_name("杂物", ({ "za wu", "ziyouwu" }));
+    set("long", "自由劳作得来的东西。\n");
+    set("unit", "件");
+    set("value", 20);
+    set_weight(500);
+    setup();
+}
+
+void setup_as(string name, string id, int value) {
+    set_name(name, ({ id, "ziyouwu" }));
+    set("long", name + "，是自己动手弄来的。\n");
+    set("value", value);
+}

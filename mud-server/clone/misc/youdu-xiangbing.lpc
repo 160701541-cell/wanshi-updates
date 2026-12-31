@@ -1,0 +1,14 @@
+// youdu-xiangbing.lpc 素珍香坊香饼（幽都香火货）
+inherit ITEM;
+
+void create() {
+    set_name("沉香饼", ({ "xiang bing", "xiangbing" }));
+    if (clonep())
+        set_default_object(__FILE__);
+    else {
+        set("unit", "块");
+        set("long", "黑水沉香压的香饼，每块一两二钱，邻国富户抢手货。\n");
+        set("value", 1200);
+    }
+    setup();
+}

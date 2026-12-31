@@ -1,0 +1,14 @@
+// youdu-xianxiang.lpc 素珍香坊线香（幽都香火货）
+inherit ITEM;
+
+void create() {
+    set_name("线香", ({ "xian xiang", "xianxiang" }));
+    if (clonep())
+        set_default_object(__FILE__);
+    else {
+        set("unit", "束");
+        set("long", "一束十支线香，售银三钱，敬神礼佛都用它。\n");
+        set("value", 300);
+    }
+    setup();
+}

@@ -1,0 +1,14 @@
+// youdu-xiangnang.lpc 素珍香坊香囊（幽都香火货）
+inherit ITEM;
+
+void create() {
+    set_name("黑水沉香囊", ({ "xiang nang", "xiangnang" }));
+    if (clonep())
+        set_default_object(__FILE__);
+    else {
+        set("unit", "只");
+        set("long", "素珍香坊的黑水沉香囊，凉气沉静，幽都人人佩一只。\n");
+        set("value", 300);
+    }
+    setup();
+}
