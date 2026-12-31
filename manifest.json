@@ -6,18 +6,22 @@
   "minimum_client_version": 1,
   "maximum_client_version": 9999,
   "release_notes": [
-    "v0.4.54 整合批：六动词商队种子、内置AI、UI五类文本、叙事绑定在场人、HUD四项"
+    "v0.4.58 MUD全点选客户端：万世菜单行囊格子",
+    "状态条分阶段凡人体力习武内力修仙灵力",
+    "八类身份自适应布局",
+    "自由度点选与出身点选",
+    "账号记忆"
   ],
   "packages": [],
   "signature": {
     "key_id": "wanshi-release-1",
-    "value": "MEUCIQCfb6mqeeI6YIg4NRpl2PAV7tjMLqLrKdIcaVtlYfS/pwIgR/V6RmZC5bTKlbvLInjED6sbUOIse+nUHVkBWgYf3qI="
+    "value": "MEUCIAiYoLYarkfKOtR7PXAc7lKCajVdCfSbSp9HNmPRvqRZAiEAslo0j4jmVwJWdVQt8tjNiGGX1Ya2i7t0IcxtBjrmDKg="
   },
   "apk": {
-    "version_code": 76,
-    "version_name": "0.4.54",
-    "url": "https://gh-proxy.com/https://github.com/160701541-cell/wanshi-updates/releases/download/v0.4.54/wanshi-debug-v0.4.54.apk",
-    "size": 48349507,
-    "sha256": "bfa3f9e66110217a0009831f31c71c67dcd2589e6a4c1f2b6a2d0cb2c0645514"
+    "version_code": 80,
+    "version_name": "0.4.58",
+    "url": "https://muse.ai/files/1564366263422977/1869264694406838/y70udnvm7pyowcekm3gaxmlq/wanshi-debug-v0.4.58.apk",
+    "size": 48416844,
+    "sha256": "8c1026233c336be362b8dac30fb10e52a89ed20217b4a38880f7d12f239394ec"
   }
 }
