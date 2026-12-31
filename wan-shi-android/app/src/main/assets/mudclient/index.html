@@ -28,18 +28,22 @@
   登录是纯文本问答状态机，无结构化鉴权；断线重连 = 重新登录（可能顶号确认），本页不存密码、不自动登录。
 -->
 <style>
-*{box-sizing:border-box}body{margin:0;background:#1a120b;color:#ddd;font-family:serif;height:100dvh;display:flex;flex-direction:column}
-#chan{max-height:72px;overflow:hidden;border-bottom:1px solid #5a3a1a;padding:4px 8px;font-size:13px}
+*{box-sizing:border-box}body{margin:0;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom);background:#1a120b;color:#ddd;font-family:serif;height:100dvh;display:flex;flex-direction:column}
+#chan{max-height:54px;overflow:hidden;border-bottom:1px solid #5a3a1a;padding:4px 8px;font-size:13px}
 #roombar{display:flex;gap:6px;align-items:center;padding:6px 8px;background:#2a1a0d}
-#roombar b{font-size:20px;color:#ffd76a;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#roombar b{font-size:20px;color:#ffd76a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+#minimap{display:grid;grid-template-columns:repeat(3,10px);gap:2px}
+#minimap i{width:10px;height:10px;background:#3a2410;border:1px solid #5a3a1a;display:block}
+#minimap i.on{background:#7f7}#minimap i.me{background:#ffd76a}
 button{background:#3a2410;color:#ffd76a;border:1px solid #8a5a2a;border-radius:4px;padding:6px 8px;font-size:14px}
 button:disabled{opacity:.35}
 #mid{flex:1;display:flex;min-height:0}
 #present{width:76px;border-right:1px solid #5a3a1a;padding:4px;display:flex;flex-direction:column;gap:4px;overflow:auto}
-#log{flex:1;overflow:auto;padding:8px;white-space:pre-wrap;word-break:break-all;font-size:15px;line-height:1.5;font-family:ui-monospace,monospace}
+#log{flex:1;overflow:auto;padding:10px;white-space:pre-wrap;word-break:break-word;font-size:14px;line-height:1.65;color:#e8dcc8;font-family:ui-monospace,monospace}
 #exits{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:6px}
 #exits .c{color:#7f7;text-align:center;padding:8px}
 #exits button.on{border-color:#7f7;color:#afa}
+#exits button.off{opacity:.28}
 .bars{padding:4px 8px;font-size:12px;display:flex;gap:10px;flex-wrap:wrap}
 .barwrap{display:inline-block;width:90px;height:10px;background:#333;vertical-align:middle}
 .bar{display:block;height:100%;background:#c33}
@@ -49,11 +53,19 @@ button:disabled{opacity:.35}
 #settings{display:none;gap:4px;padding:6px;background:#241608;flex-wrap:wrap}
 #settings.open{display:flex}
 #settings input,#settings select{background:#000;color:#ffd76a;border:1px solid #5a3a1a;padding:8px;font-size:14px}
-#settings input{flex:1;min-width:160px}
+#settings input{flex:1 1 100%;min-width:0;font-size:13px}
 .sys{color:#fc6}
+#present .hd{color:#fc6;font-size:12px;text-align:center}
+#present button{font-size:13px;padding:7px 2px;word-break:break-all}
+#sheet{display:none;position:fixed;left:0;right:0;bottom:0;background:#241608;border-top:2px solid #8a5a2a;padding:10px;z-index:9;max-height:55dvh;overflow:auto}
+#sheet.open{display:block}
+#sheet b{color:#ffd76a;font-size:17px}
+#sheet .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px}
+#sheet .grid button{padding:11px 4px;font-size:15px}
+#ctx{display:none;gap:6px;padding:6px;background:#2f1d08}#ctx.open{display:flex}#ctx button{flex:1;padding:11px}
 </style></head><body>
-<div id="chan"><span style="color:#6cf">【闲聊】</span>江湖频道<br><span style="color:#f66">【系统】</span>万世开服<br><span style="color:#ff6">【问答】</span>新手看指南</div>
-<div id="roombar"><b id="room">万世江湖</b><span id="conn" class="sys">未连接</span>
+<div id="chan">江湖频道 · 暂无新消息</div>
+<div id="roombar"><div id="minimap" title="小地图"></div><div style="flex:1;min-width:0"><b id="room">万世江湖</b><div id="area" style="font-size:12px;color:#c9a86a"></div></div><span id="conn" class="sys">未连接</span>
 <button onclick="cmd('look')">环顾</button><button onclick="cmd('help')">指南</button>
 <button onclick="toggleSettings()">设置</button></div>
 <div id="settings">
@@ -62,19 +74,19 @@ button:disabled{opacity:.35}
   <button onclick="applySettings()">保存并重连</button>
   <button onclick="connect()">重连</button>
 </div>
-<div id="mid"><div id="present">
-<button onclick="cmd('look')">环顾四周</button><button onclick="cmd('hp')">气血状态</button>
-<button onclick="cmd('skills')">所学武功</button><button onclick="cmd('quest2')">任务日志</button>
-</div><div id="log"></div></div>
+<div id="mid"><div id="present"></div><div id="log"></div></div>
+<div id="ctx"></div>
 <div id="exits"></div>
-<div class="bars" id="bars">状态：telnet 模式下由 GMCP Char.Vitals 填充；ascii 无结构化数据，不显示假血条。</div>
-<div id="input"><input id="inp" placeholder="输入指令" autocomplete="off" autocapitalize="off">
+<div class="bars" id="bars">气血状态加载中…</div>
+<div id="input"><input id="inp" placeholder="聊天/自由输入（可不打字，点选即可）" autocomplete="off" autocapitalize="off" enterkeyhint="send">
 <button onclick="send()">发送</button></div>
 <div id="func">
-<button onclick="cmd('hp')">常用</button><button onclick="cmd('skills')">技能</button>
-<button onclick="cmd('fight')">战斗</button><button onclick="cmd('quest2')">任务</button>
-<button onclick="cmd('help')">指南</button><button onclick="cmd('save')">系统</button>
+<button onclick="panelSheet('状态',[['气血','hp'],['详细','score'],['境界','jingjie']])">状态</button><button onclick="panelSheet('武功',[['所学武功','skills'],['自创功法','zichuang'],['招式','zhaoshi cha']])">武功</button>
+<button onclick="panelSheet('任务',[['任务日志','quest2'],['差事','ask dizi about 差事'],['战场','zhanchang']])">任务</button><button onclick="panelSheet('背包',[['查看背包','i'],['钱庄存款','check']])">背包</button>
+<button onclick="combatSheet()">战斗</button><button onclick="panelSheet('地图',[['查看地图','map'],['环顾','look']])">地图</button>
+<button onclick="lifeSheet()">人生</button><button onclick="toggleSettings()">设置</button>
 </div>
+<div id="sheet"></div>
 <script>
 "use strict";
 /*PARSER-BEGIN*/
@@ -107,7 +119,7 @@ class TelnetStream {
 }
 // ANSI SGR -> HTML（先转义再上色；游戏文本不直接当 HTML）
 function esc(s){return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");}
-const SGR16=["#000","#c33","#3c3","#cc3","#36c","#c3c","#3cc","#ccc",
+const SGR16=["#555","#d66","#8fbf6f","#d8c26a","#7aa2d6","#c48fd6","#6fc3c3","#e8dcc8",
              "#666","#f66","#6f6","#ff6","#69f","#f6f","#6ff","#fff"];
 function ansiToHtml(s){
   let out="",open=false;
@@ -139,7 +151,7 @@ function ansiToHtml(s){
 
 // ---- 配置：URL 参数（原生壳注入）> localStorage > 占位默认 ----
 const qs=new URLSearchParams(location.search);
-let serverUrl=qs.get("server")||localStorage.getItem("mud.server")||"ws://127.0.0.1:8888/";
+let serverUrl=qs.get("server")||localStorage.getItem("mud.server")||(location.protocol==="https:"?"wss://"+location.host+"/":location.hostname&&location.hostname!=="127.0.0.1"?"ws://"+location.hostname+":8888/":"ws://127.0.0.1:8888/");
 let proto=qs.get("proto")||localStorage.getItem("mud.proto")||"telnet";
 if(proto!=="ascii")proto="telnet";
 document.getElementById("server").value=serverUrl;
@@ -150,12 +162,21 @@ const DIRS=[["northwest","西北"],["north","北"],["northeast","东北"],["west
             ["east","东"],["southwest","西南"],["south","南"],["southeast","东南"]];
 const exitsEl=document.getElementById("exits"); const dirBtns={};
 for(const d of DIRS){ if(!d){const c=document.createElement("div");c.className="c";c.textContent="当前位置";exitsEl.appendChild(c);}
-  else{const b=document.createElement("button");b.textContent=d[1];b.onclick=()=>cmd(d[0]);
+  else{const b=document.createElement("button");b.textContent=d[1];b.className="off";b.disabled=true;b.onclick=()=>cmd(d[0]);
        dirBtns[d[0]]=b;exitsEl.appendChild(b);} }
 
 function showHtml(html){logEl.innerHTML+=html;logEl.scrollTop=1e9;
   if(logEl.innerHTML.length>400000)logEl.innerHTML=logEl.innerHTML.slice(-200000);}
-function show(s){showHtml(ansiToHtml(s));}
+function show(s){
+  scanText(s.replace(/\x1b\[[0-9;]*[A-Za-z]/g,""));
+  const clean=s.split("\n").filter(l=>{
+    const plain=l.replace(/\x1b\[[0-9;]*[A-Za-z]/g,"").trim();
+    if(!plain)return true;
+    const box=(plain.match(/[─│┌┐└┘├┤┬┴┼═║╔╗╚╝╠╣╦╩╬]/g)||[]).length;
+    return box/plain.length<0.5;
+  }).join("\n");
+  showHtml(ansiToHtml(clean));
+}
 function sys(s){showHtml('<span class="sys">'+esc(s)+"</span>\n");}
 
 let ws=null, parser=null, decoder=new TextDecoder("utf-8");
@@ -208,9 +229,11 @@ function handleSubnegotiation(type,data){
 }
 function onGMCP(module,obj){
   if(module==="Room.Info"&&obj){
-    if(obj.name)document.getElementById("room").textContent=obj.name;
-    const ex=new Set(obj.exits||[]);
-    for(const k in dirBtns)dirBtns[k].classList.toggle("on",ex.has(k));
+    if(obj.name){document.getElementById("room").textContent=obj.name;lastRoom=obj.name;}
+    if(Array.isArray(obj.occupants)){lastOccupants=obj.occupants;lastItems=obj.items||[];renderPresent();}
+    renderCtx();
+    setExits(obj.exits||[]);
+    if(obj.area)document.getElementById("area").textContent=obj.area;
   }else if(module==="Char.Vitals"&&obj){
     const bar=(label,v,max,color)=>label+" "+v+"/"+max+
       ' <span class="barwrap"><span class="bar" style="width:'+
@@ -223,10 +246,10 @@ function onGMCP(module,obj){
   }
 }
 function setEchoHidden(on){ echoHidden=on; inp.type=on?"password":"text";
-  inp.placeholder=on?"输入密码（已隐藏）":"输入指令"; }
+  inp.placeholder=on?"输入密码（已隐藏）":"聊天/自由输入（可不打字，点选即可）"; }
 function setCharMode(on){ charMode=on; sys(on?"[逐字模式：按键即发]":"[按行模式]"); }
 
-function connect(){
+function connect(){ document.getElementById("settings").classList.remove("open");
   if(ws){ try{ws.close();}catch(e){} ws=null; }
   clearInterval(keepAlive); gmcpOn=false; setEchoHidden(false); charMode=false;
   for(const k in remoteOpts)delete remoteOpts[k];
@@ -260,10 +283,12 @@ function cmd(c){
   const out=[]; for(const b of bytes){ out.push(b); if(b===255)out.push(255); }
   rawSend(out);
   if(c==="hp")sendGMCP("Char.Vitals.Get");
-  if(c==="look")sendGMCP("Room.Info.Get");
+  setTimeout(()=>{sendGMCP("Room.Info.Get");sendGMCP("Char.Vitals.Get");},600);
 }
 function send(){ const v=inp.value; if(v.trim()||echoHidden)cmd(echoHidden?v:v.trim()); inp.value=""; }
-inp.addEventListener("keydown",e=>{ if(e.key==="Enter"&&!charMode)send(); });
+let lastEnter=0;function enterSend(){const n=Date.now();if(n-lastEnter<300)return;lastEnter=n;if(!charMode)send();}
+inp.addEventListener("keydown",e=>{ if(e.key==="Enter"){e.preventDefault();enterSend();} });
+inp.addEventListener("keyup",e=>{ if(e.key==="Enter")enterSend(); });
 inp.addEventListener("input",()=>{ // SGA 逐字模式：逐字直发
   if(charMode&&proto==="telnet"&&inp.value){ rawSend([...new TextEncoder().encode(inp.value)]); inp.value=""; }});
 function toggleSettings(){ document.getElementById("settings").classList.toggle("open"); }
@@ -275,5 +300,99 @@ function applySettings(){
   connect();
 }
 window.addEventListener("resize",()=>{ if(proto==="telnet"&&localOpts[TELNET.NAWS])sendWindowSize(); });
+// ---- 全点选玩法：按钮生成指令，玩家不用打字 ----
+const presentEl=document.getElementById("present"), sheetEl=document.getElementById("sheet"), ctxEl=document.getElementById("ctx");
+let lastRoom="", lastOccupants=null, lastItems=null;
+function mkBtn(label,fn){const b=document.createElement("button");b.textContent=label;b.onclick=fn;return b;}
+function renderPresent(){
+  presentEl.innerHTML="";
+  const hd=s=>{const d=document.createElement("div");d.className="hd";d.textContent=s;presentEl.appendChild(d);};
+  if(lastOccupants===null){ // 无 GMCP 兜底：情境快捷钮
+    hd("快捷");
+    [["环顾","look"],["状态","hp"],["武功","skills"],["任务","quest2"],["背包","i"],
+     ["洗属性","washto"],["投胎","born"],["地图","map"],["存档","save"]]
+     .forEach(([l,c])=>presentEl.appendChild(mkBtn(l,()=>cmd(c))));
+    return;
+  }
+  hd("在场");
+  if(!lastOccupants.length)hd("（无人）");
+  lastOccupants.forEach(o=>presentEl.appendChild(mkBtn(o.name.replace(/\([^)]*\)\s*$/,''),()=>personSheet(o))));
+  if(lastItems&&lastItems.length){ hd("物品");
+    lastItems.forEach(o=>presentEl.appendChild(mkBtn(o.name.replace(/\([^)]*\).*$/,''),()=>itemSheet(o)))); }
+  hd("快捷");
+  [["环顾","look"],["状态","hp"],["背包","i"]].forEach(([l,c])=>presentEl.appendChild(mkBtn(l,()=>cmd(c))));
+}
+function showSheet(title,actions){
+  sheetEl.innerHTML=""; const b=document.createElement("b"); b.textContent=title; sheetEl.appendChild(b);
+  const g=document.createElement("div"); g.className="grid";
+  actions.forEach(([l,c])=>g.appendChild(mkBtn(l,()=>{closeSheet(); if(typeof c==="function")c(); else cmd(c);})));
+  g.appendChild(mkBtn("关闭",closeSheet)); sheetEl.appendChild(g); sheetEl.classList.add("open");
+}
+function closeSheet(){sheetEl.classList.remove("open");}
+function personSheet(o){
+  const id=o.id||o.name;
+  showSheet(o.name,[
+    ["查看","look "+id],
+    ["问任务","ask "+id+" about 任务"],["问差事","ask "+id+" about 差事"],
+    ["问家里","ask "+id+" about 家里"],["问天气","ask "+id+" about 天气"],
+    ["问旧账","ask "+id+" about 旧账"],["问消息","ask "+id+" about 消息"],
+    ["拜师","bai "+id],["切磋","fight "+id],["攻击","kill "+id],
+    ["跟随","follow "+id],
+  ]);
+}
+function itemSheet(o){
+  const id=o.id||o.name;
+  showSheet(o.name,[
+    ["查看","look "+id],["拾取","get "+id],
+    ["吃","eat "+id],["喝","drink "+id],
+    ["出售","sell "+id],["估价","value "+id],
+  ]);
+}
+function combatSheet(){
+  showSheet("战斗",[
+    ["自创招式","zhaoshi"],["招式查看","zhaoshi cha"],
+    ["气血","hp"],["认输","surrender"],["逃跑","flee"],["环顾","look"],
+  ]);
+}
+function lifeSheet(){
+  showSheet("人生",[
+    ["洗属性","washto"],["投胎","born"],["境界","jingjie"],["突破","tupo"],
+    ["差事","ask dizi about 差事"],["洞府","dongfu"],["闭关","biguan"],
+    ["家族","jiazu"],["帮派","bangpai"],["战场","zhanchang"],["存档","save"],
+  ]);
+}
+function renderCtx(){
+  ctxEl.innerHTML="";
+  if(lastRoom.includes("阎罗殿")){
+    ctxEl.classList.add("open");
+    ctxEl.appendChild(mkBtn("洗先天属性",()=>cmd("washto")));
+    ctxEl.appendChild(mkBtn("投胎转世",()=>cmd("born")));
+  } else ctxEl.classList.remove("open");
+}
+renderPresent();
+
+function panelSheet(title,actions){ showSheet(title,actions); if(actions[0])cmd(actions[0][1]); }
+function setExits(list){
+  const ex=new Set(list||[]);
+  for(const k in dirBtns){const on=ex.has(k);dirBtns[k].classList.toggle("on",on);
+    dirBtns[k].classList.toggle("off",!on);dirBtns[k].disabled=!on;}
+  const mm=document.getElementById("minimap"); mm.innerHTML="";
+  DIRS.forEach(d=>{const i=document.createElement("i");
+    i.className=!d?"me":(ex.has(d[0])?"on":""); mm.appendChild(i);});
+}
+setExits([]);
+const chanLines=[];
+function scanText(s){
+  // 6) 真频道：日志里的【频道】行同步到顶部
+  s.split("\n").forEach(l=>{ if(/【(闲聊|系统|问答|江湖|门派|家族|帮派)】/.test(l)){
+    chanLines.push(l.trim()); if(chanLines.length>3)chanLines.shift();
+    document.getElementById("chan").textContent=chanLines.join("\n"); }});
+  // 4) 无 GMCP 时解析 look 的出口行兜底
+  const m=s.match(/出口[^\n]*/);
+  if(m && !gmcpOn){ const names={north:"北",south:"南",east:"东",west:"西",northeast:"东北",northwest:"西北",southeast:"东南",southwest:"西南"};
+    const found=Object.keys(names).filter(k=>m[0].includes(k)||m[0].includes(names[k]));
+    if(found.length)setExits(found); }
+}
+
 connect();
 </script></body></html>

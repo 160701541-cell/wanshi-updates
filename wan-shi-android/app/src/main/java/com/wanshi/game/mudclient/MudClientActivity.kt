@@ -105,6 +105,11 @@ class MudClientActivity : Activity() {
             addJavascriptInterface(NativeBridge(), "WanshiNative")
         }
         root.addView(webView)
+        // 安全区：顶部让开状态栏，避免服务器设置/重载与状态栏重叠（真机反馈）
+        root.setOnApplyWindowInsetsListener { v, insets ->
+            v.setPadding(0, insets.systemWindowInsetTop, 0, insets.systemWindowInsetBottom)
+            insets
+        }
         setContentView(root)
 
         loadClient()
