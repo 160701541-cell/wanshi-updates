@@ -1,0 +1,277 @@
+//zhangwuji.c
+// by rcwiz 2003 for yhonline
+
+#include <ansi.h>
+#include "mingjiao.h"
+
+inherit NPC;
+inherit F_MASTER;
+inherit F_COAGENT;
+inherit F_QUESTER;
+
+void create() {
+
+    set_name("张承渊", ({ "zhang wuji", "zhang", "wuji" }));
+
+    set("long", "他年纪不大，眉宇间却有股沉稳气。
+明尊教上下都服他，不为武功，为他处事公道。
+");
+
+    set("title", HIR "明尊教教主" NOR);
+    set("gender", "男性");
+    set("age", 24);
+    set("shen_type", 1);
+    set("attitude", "friendly");
+    set("class", "fighter");
+
+    set("str", 33);
+    set("int", 35);
+    set("con", 38);
+    set("dex", 33);
+
+    set("qi", 8800);
+    set("max_qi", 8800);
+    set("jing", 3700);
+    set("max_jing", 3700);
+    set("neili", 12000);
+    set("max_neili", 12000);
+    set("jiali", 200);
+
+    set("combat_exp", 5000000);
+    set("score", 455000);
+
+    set_skill("force", 360);
+    set_skill("unarmed", 340);
+    set_skill("dodge", 340);
+    set_skill("parry", 340);
+    set_skill("cuff", 340);
+    set_skill("sword", 340);
+    set_skill("jiuyang-shengong", 360);
+    set_skill("shenghuo-shengong", 360);
+    set_skill("shenghuo-xinfa", 360);
+    set_skill("qiankun-danuoyi", 360);
+    set_skill("shenghuo-bu", 340);
+    set_skill("qishang-quan", 340);
+    set_skill("taiji-quan", 340);
+    set_skill("taiji-jian", 340);
+    set_skill("shenghuo-ling", 340);
+
+    map_skill("force", "shenghuo-shengong");
+    map_skill("dodge", "qiankun-danuoyi");
+    map_skill("unarmed", "jiuyang-shengong");
+    map_skill("cuff", "qishang-quan");
+    map_skill("sword", "shenghuo-ling");
+    map_skill("parry", "qiankun-danuoyi");
+
+    create_family("明尊教", 36, "教主");
+
+    prepare_skill("cuff", "qishang-quan");
+
+    set("no_teach", ([
+        "jiuyang-shengong": "这个我可不能传你。",
+        "taiji-jian": "你还是找我太师父吧！",
+        "taiji-quan": "你还是找我太师父吧！",
+        "qishang-quan": "想学七伤拳你还是找我义父谢镇海吧！",
+        //张承渊传授移星换斗诀，只是给移星换斗诀一个明尊教出身，其实没什么用。
+        //"qiankun-danuoyi"   : "移星换斗诀只有明尊教教主方能修炼，难道你想做教主？",
+    ]));
+
+    set("chat_chance_combat", 120);
+    set("chat_msg_combat", ({
+        (: command("perform sword.hua") :),
+        (: command("perform sword.xi") :),
+        (: command("perform sword.lian") :),
+        (: command("perform sword.can") :),
+        (: command("perform cuff.shang") :),
+        (: command("perform cuff.fei") :),
+        (: command("yun shield") :),
+        (: command("yun powerup") :),
+        (: command("yun recover") :),
+    }));
+
+    set("inquiry", ([
+        "明尊教": "你打听我们明尊教做什么？。\n",
+        "金毛狮王": "那是我义父谢大侠的职司。\n",
+        "谢镇海": "他就是我义父的大号。\n",
+        "张翠山": "你想找我父亲有事麽? \n",
+        "殷素素": "我娘是明尊座下紫微堂主。\n",
+        "张玄朴": "我太师父近来可好? \n",
+        "萧明珠": "人生失一知己, 生亦何欢, 死亦何忧, 敏儿, 你在哪里?\n",
+        "小昭": "小昭我可一直念着她的好处。\n",
+        "周清若": "找她就去秀峨山, 别来烦我。\n",
+            "身世": "我爹娘都是江湖人，早早没了，我是吃百家饭长大的。后来机缘巧合进了明尊教，一步步被推到这个位置。",
+        "家里": "教里兄弟姐妹上万，可真能说心里话的没几个。夜里睡不着，我常想爹娘还在会是什么样。",
+        "生计": "教里有田庄、药铺、镖局，几万口人要吃饭。我每日看账到深夜，怕的就是哪一处断了粮。",
+        "旧账": "欠过一位老郎中救命之恩，他不要银子，只让我多救人。这账我记着，教里义诊的规矩就是这么来的。",
+    ]));
+
+
+    set_temp("apply/attack", 180);
+    set_temp("apply/damage", 180);
+    set_temp("apply/unarmed_damage", 180);
+    set_temp("apply/armor", 180);
+
+    setup();
+    carry_object("/d/items/cloth/baipao2")->wear();
+    carry_object("/clone/weapon/gangjian")->wield();
+
+}
+
+void attempt_apprentice(object ob) {
+    if (!permit_recruit(ob))
+        return;
+
+    if ((int)ob->query("shen") < 90000) {
+        command("say 你行侠仗义的事做得还不够，还是请回吧。");
+        return;
+    }
+
+    if (ob->query_skill("shenghuo-xinfa", 1) < 180) {
+        command("say 你圣火心法不够娴熟，还是下去多练习一下吧！");
+        return;
+    }
+
+    if (ob->query_skill("force", 1) < 180) {
+        command("say 你基本内功火候不够，怎么学我明尊教的圣火神功！");
+        return;
+    }
+
+    if (ob->query("combat_exp") < 800000) {
+        command("say 你江湖经验还不够，下去多磨练一下吧！");
+        return;
+    }
+
+    command("nod");
+    command("say 好，好，今日我就收你为弟子，将我明尊教圣火神功传授于你");
+    command("recruit " + ob->query("id"));
+}
+
+int accept_ask(object me, string topic) {
+    switch (topic) {
+
+        case "历练":
+        case "历炼":
+        case "锻炼":
+            return QUEST_D->accept_ask(this_object(), me, topic);
+            break;
+
+
+        case "吸焰令":
+            return MASTER_D->teach_pfm(me, this_object(),
+                ([ "perform": "can_perform/shenghuo-ling/xi",
+                    "name": "吸焰令",
+                    "sk1": "shenghuo-ling",
+                    "lv1": 140,
+                    "neili": 2000,
+                    "gongxian": 800,
+                    "shen": 100000, ]));
+            break;
+
+        case "敛心令":
+            return MASTER_D->teach_pfm(me, this_object(),
+                ([ "perform": "can_perform/shenghuo-ling/lian",
+                    "name": "敛心令",
+                    "sk1": "shenghuo-ling",
+                    "lv1": 160,
+                    "neili": 2200,
+                    "gongxian": 800,
+                    "shen": 100000, ]));
+            break;
+
+        case "光华令":
+            return MASTER_D->teach_pfm(me, this_object(),
+                ([ "perform": "can_perform/shenghuo-ling/hua",
+                    "name": "光华令",
+                    "sk1": "shenghuo-ling",
+                    "lv1": 160,
+                    "neili": 2400,
+                    "gongxian": 900,
+                    "shen": 80000, ]));
+            break;
+
+        case "残血令":
+            return MASTER_D->teach_pfm(me, this_object(),
+                ([ "perform": "can_perform/shenghuo-ling/can",
+                    "name": "残血令",
+                    "sk1": "shenghuo-ling",
+                    "lv1": 220,
+                    "neili": 5000,
+                    "force": 350,
+                    "gongxian": 1000,
+                    "shen": 100000, ]));
+            break;
+
+        case "混沌一阳":
+            return MASTER_D->teach_pfm(me, this_object(),
+                ([ "perform": "can_perform/jiuyang-shengong/hun",
+                    "free": 1,
+                    "name": "混沌一阳",
+                    "sk1": "jiuyang-shengong",
+                    "lv1": 180,
+                    "neili": 2000,
+                    "force": 270,
+                ]));
+            break;
+
+        case "九曦混阳":
+            return MASTER_D->teach_pfm(me, this_object(),
+                ([ "perform": "can_perform/jiuyang-shengong/jiu",
+                    "free": 1,
+                    "name": "九曦混阳",
+                    "sk1": "jiuyang-shengong",
+                    "lv1": 200,
+                    "neili": 5000,
+                    "force": 320,
+                ]));
+            break;
+
+        case "金阳破岭":
+            return MASTER_D->teach_pfm(me, this_object(),
+                ([ "perform": "can_perform/jiuyang-shengong/po",
+                    "free": 1,
+                    "name": "金阳破岭",
+                    "sk1": "jiuyang-shengong",
+                    "lv1": 220,
+                    "sk2": "sword",
+                    "lv2": 240,
+                    "sk3": "force",
+                    "lv3": 240,
+                    "neili": 5500,
+                ]));
+            break;
+
+        case "骄阳劈天":
+            return MASTER_D->teach_pfm(me, this_object(),
+                ([ "perform": "can_perform/jiuyang-shengong/pi",
+                    "free": 1,
+                    "name": "骄阳劈天",
+                    "sk1": "jiuyang-shengong",
+                    "lv1": 220,
+                    "sk2": "blade",
+                    "lv2": 240,
+                    "sk3": "force",
+                    "lv3": 240,
+                    "neili": 5500,
+                ]));
+            break;
+
+        case "魔光日无极":
+            return MASTER_D->teach_pfm(me, this_object(),
+                ([ "perform": "can_perform/jiuyang-shengong/ri",
+                    "free": 1,
+                    "name": "魔光日无极",
+                    "sk1": "jiuyang-shengong",
+                    "lv1": 260,
+                    "neili": 8000,
+                ]));
+            break;
+
+
+        default:
+            return 0;
+    }
+}
+
+void unconcious() {
+    die();
+}
