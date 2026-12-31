@@ -1,0 +1,16 @@
+// Room: /d/qinglou/zhenyue.lpc 山下暗门
+inherit ROOM;
+
+void create() {
+    set("short", "山下暗门");
+    set("long", @LONG
+镇岳宗辖下禁娼，这处暗门是矿工私下聚的土屋，酒气混着矿灰味。宗门执法队与官差都会来查。
+LONG);
+    set("exits", ([
+        "out": "/d/zhenyue/zhaijie",
+    ]));
+    set("country", "zhenyue");
+    set("qinglou_venue", "zhenyue");
+    setup();
+    replace_program(ROOM);
+}

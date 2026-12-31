@@ -1,0 +1,16 @@
+// Room: /d/qinglou/wanshang.lpc 临澜歌舞坊
+inherit ROOM;
+
+void create() {
+    set("short", "临澜歌舞坊");
+    set("long", @LONG
+万商盟商会发牌的歌舞坊，临澜港的商队宴席都在这里。舞乐明码标价，商会自律，强迫卖淫者逐出商籍。
+LONG);
+    set("exits", ([
+        "out": "/d/wanshang/dajie",
+    ]));
+    set("country", "wanshang");
+    set("qinglou_venue", "wanshang");
+    setup();
+    replace_program(ROOM);
+}

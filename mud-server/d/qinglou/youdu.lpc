@@ -1,0 +1,16 @@
+// Room: /d/qinglou/youdu.lpc 夜巷暗坊
+inherit ROOM;
+
+void create() {
+    set("short", "夜巷暗坊");
+    set("long", @LONG
+幽都查禁娼馆，这处暗坊藏在夜巷深处，门上没有招牌。夜巡司的梆子声一近，满屋人就屏住呼吸。
+LONG);
+    set("exits", ([
+        "out": "/d/youdu/dajie",
+    ]));
+    set("country", "youdu");
+    set("qinglou_venue", "youdu");
+    setup();
+    replace_program(ROOM);
+}

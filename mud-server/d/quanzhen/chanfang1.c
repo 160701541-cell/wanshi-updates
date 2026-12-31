@@ -1,0 +1,22 @@
+#include <ansi.h>
+inherit ROOM;
+
+void create() {
+    set("short", "禅房");
+    set("long", @LONG
+这里是玄真教弟子摆放兵器的禅房，地下杂乱地堆着一些
+剑，有的已经锈纹斑斑了，有的还是锋利透亮，玄真弟子练功
+的时候，就到这里来挑选兵刃。
+LONG);
+    set("exits", ([
+        "east": __DIR__ "chanfang2",
+    ]));
+    set("objects", ([
+        "/d/items/sword/gangjian2": random(3),
+        "/d/items/blade/gangdao4": random(2),
+        "/d/items/cloth/tiejia2": random(2),
+    ]));
+
+    setup();
+    replace_program(ROOM);
+}

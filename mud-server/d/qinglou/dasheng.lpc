@@ -1,0 +1,16 @@
+// Room: /d/qinglou/dasheng.lpc 倚翠楼
+inherit ROOM;
+
+void create() {
+    set("short", "倚翠楼");
+    set("long", @LONG
+大晟京城的官牌青楼，朱漆门面挂着官府牌照。楼里丝竹声声，姑娘们或抱琵琶或执棋，墙上明码标价，账房按月向官府纳税。
+LONG);
+    set("exits", ([
+        "out": "/d/dasheng/dajie",
+    ]));
+    set("country", "dasheng");
+    set("qinglou_venue", "dasheng");
+    setup();
+    replace_program(ROOM);
+}

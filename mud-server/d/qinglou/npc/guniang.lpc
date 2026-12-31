@@ -1,0 +1,14 @@
+// NPC: /d/qinglou/npc/guniang.lpc 风月场所从业者（成年，档案在 qinglou_d）
+inherit NPC;
+
+void create() {
+    set_name("姑娘", ({ "gu niang" }));
+    set("gender", "女性");
+    set("age", 22);
+    set("long", "风月场所的从业者。\n");
+    set("combat_exp", 300);
+    set("attitude", "friendly");
+    setup();
+    carry_object("/d/items/cloth/buyi")->wear();
+    add_money("coin", 50);
+}
