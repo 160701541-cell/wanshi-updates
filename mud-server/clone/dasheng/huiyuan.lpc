@@ -1,0 +1,146 @@
+// huiyuan.lpc 回元丹：金丹丹火炼制（liandan）或材料库炼丹配方
+// 服之回内力精气，药效随炼丹品质档（粗/常/精/极=70/100/180/350%）。
+// 自带堆叠：COMBINED_ITEM 只按文件合并会串品质，故同 mat.lpc
+// 做法，只与同品质回元丹合并；无标记旧丹按常品算。
+
+inherit ITEM;
+
+nosave int amount;
+
+int query_amount() { return amount; }
+
+void destruct_me() { destruct(this_object()); }
+
+void set_amount(int v) {
+    if (v <= 0) {
+        amount = 0;
+        call_out("destruct_me", 0);
+        return;
+    }
+    amount = v;
+    set_weight(v * (int)query("base_weight"));
+    set("value", v * (int)query("base_value"));
+}
+
+void add_amount(int v) { set_amount(amount + v); }
+
+string short() {
+    return chinese_number(amount) + query("base_unit") + ::short();
+}
+
+int product_quality() {
+    mixed q;
+    q = query("cailiao/product_quality");
+    return intp(q) ? q : 1;
+}
+
+void setup_quality(int q) {
+    object d;
+    d = load_object("/adm/daemons/cailiao_d");
+    set("cailiao/product_quality", q);
+    set_name(d->quality_name(q) + "回元丹", ({ "huiyuan dan", "dan" }));
+    set("long", "一颗" + d->quality_name(q) +
+        "回元丹，丹香温润，服之可回内力与精气。炼丹品质决定药效：" +
+        "内力至多回 " + 200 * d->quality_pct_of(q) / 100 +
+        " 点，精气至多回 " + 50 * d->quality_pct_of(q) / 100 + " 点。\n");
+    set("base_value", 2000 * d->quality_pct_of(q) / 100);
+    set_amount(amount > 0 ? amount : 1);
+}
+
+string query_autoload() {
+    return query_amount() + ":" + product_quality();
+}
+
+void autoload(string param) {
+    int amt;
+    int q;
+
+    if (sscanf(param, "%d:%d", amt, q) == 2) {
+        set_amount(amt);
+        setup_quality(q);
+        set("cailiao/product_stat",
+            200 * load_object("/adm/daemons/cailiao_d")
+            ->quality_pct_of(q) / 100);
+    } else if (sscanf(param, "%d", amt) == 1)
+        set_amount(amt);
+}
+
+void create() {
+    set_name("回元丹", ({ "huiyuan dan", "dan" }));
+    if (clonep())
+        set_default_object(__FILE__);
+    else {
+        set("long", "一颗以金丹丹火炼成的回元丹，丹香温润，服之可回内力与精气。\n");
+        set("base_unit", "颗");
+        set("base_value", 2000);
+        set("base_weight", 20);
+        set("only_do_effect", 1);
+    }
+    set_amount(1);
+    setup();
+}
+
+varargs int move(mixed dest, int silent) {
+    object env;
+    object *inv;
+    int i;
+    int total;
+
+    if (::move(dest, silent)) {
+        env = environment();
+        if (objectp(env)) {
+            inv = all_inventory(env);
+            total = amount;
+            for (i = 0; i < sizeof(inv); i++) {
+                if (inv[i] == this_object())
+                    continue;
+                if (base_name(inv[i]) == base_name(this_object()) &&
+                    inv[i]->product_quality() == product_quality()) {
+                    total += (int)inv[i]->query_amount();
+                    destruct(inv[i]);
+                }
+            }
+            set_amount(total);
+        }
+        return 1;
+    }
+    return 0;
+}
+
+int do_effect(object me) {
+    object d;
+    int pct;
+    int neili_gain;
+    int jing_gain;
+    int limit;
+
+    if (time() - (int)me->query_temp("last_eat/huiyuan") < 60) {
+        write("回元丹药力未散，过一会儿再服。\n");
+        return 1;
+    }
+    me->set_temp("last_eat/huiyuan", time());
+    d = load_object("/adm/daemons/cailiao_d");
+    pct = d->quality_pct_of(product_quality());
+
+    limit = (int)me->query_current_neili_limit();
+    if (limit < (int)me->query("max_neili"))
+        limit = (int)me->query("max_neili");
+    if (limit > (int)me->query("max_neili") * 2)
+        limit = (int)me->query("max_neili") * 2;
+    neili_gain = limit - (int)me->query("neili");
+    if (neili_gain > 200 * pct / 100) neili_gain = 200 * pct / 100;
+    if (neili_gain < 0) neili_gain = 0;
+    jing_gain = (int)me->query("eff_jing") - (int)me->query("jing");
+    if (jing_gain > 50 * pct / 100) jing_gain = 50 * pct / 100;
+    if (jing_gain < 0) jing_gain = 0;
+
+    if (neili_gain > 0) me->add("neili", neili_gain);
+    if (jing_gain > 0) me->receive_heal("jing", jing_gain);
+    message_vision("$N服下一颗回元丹，丹力化开，气息渐匀。\n", me);
+    write("回元丹生效：内力恢复 " + neili_gain + " 点，精气恢复 " +
+        jing_gain + " 点。\n");
+    add_amount(-1);
+    if (query_amount() < 1)
+        destruct(this_object());
+    return 1;
+}

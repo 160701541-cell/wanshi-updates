@@ -1,0 +1,116 @@
+// mat.lpc 万世通用材料（可堆叠，品质分开堆）
+// 由 cailiao_d 注册表驱动。COMBINED_ITEM 的 move 只按文件合并、
+// 会串品质，故自带 amount 堆叠：move 后只并同材料同品质。
+
+inherit ITEM;
+
+nosave int amount;
+
+void create() {
+    set_name("材料", ({ "cailiao_mat" }));
+    if (clonep())
+        set_default_object(__FILE__);
+    else {
+        set("unit", "些");
+        set("base_unit", "份");
+        set("base_weight", 100);
+        set("base_value", 10);
+        set("long", "一份材料。\n");
+    }
+    setup();
+}
+
+int query_amount() { return amount; }
+
+void destruct_me() { destruct(this_object()); }
+
+void set_amount(int v) {
+    if (v <= 0) {
+        amount = 0;
+        call_out("destruct_me", 0);
+        return;
+    }
+    amount = v;
+    // autoload 恢复时先 move(数量0)后 autoload 定量，取消误排的销毁
+    remove_call_out("destruct_me");
+    set_weight(v * (int)query("base_weight"));
+    set("value", v * (int)query("base_value"));
+}
+
+void add_amount(int v) { set_amount(amount + v); }
+
+string short() {
+    return chinese_number(amount) + query("base_unit") + ::short();
+}
+
+void setup_mat(string id, string name, string cat, string unit,
+    int base_value, int quality) {
+    string qname;
+    qname = load_object("/adm/daemons/cailiao_d")->quality_name(quality);
+    set_name(qname + name, ({ id, "cailiao_mat" }));
+    set("cailiao/id", id);
+    set("cailiao/quality", quality);
+    set("cailiao/cat", cat);
+    set("base_unit", unit);
+    set("unit", "些");
+    set("base_weight", 100);
+    set("base_value", base_value);
+    set("long", "【" + cat + "·" + qname + "】" + name +
+        "，材料库登记在册，可存入仓库堆叠（cailiao cun），" +
+        "也可作配方消耗（cailiao peifang）。\n");
+}
+
+// 断线重连带档恢复：材料id:品质档:数量（与制造产物 autoload 一致）
+string query_autoload() {
+    if (!query("cailiao/id"))
+        return 0;
+    return query("cailiao/id") + ":" + (int)query("cailiao/quality") + ":" + amount;
+}
+
+void autoload(string param) {
+    string id;
+    int q;
+    int amt;
+    object d;
+    mixed *m;
+
+    if (sscanf(param, "%s:%d:%d", id, q, amt) != 3)
+        return;
+    d = load_object("/adm/daemons/cailiao_d");
+    m = d->query_mat(id);
+    if (!m) {
+        call_out("destruct_me", 0);
+        return;
+    }
+    setup_mat(id, m[0], m[1], m[2], (int)m[3], q);
+    set_amount(amt > 0 ? amt : 1);
+}
+
+varargs int move(mixed dest, int silent) {
+    object env;
+    object *inv;
+    int i;
+    int total;
+
+    if (::move(dest, silent)) {
+        env = environment();
+        if (objectp(env)) {
+            inv = all_inventory(env);
+            total = amount;
+            for (i = 0; i < sizeof(inv); i++) {
+                if (inv[i] == this_object())
+                    continue;
+                if (base_name(inv[i]) == base_name(this_object()) &&
+                    inv[i]->query("cailiao/id") == query("cailiao/id") &&
+                    (int)inv[i]->query("cailiao/quality") ==
+                    (int)query("cailiao/quality")) {
+                    total += (int)inv[i]->query_amount();
+                    destruct(inv[i]);
+                }
+            }
+            set_amount(total);
+        }
+        return 1;
+    }
+    return 0;
+}
