@@ -1,0 +1,33 @@
+// NPC: /d/wanshang/npc/guxiaoman.lpc 百国第三国试点：万商盟
+inherit NPC;
+inherit F_DEALER;
+
+void create() {
+    set_name("顾小满", ({ "gu xiaoman" }));
+    set("gender", "女性");
+    set("age", 27);
+    set("long", "顾衡的孙女，管契约审核与印鉴防伪，私下研制灵纹防伪票。\n");
+    set("combat_exp", 3000);
+    set("attitude", "friendly");
+    set("country", "wanshang");
+    set("vendor_goods", ({
+        "/clone/food/baozi",
+        "/clone/misc/jinchuang",
+        "/clone/misc/yangjing",
+    }));
+    set("inquiry", ([
+        "互保金": "十三家互保金各缴五十万两、共六百五十万两存库。金契互保总额约一千九百五十万两，是互保金三倍。倒一家摊得起，倒三家就是开库分银。",
+        "金契": "这张契的印是真的，担保的三家有两家仓单额度被收紧了。印真钱假，契约算不算数，看十三家还认不认。",
+        "买卖": "票号柜台也卖些日用杂货，list 看货单，buy 买，sell 收，value 估价。",
+    ]));
+    setup();
+    carry_object("/d/items/cloth/buyi")->wear();
+    add_money("coin", 100);
+}
+
+void init() {
+    add_action("do_list", "list");
+    add_action("do_buy", "buy");
+    add_action("do_sell", "sell");
+    add_action("do_value", "value");
+}

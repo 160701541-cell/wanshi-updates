@@ -1,0 +1,34 @@
+// NPC: /d/wanshang/npc/sujinniang.lpc 百国第三国试点：万商盟
+inherit NPC;
+inherit F_DEALER;
+
+void create() {
+    set_name("苏锦娘", ({ "su jinniang" }));
+    set("gender", "女性");
+    set("age", 39);
+    set("long", "苏绣织造东家，绣娘出身，九十一名市席之一，守摊时也不忘盯盟议会的规矩。\n");
+    set("combat_exp", 3000);
+    set("attitude", "friendly");
+    set("country", "wanshang");
+    set("vendor_goods", ({
+        "/clone/food/baozi",
+        "/clone/food/peanut",
+        "/clone/food/jiudai",
+        "/clone/misc/jinchuang",
+    }));
+    set("inquiry", ([
+        "买卖": "摊上都有，list 看货单，buy 买，sell 也收。坐商按流水抽百分之二，我这摊子一年光税就够雇十个女工。",
+        "市席": "九十一名市席里女工、船工、粮农出身的越来越多，盟主的椅子却永远只在十三把号席里转。一家就能否决增税，等于一家就能卖否决。",
+        "家里": "染坊几百女工指着我吃饭，染料废水毒死下游鱼塘的赔款我认，压着未发。哪天我上了柱子，柱子上刻我的名。",
+    ]));
+    setup();
+    carry_object("/d/items/cloth/buyi")->wear();
+    add_money("coin", 100);
+}
+
+void init() {
+    add_action("do_list", "list");
+    add_action("do_buy", "buy");
+    add_action("do_sell", "sell");
+    add_action("do_value", "value");
+}

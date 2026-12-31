@@ -1,0 +1,19 @@
+// NPC: /d/wanshang/npc/lancanghai.lpc 百国第三国试点：万商盟
+inherit NPC;
+
+void create() {
+    set_name("蓝沧海", ({ "lan canghai" }));
+    set("gender", "男性");
+    set("age", 54);
+    set("long", "市舶司司长，渔民出身，一眼能看出吃水线作假，验何沉香的船格外仔细。\n");
+    set("combat_exp", 3000);
+    set("attitude", "friendly");
+    set("country", "wanshang");
+    set("inquiry", ([
+        "市舶司": "市舶司编制三百二十人，验船、登记、通译、仓场。关税舶税三百六十万两是岁入第一大项，普通货百抽三、粮药百抽一、灵材百抽五。",
+        "吃水线": "吃水线作假无非多装货少报税。量线、看船籍、核契约备案，三样对不上，船就扣在港里。",
+    ]));
+    setup();
+    carry_object("/d/items/cloth/buyi")->wear();
+    add_money("coin", 100);
+}

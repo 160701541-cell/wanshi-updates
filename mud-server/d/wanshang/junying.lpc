@@ -1,0 +1,29 @@
+// Room: /d/wanshang/junying.lpc 万商盟巡市队大营
+// 军营系统：募兵入伍/操练/军饷/军需/巡防/军令/编制领兵/
+// 抚恤/晋升至将军/出征/退伍走 junying 指令（点选菜单翻译）。
+
+inherit ROOM;
+
+void create() {
+    set("short", "万商盟巡市队大营");
+    set(
+        "long",
+        @LONG
+巡市队营房北侧的大营，校场边停着押货的镖车，信牌分等表挂在墙上。万商盟无常备军，巡市队就是盟里的刀把子，护市集、押商队、查私盐。巡市队长在募兵桌后看人，账房库房在东侧，北边是队员营房。盟里饷银厚，规矩也严，私吞货款逐出盟籍。
+入伍 junying ruwu，操练 junying caolian，领饷 junying lingxiang，
+巡防 junying xunfang，接军令 junying junling，领兵 junying lingbing，
+领抚恤 junying fuxu，出征 junying chuzheng，退伍 junying tuiwu。
+LONG
+    );
+    set("exits", ([
+        "south": __DIR__ "xunshi",
+        "north": __DIR__ "yingfang",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/dutou": 1,
+    ]));
+    set("country", "wanshang");
+    set("outdoors", "wanshang");
+    setup();
+    replace_program(ROOM);
+}

@@ -1,0 +1,50 @@
+// NPC: /d/wanshang/npc/shaowenzheng.lpc 百国第三国试点：万商盟
+inherit NPC;
+
+string accept_ask(object me, string topic) {
+    object d;
+    mapping b;
+    if (topic != "国账" && topic != "物价" && topic != "粮价" && topic != "人口")
+        return 0;
+    d = load_object("/adm/daemons/guozhang_d");
+    if (!d) return "国账房今日不开门，改日再问。";
+    b = d->query_book("wanshang");
+    if (!b) return "账本找不着了。";
+    if (topic == "物价" || topic == "粮价")
+        return sprintf(
+            "市面米一石%d文、盐一斤%d文、粗布一匹%d文、工日钱%d文。这是第%d月结算的价。",
+            b["rice"],
+            b["salt"],
+            b["cloth"],
+            b["wage"],
+            b["month"]
+        );
+    if (topic == "人口")
+        return sprintf("编户%d万口，登记耕地%d万亩。册子上的数和实数差多少，户部自己也说不清。", b["pop"], b["land"]);
+    return sprintf(
+        "岁入%d万两、岁出%d万两，国库余%d万两，名册军%d万。账面看第%d月结算。",
+        b["income"],
+        b["expense"],
+        b["treasury"],
+        b["army"],
+        b["month"]
+    );
+}
+
+void create() {
+    set_name("邵文正", ({ "shao wenzheng" }));
+    set("gender", "男性");
+    set("age", 61);
+    set("long", "盟议会议长，退役税关主事出身，家里只有三口锅是全港都知道的事。\n");
+    set("combat_exp", 3000);
+    set("attitude", "friendly");
+    set("country", "wanshang");
+    set("inquiry", ([
+        "盟议": "十三家号席可否决增税与宣战，市席可否决盟主提名的官员，两边都过半盟令才生效。岁入岁出各九百六十万两，年年平账。",
+        "盟主": "盟主三年一换按序轮转不得连任，任期最后一日午时当众交割盟印。坐庄避单，哪家当盟主哪家三年不得接官单。",
+        "岁入": "九百六十万两：关税舶税三百六十万，坐商商税二百四十万，盐酒铁专卖牌费一百二十万，其余泊港仓场、灵材仙税、田赋契约与十三家盟捐。",
+    ]));
+    setup();
+    carry_object("/d/items/cloth/buyi")->wear();
+    add_money("coin", 100);
+}

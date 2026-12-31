@@ -1,0 +1,20 @@
+// Room: /d/wanshang/wangjia.lpc 百国第三国试点：万商盟
+
+inherit ROOM;
+
+void create() {
+    set("short", "望价塔");
+    set("long", @LONG
+临澜港的望价塔上挂着各埠价牌，九港十三埠七十二驿的行情一日三报。塔下说合人喝茶谈价，一句话能让一船粮改道。
+LONG);
+    set("exits", ([
+        "south": __DIR__ "gangwan",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/yeqingwu": 1,
+    ]));
+    set("country", "wanshang");
+    set("outdoors", "wanshang");
+    setup();
+    replace_program(ROOM);
+}

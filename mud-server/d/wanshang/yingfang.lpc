@@ -1,0 +1,16 @@
+// Room: /d/wanshang/yingfang.lpc 巡市队营房
+
+inherit ROOM;
+
+void create() {
+    set("short", "巡市队营房");
+    set("long", @LONG
+营房通铺整齐，墙上挂着巡市服、信牌与水囊，角落堆着修镖车的工具。夜里港边船笛一声接一声。在此 junying xiuxi 歇息，精气回满、气血恢复。
+LONG);
+    set("exits", ([
+        "south": __DIR__ "junying",
+    ]));
+    set("country", "wanshang");
+    setup();
+    replace_program(ROOM);
+}

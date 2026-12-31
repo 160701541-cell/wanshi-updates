@@ -1,0 +1,19 @@
+// NPC: /d/wanshang/npc/hantieshan.lpc 百国第三国试点：万商盟
+inherit NPC;
+
+void create() {
+    set_name("韩铁山", ({ "han tieshan" }));
+    set("gender", "男性");
+    set("age", 51);
+    set("long", "韩氏矿冶东家，矿工出身，矿难遗属每年祭日堵他的门。\n");
+    set("combat_exp", 3000);
+    set("attitude", "friendly");
+    set("country", "wanshang");
+    set("inquiry", ([
+        "矿冶": "盐酒铁专卖牌费一年一百二十万两入盟库。军械胚料我想垄断，盟约不许一家独占，巡市队盯着呢。",
+        "耻辱柱": "去年盐税牌费涨价我否决了，第二天矿砂过关税就降了。苏锦娘说我卖否决——这话你听听就好。",
+    ]));
+    setup();
+    carry_object("/d/items/cloth/buyi")->wear();
+    add_money("coin", 100);
+}

@@ -1,0 +1,21 @@
+// Room: /d/wanshang/xiguan.lpc 百国第三国试点：万商盟
+
+inherit ROOM;
+
+void create() {
+    set("short", "万商盟西关");
+    set("long", @LONG
+这里是万商盟西境关卡，关墙不高，秤房比箭楼还多。入盟关税普通货百抽三、粮药百抽一、灵材百抽五，验货的吏员先看货单再看人。往西回大晟边关，往东入盟境。
+LONG);
+    set("exits", ([
+        "west": "/d/dasheng/guankou",
+        "east": __DIR__ "yidao",
+    ]));
+    set("item_desc", ([
+        "jiebei": "界碑刻着盟约头一条：契约立盟，信牌分等，欠账者上耻辱柱。",
+    ]));
+    set("country", "wanshang");
+    set("outdoors", "wanshang");
+    setup();
+    replace_program(ROOM);
+}

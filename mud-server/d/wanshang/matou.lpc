@@ -1,0 +1,23 @@
+// Room: /d/wanshang/matou.lpc 百国第三国试点：万商盟
+
+inherit ROOM;
+
+void create() {
+    set("short", "市舶司码头");
+    set("long", @LONG
+市舶司的验船吏在码头上量吃水线，关税舶税一年三百六十万两，是岁入第一大项。司长蓝沧海渔民出身，一眼能看出吃水线作假。
+LONG);
+    set("exits", ([
+        "west": __DIR__ "dajie",
+        "north": __DIR__ "piaoju",
+        "east": __DIR__ "gangwan",
+        "south": __DIR__ "baishen",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/lancanghai": 1,
+    ]));
+    set("country", "wanshang");
+    set("outdoors", "wanshang");
+    setup();
+    replace_program(ROOM);
+}

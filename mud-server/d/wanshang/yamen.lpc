@@ -1,0 +1,21 @@
+// Room: /d/wanshang/yamen.lpc 地图场景补齐（mapfix-pilot）
+
+inherit ROOM;
+
+void create() {
+    set("short", "市舶衙门");
+    set("long", @LONG
+市舶衙门管着进出港的货船与关税，文吏核对舱单，税银一箱箱抬进库房。商人排队领牌，墙上贴着税则。
+LONG);
+    set("exits", ([
+        "west": __DIR__ "mengyi",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/dutou": 1,
+    ]));
+    set("country", "wanshang");
+    set("terrain", "town");
+    set("outdoors", "wanshang");
+    setup();
+    replace_program(ROOM);
+}

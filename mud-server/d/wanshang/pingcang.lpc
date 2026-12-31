@@ -1,0 +1,20 @@
+// Room: /d/wanshang/pingcang.lpc 百国第三国试点：万商盟
+
+inherit ROOM;
+
+void create() {
+    set("short", "平粜仓");
+    set("long", @LONG
+平粜仓四十七座常囤一百二十万石，够全盟吃约四十八日。仓吏说，粮本息一年一百一十万两，封锁预演时先算的不是兵，是这四十八日。
+LONG);
+    set("exits", ([
+        "west": __DIR__ "mimashi",
+            "east": __DIR__ "yantian",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/zhengchaoxi": 1,
+    ]));
+    set("country", "wanshang");
+    setup();
+    replace_program(ROOM);
+}

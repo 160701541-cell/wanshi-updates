@@ -1,0 +1,21 @@
+// Room: /d/wanshang/yaopu.lpc 地图场景补齐（mapfix-pilot）
+
+inherit ROOM;
+
+void create() {
+    set("short", "海药铺");
+    set("long", @LONG
+海药铺柜台上摆着海马、珍珠粉和各色草药，药香混着海腥气。坐堂郎中给船工把脉，学徒在后堂碾药。
+LONG);
+    set("exits", ([
+        "east": __DIR__ "jishi",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/hechenxiang": 1,
+    ]));
+    set("country", "wanshang");
+    set("terrain", "town");
+    set("outdoors", "wanshang");
+    setup();
+    replace_program(ROOM);
+}

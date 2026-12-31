@@ -1,0 +1,21 @@
+// Room: /d/wanshang/kedian.lpc 地图场景补齐（mapfix-pilot）
+
+inherit ROOM;
+
+void create() {
+    set("short", "海商客栈");
+    set("long", @LONG
+海商客栈住满等船的商人，大堂里各国口音混杂，墙上贴着船期与货价。伙计端着海鲜面穿梭，账房先生核对着货单。
+LONG);
+    set("exits", ([
+        "north": __DIR__ "jishi",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/zhoucheng": 1,
+    ]));
+    set("country", "wanshang");
+    set("terrain", "town");
+    set("outdoors", "wanshang");
+    setup();
+    replace_program(ROOM);
+}

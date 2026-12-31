@@ -1,0 +1,19 @@
+// NPC: /d/wanshang/npc/hechenxiang.lpc 百国第三国试点：万商盟
+inherit NPC;
+
+void create() {
+    set_name("何沉香", ({ "he chenxiang" }));
+    set("gender", "女性");
+    set("age", 38);
+    set("long", "何氏香料东家，南洋归侨，货源牵涉南洋海盗分成，她从不否认。\n");
+    set("combat_exp", 3000);
+    set("attitude", "friendly");
+    set("country", "wanshang");
+    set("inquiry", ([
+        "香料": "海上的路，一半是风，一半是人情。税关收的是货，我交的是命。灵材入盟百抽五，香料按普通货百抽三。",
+        "南洋": "南洋的船一年两季风，错过一季，临澜港的香价就翻一倍。海盗头目认我作干妹妹，这话我不避人。",
+    ]));
+    setup();
+    carry_object("/d/items/cloth/buyi")->wear();
+    add_money("coin", 100);
+}

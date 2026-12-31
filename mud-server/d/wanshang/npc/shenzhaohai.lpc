@@ -1,0 +1,19 @@
+// NPC: /d/wanshang/npc/shenzhaohai.lpc 百国第三国试点：万商盟
+inherit NPC;
+
+void create() {
+    set_name("沈照海", ({ "shen zhaohai" }));
+    set("gender", "女性");
+    set("age", 31);
+    set("long", "盟主沈万澜之女，管沈记船队调度与船员抚恤，退过一笔影子接单。\n");
+    set("combat_exp", 3000);
+    set("attitude", "friendly");
+    set("country", "wanshang");
+    set("inquiry", ([
+        "船队": "我爹坐庄第二年，沈记三年不得接官单，过税关多交一成避嫌税。船闲两年，泊位费照交，船员月钱照发，抚恤的窟窿我掏嫁妆钱垫了一半。",
+        "避单": "转单分利就是影子接单，顾衡当场点破，我把单子退了。规矩防的是盟主喂自家，防不住十三家轮流喂没坐庄的那十二家。",
+    ]));
+    setup();
+    carry_object("/d/items/cloth/buyi")->wear();
+    add_money("coin", 100);
+}

@@ -1,0 +1,20 @@
+// NPC: /d/wanshang/npc/qinzhao.lpc 百国第三国试点：万商盟
+inherit NPC;
+
+void create() {
+    set_name("秦照", ({ "qin zhao" }));
+    set("gender", "女性");
+    set("age", 43);
+    set("long", "弹劾局长，前巡市队长，曾亲手送走私的表弟上耻辱柱，不收礼不赴宴。\n");
+    set("combat_exp", 3000);
+    set("attitude", "friendly");
+    set("country", "wanshang");
+    set("inquiry", ([
+        "巡市队": "万商盟无常备军，巡市队全盟约一万八千人，盟都驻一千二百人，月银八两。巡市管市场秩序与共保，岁出二百六十万两。",
+        "耻辱柱": "告官员须实名。查实了官员上柱；编造证据诬告者反上柱三日，信牌分清零。柱子的名毁了，金契担保费先涨。",
+        "万商盟": "在册四百八十万口，持商籍者约一百四十四万。没有国王，盟主三年一换，十三家号席加九十一名市席共议。",
+    ]));
+    setup();
+    carry_object("/d/items/cloth/buyi")->wear();
+    add_money("coin", 100);
+}

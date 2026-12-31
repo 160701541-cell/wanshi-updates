@@ -1,0 +1,21 @@
+// Room: /d/wanshang/tiejiang.lpc 地图场景补齐（mapfix-pilot）
+
+inherit ROOM;
+
+void create() {
+    set("short", "船匠铁铺");
+    set("long", @LONG
+船匠铁铺专打船钉锚链，炉火映得满屋通红。修船的木料堆在墙边，匠人敲敲打打，港湾的船队就在门外。
+LONG);
+    set("exits", ([
+        "north": __DIR__ "gangwan",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/hantieshan": 1,
+    ]));
+    set("country", "wanshang");
+    set("terrain", "town");
+    set("outdoors", "wanshang");
+    setup();
+    replace_program(ROOM);
+}

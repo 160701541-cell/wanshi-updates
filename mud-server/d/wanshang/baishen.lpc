@@ -1,0 +1,16 @@
+// Room: /d/wanshang/baishen.lpc 百国第三国试点：万商盟
+
+inherit ROOM;
+
+void create() {
+    set("short", "百神庙");
+    set("long", @LONG
+百神庙里百神同龛，船工拜海神，商人拜财神，女工拜织女，香火钱各随心意。万商盟不设国教，神可以多，账必须清。
+LONG);
+    set("exits", ([
+        "north": __DIR__ "matou",
+    ]));
+    set("country", "wanshang");
+    setup();
+    replace_program(ROOM);
+}

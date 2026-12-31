@@ -1,0 +1,18 @@
+// Room: /d/wanshang/yidao.lpc 百国第三国试点：万商盟
+
+inherit ROOM;
+
+void create() {
+    set("short", "商队驿道");
+    set("long", @LONG
+驿道上粮车与盐车错不开身，脚夫一日八十文管一顿饭，喊号子声此起彼伏。万商盟七十二驿、四十一座商埠，路修到哪里，盟的规矩管到哪里。
+LONG);
+    set("exits", ([
+        "west": __DIR__ "xiguan",
+        "east": __DIR__ "paifang",
+    ]));
+    set("country", "wanshang");
+    set("outdoors", "wanshang");
+    setup();
+    replace_program(ROOM);
+}

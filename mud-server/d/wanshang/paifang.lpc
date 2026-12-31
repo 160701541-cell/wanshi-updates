@@ -1,0 +1,23 @@
+// Room: /d/wanshang/paifang.lpc 百国第三国试点：万商盟
+
+inherit ROOM;
+
+void create() {
+    set("short", "入市牌坊");
+    set("long", @LONG
+临澜港入市牌坊下人流如织，持商籍者约一百四十四万，余者多为商服务。牌坊柱上贴着今日粮价：糙米一石一两二钱，盐一斤二十文。
+LONG);
+    set("exits", ([
+        "west": __DIR__ "yidao",
+        "east": __DIR__ "dajie",
+        "north": __DIR__ "xunshi",
+        "south": __DIR__ "jishi",
+    ]));
+    set("item_desc", ([
+        "liangjia": "今日牌价：糙米一石一两二钱，盐一斤二十文，下品灵石一枚折银十两。",
+    ]));
+    set("country", "wanshang");
+    set("outdoors", "wanshang");
+    setup();
+    replace_program(ROOM);
+}

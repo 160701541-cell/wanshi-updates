@@ -1,0 +1,19 @@
+// NPC: /d/wanshang/npc/yeqingwu.lpc 百国第三国试点：万商盟
+inherit NPC;
+
+void create() {
+    set_name("叶青梧", ({ "ye qingwu" }));
+    set("gender", "女性");
+    set("age", 29);
+    set("long", "市舶司副司长，书坊学徒出身，管船籍与契约备案，能背三年船单。\n");
+    set("combat_exp", 3000);
+    set("attitude", "friendly");
+    set("country", "wanshang");
+    set("inquiry", ([
+        "船单": "三年船单我能背。契约备案与田赋罚金一年五十万两，备案的契约出了纠纷，盟议会按备案判，不按嗓门判。",
+        "行情": "望价塔一日三报九港十三埠的价。听风楼的价目表更细，可那是要花钱买的。",
+    ]));
+    setup();
+    carry_object("/d/items/cloth/buyi")->wear();
+    add_money("coin", 100);
+}

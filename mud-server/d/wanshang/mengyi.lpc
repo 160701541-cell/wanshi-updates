@@ -1,0 +1,24 @@
+// Room: /d/wanshang/mengyi.lpc 百国第三国试点：万商盟
+
+inherit ROOM;
+
+void create() {
+    set("short", "盟议大厅");
+    set("long", @LONG
+临澜港没有宫殿，盟议大厅的门楣比两边的钱庄还矮一截。十三把号席椅子围成半圆，九十一名市席在外圈。盟主三年一换不得连任，坐庄避单，哪家当盟主哪家三年不得接官单。
+LONG);
+    set("exits", ([
+        "south": __DIR__ "dajie",
+        "north": __DIR__ "chizhu",
+            "east": __DIR__ "yamen",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/shaowenzheng": 1,
+    ]));
+    set("item_desc", ([
+        "mengzhang": "厅前贴着今年盟账：岁入九百六十万两，岁出九百六十万两，平得跟秤杆似的。",
+    ]));
+    set("country", "wanshang");
+    setup();
+    replace_program(ROOM);
+}

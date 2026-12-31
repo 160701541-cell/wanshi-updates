@@ -1,0 +1,21 @@
+// Room: /d/wanshang/minju.lpc 地图场景补齐（mapfix-pilot）
+
+inherit ROOM;
+
+void create() {
+    set("short", "临澜民居巷");
+    set("long", @LONG
+临澜城民居巷子靠着米市，院墙上爬满藤蔓，家家门口晒着渔网和咸鱼。巷里孩子追逐，妇人坐在门槛上补网。
+LONG);
+    set("exits", ([
+        "north": __DIR__ "mimashi",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/sujinniang": 1,
+    ]));
+    set("country", "wanshang");
+    set("terrain", "town");
+    set("outdoors", "wanshang");
+    setup();
+    replace_program(ROOM);
+}

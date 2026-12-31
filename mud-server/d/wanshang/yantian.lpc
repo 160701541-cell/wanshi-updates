@@ -1,0 +1,21 @@
+// Room: /d/wanshang/yantian.lpc 地图场景补齐（mapfix-pilot）
+
+inherit ROOM;
+
+void create() {
+    set("short", "海盐田");
+    set("long", @LONG
+海盐田一格格铺向海边，盐工赤脚在盐池里耙盐，白花花的盐堆成小山。海风带着咸味，运盐的车在田边排队。
+LONG);
+    set("exits", ([
+        "west": __DIR__ "pingcang",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/zhengchaoxi": 1,
+    ]));
+    set("country", "wanshang");
+    set("terrain", "field");
+    set("outdoors", "wanshang");
+    setup();
+    replace_program(ROOM);
+}

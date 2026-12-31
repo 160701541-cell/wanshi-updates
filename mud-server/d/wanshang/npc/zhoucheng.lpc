@@ -1,0 +1,19 @@
+// NPC: /d/wanshang/npc/zhoucheng.lpc 百国第三国试点：万商盟
+inherit NPC;
+
+void create() {
+    set_name("周秤", ({ "zhou cheng" }));
+    set("gender", "男性");
+    set("age", 33);
+    set("long", "副议长，周记粮行周仓的儿子，管粮价与驿道议案。\n");
+    set("combat_exp", 3000);
+    set("attitude", "friendly");
+    set("country", "wanshang");
+    set("inquiry", ([
+        "粮价": "糙米一石一两二钱是物价锚。年需九百万石，本地丰年二百六十万，外购六百四十万约占七成，大晟供五百四十万石占总口粮六成。",
+        "口粮": "平粜仓四十七座常囤一百二十万石，够吃约四十八日。封锁真来了，先饿死的不是十三家，是脚夫和女工。",
+    ]));
+    setup();
+    carry_object("/d/items/cloth/buyi")->wear();
+    add_money("coin", 100);
+}

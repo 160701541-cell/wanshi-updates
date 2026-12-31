@@ -1,0 +1,25 @@
+// NPC: /d/wanshang/npc/dutou.lpc 巡市队长
+inherit NPC;
+
+void create() {
+    set_name("巡市队长", ({ "du tou" }));
+    set("gender", "男性");
+    set("age", 42);
+    set("long", "万商盟巡市队军官，管募兵、操练、军饷、军令与出征点卯，"
+        "说话像敲锣。\n");
+    set("combat_exp", 25000);
+    set("attitude", "friendly");
+    set("country", "wanshang");
+    set("inquiry", ([
+        "募兵": "十四到五十岁，信牌清白，在我这儿 junying ruwu 按手印。发铁棍队服口粮，月饷是四国里最厚的——盟里出钱。操练巡防接军令攒功劳，三十点晋班头带兵，往上什长、队正、总队正，再上牙将、偏将军、将军。",
+        "军饷": "巡市队月银比别国厚五成，商盟的钱。营里账房 junying lingxiang 领，一月一份。拿了盟里的饷，就不能收私盐贩子的好处，这是死规矩。",
+        "军令": "营里 junying junling 接令：巡边、护粮、剿匪，限一时辰，赴地办妥 junying jiaoling 交令。护粮护的是盟里的货，丢一车，军法从事。",
+        "编制": "班头带五人，什长十人，队正五十，总队正二百，牙将五百，偏将军一千，将军三千。junying bianzhi 看编制，营里 junying lingbing 补满。部属阵亡抚恤从盟里互保金出，junying fuxu 领银送家属。",
+        "家里": "媳妇在市集开布摊，儿子在账房学算盘。我这巡市队长，家里人做买卖更得守规矩，信牌降等，全家抬不起头。",
+        "天气": "临澜港的风带着潮气，旗子朝东南飘，商船准进港。巡防码头的多备蓑衣，货淋了雨，账算不清。",
+        "旧账": "欠互保金一笔，是替殉职队员垫的安葬钱。盟里抚恤走账房，慢是慢，不会赖。这账我认，慢慢还。",
+    ]));
+    setup();
+    carry_object("/d/items/cloth/buyi")->wear();
+    add_money("coin", 100);
+}

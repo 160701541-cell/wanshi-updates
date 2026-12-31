@@ -1,0 +1,22 @@
+// Room: /d/wanshang/mimashi.lpc 百国第三国试点：万商盟
+
+inherit ROOM;
+
+void create() {
+    set("short", "米市码头");
+    set("long", @LONG
+米市码头粮船靠岸卸货，万商盟年需糙米约九百万石，本地丰年二百六十万石，外购六百四十万石约占七成，其中大晟供五百四十万石。粮价一动，全盟的碗都跟着晃。
+LONG);
+    set("exits", ([
+        "north": __DIR__ "dajie",
+        "east": __DIR__ "pingcang",
+            "south": __DIR__ "minju",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/zhoucheng": 1,
+    ]));
+    set("country", "wanshang");
+    set("outdoors", "wanshang");
+    setup();
+    replace_program(ROOM);
+}

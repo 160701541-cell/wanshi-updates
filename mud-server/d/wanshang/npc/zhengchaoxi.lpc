@@ -1,0 +1,19 @@
+// NPC: /d/wanshang/npc/zhengchaoxi.lpc 百国第三国试点：万商盟
+inherit NPC;
+
+void create() {
+    set_name("郑潮汐", ({ "zheng chaoxi" }));
+    set("gender", "女性");
+    set("age", 36);
+    set("long", "副议长，管议程和港口议案，私下持有沈记船队的暗股，从不避人。\n");
+    set("combat_exp", 3000);
+    set("attitude", "friendly");
+    set("country", "wanshang");
+    set("inquiry", ([
+        "港口": "九座海港、十三座内河大埠、七十二驿。泊港仓场驿道一年九十万两，堤防港口驿道岁出要一百八十万两。",
+        "暗股": "我拿的是分红，又不是官单，盟约哪一条禁了？坐庄避单管的是盟主那家，管不到副议长的嫁妆钱。",
+    ]));
+    setup();
+    carry_object("/d/items/cloth/buyi")->wear();
+    add_money("coin", 100);
+}

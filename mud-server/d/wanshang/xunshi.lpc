@@ -1,0 +1,20 @@
+// Room: /d/wanshang/xunshi.lpc 百国第三国试点：万商盟
+
+inherit ROOM;
+
+void create() {
+    set("short", "巡市队营房");
+    set("long", @LONG
+万商盟无常备军，巡市队全盟约一万八千人，盟都临澜港驻一千二百人，队员月银八两。营房墙上挂着信牌分等表，丙等信牌只能做小本买卖。
+LONG);
+    set("exits", ([
+        "south": __DIR__ "paifang",
+        "north": __DIR__ "junying",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/qinzhao": 1,
+    ]));
+    set("country", "wanshang");
+    setup();
+    replace_program(ROOM);
+}
