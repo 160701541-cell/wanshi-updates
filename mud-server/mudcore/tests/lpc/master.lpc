@@ -1,0 +1,232 @@
+inherit CORE_MASTER_OB;
+
+int failures;
+int checks;
+
+int valid_read(string file, mixed user, string func) {
+    if (strsrch(file, "read_denied.txt") != -1 && func == "read_file") return 0;
+    return ::valid_read(file, user, func);
+}
+int valid_write(string file, mixed user, string func) {
+    if (strsrch(file, "write_denied.txt") != -1) return 0;
+    return ::valid_write(file, user, func);
+}
+
+object connect(int port) {
+    mapping ports;
+
+    ports = json_decode(read_file("/network.json"));
+    if (port == ports["tuiPort"]) return new("/tests/tui_session");
+    return new(LOGIN_OB);
+}
+#ifdef HOST_UID_POLICY
+int deniedExports;
+int valid_seteuid(object caller, string euid) {
+    if (euid == "blockedbyhost") {
+        deniedExports++;
+        return 0;
+    }
+    return ::valid_seteuid(caller, euid);
+}
+#endif
+
+void check(int condition, string label) {
+    checks++;
+    if (!condition) {
+        failures++;
+        debug_message("FAIL: " + label);
+    }
+}
+
+// Tests never contact external services, even if a future create() regresses.
+int valid_socket(object caller, string action, mixed *info) {
+    if (file_name(caller) == "/tests/socket_probe" || file_name(caller) == "/tests/http_transport" ||
+        file_name(caller) == "/tests/tls_probe" || file_name(caller) == CORE_INTERMUD_D ||
+        file_name(caller) == "/tests/intermud_probe")
+        return 1;
+    check(0, "unexpected socket operation from " + file_name(caller));
+    return 0;
+}
+
+void error_handler(mapping details, int caught) {
+    if (!caught && strsrch(details["error"], "expected TUI callback failure") != -1) return;
+    if (!caught)
+        check(0, "uncaught: " + details["error"]);
+}
+
+void log_error(string file, string message) {
+    debug_message(file + ": " + message);
+}
+
+void finish() {
+    mixed err;
+    object player;
+
+    err = catch(load_object("/tests/regression")->deferred());
+    if (err)
+        check(0, "deferred regression: " + err);
+    err = catch(load_object("/tests/socket_probe")->finish());
+    if (err)
+        check(0, "socket regression: " + err);
+    err = catch(load_object("/tests/loadall_probe")->finish());
+    if (err)
+        check(0, "loadall regression: " + err);
+    foreach (string probe in ({
+        "http_lifecycle",
+        "verb_probe",
+        "http_transport",
+        "tls_probe",
+        "intermud_probe"
+    })) {
+        err = catch(load_object("/tests/" + probe)->finish());
+        if (err) check(0, probe + ": " + err);
+    }
+    check(
+        INTERMUD_D->query_startup_status()["state"] == "running",
+        "Intermud numeric peer resolved after restart"
+    );
+    INTERMUD_D->stop();
+    check(!INTERMUD_D->is_started(), "real Intermud stop");
+    player = find_player("regression");
+    check(
+        objectp(player) && getuid(player) == "regression" && geteuid(player) == "regression",
+        "real registration assigns player identity"
+    );
+    check(
+        geteuid(load_object(LOGIN_D)) == ROOT_UID,
+        "login daemon identity restored after real login"
+    );
+    if (objectp(player)) {
+        err = catch(load_object("/tests/quest_completion")->run_player(player));
+        if (err) check(0, "quest completion: " + err);
+        err = catch(load_object("/tests/command_probe")->run_player(player));
+        if (err) check(0, "registered player update: " + err);
+        player->save();
+        destruct(player);
+        check(
+            stringp(NAME_D->invalid_new_name("回归玩家")),
+            "offline name lookup retains UID export access"
+        );
+    }
+    debug_message(sprintf("CHECKS: %d, FAILURES: %d", checks, failures));
+    debug_message(failures ? "MUDCORE TESTS FAIL" : "MUDCORE TESTS PASS");
+    shutdown(failures ? 1 : 0);
+}
+
+void run() {
+    string file, fixture;
+    mixed err;
+    int count;
+    object database;
+    mapping ports;
+
+    call_out("finish", 12);
+    foreach (file in read_lines("/manifest.txt")) {
+        reset_eval_cost();
+        err = catch(load_object(file));
+        check(!err, "compile " + file + (err ? ": " + err : ""));
+        count++;
+    }
+    debug_message(sprintf("COMPILED: %d programs attempted", count));
+    foreach (file in get_dir("/tests/tui/*.lpc")) {
+        reset_eval_cost();
+        err = catch(load_object("/tests/tui/" + file)->do_tests());
+        check(!err, "TUI " + file + (err ? ": " + err : ""));
+    }
+    err = catch(load_object("/tests/ffi_probe")->run());
+    if (err) check(0, "FFI header regression: " + err);
+    err = catch(load_object("/tests/sefun_probe")->run());
+    if (err) check(0, "simul efun regression: " + err);
+    err = catch(load_object("/tests/naming_probe")->run());
+    if (err) check(0, "function naming regression: " + err);
+    err = catch(load_object("/tests/quest_scan_probe")->run());
+    if (err) check(0, "quest scan regression: " + err);
+    err = catch(load_object("/tests/hot_reload_probe")->run());
+    if (err) check(0, "hot reload regression: " + err);
+    err = catch(load_object("/tests/command_baseline")->run());
+    if (err) check(0, "command baseline: " + err);
+    err = catch(load_object("/tests/framework_probe")->run());
+    if (err) check(0, "framework regression: " + err);
+    err = catch(load_object("/tests/regression")->run());
+    if (err)
+        check(0, "regression: " + err);
+    err = catch(load_object("/tests/command_probe")->run());
+    if (err) check(0, "command compatibility: " + err);
+    foreach (fixture in ({
+        "name_lifecycle",
+        "cmd_lifecycle",
+        "framework_camp",
+        "virtual_probe"
+    })) {
+        err = catch(load_object("/tests/" + fixture)->run());
+        if (err) check(0, fixture + ": " + err);
+    }
+    err = catch(load_object("/tests/socket_lifecycle")->run());
+    if (err) check(0, "socket lifecycle regression: " + err);
+    err = catch(load_object("/tests/socket_probe")->run());
+    if (err)
+        check(0, "socket startup: " + err);
+    err = catch(load_object("/tests/loadall_probe")->run());
+    if (err)
+        check(0, "loadall startup: " + err);
+    env("DB_SQLITE_DATABASE", "/data/regression.sqlite");
+    database = new("/tests/database_probe");
+    export_uid(database);
+    database->activate();
+    err = catch(database->run());
+    if (err) check(0, "SQLite round trip: " + err);
+    load_object("/tests/http_lifecycle")->run();
+    load_object("/tests/security_probe")->run();
+#ifdef HOST_UID_POLICY
+    NAME_D->map_name("禁止身份", "blockedbyhost");
+    NAME_D->invalid_new_name("禁止身份");
+    check(deniedExports > 0, "login UID export honors host master policy");
+    check(geteuid(load_object(LOGIN_D)) == ROOT_UID, "failed UID export restores daemon identity");
+#endif
+    load_object("/tests/verb_probe")->run();
+    load_object("/tests/tls_probe")->run();
+    ports = json_decode(read_file("/network.json"));
+    load_object("/tests/intermud_probe")->run(ports["intermudPort"], ports["udpPort"]);
+    call_out("start_intermud", 2);
+    call_out("restart_intermud", 4);
+    debug_message("LOGIN TEST READY");
+}
+
+string *epilog(int flag) {
+    string *files;
+
+    files = ::epilog(flag);
+    check(sizeof(files) == 2, "preload directory accepts .c and .lpc");
+    call_out("run", 0);
+    return ({});
+}
+
+void start_intermud() {
+    mapping ports;
+
+    ports = json_decode(read_file("/network.json"));
+    check(
+        INTERMUD_D->start("localhost", ports["udpPort"], ports["intermudPort"]),
+        "real Intermud start accepted"
+    );
+}
+
+void restart_intermud() {
+    mapping ports;
+
+    ports = json_decode(read_file("/network.json"));
+    check(
+        INTERMUD_D->start("localhost", ports["udpPort"], ports["intermudPort"]),
+        "repeated Intermud start is idempotent"
+    );
+    INTERMUD_D->stop();
+    check(
+        INTERMUD_D->start("127.0.0.1", ports["udpPort"], ports["intermudPort"]),
+        "Intermud restart with numeric peer"
+    );
+}
+
+int valid_hide(object ob) {
+    if (function_exists("query_temp", ob) && ob->query_temp("cannot_see_hidden")) return 0;
+    return ::valid_hide(ob);
+}

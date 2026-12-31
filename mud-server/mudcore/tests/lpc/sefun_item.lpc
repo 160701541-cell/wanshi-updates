@@ -1,0 +1,1 @@
+void move_to(object target) { move_object(target); }

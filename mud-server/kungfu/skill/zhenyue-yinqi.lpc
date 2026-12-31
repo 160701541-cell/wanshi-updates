@@ -1,0 +1,38 @@
+// zhenyue-yinqi.lpc 镇岳宗入门引气诀（万世百国：镇岳）
+// 与青冥引气诀同为引气入体之法，tupo 取两诀高者计火候。
+
+inherit FORCE;
+
+string type() { return "knowledge"; }
+
+int valid_enable(string usage) { return usage == "force"; }
+
+int valid_force(string force) { return 1; }
+
+int query_neili_improve(object me) {
+    int lvl;
+
+    lvl = (int)me->query_skill("zhenyue-yinqi", 1);
+    return lvl * lvl * 15 * 12 / 100 / 200;
+}
+
+int valid_learn(object me) {
+    if (!me->query("linggen/element"))
+        return notify_fail("你尚未测过灵根，山气入体无门，先去测灵根。\n");
+
+    if (me->query("family/family_name") != "镇岳宗")
+        return notify_fail("镇岳引气诀是镇岳宗入门心法，非本宗弟子不得传授。\n");
+
+    if ((int)me->query_skill("force", 1) < 3)
+        return notify_fail("你的基本内功火候还不够，先把基本内功练到三级再来。\n");
+
+    return 1;
+}
+
+int practice_skill(object me) {
+    return notify_fail("镇岳引气诀只能用学(learn)的来增加熟练度。\n");
+}
+
+string exert_function_file(string func) {
+    return "/kungfu/skill/force/" + func;
+}
