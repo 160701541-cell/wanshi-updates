@@ -1,0 +1,40 @@
+// 阴曹地府开局第三站：判官殿（万世）
+// 崔判官查生死簿（yincao chabu），功德业障判福缘。
+#include <ansi.h>
+inherit ROOM;
+
+void create() {
+    set("short", HIR "判官殿" NOR);
+    set("long", HIR @LONG
+
+                    判         官         殿
+
+    大殿森严，案后端坐着崔判官，面前摊着一本厚厚的
+生死簿，判官笔搁在手边。每一个新魂的来历都在簿上：
+前世做什么营生、怎么死的、做过什么好事、欠过什么账，
+功德业障一笔一笔记得分明。查完簿，判官落判词定你这一
+世的福缘，再往北进阎罗殿选出身、洗先天属性、投胎。
+点「查生死簿」即可。
+
+LONG NOR);
+    set("no_fight", 1);
+    set("no_sleep_room", 1);
+    set("objects", ([
+        "/d/register/npc/yincao_panguan": 1,
+    ]));
+    set("exits", ([
+        "north": "/d/register/yanluodian",
+        "south": "/d/register/yincao/naiheqiao",
+        "down": "/d/register/yincao/diyu",
+    ]));
+    setup();
+}
+
+int valid_leave(object me, string dir) {
+    if (dir == "north" && userp(me) && !me->query("born") &&
+        (int)me->query("yincao/step") < 3 && !me->query("wanshi/origin"))
+        return notify_fail("崔判官头也不抬：生死簿还没查，阎罗殿"
+            "不收你。点「查生死簿」"
+            "（yincao chabu），判词落定再走。\n");
+    return ::valid_leave(me, dir);
+}

@@ -1,0 +1,40 @@
+// 阴曹地府开局第一站：鬼门关（万世）
+// 新魂在此向牛头报到（yincao bao），报到后往北上奈何桥。
+#include <ansi.h>
+inherit ROOM;
+
+void create() {
+    set("short", HIR "鬼门关" NOR);
+    set("long", HIR @LONG
+
+                    鬼         门         关
+
+    你睁开眼时，已经不在阳间了。面前矗立着一座黑色城楼，
+城门上三个大字——鬼门关。许多新魂哭哭啼啼地列队入关，
+因为一进鬼门关，就无法再回阳间。牛头提着朱笔与名册守在
+关前逐个点名，马面牵着引魂索站在关内。这一趟阴曹地府要
+走四站：鬼门关报到、奈何桥喝孟婆汤、判官殿查生死簿、
+阎罗殿选出身投胎。先向牛头报到，点「向牛头报到」即可。
+
+LONG NOR);
+    set("no_fight", 1);
+    set("no_magic", 1);
+    set("no_sleep_room", 1);
+    set("objects", ([
+        "/d/register/npc/yincao_niutou": 1,
+        "/d/register/npc/yincao_mamian": 1,
+    ]));
+    set("exits", ([
+        "north": "/d/register/yincao/naiheqiao",
+    ]));
+    setup();
+}
+
+int valid_leave(object me, string dir) {
+    if (dir == "north" && userp(me) && !me->query("born") &&
+        (int)me->query("yincao/step") < 1 && !me->query("wanshi/origin"))
+        return notify_fail("牛头伸臂拦住你：新魂先报到。点「向牛头"
+            "报到」（yincao bao），名册上勾了你的"
+            "名字，才能入关。\n");
+    return ::valid_leave(me, dir);
+}

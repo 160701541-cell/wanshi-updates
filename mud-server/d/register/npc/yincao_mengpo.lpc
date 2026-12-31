@@ -1,0 +1,40 @@
+// NPC: 阴曹开局孟婆（奈何桥渡者）
+inherit NPC;
+
+string ask_tang() {
+    object me = this_player();
+    if ((int)me->query("yincao/step") >= 2)
+        return "汤你已经喝过了，孩子，往北去判官殿查簿吧。";
+    if ((int)me->query("yincao/step") < 1)
+        return "没在鬼门关报到的魂，汤不给你。先回去报到。";
+    return "点「喝孟婆汤」，或者输入 yincao tang。喝了忘前尘，"
+        "功德业障是因果，汤洗不掉，判官簿上记着呢。";
+}
+
+void create() {
+    set_name("孟婆", ({ "meng po" }));
+    set("title", "奈何桥渡者");
+    set("gender", "女性");
+    set("age", 999);
+    set("long", "白发苍苍的老妇人，守着一口大锅，为过桥的新魂舀汤。\n");
+    set("combat_exp", 5000000);
+    set("attitude", "peaceful");
+    set("chat_chance", 1);
+    set("chat_msg", ({
+        "孟婆说道：孩子，喝碗汤吧。\n",
+        "孟婆弓着腰搅着锅里的汤，热气里浮着许多面孔。\n",
+        "孟婆轻轻咳嗽了几声：前尘忘干净了，路才走得轻。\n",
+    }));
+    set("inquiry", ([
+        "孟婆汤": (: ask_tang :),
+        "喝汤": (: ask_tang :),
+        "汤": (: ask_tang :),
+        "前世": "汤里浮着的就是你的前世。喝下去，名字面孔恩怨"
+        "都留在桥这边；做过的好事坏事是因果，留得住。",
+        "奈何桥": "过了这桥就进判官殿。判官查生死簿，"
+        "功德业障一笔一笔算，判你这一世的福缘。",
+        "因果": "因果洗不掉。善有善报记在功德栏，"
+        "业障重的，下一世开局多坎坷，还得慢慢还。",
+    ]));
+    setup();
+}

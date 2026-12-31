@@ -1,0 +1,36 @@
+// NPC: 阴曹开局崔判官（判官殿查生死簿）
+inherit NPC;
+
+string ask_chabu() {
+    object me = this_player();
+    if (me->query("yincao/verdict"))
+        return "你的账已经查过了：" + me->query("yincao/verdict");
+    if ((int)me->query("yincao/step") < 2)
+        return "没喝孟婆汤的魂不查簿。先过奈何桥，再来殿上。";
+    return "点「查生死簿」，或者输入 yincao chabu。"
+        "功德业障一笔一笔算，判你这一世的福缘。";
+}
+
+void create() {
+    set_name("崔判官", ({ "cui pan guan", "pan guan" }));
+    set("title", "判官殿执笔判官");
+    set("gender", "男性");
+    set("age", 999);
+    set("long", "崔判官端坐案后，面前摊着生死簿，手边搁着判官笔。\n");
+    set("combat_exp", 5000000);
+    set("attitude", "peaceful");
+    set("inquiry", ([
+        "生死簿": (: ask_chabu :),
+        "查簿": (: ask_chabu :),
+        "功德": "行善记功德。功德厚的，判词里福缘深厚，"
+        "洗先天属性时福缘有加成。",
+        "业障": "作恶记业障。业障深重的，这一世开局多坎坷；"
+        "滥杀无辜积因果业障，到顶绝慧无法突破，"
+        "须天地灵宝抵消。杀人夺宝不算滥杀。",
+        "福缘": "福缘是先天六维之一，判词定加成，"
+        "洗先天属性时一并落定。出身和身子骨在阎罗殿选。",
+        "阎罗殿": "查完簿往北就是阎罗殿。选出身、洗先天属性、"
+        "投胎转世，都在那一站办完。",
+    ]));
+    setup();
+}

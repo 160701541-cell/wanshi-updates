@@ -1,0 +1,38 @@
+// 阴曹地府开局第二站：奈何桥（万世）
+// 桥头孟婆舀汤（yincao tang），喝了忘前尘，留因果。
+#include <ansi.h>
+inherit ROOM;
+
+void create() {
+    set("short", NOR + WHT "奈何桥" NOR);
+    set("long", NOR + WHT @LONG
+
+                    奈         何         桥
+
+    一座长长的石拱桥横跨忘川，桥下水声呜咽，许多新魂
+哭哭啼啼地列队上桥。桥头一位白发苍苍的老妇人守着一口
+大锅，正为每一个过桥的魂舀汤——那是孟婆。喝了孟婆汤，
+前尘往事都留在桥这边；功德业障是因果，汤洗不掉，还要
+到判官殿查生死簿。点「喝孟婆汤」即可。
+
+LONG NOR);
+    set("no_fight", 1);
+    set("no_sleep_room", 1);
+    set("objects", ([
+        "/d/register/npc/yincao_mengpo": 1,
+    ]));
+    set("exits", ([
+        "north": "/d/register/yincao/panguandian",
+        "south": "/d/register/yincao/guimenguan",
+    ]));
+    setup();
+}
+
+int valid_leave(object me, string dir) {
+    if (dir == "north" && userp(me) && !me->query("born") &&
+        (int)me->query("yincao/step") < 2 && !me->query("wanshi/origin"))
+        return notify_fail("孟婆一把拦住你：孩子，汤还没喝呢。"
+            "点「喝孟婆汤」（yincao tang），"
+            "前尘不忘，投不了胎。\n");
+    return ::valid_leave(me, dir);
+}
