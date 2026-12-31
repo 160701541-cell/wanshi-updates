@@ -48,6 +48,7 @@ button:disabled{opacity:.35}
 .barwrap{display:inline-block;width:90px;height:10px;background:#333;vertical-align:middle}
 .bar{display:block;height:100%;background:#c33}
 #func{display:flex;gap:4px;padding:6px;overflow:auto}
+#identitybar{padding:2px 8px;font-size:12px;color:#c9a86a}
 #input{display:flex;gap:4px;padding:6px}
 #input input{flex:1;background:#000;color:#7f7;border:1px solid #5a3a1a;padding:10px;font-size:16px;min-width:0}
 #settings{display:none;gap:4px;padding:6px;background:#241608;flex-wrap:wrap}
@@ -64,7 +65,7 @@ button:disabled{opacity:.35}
 #sheet .grid button{padding:11px 4px;font-size:15px}
 #ctx{display:none;gap:6px;padding:6px;background:#2f1d08}#ctx.open{display:flex}#ctx button{flex:1;padding:11px}
 </style></head><body>
-<div id="chan">江湖频道 · 暂无新消息</div>
+<div id="chan">天下消息 · 暂无新事</div>
 <div id="roombar"><div id="minimap" title="小地图"></div><div style="flex:1;min-width:0"><b id="room">万世江湖</b><div id="area" style="font-size:12px;color:#c9a86a"></div></div><span id="conn" class="sys">未连接</span>
 <button onclick="cmd('look')">环顾</button><button onclick="cmd('help')">指南</button>
 <button onclick="toggleSettings()">设置</button></div>
@@ -77,15 +78,11 @@ button:disabled{opacity:.35}
 <div id="mid"><div id="present"></div><div id="log"></div></div>
 <div id="ctx"></div>
 <div id="exits"></div>
+<div id="identitybar">身份：未定 · 登录后按出身门派境界定</div>
 <div class="bars" id="bars">气血状态加载中…</div>
 <div id="input"><input id="inp" placeholder="聊天/自由输入（可不打字，点选即可）" autocomplete="off" autocapitalize="off" enterkeyhint="send">
 <button onclick="send()">发送</button></div>
-<div id="func">
-<button onclick="panelSheet('状态',[['气血','hp'],['详细','score'],['境界','jingjie']])">状态</button><button onclick="panelSheet('武功',[['所学武功','skills'],['自创功法','zichuang'],['招式','zhaoshi cha']])">武功</button>
-<button onclick="panelSheet('任务',[['任务日志','quest2'],['差事','ask dizi about 差事'],['战场','zhanchang']])">任务</button><button onclick="panelSheet('背包',[['查看背包','i'],['钱庄存款','check']])">背包</button>
-<button onclick="combatSheet()">战斗</button><button onclick="panelSheet('地图',[['查看地图','map'],['环顾','look']])">地图</button>
-<button onclick="lifeSheet()">人生</button><button onclick="toggleSettings()">设置</button>
-</div>
+<div id="func"></div>
 <div id="sheet"></div>
 <script>
 "use strict";
@@ -152,6 +149,7 @@ function ansiToHtml(s){
 // ---- 配置：URL 参数（原生壳注入）> localStorage > 占位默认 ----
 const qs=new URLSearchParams(location.search);
 let serverUrl=qs.get("server")||localStorage.getItem("mud.server")||(location.protocol==="https:"?"wss://"+location.host+"/":location.hostname&&location.hostname!=="127.0.0.1"?"ws://"+location.hostname+":8888/":"ws://127.0.0.1:8888/");
+let savedAccount=localStorage.getItem("mud.account")||""; let loginStage=true; // 账号记忆：只记账号不记密码
 let proto=qs.get("proto")||localStorage.getItem("mud.proto")||"telnet";
 if(proto!=="ascii")proto="telnet";
 document.getElementById("server").value=serverUrl;
@@ -168,6 +166,7 @@ for(const d of DIRS){ if(!d){const c=document.createElement("div");c.className="
 function showHtml(html){logEl.innerHTML+=html;logEl.scrollTop=1e9;
   if(logEl.innerHTML.length>400000)logEl.innerHTML=logEl.innerHTML.slice(-200000);}
 function show(s){
+  if(loginStage&&savedAccount&&/英文名字|请输入您的|账号/.test(s)&&!inp.value){inp.value=savedAccount;sys("[已记住账号 "+savedAccount+"，点发送登录；密码不保存]");}
   scanText(s.replace(/\x1b\[[0-9;]*[A-Za-z]/g,""));
   const clean=s.split("\n").filter(l=>{
     const plain=l.replace(/\x1b\[[0-9;]*[A-Za-z]/g,"").trim();
@@ -234,14 +233,33 @@ function onGMCP(module,obj){
     renderCtx();
     setExits(obj.exits||[]);
     if(obj.area)document.getElementById("area").textContent=obj.area;
+  }else if(module==="Char.Identity"&&obj){
+    myIdentity=obj.identity||"pingmin";
+    myIdentities=Array.isArray(obj.identities)?obj.identities:[myIdentity];
+    renderFunc();
+  }else if(module==="Char.Items"&&obj&&Array.isArray(obj.items)){
+    lastBag=obj.items; if(bagOpenCat)renderBag();
   }else if(module==="Char.Vitals"&&obj){
     const bar=(label,v,max,color)=>label+" "+v+"/"+max+
       ' <span class="barwrap"><span class="bar" style="width:'+
       (max>0?Math.max(0,Math.min(100,v*100/max)):0)+"%;background:"+color+'"></span></span>';
-    document.getElementById("bars").innerHTML=
+    // 状态条分阶段：凡人体力/气血/饱食/口渴/精神；习武加内力；
+    // 修仙加灵力（筑基起法力），金丹起加神识。无 stage 的旧服按凡人。
+    const stage=obj.stage||"mortal";
+    let html=bar("体力",obj.tili??obj.jingli??"?",obj.max_tili??obj.max_jingli??"?","#c93")+" "+
       bar("气血",obj.hp??"?",obj.max_hp??"?","#c33")+" "+
-      bar("精神",obj.jing??"?",obj.max_jing??"?","#36c")+" "+
-      bar("内力",obj.neili??"?",obj.max_neili??"?","#3a3")+
+      bar("饱食",obj.food??"?",obj.max_food??"?","#a72")+" "+
+      bar("口渴",obj.water??"?",obj.max_water??"?","#39c")+" "+
+      bar("精神",obj.jingshen??obj.jing??"?",obj.max_jingshen??obj.max_jing??"?","#36c");
+    if(stage==="wuxia")
+      html+=" "+bar("内力",obj.neili??"?",obj.max_neili??"?","#3a3");
+    if(stage==="xiuxian"){
+      html+=" "+bar(obj.lingli_name||"灵力",obj.lingli??obj.neili??"?",
+        obj.max_lingli??obj.max_neili??"?","#7c4dff");
+      if((obj.layer??0)>=25)
+        html+=" "+bar("神识",obj.shenshi??"?",obj.max_shenshi??"?","#c6c");
+    }
+    document.getElementById("bars").innerHTML=html+
       " 经验 "+(obj.exp??"?")+" 潜能 "+(obj.pot??"?");
   }
 }
@@ -249,7 +267,7 @@ function setEchoHidden(on){ echoHidden=on; inp.type=on?"password":"text";
   inp.placeholder=on?"输入密码（已隐藏）":"聊天/自由输入（可不打字，点选即可）"; }
 function setCharMode(on){ charMode=on; sys(on?"[逐字模式：按键即发]":"[按行模式]"); }
 
-function connect(){ document.getElementById("settings").classList.remove("open");
+function connect(){ loginStage=true; document.getElementById("settings").classList.remove("open");
   if(ws){ try{ws.close();}catch(e){} ws=null; }
   clearInterval(keepAlive); gmcpOn=false; setEchoHidden(false); charMode=false;
   for(const k in remoteOpts)delete remoteOpts[k];
@@ -261,7 +279,7 @@ function connect(){ document.getElementById("settings").classList.remove("open")
   try{ ws=new WebSocket(serverUrl,[proto]); }catch(e){ sys("[地址无效："+e.message+"]"); return; }
   ws.binaryType="arraybuffer";
   ws.onopen=()=>{ document.getElementById("conn").textContent="已连接";
-    sys("[已连接炎黄服务端，按提示登录]");
+    sys("[已连上万世江湖，按提示登录]");
     keepAlive=setInterval(()=>{ if(ws&&ws.readyState===1)
       ws.send(proto==="telnet"?new Uint8Array(0):""); },30000); };
   ws.onmessage=e=>{
@@ -283,9 +301,14 @@ function cmd(c){
   const out=[]; for(const b of bytes){ out.push(b); if(b===255)out.push(255); }
   rawSend(out);
   if(c==="hp")sendGMCP("Char.Vitals.Get");
-  setTimeout(()=>{sendGMCP("Room.Info.Get");sendGMCP("Char.Vitals.Get");},600);
+  setTimeout(()=>{sendGMCP("Room.Info.Get");sendGMCP("Char.Vitals.Get");sendGMCP("Char.Identity.Get");},600);
 }
-function send(){ const v=inp.value; if(v.trim()||echoHidden)cmd(echoHidden?v:v.trim()); inp.value=""; }
+function send(){ const v=inp.value; const t=v.trim();
+  if(loginStage&&!echoHidden&&/^[A-Za-z][A-Za-z0-9]{2,15}$/.test(t)){savedAccount=t;localStorage.setItem("mud.account",t);loginStage=false;}
+  if(echoHidden)cmd(v);
+  else if(/^(我想|我要|请他|请她|借点|雇个|派他|派她)/.test(t))cmd("zuo "+t);
+  else if(t)cmd(t);
+  inp.value=""; }
 let lastEnter=0;function enterSend(){const n=Date.now();if(n-lastEnter<300)return;lastEnter=n;if(!charMode)send();}
 inp.addEventListener("keydown",e=>{ if(e.key==="Enter"){e.preventDefault();enterSend();} });
 inp.addEventListener("keyup",e=>{ if(e.key==="Enter")enterSend(); });
@@ -310,7 +333,8 @@ function renderPresent(){
   if(lastOccupants===null){ // 无 GMCP 兜底：情境快捷钮
     hd("快捷");
     [["环顾","look"],["状态","hp"],["武功","skills"],["任务","quest2"],["背包","i"],
-     ["洗属性","washto"],["投胎","born"],["地图","map"],["存档","save"]]
+     ["洗属性","washto"],["投胎","born"],["地图","map"],["存档","save"],
+     ["砍柴","ziyou kanchai"],["钓鱼","ziyou diaoyu"],["打水","ziyou dashui"],["生火","ziyou shenghuo"]]
      .forEach(([l,c])=>presentEl.appendChild(mkBtn(l,()=>cmd(c))));
     return;
   }
@@ -318,9 +342,14 @@ function renderPresent(){
   if(!lastOccupants.length)hd("（无人）");
   lastOccupants.forEach(o=>presentEl.appendChild(mkBtn(o.name.replace(/\([^)]*\)\s*$/,''),()=>personSheet(o))));
   if(lastItems&&lastItems.length){ hd("物品");
-    lastItems.forEach(o=>presentEl.appendChild(mkBtn(o.name.replace(/\([^)]*\).*$/,''),()=>itemSheet(o)))); }
+    lastItems.forEach(o=>presentEl.appendChild(mkBtn(o.name.replace(/\([^)]*\).*$/,''),()=>itemSheet(o,true)))); }
   hd("快捷");
   [["环顾","look"],["状态","hp"],["背包","i"]].forEach(([l,c])=>presentEl.appendChild(mkBtn(l,()=>cmd(c))));
+  hd("自由");
+  [["砍柴","ziyou kanchai"],["钓鱼","ziyou diaoyu"],["打水","ziyou dashui"],
+   ["生火","ziyou shenghuo"],["挖坑","ziyou wakeng"],["取回藏物","ziyou quchu"],
+   ["看留字","ziyou kanliu"]].forEach(([l,c])=>presentEl.appendChild(mkBtn(l,()=>cmd(c))));
+  presentEl.appendChild(mkBtn("留字",liuyanInput));
 }
 function showSheet(title,actions){
   sheetEl.innerHTML=""; const b=document.createElement("b"); b.textContent=title; sheetEl.appendChild(b);
@@ -329,47 +358,329 @@ function showSheet(title,actions){
   g.appendChild(mkBtn("关闭",closeSheet)); sheetEl.appendChild(g); sheetEl.classList.add("open");
 }
 function closeSheet(){sheetEl.classList.remove("open");}
+function showSheet2(title,sections){
+  sheetEl.innerHTML=""; const b=document.createElement("b"); b.textContent=title; sheetEl.appendChild(b);
+  sections.forEach(([hd,actions])=>{
+    const h=document.createElement("div"); h.className="hd"; h.style.cssText="color:#c9a86a;margin-top:10px;font-size:13px";
+    h.textContent=hd; sheetEl.appendChild(h);
+    const g=document.createElement("div"); g.className="grid";
+    actions.forEach(([l,c])=>g.appendChild(mkBtn(l,()=>{ if(typeof c==="function"){c();} else {closeSheet();cmd(c);} })));
+    sheetEl.appendChild(g);
+  });
+  const g=document.createElement("div"); g.className="grid";
+  g.appendChild(mkBtn("关闭",closeSheet)); sheetEl.appendChild(g); sheetEl.classList.add("open");
+}
 function personSheet(o){
   const id=o.id||o.name;
-  showSheet(o.name,[
-    ["查看","look "+id],
-    ["问任务","ask "+id+" about 任务"],["问差事","ask "+id+" about 差事"],
-    ["问家里","ask "+id+" about 家里"],["问天气","ask "+id+" about 天气"],
-    ["问旧账","ask "+id+" about 旧账"],["问消息","ask "+id+" about 消息"],
-    ["拜师","bai "+id],["切磋","fight "+id],["攻击","kill "+id],
-    ["跟随","follow "+id],
+  const sections=[
+    ["攀谈 · 人情世故",[
+      ["看看此人","look "+id],
+      ["聊聊家里","ask "+id+" about 家里"],["聊聊生计","ask "+id+" about 生计"],
+      ["聊聊天气","ask "+id+" about 天气"],["聊聊旧账","ask "+id+" about 旧账"],
+      ["打听消息","ask "+id+" about 消息"],["问问身世","ask "+id+" about 身世"],
+    ]],
+    ["结交 · 把人变成自己人",[
+      ["结识","ask "+id+" about 名字"],["跟随同行","follow "+id],
+      ["邀入家族","jiazu yao "+id],["邀入帮派","bangpai yao "+id],
+    ]],
+    ["修行 · 请教拜师",[
+      ["请教差事","ask "+id+" about 差事"],["请教任务","ask "+id+" about 任务"],
+      ["拜师学艺","bai "+id],["切磋印证","fight "+id],
+    ]],
+    ["自由 · 想做什么就做什么",[
+      ["请客吃饭","ziyou qingke "+id],["送礼",()=>songliSheet(o)],
+      ["借钱","ziyou jiejian "+id],["还钱","ziyou huankuan "+id],
+      ["雇短工","ziyou guyong "+id],["派活砍柴","ziyou paigong "+id+" kanchai"],
+      ["派活挑水","ziyou paigong "+id+" tiaoshui"],["打听私事","ziyou baiting "+id],
+      ["自由攀谈","ziyou tan "+id+" 家常"],["偷窃","ziyou tou "+id],
+    ]],
+    ["冲突 · 动手要付代价",[
+      ["攻击","kill "+id],
+    ]],
+  ];
+  // 身份侧重：修士先请教拜师，行商先买卖往来，农户先攀谈结交
+  if(myIdentity==="cultivator") sections.unshift(sections.splice(2,1)[0]);
+  else if(myIdentity==="merchant") sections.unshift(["买卖往来 · 行商",[
+      ["问问生计","ask "+id+" about 生计"],["打听行情消息","ask "+id+" about 消息"],
+      ["店铺货单","list"]]]);
+  showSheet2(o.name,sections);
+}
+// ---- 物品分类菜单（万世行囊）----
+const CATNAME={food:"食物",med:"药品",equip:"武器防具",book:"秘籍书册",lingshi:"灵石",stuff:"材料杂物",money:"家当"};
+function guessCat(o){
+  if(o.cat)return o.cat;
+  const n=o.name||"", id=o.id||"";
+  if(id==="lingshi"||n.includes("灵石"))return "lingshi";
+  if(/银|金|铜钱|钱/.test(n)&&/liang|silver|gold|coin|cash/.test(id))return "money";
+  if(/药|丹|丸|散|膏/.test(n))return "med";
+  if(/秘籍|心法|功法|剑谱|刀谱|拳谱|书|册|经/.test(n))return "book";
+  if(/剑|刀|枪|棍|斧|锤|鞭|甲|袍|衣|靴|帽|盾|护/.test(n))return "equip";
+  if(/饭|饼|馒头|包子|肉|酒|茶|水|果|糕|面|粥/.test(n))return "food";
+  return "stuff";
+}
+function giveSheet(o){ // 赠送：点在场人物，不打字
+  if(!lastOccupants||!lastOccupants.length){sys("[附近没人可赠送]");return;}
+  showSheet2("把「"+o.name+"」赠给谁",[["在场人物",
+    lastOccupants.map(p=>[p.name.replace(/\([^)]*\)\s*$/,''),"give "+(o.id||o.name)+" to "+(p.id||p.name)])]]);
+}
+function songliSheet(p){ // 送礼：点行囊物品，不打字
+  if(!lastBag||!lastBag.length){sendGMCP("Char.Items.Get");cmd("i");
+    sys("[先清点行囊，再点一次送礼]");return;}
+  showSheet2("送什么给「"+p.name.replace(/\([^)]*\)\s*$/,'')+"」",[["行囊",
+    lastBag.filter(x=>!x.equipped).map(x=>[x.name.replace(/\([^)]*\).*$/,''),
+      "ziyou songli "+(p.id||p.name)+" "+(x.id||x.name)])]]);
+}
+function zuheSheet(o){ // 组合：再点一件行囊物品
+  if(!lastBag||lastBag.length<2){sendGMCP("Char.Items.Get");cmd("i");
+    sys("[行囊至少两件才能组合，先清点再点]");return;}
+  showSheet2("把「"+o.name+"」和什么组合",[["行囊",
+    lastBag.filter(x=>(x.id||x.name)!==(o.id||o.name)).map(x=>
+      [x.name.replace(/\([^)]*\).*$/,''),"ziyou zuhe "+(o.id||o.name)+" "+(x.id||x.name)])]]);
+}
+function liuyanInput(){ closeSheet(); inp.value="ziyou liuyan "; inp.focus();
+  sys("[在输入框写下要留的字，回车刻上墙]"); }
+function itemSheet(o,ground){
+  const id=o.id||o.name, cat=guessCat(o);
+  if(ground){ showSheet2(o.name,[["地上之物",[
+    ["拾取入囊","get "+id],["仔细查看","look "+id],["估个价","value "+id],
+    ["砸毁","ziyou za "+id]]]]); return; }
+  const give=["赠送",()=>giveSheet(o)];
+  const menus={
+    food:[["吃食",[["吃","eat "+id],["喝","drink "+id],give,["丢弃","drop "+id]]]],
+    med:[["药品",[["服用","eat "+id],give,["估价","value "+id],["丢弃","drop "+id]]]],
+    equip:[["武器防具",[["装备上身",()=>{closeSheet();cmd("wear "+id);cmd("wield "+id);}],
+      ["卸下","remove "+id],["估价","value "+id],["出售","sell "+id],give]]],
+    book:[["秘籍书册",[["研读","study "+id+" 1"],["翻看","look "+id],give,["出售","sell "+id]]]],
+    lingshi:[["灵石 · 修行资粮",[["吸收炼化","xiling"],["存入钱庄","deposit 1 lingshi"],
+      ["查钱庄","check"],give]]],
+    money:[["家当",[["存入钱庄","deposit 1 "+id],["查钱庄","check"],give]]],
+    stuff:[["材料杂物",[["查看","look "+id],["估价","value "+id],["出售","sell "+id],give,["丢弃","drop "+id]]]],
+  };
+  const secs=(menus[cat]||menus.stuff).concat([["自由处置",[
+    ["藏起来","ziyou cang "+id],["砸毁","ziyou za "+id],["拆开","ziyou chai "+id],
+    ["组合",()=>zuheSheet(o)],["摆摊卖","ziyou baitan "+id],
+    ["还价","ziyou huanjia"],["成交","ziyou chengjiao"],["收摊","ziyou shougong"]]]]);
+  showSheet2(o.name+"（"+(CATNAME[cat]||"杂物")+"）",secs);
+}
+// ---- 行囊：分类格子（GMCP Char.Items 优先，i 回报解析兜底）----
+let lastBag=null, bagOpenCat=null;
+function bagSheet(cat){
+  bagOpenCat=cat||"all";
+  sendGMCP("Char.Items.Get"); cmd("i");
+  renderBag();
+}
+function renderBag(){
+  const cats=[["all","全部"],["food","食物药品"],["equip","装备"],["book","秘籍"],["lingshi","灵石材料"],["money","家当"]];
+  const inCat=o=>{const c=guessCat(o);
+    return bagOpenCat==="all"||c===bagOpenCat||
+      (bagOpenCat==="food"&&c==="med")||(bagOpenCat==="lingshi"&&c==="stuff");};
+  const items=(lastBag||[]).filter(inCat);
+  sheetEl.innerHTML=""; const b=document.createElement("b");
+  b.textContent="行囊"+(lastBag?"（共 "+lastBag.length+" 件）":"（清点中…）"); sheetEl.appendChild(b);
+  const tabs=document.createElement("div"); tabs.className="grid";
+  cats.forEach(([k,l])=>{const btn=mkBtn(l,()=>{bagOpenCat=k;renderBag();});
+    if(k===bagOpenCat)btn.style.borderColor="#7f7"; tabs.appendChild(btn);});
+  sheetEl.appendChild(tabs);
+  const g=document.createElement("div"); g.className="grid";
+  if(!items.length){const d=document.createElement("div");d.textContent=lastBag?"这一类是空的":"等行囊回报…";g.appendChild(d);}
+  items.forEach(o=>g.appendChild(mkBtn((o.equipped?"□ ":"")+o.name.replace(/\([^)]*\).*$/,'')+(o.count>1?" ×"+o.count:""),
+    ()=>itemSheet(o,false))));
+  sheetEl.appendChild(g);
+  const g2=document.createElement("div"); g2.className="grid";
+  g2.appendChild(mkBtn("钱庄存款","check"&&(()=>{closeSheet();cmd("check");})));
+  g2.appendChild(mkBtn("关闭",()=>{bagOpenCat=null;closeSheet();}));
+  sheetEl.appendChild(g2); sheetEl.classList.add("open");
+}
+function parseBagText(s){ // i 回报兜底解析：□标记/数量单位/名字(id)
+  if(!s.includes("身上带著下列这些东西"))return;
+  const items=[];
+  s.split("\n").forEach(l=>{
+    const m=l.match(/^(□\s*)?(?:[一二三四五六七八九十百千]+[个件把柄枚两文])?\s*(.+?)\(([a-z0-9_ ]+)\)\s*$/i);
+    if(m&&!l.includes("身上带著"))items.push({name:m[2].trim(),id:m[3].trim().split(" ")[0],equipped:!!m[1]});
+  });
+  if(items.length&&!lastBag){lastBag=items; if(bagOpenCat)renderBag();}
+}
+// ---- 底部万世面板 ----
+function lifeSheet(){ // 人生：身份/寿元/轮回/轨迹
+  showSheet2("人生 · 这一世怎么活",[
+    ["我是谁",[["身世档案","score"],["亲故","qingu"],["气血精神","hp"],["寿元大限","lunhui"]]],
+    ["人生轨迹",[["选出身",()=>originSheet()],["洗先天属性",()=>washSheet()],["投胎转世",()=>bornSheet()],["招呼乡邻","renhai"]]],
+    ["讨生活",[["打零工","linggong"],["店铺货单","list"],["钱庄存款","check"]]],
+    ["轮回",[["轮回预览","lunhui preview"],["继承点兑换","lunhui duihuan"]]],
+    ["安顿",[["存档","save"],["指南","help"]]],
   ]);
 }
-function itemSheet(o){
-  const id=o.id||o.name;
-  showSheet(o.name,[
-    ["查看","look "+id],["拾取","get "+id],
-    ["吃","eat "+id],["喝","drink "+id],
-    ["出售","sell "+id],["估价","value "+id],
+function xiuSheet(){ // 修行：灵根/境界/突破/闭关/自创
+  showSheet2("修行 · 从凡人到飞升",[
+    ["境界",[["灵根境界","jingjie"],["冲关突破","tupo"],["吸收灵石","xiling"]]],
+    ["功法",[["所学功法","skills"],["自创功法","zichuang"],["修炼自创","zichuang lian"],
+            ["自创招式","zhaoshi cha"],["战斗出招","zhaoshi"]]],
+    ["精进",[["洞府闭关","biguan"],["御剑远行","yujian"]]],
+  ]);
+}
+function jiaSheet(){ // 家业：洞府/家族/帮派/钱庄/店铺
+  showSheet2("家业 · 安身立命",[
+    ["洞府",[["洞府总览","dongfu"],["回洞府","dongfu ru"],["开辟洞府","dongfu kai"]]],
+    ["家族帮派",[["我的家族","jiazu"],["天下家族","jiazu list"],["我的帮派","bangpai"],["天下帮派","bangpai list"]]],
+    ["钱财买卖",[["钱庄存款","check"],["店铺货单","list"],["赞助券","duihuan"]]],
+  ]);
+}
+function jianghuSheet(){ // 江湖：任务/差事/战场/贡献
+  showSheet2("江湖 · 讨生活与扬名",[
+    ["差事任务",[["任务日志","quest2"],["问执事差事","ask dizi about 差事"],["守山门","shoumen"]]],
+    ["战场",[["边关战场","zhanchang"]]],
+    ["人海",[["招呼乡邻","renhai"],["环顾四周","look"]]],
+  ]);
+}
+function tianxiaSheet(){ // 天下：百国/地图/势力
+  showSheet2("天下 · 百国争流",[
+    ["舆图",[["查看地图","map"],["环顾四周","look"]]],
+    ["势力",[["天下家族","jiazu list"],["天下帮派","bangpai list"],["江湖人物","who"]]],
+  ]);
+}
+
+// ---- 身份职业自适应布局（万世）：服务端 Char.Identity 下发，客户端映射 ----
+// enabled=true 为已接真布局；false 为配置表待接真系统（不放假钮，走通用导航）
+const IDENTITY = {
+  farmer:    {label:"农户", enabled:true,  focus:"体力 · 饱食 · 生计",
+              nav:[["生计",()=>farmerSheet()],["人生",lifeSheet],["行囊",()=>bagSheet("all")],
+                   ["家业",jiaSheet],["天下",tianxiaSheet],["修行",xiuSheet]]},
+  merchant:  {label:"行商", enabled:true,  focus:"账本 · 货担 · 行情",
+              nav:[["账本货担",()=>merchantSheet()],["行囊",()=>bagSheet("all")],["家业",jiaSheet],
+                   ["天下",tianxiaSheet],["人生",lifeSheet],["江湖",jianghuSheet]]},
+  cultivator:{label:"修士", enabled:true,  focus:"灵根 · 境界 · 宗门洞府",
+              nav:[["修行",xiuSheet],["家业",jiaSheet],["江湖",jianghuSheet],
+                   ["人生",lifeSheet],["行囊",()=>bagSheet("all")],["天下",tianxiaSheet]]},
+  scholar:   {label:"读书人", enabled:true,  focus:"书院 · 科举 · 诗文",
+              nav:[["书院科举",()=>scholarSheet()],["人生",lifeSheet],["行囊",()=>bagSheet("all")],
+                   ["家业",jiaSheet],["天下",tianxiaSheet],["修行",xiuSheet]]},
+  hunter:    {label:"猎户",   enabled:true,  focus:"猎场 · 陷阱 · 皮毛",
+              nav:[["猎场",()=>hunterSheet()],["人生",lifeSheet],["行囊",()=>bagSheet("all")],
+                   ["家业",jiaSheet],["天下",tianxiaSheet],["江湖",jianghuSheet]]},
+  wu:        {label:"江湖武人", enabled:true,  focus:"门派 · 武功 · 声望",
+              nav:[["江湖历练",()=>wuSheet()],["江湖",jianghuSheet],["人生",lifeSheet],
+                   ["行囊",()=>bagSheet("all")],["天下",tianxiaSheet],["修行",xiuSheet]]},
+  official:  {label:"官员差役", enabled:true,  focus:"政务 · 俸禄 · 治安",
+              nav:[["政务俸禄",()=>officialSheet()],["人生",lifeSheet],["行囊",()=>bagSheet("all")],
+                   ["家业",jiaSheet],["天下",tianxiaSheet],["江湖",jianghuSheet]]},
+  artisan:   {label:"匠人",   enabled:true,  focus:"工坊 · 订单 · 手艺",
+              nav:[["工坊订单",()=>artisanSheet()],["人生",lifeSheet],["行囊",()=>bagSheet("all")],
+                   ["家业",jiaSheet],["天下",tianxiaSheet],["江湖",jianghuSheet]]},
+  pingmin:   {label:"平民",   enabled:false, focus:"这一世怎么活，自己选"},
+};
+const GENERIC_NAV = [["人生",lifeSheet],["修行",xiuSheet],["家业",jiaSheet],["江湖",jianghuSheet],
+                     ["天下",tianxiaSheet],["行囊",()=>bagSheet("all")]];
+let myIdentity = "pingmin", myIdentities = [];
+function renderFunc(){
+  const el = document.getElementById("func"); el.innerHTML = "";
+  const cfg = IDENTITY[myIdentity];
+  const nav = (cfg && cfg.enabled && cfg.nav) ? cfg.nav.slice() : GENERIC_NAV.slice();
+  // 身份叠加：农户/行商后来修行，修行入口提前；修士兼营生计不丢账本
+  if(myIdentities.includes("cultivator") && myIdentity!=="cultivator"){
+    const i = nav.findIndex(n=>n[0]==="修行");
+    if(i>0) nav.splice(1,0,nav.splice(i,1)[0]);
+  }
+  nav.push(["状态",()=>panelSheet("状态",[["气血精神","hp"],["身世档案","score"],["境界寿元","jingjie"]])]);
+  nav.push(["设置",toggleSettings]);
+  nav.forEach(([l,fn])=>el.appendChild(mkBtn(l,fn)));
+  const bar = document.getElementById("identitybar");
+  if(bar) bar.textContent = "身份：" + ((cfg&&cfg.label)||myIdentity) +
+    (myIdentities.length>1 ? "（兼 " + myIdentities.filter(i=>i!==myIdentity)
+      .map(i=>(IDENTITY[i]||{}).label||i).join("、") + "）" : "") +
+    " · " + ((cfg&&cfg.focus)||"");
+}
+function farmerSheet(){ // 农户生计：田地/节气/粮仓真系统未接，入口只接已有真指令
+  showSheet2("生计 · 农户",[
+    ["田间村里",[["招呼乡邻","renhai"],["任务日志","quest2"],["环顾四周","look"]]],
+    ["粮仓家当",[["行囊",()=>bagSheet("all")],["钱庄存款","check"],["店铺货单","list"]]],
+    ["天时舆图",[["查看地图","map"],["天下百国",()=>tianxiaSheet()]]],
+  ]);
+}
+function merchantSheet(){ // 行商：账本/货担/行情
+  showSheet2("账本货担 · 行商",[
+    ["账本",[["钱庄存款","check"],["行囊清点",()=>bagSheet("all")],["赞助券","duihuan"]]],
+    ["货担行情",[["店铺货单","list"],["查看地图","map"],["江湖人物","who"]]],
+    ["家业",[["家业总览",()=>jiaSheet()],["天下百国",()=>tianxiaSheet()]]],
+  ]);
+}
+
+
+function scholarSheet(){ // 读书人：书院读书/科举真系统（柳溪书院）
+  showSheet2("书院科举 · 读书人",[
+    ["读书",[["在书院读书","dushu"],["问先生读书","ask xian sheng about 读书"]]],
+    ["科举",[["下场考科举","keju"],["问先生科举","ask xian sheng about 科举"]]],
+    ["功名授官",[["查看/领授官职","guanzhi"],["领取俸禄","fenglu"],["办政务","zhengwu"],["巡逻治安","xunluo"]]],
+    ["亲故家当",[["亲故","qingu"],["行囊",()=>bagSheet("all")],["钱庄存款","check"]]],
+  ]);
+}
+function hunterSheet(){ // 猎户：猎场打猎/陷阱真系统（柳溪山猎场）
+  showSheet2("猎场 · 猎户",[
+    ["打猎",[["进山打猎","dalie"],["下套/收套","xianjing"]]],
+    ["请教",[["问老猎人打猎","ask lao lie ren about 打猎"],["问老猎人陷阱","ask lao lie ren about 陷阱"]]],
+    ["卖猎物",[["店铺货单","list"],["行囊",()=>bagSheet("all")],["亲故","qingu"]]],
+  ]);
+}
+function artisanSheet(){ // 匠人：工坊订单真系统（铁匠铺）
+  showSheet2("工坊订单 · 匠人",[
+    ["订单",[["接订单打造","dingdan"],["交货结工钱","jiaohuo"]]],
+    ["铺子",[["店铺货单","list"],["问铁匠买卖","ask tie jiang about 买卖"]]],
+    ["家当",[["行囊",()=>bagSheet("all")],["钱庄存款","check"],["亲故","qingu"]]],
+  ]);
+}
+
+function wuSheet(){ // 江湖武人：历练声望真系统
+  showSheet2("江湖历练 · 武人",[
+    ["历练",[["行走江湖历练","lilian"],["江湖声望","shengwang"]]],
+    ["门派江湖",[["天下帮派","bangpai list"],["江湖人物","who"],["问校尉历练","ask jin jun about 历练"]]],
+    ["家当",[["行囊",()=>bagSheet("all")],["亲故","qingu"]]],
+  ]);
+}
+function officialSheet(){ // 官员差役：政务俸禄治安真系统
+  showSheet2("政务俸禄 · 官员差役",[
+    ["官职",[["查看/领授官职","guanzhi"],["领取俸禄","fenglu"]]],
+    ["当差",[["办政务","zhengwu"],["巡逻治安","xunluo"]]],
+    ["衙门",[["问文吏官职","ask wen li about 官职"],["行囊",()=>bagSheet("all")],["亲故","qingu"]]],
   ]);
 }
 function combatSheet(){
-  showSheet("战斗",[
-    ["自创招式","zhaoshi"],["招式查看","zhaoshi cha"],
-    ["气血","hp"],["认输","surrender"],["逃跑","flee"],["环顾","look"],
+  showSheet2("临阵",[["出手与脱身",[
+    ["自创招式","zhaoshi"],["气血","hp"],["认输","surrender"],["逃跑","flee"]]]]);
+}
+function originSheet(){ // 开局出身：11 身份池点选，落 wanshi/identity
+  showSheet2("这一世生在什么人家",[
+    ["寻常人家",[["农户之家","shenshi 农户之家"],["猎户之家","shenshi 猎户之家"],
+      ["读书人家","shenshi 读书人家"],["行商之家","shenshi 行商之家"],
+      ["匠人之家","shenshi 匠人之家"],["平民百姓","shenshi 平民百姓"]]],
+    ["不寻常的家世",[["落魄修士旁支","shenshi 落魄修士旁支"],["江湖门派子弟","shenshi 江湖门派子弟"],
+      ["商贾世家","shenshi 商贾世家"],["官宦之家","shenshi 官宦之家"],
+      ["宗门弟子","shenshi 宗门弟子"]]],
   ]);
 }
-function lifeSheet(){
-  showSheet("人生",[
-    ["洗属性","washto"],["投胎","born"],["境界","jingjie"],["突破","tupo"],
-    ["差事","ask dizi about 差事"],["洞府","dongfu"],["闭关","biguan"],
-    ["家族","jiazu"],["帮派","bangpai"],["战场","zhanchang"],["存档","save"],
+function washSheet(){ // 先天属性预设点选，总和八十
+  showSheet2("洗先天属性 · 选一副身子骨",[
+    ["天赋偏向",[["均衡","washto 20 20 20 20"],["膂力过人","washto 26 16 22 16"],
+      ["聪慧过人","washto 16 26 18 20"],["根骨扎实","washto 20 16 26 18"],
+      ["身法灵动","washto 18 18 18 26"]]],
+  ]);
+}
+function bornSheet(){
+  showSheet2("投胎去哪里",[
+    ["出生地",[["扬州人氏","born 扬州人氏"]]],
+    ["世家（改姓）",[["欧阳世家","born 欧阳世家"],["关外胡家","born 关外胡家"],
+      ["中原苗家","born 中原苗家"],["段氏皇族","born 段氏皇族"],["慕容世家","born 慕容世家"]]],
   ]);
 }
 function renderCtx(){
   ctxEl.innerHTML="";
   if(lastRoom.includes("阎罗殿")){
     ctxEl.classList.add("open");
-    ctxEl.appendChild(mkBtn("洗先天属性",()=>cmd("washto")));
-    ctxEl.appendChild(mkBtn("投胎转世",()=>cmd("born")));
+    ctxEl.appendChild(mkBtn("选出身",originSheet));
+    ctxEl.appendChild(mkBtn("洗先天属性",washSheet));
+    ctxEl.appendChild(mkBtn("投胎转世",bornSheet));
   } else ctxEl.classList.remove("open");
 }
 renderPresent();
+renderFunc();
 
 function panelSheet(title,actions){ showSheet(title,actions); if(actions[0])cmd(actions[0][1]); }
 function setExits(list){
@@ -383,6 +694,7 @@ function setExits(list){
 setExits([]);
 const chanLines=[];
 function scanText(s){
+  parseBagText(s);
   // 6) 真频道：日志里的【频道】行同步到顶部
   s.split("\n").forEach(l=>{ if(/【(闲聊|系统|问答|江湖|门派|家族|帮派)】/.test(l)){
     chanLines.push(l.trim()); if(chanLines.length>3)chanLines.shift();
