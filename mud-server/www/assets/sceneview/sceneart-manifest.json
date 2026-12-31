@@ -1,0 +1,20 @@
+{
+ "palette": "暖金/青绿/黛瓦/朱红",
+ "style": "HD-2D斜看拉远广角全景",
+ "assets": [
+  {
+   "name": "plate_market.jpg",
+   "type": "market/street分层背景板",
+   "size": "1648x784",
+   "source": "AI精绘原创提示词,2张额度之一"
+  },
+  {
+   "name": "chars/char_*.png",
+   "type": "人物像素精灵x6透明底",
+   "size": "~180x384",
+   "source": "AI精绘精灵表切分抠白底"
+  }
+ ],
+ "hotspots": "客栈/药铺/铁匠铺/果蔬摊/布匹摊/柳树/竹丛/天时/地面,坐标按画面对位",
+ "fallback": "加载失败回退旧程序资产管线"
+}

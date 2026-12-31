@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>MUD游戏客户端 - FluffOS</title>
+    <link rel="stylesheet" href="vendor/xterm.css">
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html {
+            height: 100%;
+            overflow: hidden;
+            -webkit-text-size-adjust: 100%;
+            text-size-adjust: 100%;
+            background-color: #0a0a0a;
+        }
+
+        body {
+            background-color: #0a0a0a;
+            color: #e0e0e0;
+            font-family: 'Consolas', 'Monaco', 'Courier New', 'Fira Code', monospace;
+            font-size: 14px;
+            line-height: 1.5;
+            height: 100vh;
+            height: var(--viewport-height, 100dvh);
+            position: fixed;
+            top: var(--viewport-top, 0px);
+            left: 0;
+            right: 0;
+            padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
+                env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            background-image:
+                radial-gradient(circle at 20% 50%, rgba(0, 255, 0, 0.03) 0%, transparent 50%),
+                radial-gradient(circle at 80% 20%, rgba(0, 255, 0, 0.02) 0%, transparent 50%);
+        }
+
+        .header {
+            background: linear-gradient(135deg, #111 0%, #1a1a1a 100%);
+            padding: 15px;
+            border-bottom: 2px solid #0f0;
+            text-align: center;
+            box-shadow: 0 2px 10px rgba(0, 255, 0, 0.1);
+        }
+
+        .header h1 {
+            color: #0f0;
+            font-size: 18px;
+            text-shadow: 0 0 10px rgba(0, 255, 0, 0.5);
+            letter-spacing: 2px;
+        }
+
+        .status-container {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 8px 15px;
+            background: linear-gradient(90deg, #111 0%, #0a0a0a 100%);
+            border-bottom: 1px solid #333;
+            font-size: 12px;
+        }
+
+        .status {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-weight: bold;
+        }
+
+        .status-indicator {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            animation: pulse 2s infinite;
+        }
+
+        .status.connected .status-indicator {
+            background-color: #0f0;
+            box-shadow: 0 0 8px #0f0;
+        }
+
+        .status.disconnected .status-indicator {
+            background-color: #f00;
+            box-shadow: 0 0 8px #f00;
+        }
+
+        .status.connecting .status-indicator {
+            background-color: #ff0;
+            box-shadow: 0 0 8px #ff0;
+        }
+
+        @keyframes pulse {
+            0% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.7; transform: scale(1.1); }
+            100% { opacity: 1; transform: scale(1); }
+        }
+
+        .connection-panel {
+            background: linear-gradient(135deg, #111 0%, #1a1a1a 100%);
+            border: 1px solid #333;
+            border-radius: 8px;
+            margin: 15px;
+            padding: 20px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+        }
+
+        .panel-header {
+            margin-bottom: 20px;
+            text-align: center;
+        }
+
+        .panel-header h3 {
+            color: #0f0;
+            font-size: 16px;
+            text-shadow: 0 0 5px rgba(0, 255, 0, 0.5);
+        }
+
+        .panel-content {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+            gap: 15px;
+            align-items: center;
+        }
+
+        .form-group {
+            display: contents;
+        }
+
+        .form-group label {
+            color: #ccc;
+            font-size: 12px;
+            text-align: right;
+            padding-right: 10px;
+        }
+
+        .form-group input,
+        .form-group select {
+            min-width: 0;
+            background-color: #222;
+            color: #0f0;
+            border: 1px solid #444;
+            border-radius: 4px;
+            padding: 8px 12px;
+            font-family: 'Consolas', 'Monaco', 'Courier New', 'Fira Code', monospace;
+            font-size: 13px;
+            outline: none;
+            transition: all 0.3s ease;
+        }
+
+        .form-group input:focus,
+        .form-group select:focus {
+            border-color: #0f0;
+            box-shadow: 0 0 8px rgba(0, 255, 0, 0.3);
+            background-color: #333;
+        }
+
+        .panel-actions {
+            grid-column: 1 / -1;
+            display: flex;
+            gap: 10px;
+            justify-content: center;
+            margin-top: 15px;
+        }
+
+        .connect-btn {
+            background: linear-gradient(135deg, #0f0 0%, #0a0 100%);
+            color: #000;
+            border: none;
+            border-radius: 4px;
+            padding: 10px 20px;
+            cursor: pointer;
+            font-family: 'Consolas', 'Monaco', 'Courier New', 'Fira Code', monospace;
+            font-weight: bold;
+            transition: all 0.3s ease;
+            box-shadow: 0 2px 5px rgba(0, 255, 0, 0.3);
+        }
+
+        .connect-btn:hover {
+            background: linear-gradient(135deg, #0a0 0%, #0f0 100%);
+            transform: translateY(-1px);
+            box-shadow: 0 4px 8px rgba(0, 255, 0, 0.4);
+        }
+
+        .connect-btn.secondary {
+            background: linear-gradient(135deg, #333 0%, #555 100%);
+            color: #ccc;
+        }
+
+        .connect-btn.secondary:hover {
+            background: linear-gradient(135deg, #555 0%, #777 100%);
+        }
+
+        #terminal {
+            flex: 1;
+            padding: 0;
+            overflow: hidden;
+            min-height: 0;
+            background-color: #000;
+            font-family: 'Consolas', 'Monaco', 'Courier New', 'Fira Code', monospace;
+            white-space: normal;
+            line-height: 1.6;
+            background-image:
+                linear-gradient(rgba(0, 255, 0, 0.03) 1px, transparent 1px);
+            background-size: 100% 20px;
+            display: none; /* 初始隐藏 */
+        }
+
+        /* xterm 使用自绘滚动条，隐藏旧 viewport 留下的原生空轨道。 */
+        #terminal .xterm-viewport {
+            overflow-y: hidden;
+        }
+
+        .input-container {
+            position: relative;
+            flex: 1;
+        }
+
+        .command-input {
+            width: 100%;
+            background-color: #0a0a0a;
+            color: #0f0;
+            border: 1px solid #333;
+            border-radius: 4px;
+            padding: 10px 40px 10px 12px;
+            font-family: 'Consolas', 'Monaco', 'Courier New', 'Fira Code', monospace;
+            font-size: 14px;
+            outline: none;
+            transition: all 0.3s ease;
+        }
+
+        .command-input:focus {
+            border-color: #0f0;
+            box-shadow: 0 0 10px rgba(0, 255, 0, 0.3);
+            background-color: #111;
+        }
+
+        .input-area {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 15px;
+            background: linear-gradient(90deg, #111 0%, #0a0a0a 100%);
+            border-top: 1px solid #0f0;
+        }
+
+        .send-btn {
+            background: linear-gradient(135deg, #0f0 0%, #0a0 100%);
+            color: #000;
+            border: none;
+            border-radius: 4px;
+            padding: 10px 20px;
+            cursor: pointer;
+            font-family: 'Consolas', 'Monaco', 'Courier New', 'Fira Code', monospace;
+            font-weight: bold;
+            transition: all 0.3s ease;
+            box-shadow: 0 2px 5px rgba(0, 255, 0, 0.3);
+        }
+
+        .send-btn:hover {
+            background: linear-gradient(135deg, #0a0 0%, #0f0 100%);
+            transform: translateY(-1px);
+            box-shadow: 0 4px 8px rgba(0, 255, 0, 0.4);
+        }
+
+        .send-btn:disabled {
+            background: #333;
+            color: #666;
+            cursor: not-allowed;
+            transform: none;
+            box-shadow: none;
+        }
+
+        .message {
+            margin-bottom: 0;
+            min-height: 1.6em;
+            padding: 0;
+            transition: all 0.3s ease;
+        }
+
+        .message:hover {
+            background-color: rgba(0, 255, 0, 0.05);
+        }
+
+        .error {
+            color: #ff6b6b;
+            border-left: 2px solid #ff6b6b;
+            padding-left: 8px;
+        }
+
+        .system {
+            color: #ffd93d;
+            border-left: 2px solid #ffd93d;
+            padding-left: 8px;
+        }
+
+        .history-hint {
+            position: absolute;
+            right: 10px;
+            top: 50%;
+            transform: translateY(-50%);
+            font-size: 10px;
+            color: #666;
+            pointer-events: none;
+        }
+
+        .typing-indicator {
+            color: #0f0;
+            font-size: 12px;
+            opacity: 0.7;
+        }
+
+        .header, .status-container, .input-area { flex-shrink: 0; }
+        .connection-panel { overflow-y: auto; flex-shrink: 1; min-height: 0; max-height: 55%; }
+        .input-area { flex-wrap: wrap; }
+        .input-container { min-width: 160px; }
+        #terminal > .xterm { height: 100%; padding: 12px; }
+        #disconnectBtn { padding: 5px 12px; }
+        .status { min-width: 0; }
+        #statusText { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+        @media (max-width: 768px) {
+            body { font-size: 12px; }
+            .header h1 { font-size: 16px; }
+            .input-area { padding: 10px; }
+            .command-input { font-size: 12px; padding: 8px 35px 8px 10px; }
+        }
+
+        /* 横屏或软键盘展开时，收紧留白，把可见空间留给游戏内容。 */
+        body.compact .header { padding: 4px 10px; }
+        body.compact .header h1 { font-size: 14px; letter-spacing: 1px; }
+        body.compact .status-container { padding: 4px 10px; }
+        body.compact .input-area { padding: 6px 10px; }
+        body.compact .connection-panel { margin: 6px 10px; padding: 10px; }
+        body.compact .panel-header { margin-bottom: 8px; }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>🎮 MUD游戏客户端</h1>
+    </div>
+
+    <div class="status-container">
+        <div class="status connecting" id="status">
+            <div class="status-indicator"></div>
+            <span id="statusText">等待连接配置...</span>
+        </div>
+        <button class="connect-btn secondary" id="disconnectBtn" disabled>断开</button>
+    </div>
+
+    <div class="connection-panel" id="connectionPanel">
+        <div class="panel-header">
+            <h3>🔌 连接配置</h3>
+        </div>
+        <div class="panel-content">
+            <div class="form-group">
+                <label for="protocolSelect">协议:</label>
+                <select id="protocolSelect">
+                    <option value="wss://">wss:// (安全WebSocket)</option>
+                    <option value="ws://">ws:// (WebSocket)</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="addressInput">地址:</label>
+                <input type="text" id="addressInput" placeholder="mud.ren" value="mud.ren">
+            </div>
+            <div class="form-group">
+                <label for="portInput">端口:</label>
+                <input type="number" id="portInput" placeholder="8888" value="8888" min="1" max="65535">
+            </div>
+            <div class="form-group">
+                <label for="subprotocolSelect">子协议:</label>
+                <select id="subprotocolSelect">
+                    <option value="ascii">ASCII (纯文本)</option>
+                    <option value="telnet" selected>Telnet (终端交互)</option>
+                    <option value="binary">Binary (旧版兼容)</option>
+                    <option value="http">HTTP (静态文件)</option>
+                    <option value="">无</option>
+                </select>
+            </div>
+            <div class="panel-actions">
+                <button class="connect-btn" id="connectBtn">连接</button>
+                <button class="connect-btn secondary" id="defaultBtn">默认配置</button>
+            </div>
+            <div style="text-align: center; margin-top: 15px; font-size: 11px; color: #666; width: 100%; grid-column: 1 / -1;">
+                Powered by <a href="https://bbs.mud.ren" target="_blank" rel="noopener noreferrer" style="color: #0f0; text-decoration: none;">mud.ren</a>
+            </div>
+        </div>
+    </div>
+
+    <div class="terminal" id="terminal" role="log" aria-label="游戏输出"></div>
+
+    <div class="input-area" id="inputArea">
+        <div class="input-container">
+            <input type="text" class="command-input" id="commandInput" placeholder="输入命令... (↑↓查看历史)" aria-label="游戏命令" autocomplete="off" autocapitalize="off" spellcheck="false" disabled>
+            <div class="history-hint" id="historyHint" style="display: none;">↑↓历史</div>
+        </div>
+        <button class="send-btn" id="sendBtn" disabled>发送</button>
+    </div>
+
+    <script src="vendor/xterm.js"></script>
+    <script src="vendor/addon-fit.js"></script>
+    <script src="client.js"></script>
+</body>
+</html>

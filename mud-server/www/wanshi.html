@@ -1,0 +1,3210 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>万世 MUD 客户端</title>
+<!--
+  万世 MUD 客户端页（APK assets 版，2026-12-31 备料）
+  来源：~/workspace/mud-realrun/client/index.html（ascii 原型已真验连通）升级。
+  协议依据：mud-realrun/system-archive/42-协议.md（炎黄 FluffOS，WS 8888）。
+
+  两种子协议（URL 参数或设置栏切换，默认 telnet）：
+  - telnet（正式方向）：帧内完整 Telnet 字节流。本页内嵌流式解析器
+    （逻辑移植 oiuv-mud/www/client.js 的 TelnetStream/negotiate/handleSubnegotiation，
+     该文件随炎黄仓分发；此处为等价重写，未引入 xterm.js）：
+     * 协商只认 ECHO(1)/SGA(3)/TTYPE(24)/NAWS(31)/CHARSET(42)/GMCP(201)/MSP(90)，其余 WILL->DONT、DO->WONT；
+     * ECHO 开 = 密码隐藏（input 切 password、不记历史、不回显命令），关 = 恢复；
+     * SGA 开 = get_char 逐字模式（每键立即发出，不等回车）；
+     * TTYPE 回 "xterm-256color"（切勿 vt100/mushclient，会被服务端强制 GBK 乱码）；
+     * CHARSET 选 UTF-8；NAWS 报列x行（255 转义）；命令以 \r\n 结尾、0xFF 双写；
+     * GMCP 解析 Core.Hello / Room.Info（房间名+出口高亮）/ Char.Vitals（气血条），
+       协商成功后发 Core.Hello，可主动发 Room.Info.Get / Char.Vitals.Get；
+     * ANSI SGR 转 HTML span（16 色+256 色+真彩），其余 VT 序列剥离（vi/TUI 全屏不在本页范围）。
+  - ascii（原型兜底，已真验）：纯文本帧、无协商、无 ECHO/GMCP/逐字，命令以 \n 结尾。
+     驱动拒绝二进制帧；无子协议则不建游戏会话（实测 0 字节），必须带子协议名。
+
+  配置注入：原生壳以 file:///android_asset/mudclient/index.html?server=ws://HOST:8888/&proto=telnet
+  打开；server/proto 也可在页内设置栏改，存 localStorage（原生壳 SharedPreferences 为准，
+  每次打开以 URL 参数覆盖）。默认占位 ws://127.0.0.1:8888/ 仅供本地验证，真机须改服务器地址。
+  登录是纯文本问答状态机，无结构化鉴权；断线重连 = 重新登录（可能顶号确认），本页不存密码、不自动登录。
+-->
+<style>
+*{box-sizing:border-box}body{margin:0;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom);background:#1a120b;color:#ddd;font-family:serif;height:100dvh;display:flex;flex-direction:column}
+#chan{max-height:54px;overflow:hidden;border-bottom:1px solid #5a3a1a;padding:4px 8px;font-size:13px}
+#roombar{display:flex;gap:6px;align-items:center;padding:6px 8px;background:#2a1a0d}
+#roombar b{font-size:20px;color:#ffd76a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+#minimap{display:grid;grid-template-columns:repeat(3,10px);gap:2px}
+#minimap i{width:10px;height:10px;background:#3a2410;border:1px solid #5a3a1a;display:block}
+#minimap i.on{background:#7f7}#minimap i.me{background:#ffd76a}
+button{background:#3a2410;color:#ffd76a;border:1px solid #8a5a2a;border-radius:4px;padding:6px 8px;font-size:14px}
+button:disabled{opacity:.35}
+#mid{flex:1;display:flex;min-height:0}
+#present{width:76px;border-right:1px solid #5a3a1a;padding:4px;display:flex;flex-direction:column;gap:4px;overflow:auto}
+#log{flex:1;overflow:auto;padding:10px;white-space:pre-wrap;word-break:break-word;font-size:14px;line-height:1.65;color:#e8dcc8;font-family:ui-monospace,monospace}
+#exits{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:6px}
+#exits .c{color:#7f7;text-align:center;padding:8px}
+#exits button.on{border-color:#7f7;color:#afa}
+#exits button.off{opacity:.28}
+.bars{padding:4px 8px;font-size:12px;display:flex;gap:10px;flex-wrap:wrap}
+.barwrap{display:inline-block;width:90px;height:10px;background:#333;vertical-align:middle}
+.bar{display:block;height:100%;background:#c33}
+#func{display:flex;gap:4px;padding:6px;overflow:auto}
+#identitybar{padding:2px 8px;font-size:12px;color:#c9a86a}
+#input{display:flex;gap:4px;padding:6px}
+#input input{flex:1;background:#000;color:#7f7;border:1px solid #5a3a1a;padding:10px;font-size:16px;min-width:0}
+#settings{display:none;gap:4px;padding:6px;background:#241608;flex-wrap:wrap}
+#settings.open{display:flex}
+#settings input,#settings select{background:#000;color:#ffd76a;border:1px solid #5a3a1a;padding:8px;font-size:14px}
+#settings input{flex:1 1 100%;min-width:0;font-size:13px}
+.sys{color:#fc6}
+#present .hd{color:#fc6;font-size:12px;text-align:center}
+#present button{font-size:13px;padding:7px 2px;word-break:break-all}
+#sheet{display:none;position:fixed;left:0;right:0;bottom:0;background:#241608;border-top:2px solid #8a5a2a;padding:10px;z-index:9;max-height:55dvh;overflow:auto}
+#sheet.open{display:block}
+#sheet b{color:#ffd76a;font-size:17px}
+#sheet .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px}
+#sheet .grid button{padding:11px 4px;font-size:15px;min-width:0;word-break:break-all}
+#dajun{display:none;position:fixed;inset:0;background:#160d04;z-index:20;padding:10px;box-sizing:border-box}
+#dajun.open{display:block}
+#dajunGrid{display:grid;gap:4px;margin-top:8px;grid-auto-rows:minmax(64px,auto);align-content:start}
+#dajunGrid .cell{background:#2f1d08;border:1px solid #5a3a1a;min-height:64px;
+ padding:4px;font-size:12px;color:#c9a86a;text-align:center;position:relative}
+#dajunGrid .cell.pass{border-color:#c33}#dajunGrid .cell.camp{border-color:#c93}
+#dajunGrid .cell.city{border-color:#ffd76a}
+#dajunGrid .flag{display:block;margin-top:3px;padding:2px;border-radius:3px;
+ color:#fff;font-size:12px;font-weight:bold}
+#dajun .rep{color:#e8cf9a;font-size:13px;line-height:1.6;max-height:22dvh;overflow:auto}
+#regionmap{display:none;position:fixed;inset:0;background:#160d04;z-index:21;padding:10px;box-sizing:border-box;overflow:auto}
+#regionmap.open{display:block}
+#regGrid{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin-top:8px}
+#regGrid .cell{min-height:62px;padding:4px;font-size:12px;text-align:center;border:1px solid #5a3a1a;color:#e8dcc8;background:#2f1d08}
+#regGrid button.cell{cursor:pointer}
+#regGrid .me{border:2px solid #ffd76a;background:#4a2f0d;color:#ffd76a;font-weight:bold}
+#regGrid .wall{background:#3a3a3a;color:#bbb}#regGrid .river{background:#123a5a;color:#bfe3ff}
+#regGrid .mountain{background:#2e4020;color:#cfe8b0}#regGrid .field{background:#4a3d10;color:#ffe9a0}
+#regGrid .forest{background:#173d1e;color:#b0e8b8}#regGrid .waste{background:#33302a;color:#c9bfa8}
+#regGrid .lake{background:#0d2f4a;color:#bfe3ff}#regGrid .cliff{background:#40261a;color:#f0c8a8}
+#dajunGrid .cell.wall{background:#3a3a3a;color:#bbb}#dajunGrid .cell.river{background:#123a5a;color:#bfe3ff}
+#dajunGrid .cell.mountain{background:#2e4020;color:#cfe8b0}#dajunGrid .cell.field{background:#4a3d10;color:#ffe9a0}
+#dajunGrid .cell.forest{background:#173d1e;color:#b0e8b8}#dajunGrid .cell.waste{background:#33302a;color:#c9bfa8}
+#dajunGrid .cell.lake{background:#0d2f4a;color:#bfe3ff}#dajunGrid .cell.cliff{background:#40261a;color:#f0c8a8}
+.legend{color:#c9a86a;font-size:12px;margin-top:6px;line-height:1.7}
+.mapWrap{overflow:auto;border:1px solid #8a5a2a;border-radius:10px;background:#e9dcb8;box-shadow:0 4px 18px rgba(0,0,0,.45);-webkit-overflow-scrolling:touch}
+.mapWrap canvas{display:block;margin:0 auto}
+.legend .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin:0 2px 0 6px}
+#regPlaces{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+#roombar button{padding:6px 6px;font-size:13px}
+#scene{position:relative;border-bottom:1px solid #5a3a1a;background:#160d04}
+#sceneCanvas{width:100%;height:264px;display:block}
+#sceneBtns{position:absolute;inset:0}
+#sceneBtns .sceneBtn{position:absolute;color:#f2d98a;
+ background:rgba(43,30,18,.72);
+ border:1px solid rgba(201,162,39,.55);border-radius:4px;padding:2px 7px;
+ font-size:11px;cursor:pointer;box-shadow:0 2px 5px rgba(0,0,0,.45)}
+#scene.full{position:fixed;inset:0;z-index:30;background:#0d0a06;
+ display:flex;flex-direction:column;align-items:center;justify-content:flex-start}
+#scene.full #sceneCanvas{width:100vw;height:calc(100dvh - 54px)}
+#sceneBar{display:none}
+#scene.full #sceneBar{display:flex;gap:8px;padding:8px;width:100%;margin-top:auto;
+ justify-content:center;background:rgba(13,10,6,.92)}
+#sceneBar button{flex:0 1 76px;padding:10px 4px;font-size:15px}
+#scene.full #sceneBtns{inset:0 0 54px 0;width:100vw;height:calc(100dvh - 54px)}
+#sceneBtns .sceneBtn:active{background:rgba(138,90,20,.9)}
+#ctx{display:none;gap:6px;padding:6px;background:#2f1d08}#ctx.open{display:flex}#ctx button{flex:1;padding:11px}
+</style></head><body>
+<div id="chan">天下消息 · 暂无新事</div>
+<div id="roombar"><div id="minimap" title="小地图"></div><div style="flex:1;min-width:0"><b id="room">万世江湖</b><div id="area" style="font-size:12px;color:#c9a86a"></div></div><span id="conn" class="sys">未连接</span>
+<button id="sceneToggle" onclick="toggleScene()">收起</button><button onclick="toggleSceneFull()">全屏</button><button onclick="cmd('look')">环顾</button><button onclick="cmd('help')">指南</button>
+<button onclick="toggleSettings()">设置</button></div>
+<div id="settings">
+  <input id="server" placeholder="ws://服务器:8888/">
+  <select id="proto"><option value="telnet">telnet</option><option value="ascii">ascii</option></select>
+  <button onclick="applySettings()">保存并重连</button>
+  <button onclick="connect()">重连</button>
+</div>
+<div id="scene"><canvas id="sceneCanvas" width="824" height="528"></canvas><div id="sceneBtns"></div><div id="sceneBar"><button onclick="cmd('look')">环顾</button><button onclick="cmd('hp')">状态</button><button onclick="bagSheet('all')">行囊</button><button onclick="lifeSheet()">人生</button><button onclick="toggleSceneFull()">退出</button></div></div>
+<div id="mid"><div id="present"></div><div id="log"></div></div>
+<div id="ctx"></div>
+<div id="exits"></div>
+<div id="identitybar">身份：未定 · 登录后按出身门派境界定</div>
+<div class="bars" id="bars">气血状态加载中…</div>
+<div id="input"><input id="inp" placeholder="聊天/自由输入（可不打字，点选即可）" autocomplete="off" autocapitalize="off" enterkeyhint="send">
+<button onclick="send()">发送</button></div>
+<div id="func"></div>
+<div id="sheet"></div>
+<div id="dajun"><b style="color:#ffd76a;font-size:17px">天下舆图 · 四国城池关隘</b>
+<button onclick="closeDajun()" style="float:right;padding:8px 14px">关闭</button>
+<div id="dajunInfo" style="color:#c9a86a;font-size:13px;margin:4px 0"></div><div class="mapWrap"><canvas id="dajunCanvas"></canvas></div><div id="dajunGrid" style="display:none"></div>
+<div class="rep" id="dajunRep">向兵部索图…</div>
+<div class="legend">图例：<i class="dot" style="background:#b03030"></i>大晟 <i class="dot" style="background:#34548c"></i>幽都 <i class="dot" style="background:#a87818"></i>万商盟 <i class="dot" style="background:#3e7a4c"></i>镇岳 · 旗帜为大军与兵力 · 虚线为道路 · 火苗为战火、麦穗为灾荒 · 点城池关隘查军情，点地形可探索。</div></div>
+<div id="regionmap"><b style="color:#ffd76a;font-size:17px">区域舆图 · 当前居中</b>
+<button onclick="closeRegion()" style="float:right;padding:8px 14px">关闭</button>
+<div style="margin:6px 0"><button onclick="setZoom(0)">天下</button> <button onclick="setZoom(5)">区域</button> <button onclick="setZoom(3)">身边</button> <span id="regInfo" style="color:#c9a86a;font-size:13px"></span></div><div class="mapWrap"><canvas id="regCanvas"></canvas></div><div id="regGrid" style="display:none"></div>
+<div class="legend">图例：红标为当前位置 · 绿框为可前往的相邻地点（箭头指方向）· 其余每格皆有地形，点选可过河、攀墙、采药、采集、伐木、捕鱼、探索。每格必有地形，无空缺。</div>
+<b style="color:#ffd76a">远处地点（驿站自动寻路）</b><div id="regPlaces"></div></div>
+<script>
+"use strict";
+/*PARSER-BEGIN*/
+// ---- Telnet 流式解析器（等价移植 www/client.js 逻辑；WS 帧边界 != Telnet/UTF-8 边界）----
+const TELNET = Object.freeze({IAC:255,DONT:254,DO:253,WONT:252,WILL:251,SB:250,SE:240,
+  ECHO:1,SGA:3,TTYPE:24,NAWS:31,CHARSET:42,MSP:90,GMCP:201});
+class TelnetStream {
+  constructor(onCommand,onSubnegotiation){this.onCommand=onCommand;this.onSubnegotiation=onSubnegotiation;
+    this.state="data";this.subData=[];this.overflow=false;this.command=0;this.subType=0;}
+  feed(bytes){const text=[];
+    for(const byte of bytes){switch(this.state){
+      case "data": if(byte===TELNET.IAC)this.state="iac"; else text.push(byte); break;
+      case "iac":
+        if(byte===TELNET.IAC){text.push(byte);this.state="data";}
+        else if([TELNET.DO,TELNET.DONT,TELNET.WILL,TELNET.WONT].includes(byte)){this.command=byte;this.state="option";}
+        else if(byte===TELNET.SB){this.state="subType";this.subData=[];this.overflow=false;}
+        else this.state="data"; // GA/NOP 等两字节命令
+        break;
+      case "option": this.onCommand(this.command,byte); this.state="data"; break;
+      case "subType": this.subType=byte; this.state="subData"; break;
+      case "subData": if(byte===TELNET.IAC)this.state="subIac"; else this.appendSub(byte); break;
+      case "subIac":
+        if(byte===TELNET.SE){ if(!this.overflow)this.onSubnegotiation(this.subType,this.subData);
+          this.subData=[];this.state="data"; }
+        else { if(byte===TELNET.IAC)this.appendSub(byte); this.state="subData"; }
+        break;
+    }}
+    return Uint8Array.from(text);}
+  appendSub(b){ if(this.subData.length<65536)this.subData.push(b); else this.overflow=true; }
+}
+// ANSI SGR -> HTML（先转义再上色；游戏文本不直接当 HTML）
+function esc(s){return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");}
+const SGR16=["#555","#d66","#8fbf6f","#d8c26a","#7aa2d6","#c48fd6","#6fc3c3","#e8dcc8",
+             "#666","#f66","#6f6","#ff6","#69f","#f6f","#6ff","#fff"];
+function ansiToHtml(s){
+  let out="",open=false;
+  const parts=s.split(/(\x1b\[[0-9;]*[A-Za-z])/);
+  for(const p of parts){
+    const m=p.match(/^\x1b\[([0-9;]*)m$/);
+    if(m){ const codes=(m[1]===""?"0":m[1]).split(";").map(Number); let css="";
+      for(let i=0;i<codes.length;i++){const c=codes[i];
+        if(c===0)css="";
+        else if(c===1)css+="font-weight:bold;";
+        else if(c>=30&&c<=37)css+="color:"+SGR16[c-30]+";";
+        else if(c>=90&&c<=97)css+="color:"+SGR16[c-90+8]+";";
+        else if(c>=40&&c<=47)css+="background:"+SGR16[c-40]+";";
+        else if(c>=100&&c<=107)css+="background:"+SGR16[c-100+8]+";";
+        else if((c===38||c===48)&&codes[i+1]===5){const n=codes[i+2]||0;
+          css+=(c===38?"color:":"background:")+"rgb("+((n%6)*51)+","+(((n/6|0)%6)*51)+","+(((n/36|0)%6)*51)+");";i+=2;}
+        else if((c===38||c===48)&&codes[i+1]===2){
+          css+=(c===38?"color:":"background:")+"rgb("+(codes[i+2]||0)+","+(codes[i+3]||0)+","+(codes[i+4]||0)+");";i+=4;}
+      }
+      if(open){out+="</span>";open=false;}
+      if(css){out+='<span style="'+css+'">';open=true;}
+    } else if(p.startsWith("\x1b")) { /* 其余 VT 序列剥离 */ }
+    else out+=esc(p);
+  }
+  if(open)out+="</span>";
+  return out;
+}
+/*PARSER-END*/
+
+// ---- 配置：URL 参数（原生壳注入）> localStorage > 占位默认 ----
+const qs=new URLSearchParams(location.search);
+let serverUrl=qs.get("server")||localStorage.getItem("mud.server")||(location.protocol==="https:"?"wss://"+location.host+"/":location.hostname&&location.hostname!=="127.0.0.1"?"ws://"+location.hostname+":8888/":"ws://127.0.0.1:8888/");
+let savedAccount=localStorage.getItem("mud.account")||""; let loginStage=true; // 账号记忆：只记账号不记密码
+let proto=qs.get("proto")||localStorage.getItem("mud.proto")||"telnet";
+if(proto!=="ascii")proto="telnet";
+document.getElementById("server").value=serverUrl;
+document.getElementById("proto").value=proto;
+
+const logEl=document.getElementById("log"), inp=document.getElementById("inp");
+const DIRS=[["northwest","西北"],["north","北"],["northeast","东北"],["west","西"],null,
+            ["east","东"],["southwest","西南"],["south","南"],["southeast","东南"]];
+const exitsEl=document.getElementById("exits"); const dirBtns={};
+for(const d of DIRS){ if(!d){const c=document.createElement("div");c.className="c";c.textContent="当前位置";exitsEl.appendChild(c);}
+  else{const b=document.createElement("button");b.textContent=d[1];b.className="off";b.disabled=true;b.onclick=()=>cmd(d[0]);
+       dirBtns[d[0]]=b;exitsEl.appendChild(b);} }
+
+function showHtml(html){logEl.innerHTML+=html;logEl.scrollTop=1e9;
+  if(logEl.innerHTML.length>400000)logEl.innerHTML=logEl.innerHTML.slice(-200000);}
+function show(s){
+  if(loginStage&&savedAccount&&/英文名字|请输入您的|账号/.test(s)&&!inp.value){inp.value=savedAccount;sys("[已记住账号 "+savedAccount+"，点发送登录；密码不保存]");}
+  scanText(s.replace(/\x1b\[[0-9;]*[A-Za-z]/g,""));
+  const clean=s.split("\n").filter(l=>{
+    const plain=l.replace(/\x1b\[[0-9;]*[A-Za-z]/g,"").trim();
+    if(!plain)return true;
+    const box=(plain.match(/[─│┌┐└┘├┤┬┴┼═║╔╗╚╝╠╣╦╩╬]/g)||[]).length;
+    return box/plain.length<0.5;
+  }).join("\n");
+  showHtml(ansiToHtml(clean));
+}
+function sys(s){showHtml('<span class="sys">'+esc(s)+"</span>\n");}
+
+let ws=null, parser=null, decoder=new TextDecoder("utf-8");
+let echoHidden=false, charMode=false, gmcpOn=false, keepAlive=null;
+let lastCailiao=null, caijiDest="bag", cunState=null, quState=null, tradeState=null, zhizaoState=null, kuorongOpen=false, cailiaoMenuOpen=false, cailiaoPickOpen=null; // 材料各档库存/单价/银钱(GMCP Char.Cailiao)/取出与买卖选档进行中状态
+const remoteOpts={}, localOpts={};
+
+function rawSend(bytes){ if(ws&&ws.readyState===1)ws.send(Uint8Array.from(bytes)); }
+function sendSub(opt,payload){ const out=[TELNET.IAC,TELNET.SB,opt];
+  for(const b of payload){ out.push(b); if(b===TELNET.IAC)out.push(TELNET.IAC); }
+  out.push(TELNET.IAC,TELNET.SE); rawSend(out); }
+function sendGMCP(module,data){ if(!gmcpOn)return;
+  const text=data===undefined?module:module+" "+JSON.stringify(data);
+  sendSub(TELNET.GMCP,new TextEncoder().encode(text)); }
+function sendWindowSize(){ const cols=Math.max(20,Math.floor(logEl.clientWidth/9)||80);
+  const rows=Math.max(10,Math.floor(logEl.clientHeight/22)||24);
+  sendSub(TELNET.NAWS,[cols>>8,cols&255,rows>>8,rows&255]); }
+
+function negotiate(command,option){
+  if(command===TELNET.WILL||command===TELNET.WONT){
+    const accept=command===TELNET.WILL &&
+      [TELNET.ECHO,TELNET.SGA,TELNET.GMCP,TELNET.CHARSET,TELNET.MSP].includes(option);
+    if(remoteOpts[option]!==accept)rawSend([TELNET.IAC,accept?TELNET.DO:TELNET.DONT,option]);
+    remoteOpts[option]=accept;
+    if(option===TELNET.ECHO)setEchoHidden(accept);
+    if(option===TELNET.SGA)setCharMode(accept);
+  }else{ // DO / DONT：服务器问我们愿不愿意
+    const accept=command===TELNET.DO &&
+      [TELNET.TTYPE,TELNET.NAWS,TELNET.SGA,TELNET.GMCP].includes(option);
+    if(localOpts[option]!==accept)rawSend([TELNET.IAC,accept?TELNET.WILL:TELNET.WONT,option]);
+    const was=localOpts[option]; localOpts[option]=accept;
+    if(option===TELNET.NAWS&&accept&&was!==true)sendWindowSize();
+  }
+  const gmcp=!!(remoteOpts[TELNET.GMCP]||localOpts[TELNET.GMCP]);
+  if(gmcp&&!gmcpOn){ gmcpOn=true;
+    sendGMCP("Core.Hello",{client:"Wanshi-MudClient",version:"0.1"});
+    sys("[GMCP 已协商：Room.Info/Char.Vitals 将填充房间与气血条]"); }
+  if(!gmcp)gmcpOn=false;
+}
+function handleSubnegotiation(type,data){
+  if(type===TELNET.TTYPE&&localOpts[type]&&data[0]===1){
+    sendSub(TELNET.TTYPE,[0,...new TextEncoder().encode("xterm-256color")]);
+  }else if(type===TELNET.CHARSET&&remoteOpts[type]&&data[0]===1){
+    sendSub(TELNET.CHARSET,[2,...new TextEncoder().encode("UTF-8")]);
+  }else if(type===TELNET.GMCP&&gmcpOn){
+    const text=new TextDecoder().decode(Uint8Array.from(data));
+    const sp=text.indexOf(" "); const module=sp<0?text:text.slice(0,sp);
+    let obj=null; try{ if(sp>=0)obj=JSON.parse(text.slice(sp+1)); }catch(e){}
+    onGMCP(module,obj);
+  } // MSP 只记不播（与 www 客户端一致）
+}
+function onGMCP(module,obj){
+  if(module==="Room.Info"&&obj){lastRoomInfo=obj;if(document.getElementById("regionmap").classList.contains("open"))drawRegion();
+    if(obj.name){document.getElementById("room").textContent=obj.name;lastRoom=obj.name;}
+    if(Array.isArray(obj.occupants)){lastOccupants=obj.occupants;lastItems=obj.items||[];renderPresent();}
+    renderCtx(); drawScene(obj);
+    setExits(obj.exits||[]);
+    if(obj.area)document.getElementById("area").textContent=obj.area;
+  }else if(module==="World.Armies"&&obj){
+    onArmies(obj);
+  }else if(module==="Char.Identity"&&obj){
+    myIdentity=obj.identity||"pingmin";
+    myIdentities=Array.isArray(obj.identities)?obj.identities:[myIdentity];
+    renderFunc();
+  }else if(module==="Char.Cailiao"&&obj){
+    lastCailiao=obj; if(cunState)renderCunSheet(); else if(quState)renderQuSheet(); if(tradeState)renderTradeSheet(); if(zhizaoState)renderZhizaoSheet(); else if(kuorongOpen)renderKuorongSheet(); else if(cailiaoPickOpen)cailiaoPickSheet(cailiaoPickOpen); else if(cailiaoMenuOpen)renderCailiaoSheet(); // 取出/买卖/制造/扩容页开着就用真库存与地点重绘
+  }else if(module==="Char.Attrs"&&obj){
+    lastAttrs=obj; if(attrsOpen)renderAttrs();
+  }else if(module==="Char.Items"&&obj&&Array.isArray(obj.items)){
+    lastBag=obj.items; if(bagOpenCat)renderBag();
+  }else if(module==="Char.Vitals"&&obj){
+    const bar=(label,v,max,color)=>label+" "+v+"/"+max+
+      ' <span class="barwrap"><span class="bar" style="width:'+
+      (max>0?Math.max(0,Math.min(100,v*100/max)):0)+"%;background:"+color+'"></span></span>';
+    // 状态条分阶段：凡人体力/气血/饱食/口渴/精神；习武加内力；
+    // 修仙加灵力（筑基起法力），金丹起加神识。无 stage 的旧服按凡人。
+    const stage=obj.stage||"mortal";
+    let html=bar("体力",obj.tili??obj.jingli??"?",obj.max_tili??obj.max_jingli??"?","#c93")+" "+
+      bar("气血",obj.hp??"?",obj.max_hp??"?","#c33")+" "+
+      bar("饱食",obj.food??"?",obj.max_food??"?","#a72")+" "+
+      bar("口渴",obj.water??"?",obj.max_water??"?","#39c")+" "+
+      bar("精神",obj.jingshen??obj.jing??"?",obj.max_jingshen??obj.max_jing??"?","#36c");
+    if(stage==="wuxia")
+      html+=" "+bar("内力",obj.neili??"?",obj.max_neili??"?","#3a3");
+    if(stage==="xiuxian"){
+      html+=" "+bar(obj.lingli_name||"灵力",obj.lingli??obj.neili??"?",
+        obj.max_lingli??obj.max_neili??"?","#7c4dff");
+      if((obj.layer??0)>=25)
+        html+=" "+bar("神识",obj.shenshi??"?",obj.max_shenshi??"?","#c6c");
+    }
+    document.getElementById("bars").innerHTML=html+
+      " 经验 "+(obj.exp??"?")+" 潜能 "+(obj.pot??"?");
+  }
+}
+function setEchoHidden(on){ echoHidden=on; inp.type=on?"password":"text";
+  inp.placeholder=on?"输入密码（已隐藏）":"聊天/自由输入（可不打字，点选即可）"; }
+function setCharMode(on){ charMode=on; sys(on?"[逐字模式：按键即发]":"[按行模式]"); }
+
+function connect(){ loginStage=true; document.getElementById("settings").classList.remove("open");
+  if(ws){ try{ws.close();}catch(e){} ws=null; }
+  clearInterval(keepAlive); gmcpOn=false; setEchoHidden(false); charMode=false;
+  for(const k in remoteOpts)delete remoteOpts[k];
+  for(const k in localOpts)delete localOpts[k];
+  decoder=new TextDecoder("utf-8");
+  parser=new TelnetStream(negotiate,handleSubnegotiation);
+  document.getElementById("conn").textContent="连接中";
+  sys("[连接 "+serverUrl+" 子协议 "+proto+"]");
+  try{ ws=new WebSocket(serverUrl,[proto]); }catch(e){ sys("[地址无效："+e.message+"]"); return; }
+  ws.binaryType="arraybuffer";
+  ws.onopen=()=>{ document.getElementById("conn").textContent="已连接";
+    sys("[已连上万世江湖，按提示登录]");
+    keepAlive=setInterval(()=>{ if(ws&&ws.readyState===1)
+      ws.send(proto==="telnet"?new Uint8Array(0):""); },30000); };
+  ws.onmessage=e=>{
+    if(proto==="ascii"){ show(typeof e.data==="string"?e.data:decoder.decode(e.data)); return; }
+    const bytes=typeof e.data==="string"?new TextEncoder().encode(e.data):new Uint8Array(e.data);
+    const text=parser.feed(bytes);
+    if(text.length)show(decoder.decode(text,{stream:true}));
+  };
+  ws.onerror=()=>sys("[连接失败：检查服务器地址/端口/明文开关]");
+  ws.onclose=()=>{ document.getElementById("conn").textContent="已断开";
+    clearInterval(keepAlive); setEchoHidden(false);
+    sys("[连接已断开。点设置->重连，须重新登录]"); };
+}
+function cmd(c){
+  if(!ws||ws.readyState!==1){ sys("[未连接，指令未发送："+c+"]"); return; }
+  if(!echoHidden)show("> "+c+"\n"); // 密码不回显
+  if(proto==="ascii"){ ws.send(c+"\n"); return; }
+  const bytes=[...new TextEncoder().encode(c+"\r\n")];
+  const out=[]; for(const b of bytes){ out.push(b); if(b===255)out.push(255); }
+  rawSend(out);
+  if(c==="hp")sendGMCP("Char.Vitals.Get");
+  setTimeout(()=>{sendGMCP("Room.Info.Get");sendGMCP("Char.Vitals.Get");sendGMCP("Char.Identity.Get");},600);
+}
+function send(){ const v=inp.value; const t=v.trim();
+  if(loginStage&&!echoHidden&&/^[A-Za-z][A-Za-z0-9]{2,15}$/.test(t)){savedAccount=t;localStorage.setItem("mud.account",t);loginStage=false;}
+  if(echoHidden)cmd(v);
+  else if(/^(我想|我要|请他|请她|借点|雇个|派他|派她)/.test(t))cmd("zuo "+t);
+  else if(t)cmd(t);
+  inp.value=""; }
+let lastEnter=0;function enterSend(){const n=Date.now();if(n-lastEnter<300)return;lastEnter=n;if(!charMode)send();}
+inp.addEventListener("keydown",e=>{ if(e.key==="Enter"){e.preventDefault();enterSend();} });
+inp.addEventListener("keyup",e=>{ if(e.key==="Enter")enterSend(); });
+inp.addEventListener("input",()=>{ // SGA 逐字模式：逐字直发
+  if(charMode&&proto==="telnet"&&inp.value){ rawSend([...new TextEncoder().encode(inp.value)]); inp.value=""; }});
+function toggleSettings(){ document.getElementById("settings").classList.toggle("open"); }
+function applySettings(){
+  serverUrl=document.getElementById("server").value.trim()||serverUrl;
+  proto=document.getElementById("proto").value;
+  localStorage.setItem("mud.server",serverUrl); localStorage.setItem("mud.proto",proto);
+  if(window.WanshiNative&&WanshiNative.saveConfig)WanshiNative.saveConfig(serverUrl,proto);
+  connect();
+}
+window.addEventListener("resize",()=>{ if(proto==="telnet"&&localOpts[TELNET.NAWS])sendWindowSize(); });
+// ---- 全点选玩法：按钮生成指令，玩家不用打字 ----
+const presentEl=document.getElementById("present"), sheetEl=document.getElementById("sheet"), ctxEl=document.getElementById("ctx");
+let lastRoom="", lastOccupants=null, lastItems=null;
+function mkBtn(label,fn,disabled){const b=document.createElement("button");b.textContent=label;
+  if(disabled){b.disabled=true;b.style.opacity="0.35";}else b.onclick=fn;return b;}
+function renderPresent(){
+  presentEl.innerHTML="";
+  const hd=s=>{const d=document.createElement("div");d.className="hd";d.textContent=s;presentEl.appendChild(d);};
+  if(lastOccupants===null){ // 无 GMCP 兜底：情境快捷钮
+    hd("快捷");
+    [["环顾","look"],["状态","hp"],["武功","skills"],["任务","quest2"],["背包","i"],
+     ["洗属性","washto"],["投胎","born"],["地图","map"],["存档","save"],
+     ["砍柴","ziyou kanchai"],["钓鱼","ziyou diaoyu"],["打水","ziyou dashui"],["生火","ziyou shenghuo"]]
+     .forEach(([l,c])=>presentEl.appendChild(mkBtn(l,()=>cmd(c))));
+    presentEl.appendChild(mkBtn("旧事",jiushiSheet));
+    return;
+  }
+  hd("在场");
+  if(!lastOccupants.length)hd("（无人）");
+  lastOccupants.forEach(o=>presentEl.appendChild(mkBtn(o.name.replace(/\([^)]*\)\s*$/,''),()=>personSheet(o))));
+  if(lastItems&&lastItems.length){ hd("物品");
+    lastItems.forEach(o=>presentEl.appendChild(mkBtn(o.name.replace(/\([^)]*\).*$/,''),()=>itemSheet(o,true)))); }
+  hd("快捷");
+  [["环顾","look"],["状态","hp"],["背包","i"]].forEach(([l,c])=>presentEl.appendChild(mkBtn(l,()=>cmd(c))));
+  hd("自由");
+  // 砍柴/钓鱼/打水按服务端地点口径置灰（Room.Info can_kanchai/
+  // can_diaoyu/can_dashui，未知先放行、服务端拦截兜底）；置灰钮
+  // 点不了不发指令
+  const canWood=!lastRoomInfo||lastRoomInfo.can_kanchai!==0;
+  const canFish=!lastRoomInfo||lastRoomInfo.can_diaoyu!==0;
+  const canDraw=!lastRoomInfo||lastRoomInfo.can_dashui!==0;
+  [["砍柴","ziyou kanchai",!canWood],["钓鱼","ziyou diaoyu",!canFish],
+   ["打水","ziyou dashui",!canDraw],
+   ["生火","ziyou shenghuo",false],["挖坑","ziyou wakeng",false],
+   ["取回藏物","ziyou quchu",false],
+   ["看留字","ziyou kanliu",false]].forEach(([l,c,dis])=>
+     presentEl.appendChild(mkBtn(l,()=>cmd(c),dis)));
+  presentEl.appendChild(mkBtn("留字",liuyanInput));
+  presentEl.appendChild(mkBtn("旧事",jiushiSheet));
+}
+
+function jiushiSheet(){
+  showSheet2("旧事 · 旧日事件",[
+    ["先看看",[["眼前旧事","jiushi"]]],
+    ["京城市集",[["商队·答应打听","jiushi shangdui jie"],["商队·雇脚夫","jiushi shangdui gu"],["商队·走开","jiushi shangdui zou"],
+      ["捡漏·买下","jiushi jianlou mai"],["捡漏·讨价","jiushi jianlou kan"],["捡漏·离开","jiushi jianlou zou"]]],
+    ["柳溪村",[["走水·挑水救火","jiushi zouhuo jiu"],["走水·雇人传水","jiushi zouhuo gu"],["走水·观望","jiushi zouhuo kan"],
+      ["义仓·出钱买粮","jiushi yicang juan"],["义仓·帮定规矩","jiushi yicang li"],["义仓·离开","jiushi yicang zou"]]],
+    ["恩怨托付",[["寻仇·赔礼","jiushi xunqiu dao"],["寻仇·硬碰硬","jiushi xunqiu ying"],["寻仇·逃跑","jiushi xunqiu pao"],
+      ["托付·接信物","jiushi tuofu jie"],["托付·垫盘缠","jiushi tuofu dian"],["托付·婉拒指路","jiushi tuofu wan"],["托付·拒绝","jiushi tuofu ju"]]],
+  ]);
+}
+function showSheet(title,actions){
+  sheetEl.innerHTML=""; const b=document.createElement("b"); b.textContent=title; sheetEl.appendChild(b);
+  const g=document.createElement("div"); g.className="grid";
+  actions.forEach(([l,c])=>g.appendChild(mkBtn(l,()=>{closeSheet(); if(typeof c==="function")c(); else cmd(c);})));
+  g.appendChild(mkBtn("关闭",closeSheet)); sheetEl.appendChild(g); sheetEl.classList.add("open");
+}
+function closeSheet(){attrsOpen=false;quState=null;sheetEl.classList.remove("open");}
+function showSheet2(title,sections){
+  sheetEl.innerHTML=""; const b=document.createElement("b"); b.textContent=title; sheetEl.appendChild(b);
+  sections.forEach(([hd,actions])=>{
+    const h=document.createElement("div"); h.className="hd"; h.style.cssText="color:#c9a86a;margin-top:10px;font-size:13px";
+    h.textContent=hd; sheetEl.appendChild(h);
+    const g=document.createElement("div"); g.className="grid";
+    actions.forEach(([l,c,dis])=>g.appendChild(mkBtn(l,()=>{ if(typeof c==="function"){c();} else {closeSheet();cmd(c);} },dis)));
+    sheetEl.appendChild(g);
+  });
+  const g=document.createElement("div"); g.className="grid";
+  g.appendChild(mkBtn("关闭",closeSheet)); sheetEl.appendChild(g); sheetEl.classList.add("open");
+}
+function personSheet(o){
+  const id=o.id||o.name;
+  const sections=[
+    ["攀谈 · 人情世故",[
+      ["看看此人","look "+id],
+      ["聊聊家里","ask "+id+" about 家里"],["聊聊生计","ask "+id+" about 生计"],
+      ["聊聊天气","ask "+id+" about 天气"],["聊聊旧账","ask "+id+" about 旧账"],
+      ["打听消息","ask "+id+" about 消息"],["问问身世","ask "+id+" about 身世"],
+    ]],
+    ["结交 · 把人变成自己人",[
+      ["结识","ask "+id+" about 名字"],["跟随同行","follow "+id],
+      ["邀入家族","jiazu yao "+id],["邀入帮派","bangpai yao "+id],
+      ["求婚","engage "+id],["探望孩子","hunyin tanwang "+id],
+      ["问孩子归属","ask "+id+" about 归属"],
+    ]],
+    ["招募组队 · 自己人马",[
+      ["招为随从","zhaomu zhao "+id+" suicong"],["招为门客","zhaomu zhao "+id+" menke"],
+      ["招为护卫","zhaomu zhao "+id+" huwei"],["邀组队","zhaomu yao "+id],
+      ["接受组队","zhaomu shou "+id],["拒绝组队","zhaomu ju "+id],
+      ["派活砍柴","zhaomu pai "+id+" kanchai",!!lastRoomInfo&&lastRoomInfo.can_kanchai===0],["派活挑水","zhaomu pai "+id+" tiaoshui"],
+      ["派活探路","zhaomu pai "+id+" tanlu"],["解散招募","zhaomu jie "+id],
+      ["踢出队伍","zhaomu ti "+id],["让出队长","zhaomu duizhang "+id],
+    ]],
+    ["修行 · 请教拜师",[
+      ["请教差事","ask "+id+" about 差事"],["请教任务","ask "+id+" about 任务"],
+      ["拜师学艺","bai "+id],["切磋印证","fight "+id],
+    ]],
+    ["自由 · 想做什么就做什么",[
+      ["请客吃饭","ziyou qingke "+id],["送礼",()=>songliSheet(o)],
+      ["借钱","ziyou jiejian "+id],["还钱","ziyou huankuan "+id],
+      ["雇短工","ziyou guyong "+id],["派活砍柴","ziyou paigong "+id+" kanchai",!!lastRoomInfo&&lastRoomInfo.can_kanchai===0],
+      ["派活挑水","ziyou paigong "+id+" tiaoshui"],["打听私事","ziyou baiting "+id],
+      ["自由攀谈","ziyou tan "+id+" 家常"],["偷窃","ziyou tou "+id],
+    ]],
+    ["买卖 · 向此人买",[
+      ["买干粮","zuixing mai "+id+" ganliang"],["买酒菜","zuixing mai "+id+" jiucai"],
+      ["买草药","zuixing mai "+id+" caoyao"],["买情报","zuixing mai "+id+" qingbao"],
+      ["买服务跑腿","zuixing mai "+id+" fuwu"],["讨价","zuixing taojia"],
+      ["成交付钱","zuixing chengjiao"],["赊账先拿货","zuixing shezhang"],
+      ["还赊账","zuixing huanzhang "+id],["查通缉欠账","zuixing"],
+    ]],
+    ["冲突 · 动手要付代价（业障·通缉·报复）",[
+      ["勒索（记业障涨通缉）","zuixing lesuo "+id],
+      ["劫掠此人（重罪）","zuixing jie "+id],
+      ["偷盗（目击失主发现涨通缉）","zuixing tou "+id],
+      ["绑架索赎（重罪·家人报官）","zuixing bang "+id],
+      ["索要赎金","zuixing suoyao"],["关押人质","zuixing guanya"],
+      ["释放人质","zuixing shifang"],["销赃（市集）","zuixing xiaozang zanghuo"],
+      ["自首交罚金清通缉","zuixing touan"],
+      ["攻击","kill "+id],
+    ]],
+  ];
+  // 身份侧重：修士先请教拜师，行商先买卖往来，农户先攀谈结交
+  if(myIdentity==="cultivator") sections.unshift(sections.splice(2,1)[0]);
+  else if(myIdentity==="merchant") sections.unshift(["买卖往来 · 行商",[
+      ["问问生计","ask "+id+" about 生计"],["打听行情消息","ask "+id+" about 消息"],
+      ["店铺货单","list"]]]);
+  showSheet2(o.name,sections);
+}
+// ---- 物品分类菜单（万世行囊）----
+const CATNAME={food:"食物",med:"药品",equip:"武器防具",book:"秘籍书册",lingshi:"灵石",stuff:"材料杂物",money:"家当"};
+function guessCat(o){
+  if(o.cat)return o.cat;
+  const n=o.name||"", id=o.id||"";
+  if(id==="lingshi"||n.includes("灵石"))return "lingshi";
+  if(/银|金|铜钱|钱/.test(n)&&/liang|silver|gold|coin|cash/.test(id))return "money";
+  if(/药|丹|丸|散|膏/.test(n))return "med";
+  if(/秘籍|心法|功法|剑谱|刀谱|拳谱|书|册|经/.test(n))return "book";
+  if(/剑|刀|枪|棍|斧|锤|鞭|甲|袍|衣|靴|帽|盾|护/.test(n))return "equip";
+  if(/饭|饼|馒头|包子|肉|酒|茶|水|果|糕|面|粥/.test(n))return "food";
+  return "stuff";
+}
+function giveSheet(o){ // 赠送：点在场人物，不打字
+  if(!lastOccupants||!lastOccupants.length){sys("[附近没人可赠送]");return;}
+  showSheet2("把「"+o.name+"」赠给谁",[["在场人物",
+    lastOccupants.map(p=>[p.name.replace(/\([^)]*\)\s*$/,''),"give "+(o.id||o.name)+" to "+(p.id||p.name)])]]);
+}
+function songliSheet(p){ // 送礼：点行囊物品，不打字
+  if(!lastBag||!lastBag.length){sendGMCP("Char.Items.Get");cmd("i");
+    sys("[先清点行囊，再点一次送礼]");return;}
+  showSheet2("送什么给「"+p.name.replace(/\([^)]*\)\s*$/,'')+"」",[["行囊",
+    lastBag.filter(x=>!x.equipped).map(x=>[x.name.replace(/\([^)]*\).*$/,''),
+      "ziyou songli "+(p.id||p.name)+" "+(x.id||x.name)])]]);
+}
+function zuheSheet(o){ // 组合：再点一件行囊物品
+  if(!lastBag||lastBag.length<2){sendGMCP("Char.Items.Get");cmd("i");
+    sys("[行囊至少两件才能组合，先清点再点]");return;}
+  showSheet2("把「"+o.name+"」和什么组合",[["行囊",
+    lastBag.filter(x=>(x.id||x.name)!==(o.id||o.name)).map(x=>
+      [x.name.replace(/\([^)]*\).*$/,''),"ziyou zuhe "+(o.id||o.name)+" "+(x.id||x.name)])]]);
+}
+function liuyanInput(){ closeSheet(); inp.value="ziyou liuyan "; inp.focus();
+  sys("[在输入框写下要留的字，回车刻上墙]"); }
+function itemSheet(o,ground){
+  const id=o.id||o.name, cat=guessCat(o);
+  if(ground){ showSheet2(o.name,[["地上之物",[
+    ["拾取入囊","get "+id],["仔细查看","look "+id],["估个价","value "+id],
+    ["砸毁","ziyou za "+id]]]]); return; }
+  const give=["赠送",()=>giveSheet(o)];
+  const menus={
+    food:[["吃食",[["吃","eat "+id],["喝","drink "+id],give,["丢弃","drop "+id]]]],
+    med:[["药品",[["服用","eat "+id],give,["估价","value "+id],["丢弃","drop "+id]]]],
+    equip:[["武器防具",[["装备上身",()=>{closeSheet();cmd("wear "+id);cmd("wield "+id);}],
+      ["卸下","remove "+id],["估价","value "+id],["出售","sell "+id],give]]],
+    book:[["秘籍书册",[["研读","study "+id+" 1"],["翻看","look "+id],give,["出售","sell "+id]]]],
+    lingshi:[["灵石 · 修行资粮",[["吸收炼化","xiling"],["存入钱庄","deposit 1 lingshi"],
+      ["查钱庄","check"],give]]],
+    money:[["家当",[["存入钱庄","deposit 1 "+id],["查钱庄","check"],give]]],
+    stuff:[["材料杂物",[["查看","look "+id],["估价","value "+id],["出售","sell "+id],give,["丢弃","drop "+id]]]],
+  };
+  const secs=(menus[cat]||menus.stuff).concat([["自由处置",[
+    ["藏起来","ziyou cang "+id],["砸毁","ziyou za "+id],["拆开","ziyou chai "+id],
+    ["组合",()=>zuheSheet(o)],["摆摊卖","ziyou baitan "+id],
+    ["还价","ziyou huanjia"],["成交","ziyou chengjiao"],["收摊","ziyou shougong"]]]]);
+  showSheet2(o.name+"（"+(CATNAME[cat]||"杂物")+"）",secs);
+}
+// ---- 行囊：分类格子（GMCP Char.Items 优先，i 回报解析兜底）----
+let lastBag=null, bagOpenCat=null;
+function bagSheet(cat){
+  bagOpenCat=cat||"all";
+  sendGMCP("Char.Items.Get"); cmd("i");
+  renderBag();
+}
+function renderBag(){
+  const cats=[["all","全部"],["food","食物药品"],["equip","装备"],["book","秘籍"],["lingshi","灵石材料"],["money","家当"]];
+  const inCat=o=>{const c=guessCat(o);
+    return bagOpenCat==="all"||c===bagOpenCat||
+      (bagOpenCat==="food"&&c==="med")||(bagOpenCat==="lingshi"&&c==="stuff");};
+  const items=(lastBag||[]).filter(inCat);
+  sheetEl.innerHTML=""; const b=document.createElement("b");
+  b.textContent="行囊"+(lastBag?"（共 "+lastBag.length+" 件）":"（清点中…）"); sheetEl.appendChild(b);
+  const tabs=document.createElement("div"); tabs.className="grid";
+  cats.forEach(([k,l])=>{const btn=mkBtn(l,()=>{bagOpenCat=k;renderBag();});
+    if(k===bagOpenCat)btn.style.borderColor="#7f7"; tabs.appendChild(btn);});
+  sheetEl.appendChild(tabs);
+  const g=document.createElement("div"); g.className="grid";
+  if(!items.length){const d=document.createElement("div");d.textContent=lastBag?"这一类是空的":"等行囊回报…";g.appendChild(d);}
+  items.forEach(o=>g.appendChild(mkBtn((o.equipped?"□ ":"")+o.name.replace(/\([^)]*\).*$/,'')+(o.count>1?" ×"+o.count:""),
+    ()=>itemSheet(o,false))));
+  sheetEl.appendChild(g);
+  const g2=document.createElement("div"); g2.className="grid";
+  g2.appendChild(mkBtn("钱庄存款","check"&&(()=>{closeSheet();cmd("check");})));
+  g2.appendChild(mkBtn("关闭",()=>{bagOpenCat=null;closeSheet();}));
+  sheetEl.appendChild(g2); sheetEl.classList.add("open");
+}
+function parseBagText(s){ // i 回报兜底解析：□标记/数量单位/名字(id)
+  if(!s.includes("身上带著下列这些东西"))return;
+  const items=[];
+  s.split("\n").forEach(l=>{
+    const m=l.match(/^(□\s*)?(?:[一二三四五六七八九十百千]+[个件把柄枚两文])?\s*(.+?)\(([a-z0-9_ ]+)\)\s*$/i);
+    if(m&&!l.includes("身上带著"))items.push({name:m[2].trim(),id:m[3].trim().split(" ")[0],equipped:!!m[1]});
+  });
+  if(items.length&&!lastBag){lastBag=items; if(bagOpenCat)renderBag();}
+}
+// ---- 人物属性页（万世）：服务端 Char.Attrs 真字段，未测/未习得如实显示 ----
+let lastAttrs=null, attrsOpen=false;
+function attrsSheet(){
+  attrsOpen=true;
+  sendGMCP("Char.Attrs.Get");
+  renderAttrs();
+}
+function renderAttrs(){
+  const a=lastAttrs;
+  if(!a){ showSheet2("人物属性",[["加载中",[["刷新",()=>attrsSheet()]]]]); return; }
+  const idn=a.identity||{};
+  const idLabel=(IDENTITY[idn.identity]||{}).label||idn.identity||"平民";
+  const dim=(label,base,eff)=>label+" "+(base??0)+(eff!=null&&eff!==base?"（现 "+eff+"）":"");
+  const rel=(a.relations||[]).map(r=>r.name+" "+(r.value>0?"+"+r.value:r.value)).join("、");
+  showSheet2("人物属性 · "+(a.name||""),[
+    ["先天",[
+      [dim("膂力",a.str,a.str_eff),()=>{}],[dim("悟性",a.int,a.int_eff),()=>{}],
+      [dim("根骨",a.con,a.con_eff),()=>{}],[dim("身法",a.dex,a.dex_eff),()=>{}],
+      ["福缘 "+(a.kar??0),()=>{}],[dim("容貌",a.per,a.per_eff),()=>{}],
+    ]],
+    ["灵根境界",[
+      [!a.linggen_tested?"灵根 未测":(a.linggen_has?("灵根 "+a.linggen_grade+a.linggen_element+"灵根"):"灵根 无（凡人）"),()=>cmd("jingjie")],
+      [a.realm_name?("境界 "+a.realm_name):"境界 未引气入体",()=>cmd("jingjie")],
+      ["寿元 "+a.lifespan+" 年（"+a.age+" 岁，余约 "+a.lifespan_left+" 年）",()=>cmd("lunhui")],
+    ]],
+    ["身份出身",[
+      ["身份 "+idLabel+(a.origin?" · 出身 "+a.origin:""),()=>{}],
+      ["门派 "+(a.family||"未入派"),()=>{}],
+      ["亲故 "+(a.kin?(a.kin+"（交情 "+(a.kin_affinity??0)+"）"):"无"),()=>cmd("qingu")],
+      ["伴侣 "+(a.couple||"未婚配"),()=>{}],
+      ["家族 "+(a.jiazu||"未入族"),()=>cmd("jiazu")],
+      ["帮派 "+(a.bangpai||"未入帮"),()=>cmd("bangpai")],
+    ]],
+    ["声望功名",[
+      ["声望 "+(a.shengwang??0)+" · "+a.shengwang_tier,()=>cmd("shengwang")],
+      ["功名 "+(a.keju_rank||"未有功名"),()=>{}],
+      ["官职 "+(a.guanzhi||"未授官"),()=>cmd("guanzhi")],
+    ]],
+    ["关系要点",[[rel||"尚无交情账",()=>{}]]],
+    ["刷新",[["刷新属性",()=>attrsSheet()],["身世档案","score"]]],
+  ]);
+}
+// ---- 底部万世面板 ----
+
+function jiankangSheet(){ showSheet2("健康 · 生老病死",[["查看与病程",[["健康栏","jiankang cha"],["过一日病程","jiankang tick"]]],["就医（诊金药价不同）",[["游方郎中（便宜易误诊）","jiankang jiuyi langzhong"],["医馆坐堂","jiankang jiuyi yiguan"],["名医","jiankang jiuyi mingyi"],["丹药灵药","jiankang jiuyi danyao"]]],["穷人看病",[["借钱看病","jiankang jieqian"],["还医债","jiankang huanqian"]]],["疗养照料丧葬",[["疗养伤残","jiankang liaoyang"],["家人照料","jiankang zhaogu"],["葬礼守孝","jiankang zangli"]]]]); }
+function guoriziSheet(){ // 过日子：个人时间轨快进，季/年点两次确认
+  const spans=[["一旬·10天","xun"],["一月·30天","yue"],["一季·90天·点两次","ji"],["一年·365天·点两次","nian"]];
+  const modes=[["平常过日子","shenghuo"],["修炼习武","xiulian"],["读书","dushu"],["营生赚钱","yingsheng"],["闭关修为","biguan"],["赶路","ganlu"],["养伤","yangshang"]];
+  showSheet2("过日子 · 个人时间轨（日子算进寿元）",
+    [["看年龄寿元",[["年龄寿元","guorizi"]]]].concat(
+      modes.map(m=>[m[0],spans.map(s=>[s[0],"guorizi "+m[1]+" "+s[1]])])));
+}
+function huandaiSheet(){ // 死了换代：死亡结算选继承人接管全点选
+  const jie=[1,2,3,4,5,6].map(i=>["继承人"+i+"接管","huandai jie "+i]);
+  const askName=(label,fn)=>()=>{ const n=prompt(label+"：输入名字（先点「一生结算」看名单）","");
+    if(n&&n.trim()){ closeSheet(); cmd(fn(n.trim())); } };
+  showSheet2("死了换代 · 继承人接管家业",[
+    ["死亡结算",[["一生结算·可选继承人","huandai"],["寿元大限","lunhui"]]],
+    ["选继承人接管（成年子嗣优先）",jie],
+    ["按名字接管",[["输入继承人名接管",askName("接管",n=>"huandai jie "+n)]]],
+    ["放弃走轮回",[["放弃换代·阴曹轮回","huandai fangqi"],["继承点兑换","lunhui duihuan"]]],
+    ["祠堂先人",[["祠堂牌位","huandai zupu"],["祭拜先人",askName("祭拜",n=>"huandai jibai "+n)],["我的家族","jiazu"]]],
+  ]);
+}
+function lifeSheet(){ // 人生：身份/寿元/轮回/轨迹
+  showSheet2("人生 · 这一世怎么活",[
+    ["我是谁",[["人物属性",()=>attrsSheet()],["身世档案","score"],["亲故","qingu"],["气血精神","hp"],["寿元大限","lunhui"]]],
+    ["人生轨迹",[["命运投胎",()=>tootaiSheet()],["洗先天属性",()=>washSheet()],["出生身世","shenshi"],["招呼乡邻","renhai"]]],
+    ["过日子",[["过日子面板",()=>guoriziSheet()],["年龄寿元","guorizi"]]],
+    ["健康",[["健康 · 生老病死",()=>jiankangSheet()],["健康栏","jiankang cha"]]],
+    ["讨生活",[["打零工","linggong"],["店铺货单","list"],["钱庄存款","check"]]],
+    ["死了换代",[["死亡结算·选继承人",()=>huandaiSheet()],["一生结算","huandai"],["祠堂牌位","huandai zupu"]]],
+    ["轮回",[["轮回预览","lunhui preview"],["继承点兑换","lunhui duihuan"]]],
+    ["安顿",[["存档","save"],["指南","help"]]],
+  ]);
+}
+function xiuSheet(){ // 修行：灵根/境界/突破/闭关/自创
+  showSheet2("修行 · 从凡人到飞升",[
+    ["境界",[["灵根境界","jingjie"],["冲关突破","tupo"],["吸收灵石","xiling"]]],
+    ["功法",[["所学功法","skills"],["自创功法","zichuang"],["修炼自创","zichuang lian"],
+            ["自创招式","zhaoshi cha"],["战斗出招","zhaoshi"]]],
+    ["精进",[["洞府闭关","biguan"],["御剑远行","yujian"]]],
+  ]);
+}
+function jiaSheet(){ // 家业：洞府/家族/帮派/钱庄/店铺
+  showSheet2("家业 · 安身立命",[
+    ["洞府",[["洞府总览","dongfu"],["回洞府","dongfu ru"],["开辟洞府","dongfu kai"]]],
+    ["家园",[["家园总览","jiayuan"],["选址建家园","jiayuan xuanzhi"],["回家","jiayuan ru"],["出门","jiayuan out"],
+      ["伐木","jiayuan cai mucai"],["采石","jiayuan cai shicai"],["买木材十份","jiayuan mai mucai 10"],["买石材十份","jiayuan mai shicai 10"],
+      ["雇工五人","jiayuan gugong 5"],["建房屋","jiayuan jian 房屋"],["扩院落","jiayuan jian 院落"],["扩田地","jiayuan jian 田地"],
+      ["扩工坊","jiayuan jian 工坊"],["扩围墙","jiayuan jian 围墙"],["建仓房(扩材料仓库)","jiayuan jian 仓房"],["歇息","jiayuan xiuxi"],["打扫","jiayuan dasao"],
+      ["维修","jiayuan weixiu"],["收粮钱","jiayuan shou"],["工坊做工","jiayuan zuogong"]]],
+    ["家族帮派",[["我的家族","jiazu"],["天下家族","jiazu list"],["我的帮派","bangpai"],["天下帮派","bangpai list"],
+      ["婚姻子嗣",()=>hunyinSheet()]]],
+    ["钱财买卖",[["钱庄存款","check"],["店铺货单","list"],["市场行情",()=>shichangSheet()],["材料库",()=>cailiaoSheet()],["赞助券","duihuan"]]],
+  ]);
+}
+function duiwuSheet(){ // 队伍面板：随从/组队/分配全点选
+  showSheet2("队伍 · 招募组队",[
+    ["名单",[["随从队伍名单","zhaomu"],["环顾四周","look"]]],
+    ["发饷解散",[["全员发饷","zhaomu fa all"],["随从助战","zhaomu zhuzhan"]]],
+    ["队伍",[["离队","zhaomu li"],["队聊","zhaomu liao 大家跟紧我"]]],
+    ["分配规则",[["均分","zhaomu fen junfen"],["队长多分","zhaomu fen duizhang"],["按功劳分","zhaomu fen gongxian"]]],
+    ["分战利",[["分一百文","zhaomu fenpei 100"],["分五百文","zhaomu fenpei 500"],["分一两银","zhaomu fenpei 1000"]]],
+  ]);
+}
+function jianghuSheet(){ // 江湖：任务/差事/战场/贡献
+  showSheet2("江湖 · 讨生活与扬名",[
+    ["差事任务",[["任务日志","quest2"],["问执事差事","ask dizi about 差事"],["守山门","shoumen"]]],
+    ["战场",[["边关战场","zhanchang"]]],
+    ["军营",[["军营总览",()=>junyingSheet()],["入伍","junying ruwu"],["出征","junying chuzheng"]]],
+    ["人海",[["招呼乡邻","renhai"],["环顾四周","look"]]],
+    ["招募组队",[["队伍面板",()=>duiwuSheet()],["随从队伍名单","zhaomu"],["随从助战","zhaomu zhuzhan"]]],
+    ["资源势力",[["资源点",()=>ziyuanSheet()],["势力动态",()=>shiliSheet()],["材料库",()=>cailiaoSheet()],["市场行情",()=>shichangSheet()]]],
+    ["灾荒赈济",[["灾荒册",()=>zaihuangSheet()],["施粥赈济","zaihuang shizhou"],["赈济流民","zhenji"]]],
+    ["行路",[["区域层级",()=>quyuSheet()],["驿站乘车",()=>yizhanSheet()],["边关关隘",()=>guanqiaSheet()]]],
+    ["风月姻缘",[["青楼歌舞坊",()=>qinglouSheet()],["夫妻亲近","qinglou fuqi"],["风月账","qinglou zhang"],
+      ["婚姻子嗣",()=>hunyinSheet()]]],
+  ]);
+}
+function qinglouSheet(){ // 青楼与成人感情：四国场所律法各异，成年人才可进
+  const g=[["苏晴·花魁","suqing"],["柳宛","liuwan"],["梅儿","meier"],["琴书","qinshu"],
+           ["海月·花魁","haiyue"],["金铃","jinling"],["玉盘","yupan"],["小满","xiaoman"],
+           ["夜梅·花魁","yemei"],["雪姑","xuegu"],["阿枣","azao"],["红袖","hongxiu"],
+           ["山茶·花魁","shancha"],["矿梅","kuangmei"],["落霞","luoxia"],["白鹭","bailu"]];
+  const acts=[["听曲","tingqu"],["陪酒","peijiu"],["谈心","tanxin"],["包夜","baoye"],
+              ["看身世","kan"],["赎身","shushen"],["报官解救","jiejiu"],["娶妻","qu"],["纳妾","naqie"]];
+  showSheet2("青楼 · 风月姻缘（成年）",[
+    ["场所",[["看场所名单","qinglou"],["进门（须在当地大街）","qinglou jin"],["出门","qinglou chu"],["风月账","qinglou zhang"]]],
+    ["竞花魁就医",[["竞价五百文","qinglou jingjia 500"],["竞价一千文","qinglou jingjia 1000"],
+      ["竞价三千文","qinglou jingjia 3000"],["领退竞价","qinglou lingqu"],["染病就医","qinglou jiuyi"]]],
+    ["夫妻",[["夫妻亲近","qinglou fuqi"]]],
+    ["选姑娘与动作",g.map(x=>[x[0],()=>showSheet2(x[0]+" · 做什么",[["动作",
+      acts.map(a=>[a[0],"qinglou "+a[1]+" "+x[1]])]])])],
+  ]);
+}
+function hunyinSheet(){ // 婚姻：怀孕产子/协商离婚/子嗣归属全点选
+  const askName=(label,fn)=>()=>{ const n=prompt(label+"：输入子嗣名（先点「婚事孕期子嗣」看名单）","");
+    if(n&&n.trim()){ closeSheet(); cmd(fn(n.trim())); } };
+  showSheet2("婚姻 · 怀孕离婚子嗣归属",[
+    ["婚事",[["婚事孕期子嗣","hunyin"],["夫妻亲近","qinglou fuqi"],["我的家族","jiazu"]]],
+    ["怀孕产子",[["提议怀孕（配偶确认）","hunyin huaiyun"],["同意提议","hunyin yes"],
+      ["拒绝提议","hunyin no"],["临盆产子（自动起名）","hunyin sheng"],
+      ["临盆产子自己起名",askName("产子起名",n=>"hunyin sheng "+n)]]],
+    ["协商离婚",[["协商离·子嗣归我·不安置","hunyin lihun me 0"],
+      ["协商离·子嗣归配偶·不安置","hunyin lihun ta 0"],
+      ["协商离·子嗣归我·安置十两","hunyin lihun me 10"],
+      ["协商离·子嗣归配偶·安置十两","hunyin lihun ta 10"],
+      ["协商离·子嗣归我·安置二十两","hunyin lihun me 20"],
+      ["同意离婚提议","hunyin yes"],["拒绝离婚提议","hunyin no"],
+      ["报官/族长调解","hunyin tiaojie"]]],
+    ["子嗣归属",[["探望孩子",askName("探望",n=>"hunyin tanwang "+n)],
+      ["领族库抚养费十两",askName("领抚养费",n=>"hunyin fuyang "+n)],
+      ["改归属归我",askName("改归属",n=>"hunyin guiyang "+n+" me")],
+      ["改归属归对方",askName("改归属",n=>"hunyin guiyang "+n+" ta")],
+      ["补付欠的抚养费","hunyin huanfuyang"]]],
+  ]);
+}
+function tianxiaSheet(){ // 天下：百国/地图/势力
+  showSheet2("天下 · 百国争流",[
+    ["舆图",[["区域地图",()=>openRegion()],["大军地图",()=>openDajun()],["查看地图","map"],["环顾四周","look"],["大军战况","dajun"]]],
+    ["势力",[["势力动态",()=>shiliSheet()],["资源点",()=>ziyuanSheet()],["天下家族","jiazu list"],["天下帮派","bangpai list"],["江湖人物","who"]]],
+    ["市面",[["市场行情",()=>shichangSheet()],["材料库",()=>cailiaoSheet()],["灾荒赈济",()=>zaihuangSheet()]]],
+    ["州郡驿路",[["区域层级",()=>quyuSheet()],["驿站乘车",()=>yizhanSheet()],["边关关隘",()=>guanqiaSheet()]]],
+  ]);
+}
+
+// ---- 身份职业自适应布局（万世）：服务端 Char.Identity 下发，客户端映射 ----
+// enabled=true 为已接真布局；false 为配置表待接真系统（不放假钮，走通用导航）
+const IDENTITY = {
+  farmer:    {label:"农户", enabled:true,  focus:"体力 · 饱食 · 生计",
+              nav:[["生计",()=>farmerSheet()],["人生",lifeSheet],["行囊",()=>bagSheet("all")],
+                   ["家业",jiaSheet],["天下",tianxiaSheet],["修行",xiuSheet]]},
+  merchant:  {label:"行商", enabled:true,  focus:"账本 · 货担 · 行情",
+              nav:[["账本货担",()=>merchantSheet()],["行囊",()=>bagSheet("all")],["家业",jiaSheet],
+                   ["天下",tianxiaSheet],["人生",lifeSheet],["江湖",jianghuSheet]]},
+  cultivator:{label:"修士", enabled:true,  focus:"灵根 · 境界 · 宗门洞府",
+              nav:[["修行",xiuSheet],["家业",jiaSheet],["江湖",jianghuSheet],
+                   ["人生",lifeSheet],["行囊",()=>bagSheet("all")],["天下",tianxiaSheet]]},
+  scholar:   {label:"读书人", enabled:true,  focus:"书院 · 科举 · 诗文",
+              nav:[["书院科举",()=>scholarSheet()],["人生",lifeSheet],["行囊",()=>bagSheet("all")],
+                   ["家业",jiaSheet],["天下",tianxiaSheet],["修行",xiuSheet]]},
+  hunter:    {label:"猎户",   enabled:true,  focus:"猎场 · 陷阱 · 皮毛",
+              nav:[["猎场",()=>hunterSheet()],["人生",lifeSheet],["行囊",()=>bagSheet("all")],
+                   ["家业",jiaSheet],["天下",tianxiaSheet],["江湖",jianghuSheet]]},
+  wu:        {label:"江湖武人", enabled:true,  focus:"门派 · 武功 · 声望",
+              nav:[["江湖历练",()=>wuSheet()],["江湖",jianghuSheet],["人生",lifeSheet],
+                   ["行囊",()=>bagSheet("all")],["天下",tianxiaSheet],["修行",xiuSheet]]},
+  official:  {label:"官员差役", enabled:true,  focus:"政务 · 俸禄 · 治安",
+              nav:[["政务俸禄",()=>officialSheet()],["人生",lifeSheet],["行囊",()=>bagSheet("all")],
+                   ["家业",jiaSheet],["天下",tianxiaSheet],["江湖",jianghuSheet]]},
+  artisan:   {label:"匠人",   enabled:true,  focus:"工坊 · 订单 · 手艺",
+              nav:[["工坊订单",()=>artisanSheet()],["人生",lifeSheet],["行囊",()=>bagSheet("all")],
+                   ["家业",jiaSheet],["天下",tianxiaSheet],["江湖",jianghuSheet]]},
+  soldier:   {label:"边军士卒", enabled:true,  focus:"操练 · 军饷 · 出征",
+              nav:[["军营",()=>junyingSheet()],["江湖",jianghuSheet],["人生",lifeSheet],
+                   ["行囊",()=>bagSheet("all")],["天下",tianxiaSheet],["修行",xiuSheet]]},
+  pingmin:   {label:"平民",   enabled:false, focus:"这一世怎么活，自己选"},
+};
+const GENERIC_NAV = [["人生",lifeSheet],["修行",xiuSheet],["家业",jiaSheet],["江湖",jianghuSheet],
+                     ["天下",tianxiaSheet],["行囊",()=>bagSheet("all")]];
+let myIdentity = "pingmin", myIdentities = [];
+function renderFunc(){
+  const el = document.getElementById("func"); el.innerHTML = "";
+  const cfg = IDENTITY[myIdentity];
+  const nav = (cfg && cfg.enabled && cfg.nav) ? cfg.nav.slice() : GENERIC_NAV.slice();
+  // 身份叠加：农户/行商后来修行，修行入口提前；修士兼营生计不丢账本
+  if(myIdentities.includes("cultivator") && myIdentity!=="cultivator"){
+    const i = nav.findIndex(n=>n[0]==="修行");
+    if(i>0) nav.splice(1,0,nav.splice(i,1)[0]);
+  }
+  nav.push(["状态",()=>panelSheet("状态",[["人物属性",()=>attrsSheet()],["气血精神","hp"],["身世档案","score"],["境界寿元","jingjie"]])]);
+  nav.push(["设置",toggleSettings]);
+  nav.forEach(([l,fn])=>el.appendChild(mkBtn(l,fn)));
+  const bar = document.getElementById("identitybar");
+  if(bar) bar.textContent = "身份：" + ((cfg&&cfg.label)||myIdentity) +
+    (myIdentities.length>1 ? "（兼 " + myIdentities.filter(i=>i!==myIdentity)
+      .map(i=>(IDENTITY[i]||{}).label||i).join("、") + "）" : "") +
+    " · " + ((cfg&&cfg.focus)||"");
+}
+function farmerSheet(){ // 农户生计：田地/节气/粮仓真系统未接，入口只接已有真指令
+  showSheet2("生计 · 农户",[
+    ["田间村里",[["招呼乡邻","renhai"],["任务日志","quest2"],["环顾四周","look"]]],
+    ["粮仓家当",[["行囊",()=>bagSheet("all")],["钱庄存款","check"],["店铺货单","list"],["材料库",()=>cailiaoSheet()],["资源点",()=>ziyuanSheet()],["市场行情",()=>shichangSheet()]]],
+    ["天时舆图",[["查看地图","map"],["天下百国",()=>tianxiaSheet()]]],
+  ]);
+}
+function merchantSheet(){ // 行商：账本/货担/行情
+  showSheet2("账本货担 · 行商",[
+    ["账本",[["钱庄存款","check"],["行囊清点",()=>bagSheet("all")],["赞助券","duihuan"]]],
+    ["货担行情",[["市场行情",()=>shichangSheet()],["材料库",()=>cailiaoSheet()],["店铺货单","list"],["查看地图","map"],["江湖人物","who"]]],
+    ["行路过关",[["驿站乘车",()=>yizhanSheet()],["边关关隘",()=>guanqiaSheet()],["区域层级",()=>quyuSheet()]]],
+    ["家业",[["家业总览",()=>jiaSheet()],["天下百国",()=>tianxiaSheet()]]],
+  ]);
+}
+
+
+function scholarSheet(){ // 读书人：书院读书/科举真系统（柳溪书院）
+  showSheet2("书院科举 · 读书人",[
+    ["读书",[["在书院读书","dushu"],["问先生读书","ask xian sheng about 读书"]]],
+    ["科举",[["下场考科举","keju"],["问先生科举","ask xian sheng about 科举"]]],
+    ["功名授官",[["查看/领授官职","guanzhi"],["领取俸禄","fenglu"],["办政务","zhengwu"],["巡逻治安","xunluo"]]],
+    ["亲故家当",[["亲故","qingu"],["行囊",()=>bagSheet("all")],["钱庄存款","check"]]],
+  ]);
+}
+function hunterSheet(){ // 猎户：猎场打猎/陷阱真系统（柳溪山猎场）
+  showSheet2("猎场 · 猎户",[
+    ["打猎",[["进山打猎","dalie"],["下套/收套","xianjing"]]],
+    ["请教",[["问老猎人打猎","ask lao lie ren about 打猎"],["问老猎人陷阱","ask lao lie ren about 陷阱"]]],
+    ["卖猎物",[["店铺货单","list"],["材料库",()=>cailiaoSheet()],["资源点",()=>ziyuanSheet()],["行囊",()=>bagSheet("all")],["亲故","qingu"]]],
+  ]);
+}
+function artisanSheet(){ // 匠人：工坊订单真系统（铁匠铺）
+  showSheet2("工坊订单 · 匠人",[
+    ["订单",[["接订单打造","dingdan"],["交货结工钱","jiaohuo"]]],
+    ["铺子",[["材料库",()=>cailiaoSheet()],["店铺货单","list"],["问铁匠买卖","ask tie jiang about 买卖"]]],
+    ["家当",[["行囊",()=>bagSheet("all")],["钱庄存款","check"],["亲故","qingu"]]],
+  ]);
+}
+
+function wuSheet(){ // 江湖武人：历练声望真系统
+  showSheet2("江湖历练 · 武人",[
+    ["历练",[["行走江湖历练","lilian"],["江湖声望","shengwang"]]],
+    ["门派江湖",[["天下帮派","bangpai list"],["江湖人物","who"],["问校尉历练","ask jin jun about 历练"]]],
+    ["家当",[["行囊",()=>bagSheet("all")],["亲故","qingu"]]],
+  ]);
+}
+function officialSheet(){ // 官员差役：政务俸禄治安真系统
+  showSheet2("政务俸禄 · 官员差役",[
+    ["官职",[["查看/领授官职","guanzhi"],["领取俸禄","fenglu"]]],
+    ["当差",[["办政务","zhengwu"],["巡逻治安","xunluo"]]],
+    ["辖地关隘",[["区域层级",()=>quyuSheet()],["边关关隘",()=>guanqiaSheet()],["驿站乘车",()=>yizhanSheet()]]],
+    ["衙门",[["问文吏官职","ask wen li about 官职"],["行囊",()=>bagSheet("all")],["亲故","qingu"]]],
+  ]);
+}
+
+function shichangSheet(){ // 市场经济：六类大宗货/四国比价/商队/开店/灵石兑换（shichang.lpc）
+  showSheet2("市场行情 · 大宗货",[
+    ["行情",[["本地行情","shichang"],["四国比价","shichang 四国"],["我的货单","shichang 货单"],["领商队款","shichang 领款"]]],
+    ["买卖大宗货",[["买货",()=>shichangTradeSheet("买")],["卖货",()=>shichangTradeSheet("卖")]]],
+    ["商队跨国",[["商队去大晟","shichang 商队 大晟"],["商队去镇岳","shichang 商队 镇岳"],
+      ["商队去幽都","shichang 商队 幽都"],["商队去万商盟","shichang 商队 万商盟"]]],
+    ["开店",[["租铺开店(2000文)","shichang 开店"],["上架货品",()=>shichangShangjiaSheet()],
+      ["店铺收账","shichang 店铺"],["拍卖行用法","shichang 拍卖"]]],
+    ["灵石兑换",[["兑灵石一枚","shichang 兑换 灵石 1"],["兑灵石三枚","shichang 兑换 灵石 3"],
+      ["卖灵石一枚","shichang 兑换 卖灵石 1"],["卖灵石三枚","shichang 兑换 卖灵石 3"]]],
+  ]);
+}
+function shichangTradeSheet(verb){ // 二级选择：货种×数量，指令 shichang 买/卖 <货> <量>
+  const goods=["米","盐","布","茶叶","铁器","药材"];
+  showSheet2(verb+"大宗货 · 选货与数量",[
+    [verb+"十份",goods.map(g=>[g+"×10","shichang "+verb+" "+g+" 10"])],
+    [verb+"五十份",goods.map(g=>[g+"×50","shichang "+verb+" "+g+" 50"])],
+    ["回市场",[["市场行情",()=>shichangSheet()]]],
+  ]);
+}
+function shichangShangjiaSheet(){ // 上架：货种×20份×定价90%/110%，指令 shichang 上架 <货> <量> <定价%>
+  const goods=["米","盐","布","茶叶","铁器","药材"];
+  showSheet2("上架货品 · 二十份定价",[
+    ["市价九成",goods.map(g=>[g+"×20","shichang 上架 "+g+" 20 90"])],
+    ["市价一成一",goods.map(g=>[g+"×20","shichang 上架 "+g+" 20 110"])],
+    ["回市场",[["市场行情",()=>shichangSheet()]]],
+  ]);
+}
+function ziyuanSheet(){ // 资源点：十六处储量/开采/争夺/领收益（ziyuan.lpc，须亲到点上采争领）
+  showSheet2("资源点 · 天下十六处",[
+    ["查看",[["天下资源点","ziyuan"],["大晟资源点","ziyuan 大晟"],["幽都资源点","ziyuan 幽都"],
+      ["万商盟资源点","ziyuan 万商盟"],["镇岳资源点","ziyuan 镇岳"],["脚下这处","ziyuan cha"]]],
+    ["开采(须在点上)",[["开采一份","ziyuan cai 1"],["开采五份","ziyuan cai 5"],["开采十份","ziyuan cai 10"]]],
+    ["争夺与收益",[["争夺开采权(银五两)","ziyuan duo"],["领取势力收益","ziyuan lingqu"]]],
+  ]);
+}
+// 材料全目录34种六分类，与服务端 cailiao_d mats 表同序（GMCP names/cats/prices 亦下发全34种）
+const CAILIAO_GROUPS=[
+  ["建材",[["yuanmu","原木"],["muban","木板"],["shiliao","石料"],["qingzhuan","青砖"],
+    ["wawa","瓦片"],["shihui","石灰"],["chaihuo","柴火"],["zhutan","木炭"]]],
+  ["矿石",[["tiekuang","铁矿"],["tongkuang","铜矿"],["meitan","煤炭"],["yushi","玉石"],["jinkuang","金矿"]]],
+  ["药材",[["huangqi","黄芪"],["gancao","甘草"],["chaihu","柴胡"],["dangui","当归"],
+    ["lingzhi","灵芝"],["renshen","人参"]]],
+  ["食材",[["dami","大米"],["mianfen","面粉"],["shucai","蔬菜"],["zhurou","猪肉"],
+    ["yu","鲜鱼"],["yan","食盐"],["shiyou","食用油"]]],
+  ["布料皮革",[["mabu","麻布"],["mianbu","棉布"],["sichou","丝绸"],["niupi","牛皮"],["yangpi","羊皮"]]],
+  ["组件",[["muliang","木梁组件"],["qiangti","墙体组件"],["tieting","铁锭"]]],
+];
+const CAILIAO_COMMON=CAILIAO_GROUPS.flatMap(([,items])=>items); // 全34种扁平表（旧名沿用）
+// 无采集口径者（采集关键词为空，靠制造/购买）：木板与三组件，采集菜单不硬编钮
+const CAILIAO_NOGATHER=new Set(["muban","muliang","qiangti","tieting"]);
+function cailiaoGroupSections(mk,suffix){ // mk(id,name)->按钮数组或null跳过；按六分类分段，空组不显
+  const out=[];
+  for(const [cat,items] of CAILIAO_GROUPS){
+    const btns=items.map(([id,name])=>mk(id,(lastCailiao&&lastCailiao.names&&lastCailiao.names[id])||name))
+      .filter(Boolean);
+    if(btns.length)out.push([cat+"("+btns.length+"种)"+(suffix||""),btns]);
+  }
+  return out;
+}
+function caijiKuState(){ // 采集直入仓判定(GMCP can_store/used/cap下发):采集地须同时是存仓地(家园/选址地/市集店铺工坊)且仓库未满;未知先放行服务端兜底
+  if(!lastCailiao)return {can:true,eff:caijiDest==="ku",hint:"地点刷新中"};
+  const used=lastCailiao.used, cap=lastCailiao.cap;
+  if(lastCailiao.can_store===0)return {can:false,eff:false,hint:"此地不能直入仓:采集地不是存仓地,去家园/选址地/市集店铺工坊,或落身上带回存"};
+  if(typeof used==="number"&&typeof cap==="number"&&used>=cap)return {can:false,eff:false,hint:"仓库已满("+used+"/"+cap+"件),直入仓点不了,先取出些或扩容"};
+  return {can:true,eff:caijiDest==="ku",hint:"此地("+(lastCailiao.place||"市集店铺工坊")+")可直入仓·仓库"+used+"/"+cap+"件·还可入"+(cap-used)+"件(一次采1-3件,超容整批拒不耗精气)"};
+}
+function caijiDestSection(rerender){ // 采集落点切换:默认落身上,直入仓不满足地点/容量置灰标原因点置灰不发指令
+  const st=caijiKuState();
+  const setDest=d=>()=>{caijiDest=d;rerender();};
+  return ["采集落点(默认落身上·直入仓不占负重·"+st.hint+")",[
+    ["采到身上"+(st.eff?"":"·当前"),setDest("bag")],
+    ["采集直入仓"+(st.can?(st.eff?"·当前":""):"·"+(lastCailiao&&lastCailiao.can_store===0?"此地不是存仓地":"仓库已满")),setDest("ku"),!st.can],
+  ]];
+}
+function cailiaoSheet(){ // 材料库：34种六分类/采集/仓库扩容/窑盐锚点/市集买卖/配方制造选品质档（cailiao.lpc）
+  cailiaoPickOpen=null; kuorongOpen=false; cunState=null;
+  zhizaoState=null; cailiaoMenuOpen=true;
+  sendGMCP("Char.Cailiao.Get"); // 拉真库存与制造地点(can_zhizao/place)，到了自动重绘制造区提示
+  renderCailiaoSheet();
+}
+function renderCailiaoSheet(){
+  const canZhizao=!lastCailiao||lastCailiao.can_zhizao!==0; // 未知先放行，服务端拦截兜底
+  const canKuorong=!lastCailiao||lastCailiao.can_kuorong!==0;
+  const kuorongHint=!lastCailiao?"":canKuorong?"·此地可扩容":"·此地不能扩容,去家园/选址地/市集店铺工坊";
+  const canStore=!lastCailiao||lastCailiao.can_store!==0;
+  const storeHint=!lastCailiao?"":canStore?"·此地可存入":"·此地不能存入,去家园/选址地/市集店铺工坊";
+  const zhizaoHint=!lastCailiao?"·地点刷新中":canZhizao?"·此地("+(lastCailiao.place||"工坊/家园")+")可造":"·此地不能造,去家园/选址地/市集店铺工坊";
+  const mkRecipe=(label,id,name)=>[label,()=>cailiaoZhizaoSheet(id,name),!canZhizao];
+  const caijiSuf=caijiKuState().eff?" ku":""; // 直入仓生效才拼ku,野外自动落身上
+  showSheet2("材料库 · 建材矿石药材食材",[
+    ["目录",[["材料总览","cailiao"],["建材","cailiao 建材"],["矿石","cailiao 矿石"],["药材","cailiao 药材"],
+      ["食材","cailiao 食材"],["布料皮革","cailiao 布料皮革"],["组件","cailiao 组件"]]],
+    caijiDestSection(renderCailiaoSheet),
+    ["采集仓库(查看随时·存取扩容须在家园/选址地/市集店铺工坊"+storeHint+kuorongHint+")",[["就地采集"+(caijiSuf?"·直入仓":""),"cailiao caiji"+caijiSuf],["指定采集",()=>cailiaoPickSheet("caiji")],
+      ["存入仓库(逐种选档)",()=>cailiaoCunSheet()],["查看仓库(容量拆分)","cailiao ku"],["取出材料(选品质档)",()=>cailiaoQuSheet()],
+      ["扩容仓库(+500件)",()=>cailiaoKuorongSheet()]]],
+    ["窑货专采(须在柳溪砖窑场·田野向东·窑场不是存仓地落身上,选址在窑边才直入仓)",[["采青砖","cailiao caiji qingzhuan"+caijiSuf],["采瓦片","cailiao caiji wawa"+caijiSuf],
+      ["采石灰","cailiao caiji shihui"+caijiSuf],["采木炭","cailiao caiji zhutan"+caijiSuf]]],
+    ["食盐专采(须在海盐田/临澜海盐场/送灯盐场·盐场不是存仓地落身上)",[["采食盐","cailiao caiji yan"+caijiSuf]]],
+    ["材料买卖(家园/选址地/市集店铺工坊·卖价本地价六成)",[["查价",()=>cailiaoPickSheet("cha")],
+      ["买材料(选品质档)",()=>cailiaoTradeSheet("mai")],
+      ["卖材料(选品质档)",()=>cailiaoTradeSheet("shou")]]],
+    ["配方制造(须在家园/选址地/市集店铺工坊"+zhizaoHint+"·点配方再选品质档)",[["配方表",()=>{zhizaoState=null;cailiaoMenuOpen=false;closeSheet();cmd("cailiao peifang");}],
+      mkRecipe("造木梁组件","muliang","木梁组件"),
+      mkRecipe("造墙体组件","qiangti","墙体组件"),
+      mkRecipe("炼铁锭","tieting","铁锭"),
+      mkRecipe("锻钢刀","gangdao","钢刀"),
+      mkRecipe("炼回元丹","huiyuan","回元丹"),
+      mkRecipe("蒸肉包子","baozi","肉包子"),
+      mkRecipe("缝粗布袍","bupao","粗布袍")]],
+  ]);
+}
+const ZHIZAO_MAT_NEEDS={muliang:{yuanmu:2},qiangti:{qingzhuan:10,shihui:2},tieting:{tiekuang:3,meitan:2}}; // 材料产物配方耗料(与cailiao_d recipes一致)，算直入仓净容量用
+function cailiaoZhizaoSheet(id,name){ // 制造选品质档：不限=不带档(低品质先耗)，0粗/1常/2精/3极只耗该档，产物档随投入品质加权(70/100/180/350%)；材料产物可选直入仓(cailiao11)
+  kuorongOpen=false;
+  cailiaoPickOpen=null;
+  zhizaoState={id,name,dest:"bag"}; cailiaoMenuOpen=false;
+  sendGMCP("Char.Cailiao.Get"); // 拉制造地点，到了自动重绘本页提示/置灰
+  renderZhizaoSheet();
+}
+function renderZhizaoSheet(){
+  if(!zhizaoState)return;
+  const {id,name}=zhizaoState;
+  const canZhizao=!lastCailiao||lastCailiao.can_zhizao!==0;
+  const placeHint=!lastCailiao?"制造地点刷新中(须在家园/选址地/市集店铺工坊)"
+    :canZhizao?"此地("+(lastCailiao.place||"工坊/家园")+")可以制造"
+    :"此地不能制造:去自家家园(选址地 jiayuan ru 进家)或市集/店铺/工坊,材料不会耗";
+  const isMat=!!ZHIZAO_MAT_NEEDS[id], toKu=isMat&&zhizaoState.dest==="ku";
+  const kuUsed=lastCailiao&&typeof lastCailiao.used==="number"?lastCailiao.used:null;
+  const kuCap=lastCailiao&&typeof lastCailiao.cap==="number"?lastCailiao.cap:null;
+  const overKu=q=>{ // 直入仓净容量：已用-仓内耗料(先仓后身)+产物1超上限置灰
+    if(!toKu||kuUsed===null||kuCap===null)return false;
+    let freed=0;
+    for(const [mid,need] of Object.entries(ZHIZAO_MAT_NEEDS[id])){
+      const st=(lastCailiao.store&&lastCailiao.store[mid])||[0,0,0,0];
+      const inStore=q===null?st.reduce((x,y)=>x+(y||0),0):(st[q]||0);
+      freed+=Math.min(need,inStore);
+    }
+    return kuUsed-freed+1>kuCap;
+  };
+  const send=q=>()=>{ if(!canZhizao||overKu(q))return; // 置灰双保险：点了也不发指令
+    zhizaoState=null; closeSheet();
+    cmd("cailiao zhizao "+id+(q===null?"":" "+q)+(toKu?" ku":""));
+    setTimeout(()=>sendGMCP("Char.Cailiao.Get"),900); };
+  const back=[["材料库",()=>cailiaoSheet()],
+    ["配方表",()=>{zhizaoState=null;closeSheet();cmd("cailiao peifang");}]];
+  if(!canZhizao)back.push(["看家园/选址",()=>{zhizaoState=null;closeSheet();cmd("jiayuan");}]);
+  const sections=[[placeHint,[[name+"·不限(低品质先耗)"+(overKu(null)?"·仓库放不下":""),send(null),!canZhizao||overKu(null)]]]];
+  if(isMat){
+    const setDest=d=>()=>{zhizaoState={...zhizaoState,dest:d};renderZhizaoSheet();};
+    sections.push(["产物到哪儿(默认身上·直入仓不占负重·仓库已用"+
+      (kuUsed===null?"刷新中":kuUsed+"/"+kuCap+"件")+")",[
+      ["造到身上"+(toKu?"":"·当前"),setDest("bag")],
+      ["直接入仓"+(kuUsed===null?"":"(仓库"+kuUsed+"/"+kuCap+")")+(toKu?"·当前":""),setDest("ku")],
+    ]]);
+  }
+  sections.push(["只耗指定档(产物数值随档涨)",[0,1,2,3].map(q=>
+    [["粗品(70%)","常品(100%)","精品(180%)","极品(350%)"][q]+(overKu(q)?"·仓库放不下":""),
+      send(q),!canZhizao||overKu(q)])]);
+  sections.push(["回材料库",back]);
+  showSheet2("制造"+name+" · 选投入品质档",sections);
+}
+function cailiaoKuorongSheet(){ // 扩容确认：基础500件，一级+500件，费用(已扩级数+1)*2000文(cailiao.lpc do_kuorong)，防误触先确认；地点与存取买卖制造同一口径(cailiao9)
+  cailiaoMenuOpen=false; kuorongOpen=true;
+  sendGMCP("Char.Cailiao.Get"); // 拉扩容地点(can_kuorong/place)，到了自动重绘提示/置灰
+  renderKuorongSheet();
+}
+function renderKuorongSheet(){
+  if(!kuorongOpen)return;
+  const canKuorong=!lastCailiao||lastCailiao.can_kuorong!==0; // 未知先放行，服务端拦截兜底
+  const placeHint=!lastCailiao?"扩容地点刷新中(须在家园/选址地/市集店铺工坊)"
+    :canKuorong?"此地("+(lastCailiao.place||"市集店铺工坊")+")可以扩容"
+    :"此地不能扩容:去自家家园(选址地 jiayuan ru 进家)或市集/店铺/工坊,一文不会扣";
+  const go=cmdStr=>()=>{ kuorongOpen=false; closeSheet(); cmd(cmdStr); };
+  const confirm=()=>{ if(!canKuorong)return; // 置灰双保险：点了也不发指令
+    kuorongOpen=false; closeSheet(); cmd("cailiao kuorong");
+    setTimeout(()=>sendGMCP("Char.Cailiao.Get"),900); }; // 扩后刷容量缓存
+  const back=[["材料库",()=>cailiaoSheet()]];
+  if(!canKuorong)back.push(["看家园/选址",go("jiayuan")]);
+  showSheet2("扩容仓库 · 一级加五百件",[
+    [placeHint,[["查看仓库(查看随时)",go("cailiao ku")]]],
+    ["花银扩容(首级2000文·之后每级多2000文)",[["确认扩容一级(+500件)",confirm,!canKuorong]]],
+    ["家园仓房扩容(房屋每级+100件·仓房每级+500件)",[["看家园/仓房",go("jiayuan")],["建仓房",go("jiayuan jian 仓房")],["查看仓库拆分",go("cailiao ku")]]],
+    ["回材料库",back],
+  ]);
+}
+function cailiaoCunSheet(){ // 存入三级点选(cailiao10)：选种(身上有货真数)->选品质档->选数量，保留全部存入一钮，全程不打字
+  kuorongOpen=false; cailiaoPickOpen=null; cailiaoMenuOpen=false;
+  quState=null; tradeState=null; zhizaoState=null;
+  cunState={stage:"mat"};
+  sendGMCP("Char.Cailiao.Get"); // 拉身上bag/仓库/can_store，到了自动重绘本页
+  renderCunSheet();
+}
+function cunBag(id){ // 身上该种四档真数；无数据 null(刷新中，服务端仍把关)
+  if(!lastCailiao||!lastCailiao.bag)return null;
+  const a=lastCailiao.bag[id];
+  return Array.isArray(a)?a:[0,0,0,0];
+}
+function renderCunSheet(){
+  if(!cunState)return;
+  const QN=["粗品","常品","精品","极品"], QP=[70,100,180,350];
+  const canStore=!lastCailiao||lastCailiao.can_store!==0; // 未知先放行，服务端拦截兜底
+  const placeHint=!lastCailiao?"存入地点刷新中(须在家园/选址地/市集店铺工坊)"
+    :canStore?"此地("+(lastCailiao.place||"市集店铺工坊")+")可以存入"
+    :"此地不能存入:去自家家园(选址地 jiayuan ru 进家)或市集/店铺/工坊,材料不会丢";
+  const back=[["回材料库",()=>{cunState=null;cailiaoSheet();}]];
+  if(!canStore)back.push(["看家园/选址",()=>{cunState=null;closeSheet();cmd("jiayuan");}]);
+  const nameOf=id=>(lastCailiao&&lastCailiao.names&&lastCailiao.names[id])||
+    (CAILIAO_COMMON.find(([i])=>i===id)||[])[1]||id;
+  if(cunState.stage==="mat"){
+    const haveIds=lastCailiao&&lastCailiao.bag?Object.keys(lastCailiao.bag)
+      .filter(id=>{const a=cunBag(id);return a&&a.reduce((x,y)=>x+y,0)>0;}):[];
+    const pick=id=>()=>{cunState={stage:"tier",id,name:nameOf(id)};renderCunSheet();};
+    const allBtn=["全部存入(身上材料全进仓)",()=>{ if(!canStore)return; // 置灰双保险
+      cunState=null; closeSheet(); cmd("cailiao cun");
+      setTimeout(()=>sendGMCP("Char.Cailiao.Get"),900); },!canStore];
+    const sections=[[placeHint,[allBtn,
+      ["查看仓库(查看随时)",()=>{cunState=null;closeSheet();cmd("cailiao ku");}]]]];
+    if(lastCailiao)
+      sections.push(["身上有货(仓库已用"+lastCailiao.used+"/"+lastCailiao.cap+"件"
+        +(canStore?"·点材料选品质档":"·此地不能存入,去家园/市集")+")",
+        haveIds.length?haveIds.map(id=>{const a=cunBag(id);
+          return [nameOf(id)+"·合计"+a.reduce((x,y)=>x+y,0)+"份(粗"+a[0]+"/常"+a[1]+"/精"+a[2]+"/极"+a[3]+")",
+            pick(id),!canStore];})
+          :[["身上没有材料库登记的材料",()=>{},true]]]);
+    else
+      sections.push(["身上材料刷新中",[["刷新中…",()=>{},true]]]);
+    sections.push(["返回",back]);
+    showSheet2("存入仓库 · 先选材料",sections);
+  }else if(cunState.stage==="tier"){
+    const a=cunBag(cunState.id);
+    showSheet2("存入"+cunState.name+" · 选品质档",[
+      [placeHint,[["全部存入(身上材料全进仓)",()=>{ if(!canStore)return;
+        cunState=null; closeSheet(); cmd("cailiao cun");
+        setTimeout(()=>sendGMCP("Char.Cailiao.Get"),900); },!canStore]]],
+      ["只存选的这一档·不串其他档"+(a?"":"(库存刷新中)"),
+        QN.map((qn,q)=>[qn+QP[q]+"%·身上"+(a?a[q]:"?")+"份",
+          ()=>{ if(!canStore||(a&&a[q]<1))return; // 置灰档/野外双保险
+               cunState={stage:"qty",id:cunState.id,name:cunState.name,q};renderCunSheet(); },
+          !canStore||!!(a&&a[q]<1)])],
+      ["返回",[["换材料",()=>{cunState={stage:"mat"};renderCunSheet();}],...back]],
+    ]);
+  }else{ // qty
+    const a=cunBag(cunState.id), have=a?a[cunState.q]:null;
+    const send=n=>()=>{ if(!canStore)return; // 野外置灰双保险
+      const c="cailiao cun "+cunState.id+" "+cunState.q+" "+n;
+      cunState=null; closeSheet(); cmd(c);
+      setTimeout(()=>sendGMCP("Char.Cailiao.Get"),900); }; // 存后刷库存缓存
+    showSheet2("存入"+QN[cunState.q]+cunState.name+" · 选数量",[
+      [placeHint,[["查看仓库(查看随时)",()=>{cunState=null;closeSheet();cmd("cailiao ku");}]]],
+      ["身上该档"+(have===null?"刷新中":have+"份")+"·不够服务端报差额不串档·超容整批拒",
+        [1,5,10].map(n=>["存"+n+"份",send(n),!canStore||!!(have!==null&&have<n)])
+          .concat([["全部存入该档"+(have===null?"":"("+have+"份)"),send("all"),
+            !canStore||!!(have!==null&&have<1)]])],
+      ["返回",[["换品质档",()=>{cunState={stage:"tier",id:cunState.id,name:cunState.name};
+          renderCunSheet();}],...back]],
+    ]);
+  }
+}
+function cailiaoQuSheet(){ // 取出三级点选：选材料->选品质档(各档库存)->选数量，全程不打字
+  kuorongOpen=false;
+  cailiaoPickOpen=null;
+  cailiaoMenuOpen=false;
+  quState={stage:"mat"};
+  sendGMCP("Char.Cailiao.Get"); // 拉真库存，到了自动重绘本页
+  renderQuSheet();
+}
+function quStock(id){ // 返回 [粗,常,精,极] 库存；无数据返回 null(库存待刷新，服务端仍把关)
+  if(!lastCailiao||!lastCailiao.store)return null;
+  const a=lastCailiao.store[id];
+  return Array.isArray(a)?a:[0,0,0,0];
+}
+function renderQuSheet(){
+  if(!quState)return;
+  const QN=["粗品","常品","精品","极品"], QP=[70,100,180,350];
+  const back=[["回材料库",()=>{quState=null;cailiaoSheet();}]];
+  if(quState.stage==="mat"){
+    const stored=lastCailiao&&lastCailiao.store?Object.keys(lastCailiao.store):[];
+    const nameOf=id=>(lastCailiao&&lastCailiao.names&&lastCailiao.names[id])||
+      (CAILIAO_COMMON.find(([i])=>i===id)||[])[1]||id;
+    const totalOf=id=>{const a=quStock(id);return a?a.reduce((x,y)=>x+y,0):null;};
+    const pick=id=>()=>{quState={stage:"tier",id,name:nameOf(id)};renderQuSheet();};
+    const sections=[];
+    if(lastCailiao)
+      sections.push(["仓库有货(已用"+lastCailiao.used+"/"+lastCailiao.cap+"件"
+        +(lastCailiao.base!==undefined?"·基础"+lastCailiao.base+"+扩容"+lastCailiao.kuorong+"+家园"+lastCailiao.home:"")
+        +(lastCailiao.can_store===0?"·此地不能取出,去家园/市集":"·点材料选品质档")+")",
+        stored.length?stored.map(id=>[nameOf(id)+"·合计"+totalOf(id)+"份",pick(id)])
+          :[["仓库空空如也",()=>{},true]]]);
+    sections.push(...cailiaoGroupSections((id,name)=>stored.includes(id)?null
+      :[name+(lastCailiao?"·仓库0份":""),pick(id)],
+      lastCailiao?"·仓库暂无":"·库存刷新中"));
+    sections.push(["返回",back]);
+    showSheet2("取出材料 · 先选材料",sections);
+  }else if(quState.stage==="tier"){
+    const a=quStock(quState.id);
+    showSheet2("取出"+quState.name+" · 选品质档",[
+      ["只取选的这一档·不串其他档"+(a?"":"(库存刷新中)"),
+        QN.map((qn,q)=>[qn+QP[q]+"%·库存"+(a?a[q]:"?")+"份",
+          ()=>{ if(a&&a[q]<1)return; // 置灰档双保险：点了也不发指令
+               quState={stage:"qty",id:quState.id,name:quState.name,q};renderQuSheet(); },
+          !!(a&&a[q]<1)])],
+      ["返回",[["换材料",()=>{quState={stage:"mat"};renderQuSheet();}],...back]],
+    ]);
+  }else{ // qty
+    const a=quStock(quState.id), have=a?a[quState.q]:null;
+    const send=n=>()=>{ const c="cailiao qu "+quState.id+" "+quState.q+" "+n;
+      quState=null; closeSheet(); cmd(c);
+      setTimeout(()=>sendGMCP("Char.Cailiao.Get"),900); }; // 取后刷库存缓存
+    showSheet2("取出"+QN[quState.q]+quState.name+" · 选数量",[
+      ["该档库存"+(have===null?"刷新中":have+"份")+"·不够服务端报差额不串档",
+        [1,5,10].map(n=>["取"+n+"份",send(n),!!(have!==null&&have<n)])
+          .concat([["全部取走"+(have===null?"":"("+have+"份)"),send("all"),
+            !!(have!==null&&have<1)]])],
+      ["返回",[["换品质档",()=>{quState={stage:"tier",id:quState.id,name:quState.name};
+          renderQuSheet();}],...back]],
+    ]);
+  }
+}
+function cailiaoTradeSheet(act){ // 买卖三级点选：选材料->选品质档(单价/库存)->选数量，全程不打字；买可选落点身上/直入仓(cailiao11，默认身上)
+  kuorongOpen=false;
+  cailiaoPickOpen=null;
+  cailiaoMenuOpen=false;
+  tradeState={act,stage:"mat",dest:"bag"};
+  sendGMCP("Char.Cailiao.Get"); // 拉真库存/单价/银钱，到了自动重绘本页
+  renderTradeSheet();
+}
+function tradeStock(id){ // 仓库+身上各档合计 [粗,常,精,极]；无数据 null
+  if(!lastCailiao)return null;
+  const st=(lastCailiao.store&&lastCailiao.store[id])||[0,0,0,0];
+  const bg=(lastCailiao.bag&&lastCailiao.bag[id])||[0,0,0,0];
+  return [0,1,2,3].map(q=>(st[q]||0)+(bg[q]||0));
+}
+function renderTradeSheet(){
+  if(!tradeState)return;
+  const QN=["粗品","常品","精品","极品"], QP=[70,100,180,350];
+  const act=tradeState.act, buy=act==="mai";
+  const back=[["回材料库",()=>{tradeState=null;cailiaoSheet();}]];
+  const nameOf=id=>(lastCailiao&&lastCailiao.names&&lastCailiao.names[id])||
+    (CAILIAO_COMMON.find(([i])=>i===id)||[])[1]||id;
+  const priceOf=(id,q)=>lastCailiao&&lastCailiao.prices&&
+    Array.isArray(lastCailiao.prices[id])?lastCailiao.prices[id][q]:null;
+  const money=lastCailiao&&typeof lastCailiao.money==="number"?lastCailiao.money:null;
+  const canTrade=!lastCailiao||lastCailiao.can_trade!==0;
+  if(tradeState.stage==="mat"){
+    const pick=id=>()=>{tradeState={act,stage:"tier",id,name:nameOf(id),dest:tradeState.dest||"bag"};renderTradeSheet();};
+    const sections=[];
+    if(buy){
+      sections.push(["全目录34种"+(money===null?"(单价刷新中)":"·身上银钱"+money+"文")+
+        (canTrade?"·点材料选品质档":"·此地不能买卖,去家园/市集"),[]]);
+      sections.push(...cailiaoGroupSections((id,name)=>{const pr=priceOf(id,1);
+        const unit=(lastCailiao&&lastCailiao.units&&lastCailiao.units[id])||"份";
+        return [name+(pr===null?"":"·常品"+pr+"文/"+unit),pick(id)];},"·常品单价"));
+    }else{
+      const haveIds=lastCailiao?[...new Set([...Object.keys(lastCailiao.store||{}),
+        ...Object.keys(lastCailiao.bag||{})])]:[];
+      const totalOf=id=>{const a=tradeStock(id);return a?a.reduce((x,y)=>x+y,0):0;};
+      sections.push(["仓库+身上有货(点材料选品质档·只卖该档)"+
+        (canTrade?"":"·此地不能买卖,去家园/市集"),
+        haveIds.length?haveIds.map(id=>[nameOf(id)+"·合计"+totalOf(id)+"份",pick(id)])
+          :[["暂无材料可卖",()=>{},true]]]);
+      sections.push(...cailiaoGroupSections((id,name)=>haveIds.includes(id)?null
+        :[name+"·0份",pick(id)],"·暂无"));
+    }
+    sections.push(["返回",back]);
+    showSheet2((buy?"买材料":"卖材料")+" · 先选材料",sections);
+  }else if(tradeState.stage==="tier"){
+    const a=tradeStock(tradeState.id);
+    const tierBtns=QN.map((qn,q)=>{
+      const pr=priceOf(tradeState.id,q);
+      if(buy){
+        const afford=pr!==null&&money!==null?Math.min(100,Math.floor(money/pr)):null;
+        const dis=!canTrade||(afford!==null&&afford<1);
+        return [qn+QP[q]+"%·单价"+(pr===null?"刷新中":pr+"文")+
+          (afford===null?"":"·可买"+afford+"份"),
+          ()=>{ if(dis)return; // 置灰档双保险：点了也不发指令
+            tradeState={act,stage:"qty",id:tradeState.id,name:tradeState.name,q,dest:tradeState.dest||"bag"};
+            renderTradeSheet(); },dis];
+      }
+      const have=a?a[q]:null;
+      const dis=!canTrade||(have!==null&&have<1);
+      return [qn+QP[q]+"%·库存"+(have===null?"刷新中":have+"份")+
+        "·卖价约"+(pr===null?"刷新中":Math.floor(pr*6/10)+"文/份"),
+        ()=>{ if(dis)return;
+          tradeState={act,stage:"qty",id:tradeState.id,name:tradeState.name,q,dest:tradeState.dest||"bag"};
+          renderTradeSheet(); },dis];
+    });
+    const sections=[[buy?"只买选的这一档·单价随档涨(70/100/180/350%)"
+      :"只卖选的这一档·不串其他档·卖价本地价六成",tierBtns]];
+    if(!buy)sections.push(["不限档(旧法)",[["卖身上全部档",
+      ()=>{ if(!canTrade)return; const c="cailiao shou "+tradeState.id;
+        tradeState=null; closeSheet(); cmd(c);
+        setTimeout(()=>sendGMCP("Char.Cailiao.Get"),900); },!canTrade]]]);
+    sections.push(["返回",[["换材料",()=>{tradeState={act,stage:"mat",dest:tradeState.dest||"bag"};renderTradeSheet();}],...back]]);
+    showSheet2((buy?"买":"卖")+tradeState.name+" · 选品质档",sections);
+  }else{ // qty
+    const q=tradeState.q, pr=priceOf(tradeState.id,q);
+    const a=tradeStock(tradeState.id), have=a?a[q]:null;
+    const afford=buy&&pr!==null&&money!==null?Math.min(100,Math.floor(money/pr)):null;
+    const dest=buy?(tradeState.dest||"bag"):"bag", toKu=dest==="ku";
+    const kuUsed=lastCailiao&&typeof lastCailiao.used==="number"?lastCailiao.used:null;
+    const kuCap=lastCailiao&&typeof lastCailiao.cap==="number"?lastCailiao.cap:null;
+    const kuRoom=kuUsed!==null&&kuCap!==null?Math.max(0,kuCap-kuUsed):null; // 仓库还可入件数(GMCP used/cap真数)
+    const send=n=>()=>{ const c="cailiao "+act+" "+tradeState.id+" "+q+" "+n+(toKu?" ku":"");
+      tradeState=null; closeSheet(); cmd(c);
+      setTimeout(()=>sendGMCP("Char.Cailiao.Get"),900); }; // 买卖后刷库存单价缓存
+    let qtyBtns;
+    if(buy){
+      const overKu=n=>toKu&&kuRoom!==null&&kuRoom<n; // 超仓库容量置灰，点了不发指令
+      qtyBtns=[1,5,10].map(n=>["买"+n+"份"+(pr===null?"":"("+pr*n+"文)")+(overKu(n)?"·仓库放不下":""),
+        ()=>{ if(afford!==null&&afford<n)return; if(overKu(n))return; send(n)(); },
+        !canTrade||!!(afford!==null&&afford<n)||overKu(n)]);
+      const allN=afford===null?null:(toKu&&kuRoom!==null?Math.min(afford,kuRoom):afford);
+      qtyBtns.push(["全部能买"+(allN===null?"":"("+allN+"份)")+(toKu&&kuRoom!==null&&kuRoom<1?"·仓库已满":""),
+        ()=>{ if(allN!==null&&allN<1)return; send(allN===null?100:allN)(); },
+        !canTrade||!!(allN!==null&&allN<1)]);
+    }else{
+      qtyBtns=[1,5,10].map(n=>["卖"+n+"份"+(pr===null?"":"(约"+Math.floor(pr*n*6/10)+"文)"),
+        ()=>{ if(have!==null&&have<n)return; send(n)(); },
+        !canTrade||!!(have!==null&&have<n)]);
+      qtyBtns.push(["全部卖掉"+(have===null?"":"("+have+"份)"),
+        ()=>{ if(have!==null&&have<1)return; send("all")(); },
+        !canTrade||!!(have!==null&&have<1)]);
+    }
+    const qtySections=[];
+    if(buy){
+      const setDest=d=>()=>{tradeState={...tradeState,dest:d};renderTradeSheet();};
+      qtySections.push(["买到哪儿(默认身上·直入仓不占负重·仓库已用"+
+        (kuUsed===null?"刷新中":kuUsed+"/"+kuCap+"件")+
+        (toKu&&kuRoom!==null?"·还可入"+kuRoom+"件":"")+")",[
+        ["买到身上"+(toKu?"":"·当前"),setDest("bag")],
+        ["直接入仓"+(kuUsed===null?"":"(仓库"+kuUsed+"/"+kuCap+")")+(toKu?"·当前":""),setDest("ku")],
+      ]]);
+    }
+    qtySections.push([(buy?("单价"+(pr===null?"刷新中":pr+"文")+"·身上银钱"+(money===null?"刷新中":money+"文")+
+          (toKu?"·直接入仓不占负重·超容整批拒不扣钱":"·不够服务端拒绝不扣钱"))
+        :("该档库存"+(have===null?"刷新中":have+"份")+"·不够服务端报差额不串档")),qtyBtns]);
+    qtySections.push(["返回",[["换品质档",()=>{tradeState={act,stage:"tier",id:tradeState.id,
+          name:tradeState.name,dest:tradeState.dest||"bag"};renderTradeSheet();}],...back]]);
+    showSheet2((buy?"买":"卖")+QN[q]+tradeState.name+" · 选数量",qtySections);
+  }
+}
+
+function cailiaoPickSheet(act){ // 二级选择全34种分组，指令按 cailiao.lpc 真子指令拼
+  kuorongOpen=false;
+  cailiaoMenuOpen=false; cailiaoPickOpen=act;
+  if(act==="caiji")sendGMCP("Char.Cailiao.Get"); // 拉此地可采(gather)，到了重绘标记
+  const here=new Set((lastCailiao&&lastCailiao.gather)||[]);
+  const mk=(id,name)=>{
+    if(act==="cha")return [name,"cailiao cha "+id];
+    if(CAILIAO_NOGATHER.has(id))return null; // 木板/组件无采集口径，不硬编钮
+    // 此地采不到的置灰点不了(服务端 gatherable 同一判定下发 gather);
+    // GMCP 未到先放行,到了重绘置灰,服务端拦截兜底
+    const suf=caijiKuState().eff?" ku":"";
+    return [name+(here.has(id)?"·此地可采"+(suf?"·直入仓":""):(lastCailiao?"·此地采不到":"")),
+      "cailiao caiji "+id+suf, !!(lastCailiao&&!here.has(id))];
+  };
+  const titles={cha:"查材料价(全34种·四档买价·卖价六成)",
+    caiji:"指定采集(可采30种·须在真产地·采不到的置灰·木板组件靠制造购买)"};
+  showSheet2(titles[act]+" · 选材料",[
+    ...(act==="caiji"?[caijiDestSection(()=>cailiaoPickSheet("caiji"))]:[]),
+    ...cailiaoGroupSections(mk),
+    ["回材料库",[["材料库",()=>cailiaoSheet()]]],
+  ]);
+}
+function shiliInput(prefix,hint){ closeSheet(); inp.value=prefix; inp.focus(); sys(hint); }
+function shiliSheet(){ // 势力动态：大营/山寨/城池/称王（shili.lpc；军队id与国名走输入框预填）
+  showSheet2("势力动态 · 营寨城池王国",[
+    ["查看",[["天下势力","shili"],["大军战况","dajun"]]],
+    ["山寨(须到寨前)",[["剿黑风寨","shili jiao heifeng"],["剿雾岭寨","shili jiao wuling"],
+      ["招安黑风寨","shili zhaoan heifeng"],["招安雾岭寨","shili zhaoan wuling"]]],
+    ["城池(须临城下)",[["攻盐关镇","shili gongcheng yanguan"],["攻临渊城","shili gongcheng linyuan"],
+      ["城池归附",()=>shiliGuifuSheet()]]],
+    ["大营与称王(填id/国名)",[
+      ["进大营(填军队id)",()=>shiliInput("shili ying ","[在输入框补上军队id（看天下势力），回车进营]")],
+      ["拔寨开拔(填军队id 地名)",()=>shiliInput("shili baizhai ","[在输入框补上军队id与目的地名，回车拔寨；须本国校尉以上]")],
+      ["据城称王(填国名)",()=>shiliInput("shili chengwang ","[在输入框补上国名（一至四字），回车称王；须据城并备银五十两]")]]],
+  ]);
+}
+function shiliGuifuSheet(){ // 归附：城池×大国，指令 shili guifu <城池id> <国id>
+  const cities=[["yanguan","盐关镇"],["linyuan","临渊城"]];
+  const countries=[["dasheng","大晟"],["zhenyue","镇岳"],["youdu","幽都"],["wanshang","万商盟"]];
+  showSheet2("城池归附 · 选城与大国",
+    cities.map(([cid,cname])=>[cname+"归附",countries.map(([gid,gname])=>
+      ["归"+gname,"shili guifu "+cid+" "+gid])])
+    .concat([["回势力",[["势力动态",()=>shiliSheet()]]]]));
+}
+
+function quyuSheet(){ // 行政层级：查所在州国府县镇村与驿站价目（quyu.lpc 无参）
+  showSheet2("区域层级 · 州国府县镇村",[
+    ["查层级",[["我在哪一州哪一县","quyu"]]],
+    ["行路",[["驿站乘车",()=>yizhanSheet()],["边关关隘",()=>guanqiaSheet()]]],
+  ]);
+}
+function yizhanSheet(){ // 驿站传送：须站在驿站，yizhan <站名>（站名取 hierarchy_d stations 注册表）
+  const dasheng=["晟京驿","柳溪驿","镇边关驿"];
+  const waiguo=["幽都驿","万商驿","镇岳驿","扬州驿"];
+  showSheet2("驿站乘车 · 须在驿站上车",[
+    ["价目",[["查各站车马钱","quyu"]]],
+    ["大晟驿站",dasheng.map(n=>["去"+n,"yizhan "+n])],
+    ["外国驿站(跨国查路引关税)",waiguo.map(n=>["去"+n,"yizhan "+n])],
+  ]);
+}
+function guanqiaSheet(){ // 边关关隘：查状态/办路引（guanqia.lpc）；封关开关是巫师令不设玩家钮
+  showSheet2("边关关隘 · 镇边关",[
+    ["盘查路引",[["查关隘与过关账","guanqia"],["办路引(五十文·关口或府衙)","guanqia luyin"]]],
+    ["过关",[["绕山间小路(须在关口·有巡哨)","northwest"],["边关战场","zhanchang"]]],
+    ["行路",[["区域层级",()=>quyuSheet()],["驿站乘车",()=>yizhanSheet()]]],
+  ]);
+}
+function zaihuangSheet(){ // 灾荒：旱水蝗疫征兆/施粥捐粮雇流民/开仓举报/囤粮平价抬价（zaihuang.lpc）
+  showSheet2("灾荒赈济 · 旱水蝗疫",[
+    ["查灾情",[["本地灾荒册","zaihuang"],["国家五本账","guozhang"],["市场行情",()=>shichangSheet()]]],
+    ["赈济救人(灾期)",[["施粥(二钱·安置二百人)","zaihuang shizhou"],["赈济流民(一钱)","zhenji"],
+      ["捐粮入常平仓(五钱)","zaihuang juanliang"],["雇流民做工","zaihuang gu"],
+      ["救济在场流民(二十文)","zaihuang jiuji"],["送流民投亲","zaihuang songqin"]]],
+    ["官仓",[["请官府开仓放赈","zaihuang kaicang"],["举报赈粮截留","zaihuang jubao"]]],
+    ["囤粮",[["买入一百斤粮","zaihuang tun"],["平价售出囤粮","zaihuang mai"],
+      ["灾期抬价售粮(记业障)","zaihuang taijia"]]],
+  ]);
+}
+function junyingSheet(){ // 军营：四国军营募兵/操练/军饷/军需/巡防/军令/编制/抚恤/出征/晋升至将军/退伍真系统
+  showSheet2("军营 · 四国军营",[
+    ["军籍",[["查看军籍","junying"],["入伍","junying ruwu"],["晋升军衔","junying jinsheng"],["退伍","junying tuiwu"]]],
+    ["营中日常",[["校场操练","junying caolian"],["领军饷","junying lingxiang"],["领军需","junying junxu"],["营房歇息","junying xiuxi"]]],
+    ["军令编制",[["接军令","junying junling"],["交令","junying jiaoling"],["看编制","junying bianzhi"],["领兵补编","junying lingbing"],["领抚恤","junying fuxu"]]],
+    ["出征巡防",[["本国巡防","junying xunfang"],["点卯出征","junying chuzheng"],["边关战场","zhanchang"],["问军官募兵","ask du tou about 募兵"],["问军官编制","ask du tou about 编制"]]],
+  ]);
+}
+function combatSheet(){
+  showSheet2("临阵",[["出手与脱身",[
+    ["自创招式","zhaoshi"],["气血","hp"],["认输","surrender"],["逃跑","flee"]]]]);
+}
+function tootaiSheet(){ // 投胎命运随机：出身选不了，点投胎定死家庭
+  showSheet2("投胎 · 生在什么人家由命运定",[
+    ["命运",[["出身选不了：国家家境父母点投胎那一刻随机定死，功德厚好家境概率高、业障重苦出身概率高",()=>{}],
+      ["看命运定没定","shenshi"]]],
+    ["投胎",[["洗先天属性",()=>washSheet()],["投胎转世（定死不重掷）","born"]]],
+  ]);
+}
+function washSheet(){ // 先天属性预设点选，总和八十
+  showSheet2("洗先天属性 · 选一副身子骨",[
+    ["天赋偏向",[["均衡","washto 20 20 20 20"],["膂力过人","washto 26 16 22 16"],
+      ["聪慧过人","washto 16 26 18 20"],["根骨扎实","washto 20 16 26 18"],
+      ["身法灵动","washto 18 18 18 26"]]],
+  ]);
+}
+function birthSheet(){ // 出生页：投胎后看生在谁家何地父母何人
+  showSheet2("出生身世",[
+    ["身世",[["我的出生家庭","shenshi"],["亲故","qingu"],["人物属性",()=>attrsSheet()]]],
+  ]);
+}
+function renderCtx(){ // 阴曹地府开局四站情境钮，点选即走流程
+  ctxEl.innerHTML="";
+  const yincaoBtn=(label,c)=>ctxEl.appendChild(mkBtn(label,()=>cmd(c)));
+  if(lastRoom.includes("鬼门关")){
+    ctxEl.classList.add("open");
+    yincaoBtn("向牛头报到","yincao bao");
+    yincaoBtn("看走到哪一步","yincao");
+  }else if(lastRoom.includes("奈何桥")){
+    ctxEl.classList.add("open");
+    yincaoBtn("喝孟婆汤","yincao tang");
+    yincaoBtn("看走到哪一步","yincao");
+  }else if(lastRoom.includes("判官殿")){
+    ctxEl.classList.add("open");
+    yincaoBtn("查生死簿","yincao chabu");
+    yincaoBtn("看走到哪一步","yincao");
+  }else if(lastRoom.includes("阎罗殿")){
+    ctxEl.classList.add("open");
+    ctxEl.appendChild(mkBtn("命运投胎",tootaiSheet));
+    ctxEl.appendChild(mkBtn("洗先天属性",washSheet));
+    ctxEl.appendChild(mkBtn("投胎转世",()=>cmd("born")));
+  } else ctxEl.classList.remove("open");
+}
+renderPresent();
+renderFunc();
+
+function panelSheet(title,actions){ showSheet(title,actions); if(actions[0])cmd(actions[0][1]); }
+function setExits(list){
+  const ex=new Set(list||[]);
+  for(const k in dirBtns){const on=ex.has(k);dirBtns[k].classList.toggle("on",on);
+    dirBtns[k].classList.toggle("off",!on);dirBtns[k].disabled=!on;}
+  const mm=document.getElementById("minimap"); mm.innerHTML="";
+  DIRS.forEach(d=>{const i=document.createElement("i");
+    i.className=!d?"me":(ex.has(d[0])?"on":""); mm.appendChild(i);});
+}
+setExits([]);
+const chanLines=[];
+function scanText(s){
+  parseBagText(s);
+  // 6) 真频道：日志里的【频道】行同步到顶部
+  s.split("\n").forEach(l=>{ if(/【(闲聊|系统|问答|江湖|门派|家族|帮派)】/.test(l)){
+    chanLines.push(l.trim()); if(chanLines.length>3)chanLines.shift();
+    document.getElementById("chan").textContent=chanLines.join("\n"); }});
+  // 4) 无 GMCP 时解析 look 的出口行兜底
+  const m=s.match(/出口[^\n]*/);
+  if(m && !gmcpOn){ const names={north:"北",south:"南",east:"东",west:"西",northeast:"东北",northwest:"西北",southeast:"东南",southwest:"西南"};
+    const found=Object.keys(names).filter(k=>m[0].includes(k)||m[0].includes(names[k]));
+    if(found.length)setExits(found); }
+}
+
+// ---- 大军舆图：GMCP World.Armies 节点坐标+道路+军队，canvas 旗帜平滑移动 ----
+let dajunData=null,dajunPrev={},dajunAt=0,dajunTimer=null,dajunRaf=null;
+function openDajun(){document.getElementById("dajun").classList.add("open");
+  sendGMCP("World.Armies.Get"); cmd("dajun");
+  clearInterval(dajunTimer);
+  dajunTimer=setInterval(()=>sendGMCP("World.Armies.Get"),3000);
+  drawDajun();}
+function closeDajun(){document.getElementById("dajun").classList.remove("open");
+  clearInterval(dajunTimer); cancelAnimationFrame(dajunRaf);}
+function onArmies(obj){ if(dajunData)for(const a of dajunData.armies||[])
+    dajunPrev[a.id]={x:a.x,y:a.y};
+  dajunData=obj; dajunAt=Date.now(); drawDajun();
+  const rep=document.getElementById("dajunRep");
+  if(rep)rep.innerHTML=(obj.armies||[]).map(a=>
+    a.name+"（"+a.general+"）在"+a.room_name+"，兵力"+a.troops+
+    "人，粮草"+a.grain+"石，士气"+a.morale+"，目标"+a.dest_name).join("<br>")+
+    "<br>"+(obj.reports||[]).join("<br>");}
+function drawDajun(){ const grid=document.getElementById("dajunGrid");
+  if(!grid||!document.getElementById("dajun").classList.contains("open"))return;
+  if(dajunData){ const maxX=Math.max(...dajunData.nodes.map(n=>n.x));
+    const minX=Math.min(...dajunData.nodes.map(n=>n.x));
+    const maxY=Math.max(...dajunData.nodes.map(n=>n.y));
+    const minY=Math.min(...dajunData.nodes.map(n=>n.y));
+    grid.style.gridTemplateColumns="repeat("+(maxX-minX+1)+",1fr)";
+    const cells={};
+    for(const n of dajunData.nodes)cells[n.x+","+n.y]=n;
+    let html="";
+    for(let y=maxY;y>=minY;y--)for(let x=minX;x<=maxX;x++){
+      const n=cells[x+","+y];
+      if(!n){const t=terrainAt("dajun",x,y);html+='<div class="cell '+t[0]+'">'+t[1]+"</div>";continue;}
+      const here=(dajunData.armies||[]).filter(a=>a.room===n.room);
+      html+='<div class="cell '+n.kind+'">'+n.name+here.map(a=>
+        '<span class="flag" style="background:'+
+        (a.country==="dasheng"?"#c33":"#36c")+'">⚑'+a.name.slice(0,4)+"<br>"+
+        Math.round(a.troops/1000)/10+"万 士"+a.morale+"<br>粮"+a.grain+
+        "</span>").join("")+"</div>";}
+    grid.innerHTML=html;drawDajunCanvas(); } }
+
+// ---- 区域格子图：5x5 每格必有地形，无空缺（mapfix-pilot）----
+let lastRoomInfo=null;
+const TERRAIN=[["wall","▦城墙"],["river","≈河流"],["mountain","▲山岭"],["field","▤田野"],["forest","♣林地"],["waste","·荒地"],["lake","○湖海"],["cliff","╱悬崖"]];
+// terrainAt 见下方舆图渲染 v2（连贯地形）
+function openRegion(){document.getElementById("regionmap").classList.add("open");sendGMCP("Room.Info.Get");drawRegion();}
+function closeRegion(){document.getElementById("regionmap").classList.remove("open");}
+function drawRegion(){const g=document.getElementById("regGrid");if(!g)return;
+  const info=lastRoomInfo||{};const seed=info.hash||info.name||"wanshi";
+  const DXY={north:[0,1],south:[0,-1],east:[1,0],west:[-1,0],northeast:[1,1],northwest:[-1,1],southeast:[1,-1],southwest:[-1,-1]};
+  const cells={};
+  for(const d in (info.exit_names||{})){const p=DXY[d];if(p)cells[p[0]+","+p[1]]={dir:d,name:info.exit_names[d]};}
+  let html="";
+  for(let y=2;y>=-2;y--)for(let x=-2;x<=2;x++){
+    if(x===0&&y===0){html+='<div class="cell me">★'+(info.name||"当前位置")+"<br>"+(info.hierarchy||"")+"</div>";continue;}
+    const c=cells[x+","+y];
+    if(c){html+='<button class="cell" onclick="cmd(\''+c.dir+'\');setTimeout(drawRegion,600)">'+c.name+"<br>点选前往</button>";continue;}
+    const t=terrainAt(seed,x,y);
+    html+='<div class="cell '+t[0]+'">'+t[1]+"<br>不可通行</div>";}
+  g.innerHTML=html;
+  drawRegionCanvas(info,cells);const pl=document.getElementById("regPlaces");
+  pl.innerHTML=(info.places||["晟京","柳溪镇","镇边关","幽都","万商城","镇岳城","扬州"]).map(n=>'<button onclick="cmd(\'yizhan '+n+'\')">'+n+"</button>").join("");}
+
+// ---- 动态舆图渲染 v2（mapbeauty-pilot）：水墨舆图质感，数据驱动非固定底图 ----
+// 保留 mapfix 数据与点选：GMCP Room.Info / World.Armies、移动、dixing、dajun cha。
+const SEASON_PAL=[["#dcebc4","#7fae5a","#4e7a3a"],["#cde6ae","#5c9440","#35652a"],
+  ["#f0dcab","#c08a3e","#8a5a24"],["#e6e2d4","#8a9a8a","#5a6b5e"]];
+function seasonOf(month){return month>=3&&month<=5?0:month>=6&&month<=8?1:month>=9&&month<=11?2:3;}
+function hashN(s){let h=2166136261;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619);}return h>>>0;}
+function rngOf(seed){let a=hashN(String(seed))||1;return()=>{a|=0;a=a+0x6D2B79F5|0;
+  let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+// 连贯地形：值噪声成片分布（山林成带、河湖成片），不再棋盘随机；
+// 显示与点选共用 terrainAt，点哪格结算哪种地形不变。
+function noiseAt(seed,x,y){const sc=0.88,fx=x*sc,fy=y*sc,ix=Math.floor(fx),iy=Math.floor(fy);
+  const tx=fx-ix,ty=fy-iy,sx=tx*tx*(3-2*tx),sy=ty*ty*(3-2*ty);
+  const v=(a,b)=>hashN(seed+":"+a+","+b)/4294967295;
+  return v(ix,iy)*(1-sx)*(1-sy)+v(ix+1,iy)*sx*(1-sy)+v(ix,iy+1)*(1-sx)*sy+v(ix+1,iy+1)*sx*sy;}
+function terrainAt(seed,x,y){const v=noiseAt(seed,x,y),w=noiseAt(seed+"#w",x+9,y-7);
+  if(v<0.15)return w<0.55?TERRAIN[1]:TERRAIN[6];       // 河流/湖海
+  if(v<0.33)return TERRAIN[4];                          // 林地
+  if(v<0.49)return TERRAIN[3];                          // 田野
+  if(v<0.60)return TERRAIN[5];                          // 荒地
+  if(v<0.72)return TERRAIN[2];                          // 山岭
+  if(v<0.82)return TERRAIN[7];                          // 悬崖
+  if(v<0.90)return TERRAIN[0];                          // 城墙
+  return TERRAIN[6];}
+function rr(ctx,x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);
+  ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath();}
+function paperBase(ctx,W,H,season,hour){
+  const g=ctx.createLinearGradient(0,0,W,H);
+  const stops=[["#f4ead0","#e9dcba","#dfcfa4"],["#f2e8c8","#e7d8ae","#dbc493"],
+    ["#f4e6c4","#ecd9ac","#e0c48e"],["#efe9da","#e4dcc6","#d8cdb0"]][season];
+  g.addColorStop(0,stops[0]);g.addColorStop(.55,stops[1]);g.addColorStop(1,stops[2]);
+  ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+  const rnd=rngOf("paper"+W+"x"+H);
+  ctx.fillStyle="rgba(122,90,46,.10)";
+  for(let i=0;i<W*H/260;i++)ctx.fillRect(rnd()*W,rnd()*H,1.4,1.4);
+  ctx.strokeStyle="rgba(150,118,70,.13)";ctx.lineWidth=1;
+  for(let i=0;i<W/7;i++){const x=rnd()*W,y=rnd()*H;ctx.beginPath();ctx.moveTo(x,y);
+    ctx.lineTo(x+8+rnd()*16,y+(rnd()-.5)*5);ctx.stroke();}
+  const vg=ctx.createRadialGradient(W/2,H/2,Math.min(W,H)*.35,W/2,H/2,Math.max(W,H)*.78);
+  vg.addColorStop(0,"rgba(90,60,20,0)");vg.addColorStop(1,"rgba(90,60,20,.20)");
+  ctx.fillStyle=vg;ctx.fillRect(0,0,W,H);
+  ctx.strokeStyle="rgba(96,64,28,.85)";ctx.lineWidth=2.4;ctx.strokeRect(3,3,W-6,H-6);
+  ctx.strokeStyle="rgba(96,64,28,.45)";ctx.lineWidth=1;ctx.strokeRect(8,8,W-16,H-16);
+  ctx.fillStyle="rgba(138,51,36,.85)";
+  for(const[cx,cy]of[[14,14],[W-14,14],[14,H-14],[W-14,H-14]]){
+    ctx.save();ctx.translate(cx,cy);ctx.rotate(Math.PI/4);ctx.fillRect(-4,-4,8,8);ctx.restore();}
+}
+function hourTint(ctx,W,H,hour){
+  if(hour>=19||hour<5){ctx.fillStyle="rgba(16,24,64,.22)";ctx.fillRect(0,0,W,H);}
+  else if(hour>=17||hour<7){ctx.fillStyle="rgba(214,120,40,.12)";ctx.fillRect(0,0,W,H);}
+}
+function tileGround(ctx,x,y,s,terrain,season){
+  const base={river:"#8fc3d4",lake:"#7fb8cc",wall:"#cfc4a8",field:"#e8d894",waste:"#e0d0a4",
+    mountain:"#dfe0bc",cliff:"#dcc7a4",forest:"#cfe0b0",road:"#eee0ba",town:"#f0e2bc",
+    city:"#f0dfb4",camp:"#e8dcb0",pass:"#e6d4ac",sect:"#e2e4c0"}[terrain]||"#eee0ba";
+  const g=ctx.createLinearGradient(x,y,x,y+s);
+  g.addColorStop(0,base);g.addColorStop(1,"rgba(160,124,70,.35)");
+  ctx.save();rr(ctx,x+1.5,y+1.5,s-3,s-3,Math.min(9,s*.12));ctx.clip();
+  ctx.fillStyle=season===3&&terrain!=="river"&&terrain!=="lake"?"#e9e6d8":base;
+  ctx.fillRect(x,y,s,s);ctx.fillStyle=g;ctx.fillRect(x,y,s,s);return()=>ctx.restore();
+}
+function inkLine(ctx,pts,color,w){ctx.strokeStyle=color;ctx.lineWidth=w;ctx.lineCap="round";
+  ctx.lineJoin="round";ctx.beginPath();pts.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));ctx.stroke();}
+function drawRoof(ctx,cx,cy,w,h,color){ctx.fillStyle=color;ctx.beginPath();
+  ctx.moveTo(cx-w/2,cy);ctx.quadraticCurveTo(cx-w*.28,cy-h*.72,cx,cy-h);
+  ctx.quadraticCurveTo(cx+w*.28,cy-h*.72,cx+w/2,cy);
+  ctx.quadraticCurveTo(cx+w*.3,cy+h*.16,cx,cy+h*.1);
+  ctx.quadraticCurveTo(cx-w*.3,cy+h*.16,cx-w/2,cy);ctx.fill();
+  ctx.strokeStyle="rgba(58,38,18,.55)";ctx.lineWidth=1.1;ctx.stroke();
+  inkLine(ctx,[[cx-w*.34,cy-h*.18],[cx,cy-h*.34],[cx+w*.34,cy-h*.18]],"rgba(255,244,214,.5)",1);}
+function drawHouse(ctx,cx,by,w,roof,wall){ctx.fillStyle=wall||"#f6ecd2";
+  ctx.fillRect(cx-w*.34,by-w*.42,w*.68,w*.42);
+  ctx.strokeStyle="rgba(96,64,32,.5)";ctx.lineWidth=1;ctx.strokeRect(cx-w*.34,by-w*.42,w*.68,w*.42);
+  drawRoof(ctx,cx,by-w*.4,w*.92,w*.3,roof);
+  ctx.fillStyle="#6b4423";ctx.fillRect(cx-w*.07,by-w*.24,w*.14,w*.24);
+  ctx.fillStyle="rgba(255,190,80,.9)";ctx.fillRect(cx-w*.26,by-w*.32,w*.1,w*.1);
+  ctx.fillRect(cx+w*.16,by-w*.32,w*.1,w*.1);}
+function drawTile(ctx,x,y,s,terrain,season,seed){
+  const pal=SEASON_PAL[season],rnd=rngOf(seed),u=s/100;
+  const done=tileGround(ctx,x,y,s,terrain,season);
+  ctx.lineWidth=Math.max(1,s/34);
+  if(terrain==="mountain"||terrain==="cliff"){
+    const peaks=terrain==="cliff"?2:3;
+    for(let i=0;i<peaks;i++){const bx=x+s*(.06+.3*i)+rnd()*4*u,by=y+s*.86,
+      bw=s*(.42+rnd()*.12),bh=s*(.5+rnd()*.3),apex=bx+bw*(.42+rnd()*.16);
+      const g=ctx.createLinearGradient(bx,by-bh,bx,by);
+      g.addColorStop(0,season===3?"#f2f4ee":"#a8bc8c");g.addColorStop(1,"#6d8560");
+      ctx.fillStyle=g;ctx.beginPath();ctx.moveTo(bx,by);ctx.lineTo(apex,by-bh);
+      ctx.lineTo(bx+bw,by);ctx.closePath();ctx.fill();
+      ctx.strokeStyle="rgba(52,72,44,.75)";ctx.lineWidth=1.6;ctx.stroke();
+      for(let k=0;k<4;k++){const t=.25+k*.17; // 皴法短线
+        inkLine(ctx,[[apex+(bx-apex)*t+3*u,by-bh*(1-t)],[apex+(bx+bw-apex)*t*.55,by-bh*(1-t)+7*u]],
+          "rgba(52,72,44,.4)",1.2);}
+      if(season===3||bh>s*.68){ctx.fillStyle="rgba(255,255,255,.92)";ctx.beginPath();
+        ctx.moveTo(apex-bw*.13,by-bh*.82);ctx.lineTo(apex,by-bh);ctx.lineTo(apex+bw*.13,by-bh*.82);
+        ctx.lineTo(apex+bw*.04,by-bh*.74);ctx.lineTo(apex-bw*.05,by-bh*.78);ctx.closePath();ctx.fill();}}
+    ctx.fillStyle="rgba(255,255,255,.34)";ctx.beginPath();
+    ctx.ellipse(x+s*.5,y+s*.8,s*.46,s*.09,0,0,7);ctx.fill();
+  }else if(terrain==="forest"){
+    for(let i=0;i<9;i++){const tx=x+s*(.1+rnd()*.8),ty=y+s*(.24+rnd()*.58),r=s*(.1+rnd()*.09);
+      inkLine(ctx,[[tx,ty+r*.4],[tx,ty+r*1.15]],"#6b4a2a",2.2*u+0.6);
+      const cols=season===2?["#c98a3a","#b8702e","#d8a84e"]:season===3?
+        ["#5e7d68","#4c6b58","#74927c"]:[pal[1],pal[2],"#8fbc62"];
+      if(i%2===0){for(let k=0;k<3;k++){ctx.fillStyle=cols[k%3];ctx.globalAlpha=.94;ctx.beginPath();
+        const ww=r*(1.05-k*.24),yy=ty+r*(.42-k*.42);
+        ctx.moveTo(tx-ww/2,yy);ctx.lineTo(tx,yy-r*.62);ctx.lineTo(tx+ww/2,yy);ctx.closePath();ctx.fill();}}
+      else for(let k=0;k<3;k++){ctx.fillStyle=cols[k%3];ctx.globalAlpha=.9;ctx.beginPath();
+        ctx.arc(tx+(rnd()-.5)*r*.7,ty+(rnd()-.5)*r*.5,r*(.66-k*.12),0,7);ctx.fill();}
+      ctx.globalAlpha=1;}
+    ctx.fillStyle="rgba(90,120,60,.25)";ctx.beginPath();
+    ctx.ellipse(x+s*.5,y+s*.88,s*.44,s*.08,0,0,7);ctx.fill();
+  }else if(terrain==="river"||terrain==="lake"){
+    const g=ctx.createLinearGradient(x,y,x+s,y+s);
+    g.addColorStop(0,"#a8d4de");g.addColorStop(.55,"#6faec4");g.addColorStop(1,"#4e8fae");
+    ctx.fillStyle=g;ctx.fillRect(x,y,s,s);
+    for(let i=0;i<4;i++){ctx.strokeStyle="rgba(255,255,255,"+(.5-i*.08)+")";ctx.lineWidth=1.8;
+      ctx.beginPath();const wy=y+s*(.2+.2*i);
+      for(let px=0;px<=s;px+=5){const py=wy+Math.sin((px/s*5.2)+i*1.7+rnd()*0)*s*.035;
+        px===0?ctx.moveTo(x+px,py):ctx.lineTo(x+px,py);}ctx.stroke();}
+    ctx.strokeStyle="rgba(70,110,80,.65)";ctx.lineWidth=1.6;
+    for(let i=0;i<5;i++){const rx=x+s*(.06+rnd()*.88),ry=y+s*(.82+rnd()*.12);
+      inkLine(ctx,[[rx,ry],[rx-3*u,ry-11*u]],"rgba(70,110,80,.7)",1.5);
+      inkLine(ctx,[[rx+3*u,ry],[rx+6*u,ry-9*u]],"rgba(70,110,80,.55)",1.3);}
+    if(terrain==="lake"){ctx.fillStyle="rgba(240,180,190,.85)";
+      for(let i=0;i<3;i++){ctx.beginPath();ctx.ellipse(x+s*(.25+rnd()*.5),y+s*(.3+rnd()*.4),
+        5*u,3*u,.4,0,7);ctx.fill();}}
+  }else if(terrain==="field"){
+    const plots=season===3?["#e2d6ae","#d8c894","#cfd2ae"]:season===2?
+      ["#e8c86e","#dcae4e","#c9d478"]:["#bcd478","#9cc45e","#e2d488"];
+    for(let rI=0;rI<2;rI++)for(let cI=0;cI<2;cI++){
+      ctx.fillStyle=plots[(rI*2+cI+Math.floor(rnd()*3))%3];
+      ctx.fillRect(x+s*(.05+cI*.47),y+s*(.06+rI*.44),s*.43,s*.4);
+      ctx.strokeStyle="rgba(122,96,44,.55)";ctx.lineWidth=1.4;
+      ctx.strokeRect(x+s*(.05+cI*.47),y+s*(.06+rI*.44),s*.43,s*.4);
+      ctx.strokeStyle="rgba(110,88,40,.62)";ctx.lineWidth=1.1;
+      for(let k=1;k<4;k++){ctx.beginPath();
+        ctx.moveTo(x+s*(.07+cI*.47),y+s*(.06+rI*.44+k*.1));
+        ctx.quadraticCurveTo(x+s*(.27+cI*.47),y+s*(.04+rI*.44+k*.1),
+          x+s*(.46+cI*.47),y+s*(.06+rI*.44+k*.1));ctx.stroke();}}
+  }else if(terrain==="wall"){
+    ctx.fillStyle="#a89a7e";ctx.fillRect(x,y+s*.36,s,s*.4);
+    const g=ctx.createLinearGradient(x,y+s*.36,x,y+s*.76);
+    g.addColorStop(0,"rgba(255,248,225,.35)");g.addColorStop(1,"rgba(60,48,32,.3)");
+    ctx.fillStyle=g;ctx.fillRect(x,y+s*.36,s,s*.4);
+    ctx.fillStyle="#8d7f64";
+    for(let i=0;i<5;i++)ctx.fillRect(x+s*(.03+i*.2),y+s*.2,s*.13,s*.17);
+    ctx.strokeStyle="rgba(74,62,44,.65)";ctx.lineWidth=1.2;
+    for(let rI=0;rI<3;rI++){inkLine(ctx,[[x,y+s*(.46+rI*.11)],[x+s,y+s*(.46+rI*.11)]],
+      "rgba(74,62,44,.5)",1.1);
+      for(let i=0;i<4;i++){const bx=x+s*((i+(rI%2)*.5)/4);
+        inkLine(ctx,[[bx,y+s*(.36+rI*.11)],[bx,y+s*(.47+rI*.11)]],"rgba(74,62,44,.45)",1);}}
+    ctx.fillStyle="#5c4c34";ctx.beginPath(); // 城门洞
+    ctx.moveTo(x+s*.42,y+s*.76);ctx.lineTo(x+s*.42,y+s*.58);
+    ctx.quadraticCurveTo(x+s*.5,y+s*.48,x+s*.58,y+s*.58);ctx.lineTo(x+s*.58,y+s*.76);ctx.closePath();ctx.fill();
+    ctx.fillStyle="rgba(96,128,72,.5)";
+    for(let i=0;i<4;i++){ctx.beginPath();ctx.arc(x+s*(.1+rnd()*.8),y+s*(.8+rnd()*.1),4*u,0,7);ctx.fill();}
+  }else if(["town","city","camp","pass","sect"].includes(terrain)){
+    ctx.fillStyle="rgba(150,118,70,.22)";ctx.beginPath();
+    ctx.ellipse(x+s*.5,y+s*.84,s*.42,s*.1,0,0,7);ctx.fill();
+    if(terrain==="sect"){ // 宝塔
+      for(let i=0;i<3;i++){const w=s*(.52-i*.13),by=y+s*(.82-i*.2);
+        ctx.fillStyle="#f2e6c8";ctx.fillRect(x+s*.5-w*.32,by-s*.16,w*.64,s*.16);
+        drawRoof(ctx,x+s*.5,by-s*.15,w,s*.13,"#4a5a6e");}
+      inkLine(ctx,[[x+s*.5,y+s*.14],[x+s*.5,y+s*.06]],"#8a3324",2);
+      ctx.fillStyle="#c33";ctx.beginPath();ctx.arc(x+s*.5,y+s*.05,3.4*u,0,7);ctx.fill();
+    }else if(terrain==="pass"){ // 关楼双塔
+      for(const tx of[.2,.8]){ctx.fillStyle="#b3a284";ctx.fillRect(x+s*(tx-.11),y+s*.34,s*.22,s*.48);
+        drawRoof(ctx,x+s*tx,y+s*.36,s*.34,s*.15,"#8a3324");}
+      ctx.fillStyle="#a89a7e";ctx.fillRect(x+s*.2,y+s*.52,s*.6,s*.3);
+      ctx.fillStyle="#4c3c28";ctx.beginPath();ctx.moveTo(x+s*.42,y+s*.82);
+      ctx.lineTo(x+s*.42,y+s*.64);ctx.quadraticCurveTo(x+s*.5,y+s*.55,x+s*.58,y+s*.64);
+      ctx.lineTo(x+s*.58,y+s*.82);ctx.closePath();ctx.fill();
+      drawRoof(ctx,x+s*.5,y+s*.54,s*.5,s*.16,"#7a3a2a");
+    }else if(terrain==="camp"){ // 营帐+旗
+      for(const[tx,ts]of[[.3,.5],[.68,.62],[.5,.4]]){
+        ctx.fillStyle="#e8dcbc";ctx.beginPath();ctx.moveTo(x+s*(tx-ts*.3),y+s*.82);
+        ctx.lineTo(x+s*tx,y+s*(.82-ts*.55));ctx.lineTo(x+s*(tx+ts*.3),y+s*.82);ctx.closePath();ctx.fill();
+        ctx.strokeStyle="rgba(110,84,44,.7)";ctx.lineWidth=1.3;ctx.stroke();
+        ctx.fillStyle="#6b4a2a";ctx.beginPath();ctx.moveTo(x+s*(tx-.06),y+s*.82);
+        ctx.lineTo(x+s*tx,y+s*(.82-ts*.34));ctx.lineTo(x+s*(tx+.06),y+s*.82);ctx.closePath();ctx.fill();}
+      inkLine(ctx,[[x+s*.84,y+s*.2],[x+s*.84,y+s*.66]],"#5c3c1e",2.4);
+      ctx.fillStyle="#b03030";ctx.beginPath();ctx.moveTo(x+s*.84,y+s*.2);
+      ctx.quadraticCurveTo(x+s*.97,y+s*.25,x+s*.84,y+s*.33);ctx.closePath();ctx.fill();
+    }else{ // 城镇屋舍群
+      const roofs=terrain==="city"?["#4a4a5e","#5a4a6a","#6e3a2e"]:["#5a5a6e","#7a4a3a","#4e5e52"];
+      drawHouse(ctx,x+s*.3,y+s*.66,s*.52,roofs[0]);
+      drawHouse(ctx,x+s*.72,y+s*.6,s*.44,roofs[1]);
+      drawHouse(ctx,x+s*.52,y+s*.86,s*.58,roofs[2]);
+      if(terrain==="city"){ctx.fillStyle="#a89a7e";ctx.fillRect(x+s*.04,y+s*.84,s*.92,s*.09);
+        ctx.fillStyle="#8d7f64";for(let i=0;i<7;i++)ctx.fillRect(x+s*(.06+i*.135),y+s*.78,s*.08,s*.07);}
+      ctx.fillStyle="rgba(220,70,50,.9)";
+      for(let i=0;i<3;i++){ctx.beginPath();ctx.arc(x+s*(.18+rnd()*.64),y+s*(.3+rnd()*.3),2.6*u,0,7);ctx.fill();}
+    }
+  }else if(terrain==="road"){
+    ctx.strokeStyle="#d9c08a";ctx.lineWidth=s*.3;ctx.lineCap="round";ctx.beginPath();
+    ctx.moveTo(x-s*.05,y+s*.68);ctx.quadraticCurveTo(x+s*.5,y+s*.34,x+s*1.05,y+s*.6);ctx.stroke();
+    ctx.strokeStyle="rgba(150,118,70,.55)";ctx.lineWidth=s*.3;ctx.setLineDash([2,s*.16]);ctx.beginPath();
+    ctx.moveTo(x-s*.05,y+s*.68);ctx.quadraticCurveTo(x+s*.5,y+s*.34,x+s*1.05,y+s*.6);ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.strokeStyle="rgba(122,90,46,.8)";ctx.lineWidth=2;ctx.setLineDash([6,5]);ctx.beginPath();
+    ctx.moveTo(x-s*.05,y+s*.68);ctx.quadraticCurveTo(x+s*.5,y+s*.34,x+s*1.05,y+s*.6);ctx.stroke();
+    ctx.setLineDash([]);
+    for(let i=0;i<4;i++){const tx=x+s*(.12+rnd()*.76),ty=y+s*(.16+rnd()*.2);
+      ctx.fillStyle=pal[1];ctx.beginPath();ctx.arc(tx,ty,s*.07,0,7);ctx.fill();
+      inkLine(ctx,[[tx,ty+s*.05],[tx,ty+s*.14]],"#6b4a2a",1.6);}
+  }else{ // 荒地
+    for(let i=0;i<10;i++){const gx=x+s*(.08+rnd()*.84),gy=y+s*(.3+rnd()*.55);
+      for(let k=-1;k<2;k++)inkLine(ctx,[[gx,gy],[gx+k*4*u,gy-10*u-rnd()*6*u]],
+        season===3?"rgba(140,130,105,.8)":"rgba(150,130,70,.85)",1.4);}
+    ctx.fillStyle="rgba(140,124,96,.75)";
+    for(let i=0;i<4;i++){ctx.beginPath();ctx.ellipse(x+s*(.15+rnd()*.7),y+s*(.35+rnd()*.5),
+      s*(.05+rnd()*.04),s*.03,0,0,7);ctx.fill();}
+    ctx.strokeStyle="rgba(122,96,60,.4)";ctx.lineWidth=1.1;ctx.beginPath();
+    ctx.moveTo(x+s*.1,y+s*.7);ctx.lineTo(x+s*.4,y+s*.62);ctx.lineTo(x+s*.62,y+s*.72);
+    ctx.lineTo(x+s*.9,y+s*.6);ctx.stroke();
+  }
+  done();
+  ctx.strokeStyle="rgba(96,64,28,.28)";ctx.lineWidth=1;
+  rr(ctx,x+1.5,y+1.5,s-3,s-3,Math.min(9,s*.12));ctx.stroke();
+}
+function labelChip(ctx,cx,by,text,opts){
+  opts=opts||{};const fs=opts.fs||12;
+  ctx.font=(opts.bold?"bold ":"")+fs+"px 'Songti SC','STSong',serif";
+  const w=ctx.measureText(text).width+14,h=fs+8;
+  ctx.save();ctx.shadowColor="rgba(60,38,14,.35)";ctx.shadowBlur=3;ctx.shadowOffsetY=1.5;
+  rr(ctx,cx-w/2,by-h,w,h,h/2);ctx.fillStyle=opts.bg||"rgba(250,243,222,.94)";ctx.fill();ctx.restore();
+  rr(ctx,cx-w/2,by-h,w,h,h/2);ctx.strokeStyle=opts.border||"rgba(122,84,38,.75)";
+  ctx.lineWidth=1.1;ctx.stroke();
+  ctx.fillStyle=opts.color||"#3a2410";ctx.textAlign="center";ctx.textBaseline="middle";
+  ctx.fillText(text,cx,by-h/2+0.5);ctx.textBaseline="alphabetic";
+  return w;
+}
+function labelChip2(ctx,cx,by,text,opts){
+  opts=opts||{};const fs=opts.fs||10,half=Math.ceil(text.length/2);
+  const lines=opts.lines||(text.length>3?[text.slice(0,half),text.slice(half)]:[text]);
+  ctx.font=(opts.bold?"bold ":"")+fs+"px 'Songti SC','STSong',serif";
+  const w=Math.max(...lines.map(t=>ctx.measureText(t).width))+12,h=lines.length*(fs+3)+6;
+  cx=Math.max(w/2+2,Math.min((opts.maxW||9999)-w/2-2,cx));
+  ctx.save();ctx.shadowColor="rgba(60,38,14,.35)";ctx.shadowBlur=3;ctx.shadowOffsetY=1.5;
+  rr(ctx,cx-w/2,by-h,w,h,7);ctx.fillStyle=opts.bg||"rgba(250,243,222,.95)";ctx.fill();ctx.restore();
+  rr(ctx,cx-w/2,by-h,w,h,7);ctx.strokeStyle=opts.border||"rgba(122,84,38,.75)";
+  ctx.lineWidth=1.1;ctx.stroke();
+  ctx.fillStyle=opts.color||"#3a2410";ctx.textAlign="center";ctx.textBaseline="middle";
+  lines.forEach((t,i)=>ctx.fillText(t,cx,by-h+6+(fs+3)*(i+.5)));
+  ctx.textBaseline="alphabetic";return w;
+}
+function fitCanvas(cv,W,H){const dpr=Math.min(2,window.devicePixelRatio||1);
+  cv.width=W*dpr;cv.height=H*dpr;cv.style.width=W+"px";cv.style.height=H+"px";
+  const ctx=cv.getContext("2d");ctx.setTransform(dpr,0,0,dpr,0,0);return ctx;}
+let regZoom=5;
+function setZoom(n){if(n===0){closeRegion();openDajun();return;}regZoom=n;drawRegion();}
+
+function drawRegionCanvas(info,cells){
+  const cv=document.getElementById("regCanvas");if(!cv)return;
+  const n=regZoom,half=(n-1)/2,wrap=cv.parentElement;
+  const W=Math.min((wrap&&wrap.clientWidth)||380,560),S=W/n,H=W;
+  const ctx=fitCanvas(cv,W,H);
+  const season=seasonOf(info.month||1),hour=info.hour==null?12:info.hour,
+    seed=info.hash||info.name||"wanshi";
+  paperBase(ctx,W,H,season,hour);
+  const terrName={wall:"城墙",river:"河流",mountain:"山岭",field:"田野",forest:"林地",
+    waste:"荒地",lake:"湖海",cliff:"悬崖"};
+  const terrAct={wall:"攀墙",river:"过河",mountain:"采药",field:"采集",forest:"伐木",
+    waste:"探索",lake:"捕鱼",cliff:"攀崖"};
+  const dirArrow={north:[0,-1],south:[0,1],east:[1,0],west:[-1,0],
+    northeast:[1,-1],northwest:[-1,-1],southeast:[1,1],southwest:[-1,1]};
+  for(let gy=half;gy>=-half;gy--)for(let gx=-half;gx<=half;gx++){
+    const px=(gx+half)*S,py=(half-gy)*S,c=cells[gx+","+gy];
+    if(gx===0&&gy===0){
+      drawTile(ctx,px,py,S,info.terrain||"town",season,seed+"me");
+      ctx.strokeStyle="rgba(176,48,40,.95)";ctx.lineWidth=2.6;
+      rr(ctx,px+3,py+3,S-6,S-6,10);ctx.stroke();
+      ctx.strokeStyle="rgba(212,160,32,.8)";ctx.lineWidth=1.2;
+      rr(ctx,px+6.5,py+6.5,S-13,S-13,8);ctx.stroke();
+      ctx.fillStyle="#b03030";ctx.beginPath();
+      ctx.arc(px+S/2,py+S*.3,S*.1,0,7);ctx.fill();
+      ctx.beginPath();ctx.moveTo(px+S/2-S*.07,py+S*.36);ctx.lineTo(px+S/2+S*.07,py+S*.36);
+      ctx.lineTo(px+S/2,py+S*.52);ctx.closePath();ctx.fill();
+      ctx.fillStyle="#fff";ctx.beginPath();ctx.arc(px+S/2,py+S*.3,S*.042,0,7);ctx.fill();
+      labelChip(ctx,px+S/2,py+S-4,info.name||"当前位置",
+        {fs:n===3?15:12.5,bold:1,color:"#7a1a14",border:"rgba(176,48,40,.8)"});
+      const npc=(info.occupants||[]).length;
+      if(npc)labelChip(ctx,px+S-22,py+22,"在场 "+npc,{fs:10.5,color:"#245a8a"});
+      continue;}
+    if(c){
+      drawTile(ctx,px,py,S,(info.exit_terrain||{})[c.dir]||"town",season,seed+c.dir);
+      ctx.strokeStyle="rgba(62,122,52,.85)";ctx.lineWidth=2.2;
+      rr(ctx,px+3,py+3,S-6,S-6,10);ctx.stroke();
+      const a=dirArrow[c.dir]||[0,0],ax=px+S/2+a[0]*S*.34,ay=py+S*.34+a[1]*S*.2;
+      ctx.save();ctx.translate(ax,ay);ctx.rotate(Math.atan2(a[1],a[0]));
+      ctx.fillStyle="rgba(46,110,44,.92)";ctx.beginPath();
+      ctx.moveTo(8,0);ctx.lineTo(-5,-6);ctx.lineTo(-2,0);ctx.lineTo(-5,6);ctx.closePath();ctx.fill();
+      ctx.restore();
+      labelChip(ctx,px+S/2,py+S-4,c.name,{fs:n===3?15:12,bold:1,color:"#1d4a22",
+        border:"rgba(62,122,52,.75)"});
+      continue;}
+    const tt=terrainAt(seed,gx,gy);
+    drawTile(ctx,px,py,S,tt[0],season,seed+gx+","+gy);
+    labelChip(ctx,px+S/2,py+S-4,terrName[tt[0]]+" · "+terrAct[tt[0]],
+      {fs:n===3?13:11,color:"#5a4632",bg:"rgba(250,243,222,.88)"});}
+  hourTint(ctx,W,H,hour);
+  const ri=document.getElementById("regInfo");
+  if(ri)ri.textContent=(info.hierarchy||"")+" · "+["春","夏","秋","冬"][season]+"季 "+
+    (info.month||"")+"月 "+hour+"时"+(info.home?" · 家园已建":"");
+  cv.onclick=e=>{const r=cv.getBoundingClientRect();
+    const gx=Math.floor((e.clientX-r.left)/r.width*n)-half;
+    const gy=half-Math.floor((e.clientY-r.top)/r.height*n);
+    const c=cells[gx+","+gy];if(c){cmd(c.dir);setTimeout(()=>sendGMCP("Room.Info.Get"),500);return;}
+    if(gx===0&&gy===0){cmd("look");return;}
+    cmd("dixing "+terrainAt(seed,gx,gy)[0]);};
+}
+const COUNTRY_NAME={dasheng:"大晟",youdu:"幽都",wanshang:"万商盟",zhenyue:"镇岳"};
+function drawDajunCanvas(){
+  const cv=document.getElementById("dajunCanvas");if(!cv||!dajunData)return;
+  const nodes=dajunData.nodes||[];if(!nodes.length)return;
+  const minX=Math.min(...nodes.map(n=>n.x)),maxX=Math.max(...nodes.map(n=>n.x));
+  const minY=Math.min(...nodes.map(n=>n.y)),maxY=Math.max(...nodes.map(n=>n.y));
+  const cols=maxX-minX+1,rows=maxY-minY+1,wrap0=cv.parentElement,
+    W=Math.min((wrap0&&wrap0.clientWidth)||380,560),S=W/cols,SY=S*1.42,H=SY*rows;
+  const ctx=fitCanvas(cv,W,H);
+  const season=seasonOf(dajunData.month||1),hour=dajunData.hour==null?12:dajunData.hour;
+  paperBase(ctx,W,H,season,hour);
+  const tint={dasheng:"176,48,40",youdu:"52,84,140",wanshang:"190,140,32",zhenyue:"62,128,76"};
+  const cells={};for(const nd of nodes)cells[nd.x+","+nd.y]=nd;
+  ctx.save();ctx.scale(1,SY/S);
+  // 地形底（连贯成片）
+  for(let y=maxY;y>=minY;y--)for(let x=minX;x<=maxX;x++){
+    const px=(x-minX)*S,py=(maxY-y)*S,nd=cells[x+","+y];
+    if(!nd){drawTile(ctx,px,py,S,terrainAt("dajun",x,y)[0],season,"dj"+x+","+y);continue;}
+    drawTile(ctx,px,py,S,nd.kind==="road"?"road":nd.kind,season,nd.room);}
+  // 势力淡色晕染 + 国名大字
+  for(const ctry in tint){
+    const mine=nodes.filter(n=>n.country===ctry);if(!mine.length)continue;
+    const cx=mine.reduce((a,n)=>a+(n.x-minX)*S+S/2,0)/mine.length;
+    const cy=mine.reduce((a,n)=>a+(maxY-n.y)*S+S/2,0)/mine.length;
+    const rad=S*Math.max(1.6,Math.sqrt(mine.length)*1.05);
+    const g=ctx.createRadialGradient(cx,cy,rad*.15,cx,cy,rad);
+    g.addColorStop(0,"rgba("+tint[ctry]+",.20)");g.addColorStop(1,"rgba("+tint[ctry]+",0)");
+    ctx.fillStyle=g;ctx.beginPath();ctx.arc(cx,cy,rad,0,7);ctx.fill();
+    ctx.font="bold 30px 'Songti SC','STSong',serif";ctx.textAlign="center";
+    ctx.fillStyle="rgba("+tint[ctry]+",.20)";
+    ctx.fillText(COUNTRY_NAME[ctry]||ctry,cx,cy+16);}
+  // 道路：浅底+虚线墨线，曲线连接
+  const nodeOf={};for(const nd of nodes)nodeOf[nd.room]=nd;
+  for(const pass of[0,1])for(const e of dajunData.edges||[]){
+    const a=nodeOf[e.a],b=nodeOf[e.b];if(!a||!b)continue;
+    const ax=(a.x-minX)*S+S/2,ay=(maxY-a.y)*S+S/2,bx=(b.x-minX)*S+S/2,by=(maxY-b.y)*S+S/2;
+    const mx=(ax+bx)/2+(hashN(e.a+e.b)%17-8),my=(ay+by)/2+(hashN(e.b+e.a)%17-8);
+    ctx.beginPath();ctx.moveTo(ax,ay);ctx.quadraticCurveTo(mx,my,bx,by);
+    if(pass===0){ctx.strokeStyle="rgba(240,224,186,.85)";ctx.lineWidth=7;ctx.setLineDash([]);}
+    else{ctx.strokeStyle="rgba(122,90,46,.85)";ctx.lineWidth=2;ctx.setLineDash([6,5]);}
+    ctx.stroke();}
+  ctx.setLineDash([]);ctx.restore();hourTint(ctx,W,H,hour);
+  // 节点标签（全名不截断）+ 灾荒战火标记
+  for(const nd of nodes){
+    const px=(nd.x-minX)*S,py=(maxY-nd.y)*SY;
+    const shock=(dajunData.countries||{})[nd.country];
+    if(shock&&shock.shock_level>0&&nd.kind==="city"){
+      const fx=px+S-13,fy=py+15;
+      if(shock.shock_type==="zhanzheng"){ctx.fillStyle="rgba(214,84,32,.95)";ctx.beginPath();
+        ctx.moveTo(fx,fy-9);ctx.quadraticCurveTo(fx+7,fy+1,fx+3,fy+7);
+        ctx.quadraticCurveTo(fx,fy+10,fx-3,fy+7);ctx.quadraticCurveTo(fx-7,fy+1,fx,fy-9);ctx.fill();
+        ctx.fillStyle="rgba(250,190,60,.95)";ctx.beginPath();ctx.arc(fx,fy+4,3,0,7);ctx.fill();}
+      else{ctx.strokeStyle="rgba(176,138,40,.95)";ctx.lineWidth=2;
+        inkLine(ctx,[[fx,fy+8],[fx,fy-8]],"rgba(176,138,40,.95)",2);
+        for(let k=0;k<3;k++){ctx.fillStyle="rgba(222,176,64,.95)";ctx.beginPath();
+          ctx.ellipse(fx-4,fy-2-k*4,3.4,2,-.6,0,7);ctx.fill();ctx.beginPath();
+          ctx.ellipse(fx+4,fy-2-k*4,3.4,2,.6,0,7);ctx.fill();}}}
+    const lvl=(nd.x-minX)%2;
+    labelChip2(ctx,px+S/2,Math.min(H-2,py+SY*.8+lvl*17),nd.name,{fs:10,maxW:W,bold:nd.kind!=="road",
+      color:nd.kind==="pass"?"#7a2a1a":nd.kind==="camp"?"#6e4a12":"#3a2410",
+      border:"rgba("+ (tint[nd.country]||"122,84,38") +",.65)"});}
+  // 大军旗帜
+  const byCell={};
+  (dajunData.armies||[]).forEach((a,ai)=>{
+    const key=a.x+","+a.y;byCell[key]=(byCell[key]||0)+1;
+    const off=(byCell[key]-1)*22,px=(a.x-minX)*S+8+off,py=(maxY-a.y)*SY+4;
+    const col=a.country==="dasheng"?"#b03030":a.country==="youdu"?"#34548c":
+      a.country==="wanshang"?"#a87818":"#3e7a4c";
+    inkLine(ctx,[[px,py+26],[px,py]],"#4c3c28",2.4);
+    ctx.fillStyle=col;ctx.beginPath();ctx.moveTo(px,py);
+    ctx.quadraticCurveTo(px+17,py+4,px+30,py+2);
+    ctx.quadraticCurveTo(px+17,py+9,px,py+13);ctx.closePath();ctx.fill();
+    ctx.strokeStyle="rgba(60,38,14,.5)";ctx.lineWidth=1;ctx.stroke();
+    labelChip2(ctx,px+15,py+34+(ai%2)*30,a.name,{fs:10,bold:1,color:"#fff",bg:col,maxW:W,
+      lines:[a.name,(Math.round(a.troops/1000)/10)+"万"],border:"rgba(60,38,14,.6)"});});
+  cv.onclick=e=>{const r=cv.getBoundingClientRect();
+    const gx=minX+Math.floor((e.clientX-r.left)/r.width*cols);
+    const gy=maxY-Math.floor((e.clientY-r.top)/r.height*rows);
+    const nd=cells[gx+","+gy];
+    if(nd)cmd("dajun cha "+nd.name);
+    else cmd("dixing "+terrainAt("dajun",gx,gy)[0]);};
+  const di=document.getElementById("dajunInfo");
+  if(di){const cities=(dajunData.cities||[]).map(c=>c.name+"归"+
+      (COUNTRY_NAME[c.owner]||c.owner||"无主自治")).join(" · ");
+    di.textContent=["春","夏","秋","冬"][season]+"季 "+(dajunData.month||"")+"月 "+hour+
+      "时 · "+cities+" · 点城池查军情";}
+}
+
+
+
+// ---- 场景视图试点 v2（sceneview-pilot）：HD-2D 定调 ----
+// 借单房间场景结构（地点名牌/人物站空地可点/出口方向/底部按钮），
+// 表现走 HD-2D：高细节三维感场景（透视地面+景深三层+光影氛围）
+// + 精细像素感小人。原创程序绘景，无外部美术素材，不抄任何游戏画面。
+// 数据全走 GMCP Room.Info：name/terrain/scene/hour/month/weather_desc/
+// occupants/exits/exit_names/hash。
+let sceneInfo=null, sceneTick=0, sceneH=340;
+let sceneOpen=localStorage.getItem("mud.scene")!=="0";
+function sceneSeed(s){let h=2166136261;for(const c of String(s||"wanshi")){h^=c.codePointAt(0);h=Math.imul(h,16777619);}return()=>{h=Math.imul(h^h>>>15,2246822507);h^=h>>>13;return((h>>>0)%10000)/10000;};}
+function sceneType(info){
+  if(info.scene)return info.scene;
+  const n=info.name||"",t=info.terrain||"";
+  const rules=[["underworld",/鬼门|奈何|判官|阎罗|阴曹|地府|黄泉/],
+    ["camp",/战场|军营|校场|营地|大营|兵营|营房|擂台|驻地/],
+    ["inn",/客栈|客店|酒楼|茶馆|酒肆|饭馆|倚翠楼|歌舞坊/],
+    ["gate",/城门|南门|北门|东门|西门|宫门|关隘|关口|寨门|城楼|边关|关$/],
+    ["temple",/山门|宗门|前殿|大殿|正殿|道观|寺|祠堂|书院|学堂|庙|观$|洞府|牌坊|塔$/],
+    ["village",/村|民居|镇口|村口|农舍|茅屋|家园|族地/],
+    ["field",/稻田|农田|田野|麦田|菜园|桑园|梯田|盐田/],
+    ["mountain",/猎场|幻境|山|林|洞|岭|峰|崖|林场|矿/],
+    ["river",/河|桥|湖|渡口|码头|港湾|江|潭|泉/],
+    ["market",/市集|集市|坊市|药铺|铁匠|钱庄|当铺|商铺|店铺|杂货|布庄|粮行|香坊|铁铺|票号|平粜仓|骡马市|药市/],
+    ["yamen",/衙|府衙|皇城|宫殿|县衙|官府|夜巡司|验香司|议事厅|盟议大厅/],
+    ["street",/大街|广场|街道|官道|驿道|巷|驿站|驿$|镇|城/]];
+  for(const[k,re]of rules)if(re.test(n))return k;
+  return{forest:"mountain",river:"river",field:"field",mountain:"mountain",
+    lake:"river",wall:"gate",town:"street"}[t]||"street";
+}
+function sceneWeather(info){
+  const w=info.weather_desc||"";
+  if(/雪/.test(w))return"snow"; if(/雨/.test(w))return"rain";
+  if(/雾|霭/.test(w))return"fog"; if(/风/.test(w))return"wind";
+  return"clear";
+}
+function scenePalette(hour,indoor){
+  if(indoor)return{sky:["#3a2818","#5a3d22"],far:"#4a3220",haze:"rgba(90,60,30,.25)",
+    ground:["#8a653c","#6b4a2a"],roof:"#2e2a33",roofHi:"#4a4454",
+    wall:"#e8d3a8",wallSide:"#c9a86a",dark:.1,night:hour>=19||hour<5,
+    sun:"rgba(255,190,90,.5)"};
+  if(hour>=20||hour<5)return{sky:["#0b1230","#2a3a66"],far:"#22304f",
+    haze:"rgba(40,60,110,.35)",ground:["#46536b","#2c3648"],
+    roof:"#232c3d",roofHi:"#3d4a63",wall:"#a08a68",wallSide:"#7a6850",
+    dark:.34,night:true,sun:"rgba(160,190,255,.35)"};
+  if(hour<7||hour>=17)return{sky:["#f0a35e","#f9dc9e"],far:"#c08a68",
+    haze:"rgba(250,200,140,.35)",ground:["#a89a72","#7d7350"],
+    roof:"#4a3a3a",roofHi:"#6e5450",wall:"#f2ddae",wallSide:"#d9b87e",
+    dark:.05,night:false,sun:"rgba(255,170,80,.65)"};
+  return{sky:["#6db9e8","#e6f4f2"],far:"#9dbfae",haze:"rgba(220,240,240,.4)",
+    ground:["#b8b49c","#8f8c74"],roof:"#37424f",roofHi:"#55636f",
+    wall:"#f6e8c4",wallSide:"#dec491",dark:0,night:false,
+    sun:"rgba(255,230,150,.55)"};
+}
+// 3/4 视角房屋：正面+侧面+瓦顶（屋脊/檐角上翘/瓦垄）+格窗+灯笼
+function sHouse(x,cx,base,w,h,p,rnd,sign){
+  const d=w*.22,top=base-h;
+  x.fillStyle="rgba(0,0,0,.22)";x.beginPath();
+  x.ellipse(cx+d/2,base+4,w*.62,7,0,0,7);x.fill();
+  const wg=x.createLinearGradient(cx-w/2,top,cx+w/2,base);
+  wg.addColorStop(0,p.wall);wg.addColorStop(1,p.wallSide);
+  x.fillStyle=wg;x.fillRect(cx-w/2,top,w,h); // 正面
+  x.fillStyle=p.wallSide;x.beginPath(); // 侧面
+  x.moveTo(cx+w/2,top);x.lineTo(cx+w/2+d,top-d*.55);
+  x.lineTo(cx+w/2+d,base-d*.55);x.lineTo(cx+w/2,base);x.fill();
+  x.strokeStyle="rgba(90,60,30,.5)";x.lineWidth=1;
+  x.strokeRect(cx-w/2,top,w,h);
+  // 木柱
+  x.fillStyle="#6b4426";
+  x.fillRect(cx-w/2,top,5,h);x.fillRect(cx+w/2-5,top,5,h);
+  x.fillRect(cx-w/2,top,w,5);
+  // 瓦顶
+  const rh=h*.34,rx=cx-w/2-10,rx2=cx+w/2+d+8,ry=top-rh;
+  const rg=x.createLinearGradient(0,ry,0,top+4);
+  rg.addColorStop(0,p.roofHi);rg.addColorStop(1,p.roof);
+  x.fillStyle=rg;x.beginPath();
+  x.moveTo(rx,top+2);x.quadraticCurveTo(cx-w*.18,ry+rh*.28,cx-w*.1,ry);
+  x.lineTo(cx+w*.32,ry);x.quadraticCurveTo(rx2-14,ry+rh*.3,rx2,top-d*.4);
+  x.lineTo(cx+w/2+d,top-d*.55+4);x.lineTo(cx+w/2,top+4);
+  x.quadraticCurveTo(cx,top+9,rx,top+2);x.fill();
+  x.strokeStyle="rgba(0,0,0,.28)";x.lineWidth=1; // 瓦垄
+  for(let i=1;i<9;i++){const tx=rx+(rx2-rx)*i/9;
+    x.beginPath();x.moveTo(tx,top-2-Math.sin(i/9*Math.PI)*rh*.55);
+    x.lineTo(tx-3,top+3);x.stroke();}
+  x.fillStyle=p.roofHi;x.fillRect(cx-w*.12,ry-3,w*.46,5); // 屋脊
+  // 门窗格栅
+  x.fillStyle="#5a3a22";x.fillRect(cx-10,base-h*.54,20,h*.54);
+  x.fillStyle=p.night?"#ffca6a":"#8a6a44";
+  for(const wx of[cx-w/2+11,cx+w/2-25]){
+    x.fillRect(wx,top+h*.3,14,16);
+    x.strokeStyle="#5a3a22";x.lineWidth=1.2;x.strokeRect(wx,top+h*.3,14,16);
+    x.beginPath();x.moveTo(wx+7,top+h*.3);x.lineTo(wx+7,top+h*.3+16);
+    x.moveTo(wx,top+h*.3+8);x.lineTo(wx+14,top+h*.3+8);x.stroke();}
+  if(p.night){const gl=x.createRadialGradient(cx,base-h*.4,4,cx,base-h*.4,52);
+    gl.addColorStop(0,"rgba(255,190,90,.4)");gl.addColorStop(1,"rgba(255,190,90,0)");
+    x.fillStyle=gl;x.fillRect(cx-56,base-h*.4-56,112,112);}
+  if(sign){x.fillStyle="#274b4a";x.fillRect(cx+w/2-30,top+8,17,44);
+    x.strokeStyle="#c9a227";x.strokeRect(cx+w/2-30,top+8,17,44);
+    x.fillStyle="#f2d98a";x.font="bold 11px serif";x.textAlign="center";
+    [...sign.slice(0,3)].forEach((c,i)=>x.fillText(c,cx+w/2-21.5,top+23+i*14));}
+  // 灯笼
+  for(const lx of[cx-w/2+2,cx+w/2+d-4]){
+    x.strokeStyle="#3a2a18";x.beginPath();x.moveTo(lx,top+3);
+    x.lineTo(lx,top+11);x.stroke();
+    const fl=.85+Math.sin(sceneTick*2.2+lx)*.15;
+    x.fillStyle=`rgba(232,${90+fl*50|0},50,${.92*fl})`;
+    x.beginPath();x.ellipse(lx,top+19,6.5,8,0,0,7);x.fill();
+    x.strokeStyle="rgba(120,40,20,.7)";x.beginPath();
+    x.ellipse(lx,top+19,3,8,0,0,7);x.stroke();}
+}
+function sTree(x,cx,base,s,p,rnd,willow){
+  x.strokeStyle="#5a4028";x.lineWidth=4*s;x.lineCap="round";
+  x.beginPath();x.moveTo(cx,base);
+  x.quadraticCurveTo(cx+4*s,base-24*s,cx-3*s,base-40*s);x.stroke();
+  x.lineWidth=2.4*s;x.beginPath();
+  x.moveTo(cx,base-26*s);x.quadraticCurveTo(cx-14*s,base-36*s,cx-20*s,base-44*s);
+  x.moveTo(cx,base-30*s);x.quadraticCurveTo(cx+14*s,base-40*s,cx+20*s,base-48*s);
+  x.stroke();
+  const greens=p.night?["#17351f","#1e4628","#2a5a34"]
+    :["#2f6b34","#3f8a42","#5fae54"];
+  for(let i=0;i<16;i++){const a=rnd()*6.28,r=rnd()*24*s;
+    x.fillStyle=greens[i%3];x.beginPath();
+    x.arc(cx+Math.cos(a)*r,base-52*s+Math.sin(a)*r*.55,(8+rnd()*8)*s,0,7);
+    x.fill();}
+  x.fillStyle=p.night?"rgba(140,200,160,.25)":"rgba(255,255,190,.4)";
+  for(let i=0;i<10;i++){x.beginPath();
+    x.arc(cx+(rnd()-.5)*42*s,base-(44+rnd()*24)*s,2.2*s,0,7);x.fill();}
+  if(willow){x.strokeStyle=p.night?"rgba(60,120,80,.8)":"rgba(90,160,90,.85)";
+    x.lineWidth=1.4;
+    for(let i=0;i<14;i++){const sx=cx-24*s+i*3.6*s;
+      x.beginPath();x.moveTo(sx,base-56*s);
+      x.quadraticCurveTo(sx+Math.sin(sceneTick+i)*3,base-34*s,sx,base-16*s);
+      x.stroke();}}
+}
+function sBamboo(x,cx,base,s,p,rnd){
+  for(let i=0;i<6;i++){const bx=cx+(rnd()-.5)*36*s,bh=(90+rnd()*50)*s;
+    x.strokeStyle=p.night?"#2a5a3a":"#4a8a4a";x.lineWidth=3.4*s;
+    x.beginPath();x.moveTo(bx,base);
+    x.quadraticCurveTo(bx+6*s,base-bh*.6,bx+10*s,base-bh);x.stroke();
+    x.strokeStyle="rgba(0,0,0,.25)";x.lineWidth=1;
+    for(let j=1;j<5;j++){x.beginPath();
+      x.moveTo(bx+2*j*s-2,base-bh*j/5);x.lineTo(bx+2*j*s+2,base-bh*j/5);x.stroke();}
+    x.fillStyle=p.night?"#1e4628":"#5fae54";
+    for(let j=0;j<7;j++){const ly=base-bh*(.55+rnd()*.45);
+      x.beginPath();x.ellipse(bx+10*s+(rnd()-.5)*22*s,ly,8*s,2.6*s,
+        rnd()-.5,0,7);x.fill();}}
+}
+// 精细小人：长发/发髻、面容、层叠衣袍、腰封飘带、宽袖、绣鞋
+function sFigure(x,cx,base,s,color,rnd,label,isMe,female){
+  const H=76*s;
+  x.fillStyle="rgba(20,16,10,.32)";x.beginPath();
+  x.ellipse(cx,base+3,17*s,4.6*s,0,0,7);x.fill();
+  const dark="rgba(30,22,16,.55)";
+  // 长发后片（女）/披发（男）
+  x.fillStyle="#2c2119";x.beginPath();
+  x.moveTo(cx-11*s,base-H+16*s);
+  x.quadraticCurveTo(cx-15*s,base-H*.42,cx-12*s,base-8*s);
+  x.lineTo(cx-6*s,base-14*s);x.lineTo(cx+6*s,base-14*s);
+  x.lineTo(cx+12*s,base-8*s);
+  x.quadraticCurveTo(cx+15*s,base-H*.42,cx+11*s,base-H+16*s);
+  x.quadraticCurveTo(cx,base-H+4*s,cx-11*s,base-H+16*s);x.fill();
+  // 裙袍
+  const cg=x.createLinearGradient(cx-14*s,0,cx+14*s,0);
+  cg.addColorStop(0,color);cg.addColorStop(.5,"#ffffff22");
+  cg.addColorStop(.52,color);cg.addColorStop(1,"#00000033");
+  x.fillStyle=color;x.beginPath();
+  x.moveTo(cx-8*s,base-H*.62);x.lineTo(cx+8*s,base-H*.62);
+  x.quadraticCurveTo(cx+15*s,base-H*.24,cx+16*s,base-2*s);
+  x.quadraticCurveTo(cx,base+2*s,cx-16*s,base-2*s);
+  x.quadraticCurveTo(cx-15*s,base-H*.24,cx-8*s,base-H*.62);x.fill();
+  x.fillStyle=cg;x.fill();
+  x.strokeStyle=dark;x.lineWidth=1;x.stroke();
+  x.strokeStyle="rgba(0,0,0,.22)"; // 褶纹
+  for(const fx of[-9,-4,4,9]){x.beginPath();
+    x.moveTo(cx+fx*s*.6,base-H*.5);
+    x.quadraticCurveTo(cx+fx*s,base-H*.24,cx+fx*1.25*s,base-3*s);x.stroke();}
+  x.fillStyle="rgba(255,255,255,.85)"; // 内衬裙边
+  x.beginPath();x.moveTo(cx-5*s,base-H*.34);x.lineTo(cx+5*s,base-H*.34);
+  x.lineTo(cx+8*s,base-2*s);x.lineTo(cx-8*s,base-2*s);x.fill();
+  // 上身+交领
+  x.fillStyle=color;x.beginPath();
+  x.moveTo(cx-9*s,base-H*.6);x.quadraticCurveTo(cx-10*s,base-H*.8,cx-6*s,base-H*.84);
+  x.lineTo(cx+6*s,base-H*.84);x.quadraticCurveTo(cx+10*s,base-H*.8,cx+9*s,base-H*.6);
+  x.fill();x.strokeStyle=dark;x.stroke();
+  x.fillStyle="#f6efdd";x.beginPath();
+  x.moveTo(cx-5*s,base-H*.84);x.lineTo(cx,base-H*.7);x.lineTo(cx+5*s,base-H*.84);
+  x.lineTo(cx+2.4*s,base-H*.84);x.lineTo(cx,base-H*.75);
+  x.lineTo(cx-2.4*s,base-H*.84);x.fill();
+  // 宽袖+手
+  for(const sd of[-1,1]){
+    x.fillStyle=color;x.beginPath();
+    x.moveTo(cx+sd*7*s,base-H*.8);
+    x.quadraticCurveTo(cx+sd*17*s,base-H*.66,cx+sd*15*s,base-H*.44);
+    x.lineTo(cx+sd*8*s,base-H*.5);
+    x.quadraticCurveTo(cx+sd*9*s,base-H*.66,cx+sd*7*s,base-H*.8);x.fill();
+    x.strokeStyle=dark;x.stroke();
+    x.fillStyle="#f2c79b";x.beginPath();
+    x.arc(cx+sd*13.4*s,base-H*.45,2.8*s,0,7);x.fill();}
+  // 腰封+飘带
+  x.fillStyle="#3a2c20";x.fillRect(cx-8.6*s,base-H*.63,17.2*s,4.6*s);
+  x.fillStyle="#c9a227";x.fillRect(cx-2.4*s,base-H*.63,4.8*s,4.6*s);
+  x.strokeStyle=color;x.lineWidth=2.6*s;x.beginPath();
+  x.moveTo(cx+3*s,base-H*.59);
+  x.quadraticCurveTo(cx+9*s,base-H*.4+Math.sin(sceneTick*2+cx)*2,
+    cx+7*s,base-H*.26);x.stroke();
+  // 头脸
+  x.fillStyle="#f6cfa4";x.beginPath();
+  x.ellipse(cx,base-H+15*s,8.6*s,9.6*s,0,0,7);x.fill();
+  x.strokeStyle=dark;x.lineWidth=.8;x.stroke();
+  x.fillStyle="#2c2119";x.beginPath(); // 刘海
+  x.ellipse(cx,base-H+8.6*s,9*s,6.4*s,0,Math.PI,0);x.fill();
+  x.beginPath();x.moveTo(cx-9*s,base-H+10*s);
+  x.quadraticCurveTo(cx-10*s,base-H+22*s,cx-8*s,base-H+26*s);
+  x.lineTo(cx-6*s,base-H+12*s);x.fill();
+  x.beginPath();x.moveTo(cx+9*s,base-H+10*s);
+  x.quadraticCurveTo(cx+10*s,base-H+22*s,cx+8*s,base-H+26*s);
+  x.lineTo(cx+6*s,base-H+12*s);x.fill();
+  if(female){x.beginPath();x.arc(cx,base-H+2.6*s,4.6*s,0,7);x.fill();
+    x.strokeStyle="#c9a227";x.lineWidth=1.6*s;x.beginPath();
+    x.moveTo(cx-7*s,base-H+1*s);x.lineTo(cx+7*s,base-H+4*s);x.stroke();
+    x.fillStyle="#e88aa8";x.beginPath();
+    x.arc(cx+6.4*s,base-H+4.4*s,2.6*s,0,7);x.fill();}
+  else{x.beginPath();x.arc(cx,base-H+1.8*s,4*s,0,7);x.fill();
+    x.fillStyle="#274b6a";x.fillRect(cx-4.4*s,base-H+4.4*s,8.8*s,2.6*s);}
+  x.fillStyle="#33241a"; // 眼眉
+  x.beginPath();x.ellipse(cx-3.2*s,base-H+16*s,1.15*s,1.7*s,0,0,7);
+  x.ellipse(cx+3.2*s,base-H+16*s,1.15*s,1.7*s,0,0,7);x.fill();
+  x.strokeStyle="#4a3424";x.lineWidth=1*s;x.beginPath();
+  x.moveTo(cx-4.6*s,base-H+13*s);x.quadraticCurveTo(cx-3*s,base-H+12*s,cx-1.6*s,base-H+13*s);
+  x.moveTo(cx+1.6*s,base-H+13*s);x.quadraticCurveTo(cx+3*s,base-H+12*s,cx+4.6*s,base-H+13*s);
+  x.stroke();
+  x.fillStyle="rgba(240,150,140,.55)"; // 腮红
+  x.beginPath();x.ellipse(cx-5.6*s,base-H+19.4*s,2.2*s,1.3*s,0,0,7);
+  x.ellipse(cx+5.6*s,base-H+19.4*s,2.2*s,1.3*s,0,0,7);x.fill();
+  x.strokeStyle="#b06a5a";x.beginPath();
+  x.arc(cx,base-H+19.8*s,1.8*s,.25*Math.PI,.75*Math.PI);x.stroke();
+  // 绣鞋
+  x.fillStyle="#3a2c20";
+  x.beginPath();x.ellipse(cx-5.4*s,base+1.4*s,4.4*s,2.2*s,0,0,7);
+  x.ellipse(cx+5.4*s,base+1.4*s,4.4*s,2.2*s,0,0,7);x.fill();
+  // 名牌
+  if(label){x.font="bold 11px serif";const w=x.measureText(label).width+16;
+    const ny=base-H-17*s;
+    x.fillStyle=isMe?"rgba(24,64,44,.9)":"rgba(26,20,14,.86)";
+    x.beginPath();x.roundRect(cx-w/2,ny,w,16,4);x.fill();
+    x.strokeStyle=isMe?"#7fd08a":"#c9a227";x.lineWidth=1;x.stroke();
+    x.fillStyle=isMe?"#b8f0bc":"#f2d98a";x.textAlign="center";
+    x.fillText(label,cx,ny+12);
+    if(isMe){x.fillStyle="#7fd08a";const bob=Math.sin(sceneTick*3)*2;
+      x.beginPath();x.moveTo(cx-5,ny-7+bob);x.lineTo(cx+5,ny-7+bob);
+      x.lineTo(cx,ny-1+bob);x.fill();}}
+}
+// 像素精灵化：小人先绘到低分辨率离屏再最近邻放大，得到像素边缘
+const spriteCache={};
+function sSprite(x,cx,base,s,color,seed,label,isMe,female){
+  const key=color+"|"+(female?"f":"m")+"|"+seed;
+  let oc=spriteCache[key];
+  if(!oc){oc=document.createElement("canvas");oc.width=56;oc.height=92;
+    const ox=oc.getContext("2d");
+    sFigure(ox,28,88,1.05,color,sceneSeed(seed),null,false,female);
+    spriteCache[key]=oc;}
+  const w=56*s/1.05,h=92*s/1.05;
+  x.imageSmoothingEnabled=false;
+  x.drawImage(oc,cx-w/2,base-h+4*s,w,h);
+  x.imageSmoothingEnabled=true;
+  if(label){x.font="bold 11px serif";const tw=x.measureText(label).width+16;
+    const ny=base-76*s-17*s;
+    x.fillStyle=isMe?"rgba(24,64,44,.9)":"rgba(26,20,14,.86)";
+    x.beginPath();x.roundRect(cx-tw/2,ny,tw,16,4);x.fill();
+    x.strokeStyle=isMe?"#7fd08a":"#c9a227";x.lineWidth=1;x.stroke();
+    x.fillStyle=isMe?"#b8f0bc":"#f2d98a";x.textAlign="center";
+    x.fillText(label,cx,ny+12);
+    if(isMe){x.fillStyle="#7fd08a";const bob=Math.sin(sceneTick*3)*2;
+      x.beginPath();x.moveTo(cx-5,ny-7+bob);x.lineTo(cx+5,ny-7+bob);
+      x.lineTo(cx,ny-1+bob);x.fill();}}
+}
+
+// ---- 美术资产拼装层（sceneview-pilot）：图集精灵 + 全元素可点 ----
+// 资产：assets/sceneview/atlas.png+json + bg/*.png（原创程序生成，
+// 清单见 sceneview-pilot/assets/manifest.json）。加载失败回退程序绘景。
+// 铁律：画面每个可见元素都有热点接真系统，无交互元素不画。
+let atlasImg=null, atlasFrames=null, bgImgs={}, sceneHotspots=[];
+(function loadSceneAssets(){
+  fetch("assets/sceneview/atlas.json").then(r=>r.json()).then(j=>{
+    atlasFrames=j.frames;
+    const im=new Image();
+    im.onload=()=>{atlasImg=im;drawScene();};
+    im.src="assets/sceneview/"+j.image;
+  }).catch(()=>{});
+  for(const n of["bg_sky_day","bg_sky_dusk","bg_sky_night",
+                 "bg_mountains_far","bg_mountains_near"]){
+    const im=new Image();
+    im.onload=()=>{bgImgs[n]=im;drawScene();};
+    im.src="assets/sceneview/bg/"+n+".png";
+  }
+})();
+function spr(x,name,cx,baseY,w){
+  const f=atlasFrames&&atlasFrames[name];if(!f||!atlasImg)return 0;
+  const h=w*f.h/f.w;
+  x.drawImage(atlasImg,f.x,f.y,f.w,f.h,cx-w/2,baseY-h,w,h);
+  return h;
+}
+function charSpr(x,sheet,cx,baseY,h,dir,frame){
+  const f=atlasFrames&&atlasFrames[sheet];if(!f||!atlasImg)return;
+  const fw=f.w/4,fh=f.h/4,w=h*fw/fh;
+  x.imageSmoothingEnabled=false;
+  x.drawImage(atlasImg,f.x+frame*fw,f.y+dir*fh,fw,fh,cx-w/2,baseY-h,w,h);
+  x.imageSmoothingEnabled=true;
+}
+// 元素布局：[资产名, 中心x, 底y(相对base), 宽, 动作id, 标签]
+function sceneLayout(type,H){
+  const hy=Math.round(H*(H>300?.40:.42)),base=hy+34;
+  const L={
+   village:[["bld_house_village",52,0,104,"house","村舍"],
+     ["bld_house_village",150,-6,118,"house","民居"],
+     ["bld_house_village",262,-6,118,"house","民居"],
+     ["bld_house_village",362,0,100,"house","村舍"],
+     ["nat_tree_willow",104,14,74,"tree","柳树"],
+     ["nat_tree_leafy",316,12,70,"tree","大树"],
+     ["prop_well",206,44,62,"well","水井"],
+     ["prop_fence",64,34,104,"fence","篱笆"],
+     ["prop_field_patch",352,52,128,"field","田地"]],
+   market:[["prop_lantern",206,-6,36,"lantern","市集灯"],
+     ["bld_shop_market",44,0,102,"shop","店铺"],
+     ["bld_inn",134,-6,112,"inn","客栈"],
+     ["bld_pharmacy",228,-4,104,"pharmacy","药铺"],
+     ["bld_smithy",318,-2,100,"smithy","铁匠铺"],
+     ["bld_house_village",384,0,76,"house","民居"],
+     ["nat_tree_willow",96,12,66,"tree","柳树"],
+     ["nat_bamboo",402,18,52,"tree","竹丛"],
+     ["bld_stall_red",76,58,128,"stall","摊位"],
+     ["bld_stall_teal",338,58,128,"stall","摊位"]],
+   street:[["prop_lantern",206,-6,36,"lantern","街灯"],
+     ["bld_shop_market",44,0,102,"shop","店铺"],
+     ["bld_inn",134,-6,112,"inn","酒肆"],
+     ["bld_house_village",228,-4,106,"house","民居"],
+     ["bld_pharmacy",318,-2,100,"pharmacy","药铺"],
+     ["bld_house_village",384,0,76,"house","民居"],
+     ["nat_tree_leafy",96,12,66,"tree","大树"],
+     ["nat_bamboo",402,18,52,"tree","竹丛"],
+     ["prop_lantern",180,30,34,"lantern","灯笼"],
+     ["prop_crate",300,44,44,"crate","木箱"]],
+   inn:[["bld_inn",206,26,300,"inn","客栈大堂"],
+     ["prop_lantern",52,-30,44,"lantern","灯笼"],
+     ["prop_lantern",360,-30,44,"lantern","灯笼"],
+     ["prop_crate",64,52,58,"crate","酒坛箱"],
+     ["bld_stall_red",348,56,118,"stall","酒菜摊"]],
+   gate:[["bld_gate_tower",206,10,360,"gate","城门"],
+     ["nat_tree_leafy",40,16,72,"tree","大树"],
+     ["nat_tree_pine",374,16,72,"tree","松树"],
+     ["prop_fence",70,44,110,"fence","拒马栅"],
+     ["prop_crate",344,48,48,"crate","军资箱"]],
+   temple:[["bld_temple_hall",206,-8,240,"temple","大殿"],
+     ["nat_tree_pine",48,16,86,"tree","古松"],
+     ["nat_tree_pine",366,16,86,"tree","古松"],
+     ["nat_bamboo",404,20,54,"tree","竹林"],
+     ["prop_rock",96,42,64,"rock","山石"],
+     ["prop_lantern",316,36,36,"lantern","石灯"]],
+   river:[["prop_bridge_stone",206,26,360,"bridge","石拱桥"],
+     ["nat_tree_willow",36,20,84,"tree","柳树"],
+     ["nat_tree_willow",380,20,84,"tree","柳树"],
+     ["prop_boat",116,H-base-24,120,"boat","小船"],
+     ["prop_rock",330,54,66,"rock","河石"]],
+   mountain:[["nat_tree_pine",52,14,96,"tree","松林"],
+     ["nat_tree_leafy",138,6,84,"tree","山林"],
+     ["nat_tree_pine",272,8,92,"tree","松林"],
+     ["nat_bamboo",366,18,62,"tree","竹林"],
+     ["prop_rock",206,44,92,"rock","巨石"],
+     ["prop_crate",96,52,46,"crate","猎户箱"]],
+   field:[["prop_field_patch",110,64,220,"field","稻田"],
+     ["prop_field_patch",316,64,200,"field","田地"],
+     ["bld_house_village",356,-2,96,"house","农舍"],
+     ["nat_tree_willow",48,12,78,"tree","柳树"],
+     ["prop_well",206,40,60,"well","水井"]],
+   yamen:[["bld_yamen",206,-4,260,"yamen","衙门大堂"],
+     ["nat_tree_leafy",44,14,76,"tree","大树"],
+     ["nat_tree_leafy",370,14,76,"tree","大树"],
+     ["prop_rock",96,44,62,"rock","石狮"],
+     ["prop_rock",318,44,62,"rock","石狮"],
+     ["prop_lantern",206,40,36,"lantern","堂灯"]],
+   camp:[["bld_tent_camp",70,4,130,"tent","军帐"],
+     ["bld_tent_camp",206,-6,146,"tent","中军帐"],
+     ["bld_tent_camp",342,4,130,"tent","军帐"],
+     ["prop_fence",206,52,300,"fence","寨栅"],
+     ["prop_crate",96,58,50,"crate","军资箱"],
+     ["prop_lantern",316,44,36,"lantern","营灯"]],
+   underworld:[["bld_gate_tower",206,10,360,"gate","鬼门关"],
+     ["prop_lantern",52,30,42,"lantern","引魂灯"],
+     ["prop_lantern",360,30,42,"lantern","引魂灯"],
+     ["prop_rock",110,50,66,"rock","望乡石"],
+     ["nat_tree_pine",330,16,76,"tree","阴松"]],
+  };
+  const k=H>300?1.42:1;
+  return{hy,base,els:(L[type]||L.street).map(e=>({
+    asset:e[0],cx:e[1],baseY:base+e[2]*k+(H>300?36:0),w:e[3]*k,
+    act:e[4],label:e[5]}))};
+}
+function merchantId(info){
+  const o=(info.occupants||[]).find(o=>/商贩|掌柜|行商|小二|摊主/.test(o.name||""))
+    ||(info.occupants||[])[0];
+  return o?(o.id||o.name):"";
+}
+function exitTo(info,kw){
+  const en=info.exit_names||{};
+  for(const d in en)if(kw.test(en[d]))return d;
+  return null;
+}
+function sceneAct(act,label,info){
+  const mid=merchantId(info);
+  const buy=(t)=>mid?("zuixing mai "+mid+" "+t):"look";
+  const sheets={
+   house:[["进屋看看",()=>{const d=exitTo(info,/民居|村|家|屋|舍/);
+       if(d)cmd(d);else cmd("look");}],["环顾四周","look"],
+     ["招呼乡邻","renhai"]],
+   shop:[["进店",()=>{const d=exitTo(info,/市集|店铺|铺|店/);
+       if(d)cmd(d);else cmd("look");}],
+     ["买干粮",buy("ganliang")],["买布匹",buy("bu")],
+     ["买工具",buy("gongju")],["讨价","zuixing taojia"],
+     ["成交付钱","zuixing chengjiao"],["赊账","zuixing shezhang"]],
+   inn:[["进客栈",()=>{const d=exitTo(info,/客栈|客店|酒楼/);
+       if(d)cmd(d);else cmd("look");}],
+     ["买酒菜",buy("jiucai")],["请客吃饭",mid?("ziyou qingke "+mid):"look"],
+     ["打听消息",mid?("ask "+mid+" about 消息"):"look"]],
+   pharmacy:[["进药铺",()=>{const d=exitTo(info,/药/);
+       if(d)cmd(d);else cmd("look");}],
+     ["买草药",buy("caoyao")],["就医郎中","jiankang jiuyi langzhong"],
+     ["看健康","jiankang cha"]],
+   smithy:[["进铁匠铺",()=>{const d=exitTo(info,/铁匠/);
+       if(d)cmd(d);else cmd("look");}],
+     ["买工具",buy("gongju")],["看材料","cailiao"],
+     ["制造","cailiao peifang"]],
+   stall:[["买干粮",buy("ganliang")],["买酒菜",buy("jiucai")],
+     ["买草药",buy("caoyao")],["买情报",buy("qingbao")],
+     ["讨价","zuixing taojia"],["成交付钱","zuixing chengjiao"],
+     ["赊账先拿货","zuixing shezhang"],["自己摆摊","baitan"]],
+   tree:[["砍柴","ziyou kanchai"],["看材料目录","cailiao"],
+     ["环顾","look"]],
+   well:[["打水","ziyou dashui"],["环顾","look"]],
+   field:[["收田地粮钱","jiayuan shou"],["看家园田地","jiayuan"],
+     ["看材料","cailiao"],["挖坑","ziyou wakeng"]],
+   bridge:[["过桥向东",()=>cmd(exitTo(info,/.*/)&&info.exits.includes("east")?"east":"look")],
+     ["过桥向西",()=>cmd(info.exits.includes("west")?"west":"look")],
+     ["桥上钓鱼","ziyou diaoyu"],["环顾","look"]],
+   boat:[["乘船过河",()=>cmd(info.exits.includes("east")?"east":
+       info.exits.includes("west")?"west":"look")],
+     ["船边钓鱼","ziyou diaoyu"],["打水","ziyou dashui"]],
+   gate:[["进城",()=>cmd(info.exits.includes("north")?"north":"look")],
+     ["出城",()=>cmd(info.exits.includes("south")?"south":"look")],
+     ["办路引","guanqia luyin"],["查关隘","guanqia"]],
+   temple:[["进殿",()=>cmd(info.exits.includes("up")?"up":
+       info.exits.includes("north")?"north":"look")],
+     ["守山门差事","shoumen"],["打听拜师",mid?("ask "+mid+" about 拜师"):"look"],
+     ["环顾","look"]],
+   yamen:[["进衙门",()=>cmd(info.exits.includes("north")?"north":"look")],
+     ["看官职","guanzhi"],["办政务","zhengwu"],["巡逻","xunluo"]],
+   tent:[["看军营","junying"],["入伍","junying ruwu"],
+     ["操练","junying caolian"],["领军饷","junying lingxiang"],
+     ["接军令","junying junling"],["出征","junying chuzheng"]],
+   fence:[["看家园","jiayuan"],["环顾","look"],["留字","ziyou kanliu"]],
+   crate:[["打开行囊",()=>bagSheet("all")],["取回藏物","ziyou quchu"],
+     ["环顾","look"]],
+   lantern:[["看天时",()=>{cmd("look");}],
+     ["环顾","look"]],
+   rock:[["看材料","cailiao"],["采集矿石","cailiao caiji"],
+     ["环顾","look"]],
+   water:[["钓鱼","ziyou diaoyu"],["打水","ziyou dashui"]],
+   sky:[["看天时","look"]],
+   ground:[["挖坑","ziyou wakeng"],["生火","ziyou shenghuo"],
+     ["看留字","ziyou kanliu"],["环顾","look"]],
+  };
+  const acts=sheets[act]||[["环顾","look"]];
+  showSheet(label+" · 点选互动",acts.map(([l,c])=>[l,
+    typeof c==="function"?c:()=>cmd(c)]));
+}
+function drawSceneAssets(x,info,type,H,p){
+  if(!atlasImg||!atlasFrames)return false;
+  const W=412,{hy,base,els}=sceneLayout(type,H);
+  const indoor=type==="inn"||type==="underworld";
+  // 背景层：天空图 + 远山图（可点：天时/远望）
+  const skyName=(info.hour>=20||info.hour<5)?"bg_sky_night":(info.hour<7||info.hour>=17)
+    ?"bg_sky_dusk":"bg_sky_day";
+  if(bgImgs[skyName])x.drawImage(bgImgs[skyName],0,0,412,150);
+  else{const g=x.createLinearGradient(0,0,0,H);
+    g.addColorStop(0,p.sky[0]);g.addColorStop(1,p.sky[1]);
+    x.fillStyle=g;x.fillRect(0,0,W,H);}
+  if(!indoor&&bgImgs.bg_mountains_far)
+    x.globalAlpha=.75;x.drawImage(bgImgs.bg_mountains_far,0,hy-104,412,96);x.globalAlpha=1;
+  if(!indoor&&bgImgs.bg_mountains_near){
+    x.globalAlpha=.6;x.drawImage(bgImgs.bg_mountains_near,0,hy-72,412,76);
+    x.globalAlpha=1;}
+  if(indoor){x.fillStyle="rgba(40,26,16,.55)";x.fillRect(0,0,W,hy+40);}
+  // 地面（可点：挖坑/生火/留字）
+  const groundTop=type==="river"?hy+40:hy+22;
+  const gg=x.createLinearGradient(0,groundTop,0,H);
+  const gcol=type==="field"?["#8fbf5a","#5d8a3c"]
+    :type==="inn"?["#9a6f42","#6b4a2a"]
+    :type==="underworld"?["#3a3448","#221e2e"]:p.ground;
+  gg.addColorStop(0,gcol[0]);gg.addColorStop(1,gcol[1]);
+  x.fillStyle=gg;x.fillRect(0,groundTop,W,H-groundTop);
+  if(type==="river"){
+    const wy=type==="river"?groundTop:H-64;
+    const wg=x.createLinearGradient(0,wy,0,H);
+    wg.addColorStop(0,p.night?"#1e4066":"#5aa8d4");
+    wg.addColorStop(1,p.night?"#12283f":"#2f7ab0");
+    if(type==="river"){x.fillStyle=wg;x.fillRect(0,wy,W,H-wy);}
+    else{x.fillStyle=wg;x.beginPath();
+      x.moveTo(0,H-38);x.quadraticCurveTo(206,H-58,412,H-38);
+      x.lineTo(412,H);x.lineTo(0,H);x.fill();}
+    x.strokeStyle="rgba(255,255,255,.55)";x.lineWidth=1.6;
+    const R=sceneSeed((info.hash||"")+"water");
+    for(let i=0;i<16;i++){const yy=wy+8+R()*Math.max(10,H-wy-16),
+        xx=(R()*W+sceneTick*9)%W;
+      x.beginPath();x.moveTo(xx,yy);
+      x.quadraticCurveTo(xx+12,yy-3,xx+26,yy);x.stroke();}}
+  if(type!=="river"&&type!=="field"){
+    x.strokeStyle="rgba(52,56,64,.35)";x.lineWidth=1.1;
+    for(let i=-6;i<=6;i++){x.beginPath();
+      x.moveTo(206+i*17,groundTop);x.lineTo(206+i*52,H);x.stroke();}
+    let ry=groundTop,gap=7;
+    while(ry<H){x.beginPath();x.moveTo(0,ry);x.lineTo(W,ry);x.stroke();
+      ry+=gap;gap*=1.34;}}
+  if(!indoor&&!p.night){
+    const R3=sceneSeed((info.hash||"")+"dapple");
+    x.fillStyle="rgba(255,246,200,.3)";
+    for(let i=0;i<30;i++){x.beginPath();
+      x.ellipse(R3()*W,groundTop+10+R3()*(H-groundTop-18),
+        5+R3()*15,2+R3()*3.6,R3()*.8-.4,0,7);x.fill();}}
+  // 元素精灵（按底y排序，近大远小）+ 热点登记
+  sceneHotspots=[];
+  const sorted=[...els].sort((a,b)=>a.baseY-b.baseY);
+  for(const e of sorted){
+    const h=spr(x,e.asset,e.cx,e.baseY,e.w);
+    sceneHotspots.push({x:e.cx-e.w/2,y:e.baseY-h,w:e.w,h:h||e.w,
+      act:e.act,label:e.label});}
+  // 天空/地面/水面热点（背景元素也可点）
+  sceneHotspots.push({x:0,y:0,w:412,h:Math.max(30,hy-70),
+    act:"sky",label:"天时"});
+  if(type==="river")
+    sceneHotspots.push({x:0,y:H-56,w:412,h:56,act:"water",label:"河水"});
+  else sceneHotspots.push({x:0,y:H-44,w:412,h:44,act:"ground",label:"地面"});
+  // 人物精灵表（站立/行走帧轮换）
+  drawCrowd(x,info,type,H);
+  charSpr(x,"char_player_red",206,H-16,H>300?72:56,0,frame);
+  namePlate(x,206,H-16-(H>300?80:64),"你",true);
+  return true;
+}
+
+// ---- sceneart-pilot 精绘资产层：AI精绘背景板+人物精灵，管线/热点不变 ----
+let plateMarket=null,charImgs={};
+(function(){const im=new Image();im.onload=()=>{plateMarket=im;drawScene();};
+ im.src="assets/sceneview/plate_market.jpg";
+ for(const n of["char_player_red","char_npc_blue","char_npc_green_f",
+   "char_npc_purple_f","char_npc_brown","char_npc_teal"]){
+  const c=new Image();c.onload=()=>{charImgs[n]=c;drawScene();};
+  c.src="assets/sceneview/chars/"+n+".png";}})();
+const _charSpr0=charSpr;
+charSpr=function(x,sheet,cx,baseY,h,dir,frame){
+ const im=charImgs[sheet];
+ if(!im){_charSpr0(x,sheet,cx,baseY,h,dir,frame);return;}
+ const bob=Math.sin(sceneTick*2.2+cx*.05)*1.2,w=h*im.width/im.height;
+ x.fillStyle="rgba(30,24,16,.4)";x.beginPath();
+ x.ellipse(cx,baseY-1,w*.42,3.2,0,0,7);x.fill();
+ if(!im._pix){const c=document.createElement("canvas");c.width=24;c.height=48;
+   c.getContext("2d").drawImage(im,0,0,24,48);im._pix=c;}
+ x.imageSmoothingEnabled=false;
+ x.drawImage(im._pix,cx-w/2,baseY-h+bob,w,h);
+ x.imageSmoothingEnabled=true;};
+const _drawSceneAssets0=drawSceneAssets;
+drawSceneAssets=function(x,info,type,H,p){
+ window.__plateMode=(type==="market"||type==="street")&&!!plateMarket;
+ if(!window.__plateMode)return _drawSceneAssets0(x,info,type,H,p);
+ const W=412,im=plateMarket,sc=Math.max(W/im.width,H/im.height),
+   dw=im.width*sc,dh=im.height*sc,dx=(W-dw)/2,dy=H>300?Math.max(H-dh,-dh*.18):0;
+ x.drawImage(im,dx,dy,dw,dh);
+ try{x.save();x.filter="blur(5px) saturate(1.15)";
+   x.beginPath();x.rect(0,0,W,H*.13);x.clip();x.drawImage(im,dx,dy,dw,dh);x.restore();
+   x.save();x.filter="blur(7px) saturate(1.1)";
+   x.beginPath();x.rect(0,H*.93,W,H*.07);x.clip();x.drawImage(im,dx,dy,dw,dh);x.restore();
+   x.save();x.filter="blur(9px)";x.fillStyle="rgba(46,64,38,.45)";
+   for(const[ex,ey,er]of[[-30,H+6,86],[W+24,H-4,96],[-16,-18,64],[W+10,-24,72]]){
+     x.beginPath();x.ellipse(ex,ey,er,er*.55,0,0,7);x.fill();}
+   x.restore();}catch(e){}
+ if(!p.night){x.save();x.globalCompositeOperation="screen";
+   for(let i=0;i<4;i++){const lx=W*(.18+i*.2),lg=x.createLinearGradient(lx,0,lx-70,H);
+     lg.addColorStop(0,"rgba(255,236,170,.07)");lg.addColorStop(1,"rgba(255,236,170,0)");
+     x.fillStyle=lg;x.beginPath();x.moveTo(lx,0);x.lineTo(lx+34,0);
+     x.lineTo(lx-30,H);x.lineTo(lx-86,H);x.fill();}
+   x.restore();
+   x.fillStyle="rgba(255,246,200,.16)";
+   const R9=sceneSeed("hd2ddapple");
+   for(let i=0;i<26;i++){x.beginPath();
+     x.ellipse(R9()*W,H*.55+R9()*H*.4,6+R9()*16,2+R9()*3,R9()*.8-.4,0,7);x.fill();}}
+ const vg=x.createRadialGradient(W/2,H/2,H*.34,W/2,H/2,H*.78);
+ vg.addColorStop(0,"rgba(0,0,0,0)");vg.addColorStop(1,"rgba(20,14,8,.38)");
+ x.fillStyle=vg;x.fillRect(0,0,W,H);
+ // 昼夜天气光影叠加（精绘板为白昼，夜昏靠滤镜）
+ if(p.night){x.fillStyle="rgba(16,24,64,.52)";x.fillRect(0,0,W,H);
+   x.fillStyle="rgba(255,190,90,.20)";
+   for(const[lx,ly]of[[.24,.46],[.45,.47],[.66,.55],[.12,.68],[.9,.7]]){
+     const g=x.createRadialGradient(lx*W,ly*H,2,lx*W,ly*H,42);
+     g.addColorStop(0,"rgba(255,200,100,.55)");g.addColorStop(1,"rgba(255,200,100,0)");
+     x.fillStyle=g;x.fillRect(lx*W-42,ly*H-42,84,84);}}
+ else if(info.hour<7||info.hour>=17){
+   x.fillStyle="rgba(255,150,60,.20)";x.fillRect(0,0,W,H);}
+ // 热点按精绘画面元素对位（分数坐标随裁剪映射）
+ const fx=f=>dx+f*dw,fy=f=>dy+f*dh;
+ const spots=[[.17,.30,.20,.34,"inn","客栈"],[.44,.36,.19,.30,"pharmacy","药铺"],
+   [.66,.40,.20,.32,"smithy","铁匠铺"],[.08,.62,.20,.34,"stall","果蔬摊"],
+   [.90,.66,.19,.34,"stall","布匹摊"],[.05,.30,.09,.40,"tree","柳树"],
+   [.86,.36,.10,.34,"tree","竹丛"],[.30,.12,.40,.20,"sky","天时"]];
+ sceneHotspots=spots.map(([a,b,w2,h2,act,label])=>({x:Math.max(0,Math.min(W-w2*W,fx(a)-w2*W/2)),
+   y:fy(b)-h2*H/2,w:w2*W,h:h2*H,act,label}));
+ sceneHotspots.push({x:0,y:H-40,w:412,h:40,act:"ground",label:"地面"});
+ drawCrowd(x,info,type,H);
+ const ph=H>300?48:40;
+ charSpr(x,"char_player_red",206,H-14,ph,0,0);
+ namePlate(x,206,H-14-ph-10,"你",true);
+ return true;};
+
+
+// ---- scenecrowd-pilot 人群缩放：重要前景/普通中景/剪影层/名单面板 ----
+let sceneView={scale:1,ox:0,oy:0,hash:""}, crowdBtns=[], crowdPlanCache=null;
+function crowdScore(o){
+  const t=(o.name||"")+" "+(o.title||"")+" "+(o.family||"");
+  let sc=0;
+  if(o.player)sc+=100;
+  if(/母亲|父亲|妻子|丈夫|儿子|女儿|娘子|相公|孩儿|族长|家人/.test(t))sc+=80;
+  if(/掌门|师父|长老|宗主|县令|知府|里正|捕快|官员|衙役|将军|校尉|城主|国王|皇帝/.test(t))sc+=70;
+  if(/掌柜|商人|行商|摊主|商贩|小二|老板|货郎|药师|铁匠|郎中/.test(t))sc+=60;
+  if(o.title)sc+=25; if(o.family)sc+=20;
+  return sc;
+}
+function crowdCapacity(type,H){
+  const big=["market","street","gate","camp","temple","yamen"].includes(type);
+  const full=H>300;
+  return {fg:big?4:3,
+          mid:big?(full?16:14):(full?10:8),
+          sil:big?90:40};
+}
+function crowdPlan(info,type,H){
+  const all=(info.occupants||[]).slice();
+  const total=Math.max(info.occupant_count||0,all.length);
+  const sorted=all.map((o,i)=>[crowdScore(o),i,o])
+    .sort((a,b)=>b[0]-a[0]||a[1]-b[1]).map(x=>x[2]);
+  const cap=crowdCapacity(type,H);
+  const fg=sorted.slice(0,cap.fg);
+  const mid=sorted.slice(cap.fg,cap.fg+cap.mid);
+  const namedRest=sorted.slice(cap.fg+cap.mid);
+  const silCount=Math.min(cap.sil,Math.max(0,total-fg.length-mid.length));
+  const overflow=Math.max(0,total-fg.length-mid.length-silCount);
+  return {all:sorted,total,fg,mid,namedRest,silCount,overflow,cap};
+}
+function crowdSheet(){
+  const info=sceneInfo||{},plan=crowdPlan(info,sceneType(info),sceneH);
+  const sec=[];
+  const btn=o=>[(o.name||"").replace(/\([^)]*\)\s*$/,"")+(o.title?"·"+o.title:""),
+    ()=>personSheet(o)];
+  if(plan.fg.length)sec.push(["重要人物（前景 "+plan.fg.length+" 人）",plan.fg.map(btn)]);
+  if(plan.mid.length)sec.push(["在场众人（中景 "+plan.mid.length+" 人）",plan.mid.map(btn)]);
+  if(plan.namedRest.length)sec.push(["人群中（剪影层具名 "+plan.namedRest.length+" 人）",
+    plan.namedRest.map(btn)]);
+  const unnamed=plan.total-plan.all.length;
+  if(unnamed>0)sec.push(["未具名在场者 "+unnamed+" 人（服务端名单上限外，剪影呈现）",
+    [["环顾看全名单","look"]]]);
+  showSheet2("在场名单 · 共 "+plan.total+" 人",sec);
+}
+function crowdSilhouette(x,cx,baseY,h,seed){
+  const r=sceneSeed(seed),tones=["#6a6258","#71665a","#5f6a6e","#6e625f","#626b5c","#776a58"];
+  x.fillStyle=tones[Math.floor(r()*tones.length)];
+  x.globalAlpha=.48+r()*.18;
+  x.beginPath();x.arc(cx,baseY-h*.86,h*.13,0,7);x.fill(); // 头
+  x.beginPath(); // 身袍
+  x.moveTo(cx-h*.16,baseY);x.quadraticCurveTo(cx-h*.13,baseY-h*.62,cx-h*.07,baseY-h*.72);
+  x.lineTo(cx+h*.07,baseY-h*.72);x.quadraticCurveTo(cx+h*.13,baseY-h*.62,cx+h*.16,baseY);
+  x.closePath();x.fill();
+  x.fillStyle="rgba(0,0,0,.25)";x.beginPath();
+  x.ellipse(cx,baseY-1,h*.2,2.4,0,0,7);x.fill();
+  x.globalAlpha=1;
+}
+function crowdSlots(n,info,H,layer){
+  // crowd2: 深度行站位——远行小而密、近行大而疏，行内等距错峰
+  const rnd=sceneSeed((info.hash||"")+"crowd2"+layer);
+  const rowsY=layer==="mid"?[.64,.72,.80]:[.55,.61,.67,.73];
+  const rows=rowsY.length,out=[];
+  const perRow=[];let left=n;
+  for(let r=0;r<rows;r++){const c=r===rows-1?left:Math.ceil(n/rows);
+    perRow.push(Math.min(c,left));left-=perRow[r];}
+  rowsY.forEach((fy,r)=>{
+    const c=perRow[r];if(!c)return;
+    for(let i=0;i<c;i++){
+      let fx=(i+.5+(r%2?.28:-.28))/c;
+      fx+=(rnd()-.5)*.018;
+      if(layer==="mid"&&fy>.75&&Math.abs(fx-.5)<.09)fx+=fx<.5?-.1:.1;
+      out.push([Math.max(16,Math.min(396,fx*412)),fy*H+(rnd()-.5)*4]);
+    }});
+  return out.sort((a,b)=>a[1]-b[1]);
+}
+function drawCrowd(x,info,type,H){
+  const plan=crowdPlan(info,type,H);crowdPlanCache=plan;crowdBtns=[];
+  const sheets=["char_npc_purple_f","char_npc_teal","char_npc_blue",
+    "char_npc_green_f","char_npc_brown"];
+  const pick=(o,i)=>{const pool=o.gender==="女性"
+      ?["char_npc_purple_f","char_npc_green_f","char_npc_teal","char_npc_blue"]
+      :sheets;
+    return pool[(i+Math.floor(sceneSeed(o.id||o.name)()*pool.length))%pool.length];};
+  // 剪影层（最远，先画）
+  const silSlots=crowdSlots(plan.silCount,info,H,"sil");
+  try{x.save();x.filter="blur(1.1px) saturate(.55)";}catch(e){}
+  silSlots.forEach(([sx,sy],i)=>{
+    const depth=(sy/H-.55)/.18,h=17+Math.max(0,Math.min(1,depth))*9;
+    crowdSilhouette(x,sx,sy,h,(info.hash||"")+"sil"+i);});
+  try{x.restore();}catch(e){}
+  // 中景小精灵（可点，无名牌防挤）
+  const midSlots=crowdSlots(plan.mid.length,info,H,"mid");
+  plan.mid.forEach((o,i)=>{
+    const[sx,sy]=midSlots[i],depth=Math.max(0,Math.min(1,(sy/H-.64)/.16));
+    const hh=25+depth*9;
+    x.save();if(i%2){x.translate(sx*2,0);x.scale(-1,1);} // 朝向交替防同模
+    charSpr(x,pick(o,i),sx,sy,hh,0,0);x.restore();
+    crowdBtns.push({o,x:sx-13,y:sy-hh,w:26,h:hh});});
+  // 前景重要 NPC（大精灵+名牌，沿前排错落）
+  const fgSlots=[[.17,.80],[.83,.80],[.33,.87],[.67,.87]];
+  plan.fg.forEach((o,i)=>{
+    const[sx,sy]=fgSlots[i%fgSlots.length];
+    const hh=(i<2?36:42);
+    x.save();if(i%2){x.translate(sx*412*2,0);x.scale(-1,1);}
+    charSpr(x,pick(o,i+3),sx*412,sy*H,hh,0,0);x.restore();
+    namePlate(x,sx*412,sy*H-hh-10,(o.name||"").replace(/\([^)]*\)\s*$/,"").slice(0,5),false);
+    crowdBtns.push({o,x:sx*412-20,y:sy*H-hh-20,w:40,h:hh+20});});
+  return plan;
+}
+// 拖动/缩放看全景（指针+滚轮+双指），点击与拖动以位移阈值区分
+(function(){
+  const box=document.getElementById("scene");if(!box)return;
+  const ptrs=new Map();let moved=0,lastDist=0;
+  box.addEventListener("pointerdown",e=>{ptrs.set(e.pointerId,[e.clientX,e.clientY]);moved=0;});
+  box.addEventListener("pointermove",e=>{
+    if(!ptrs.has(e.pointerId))return;
+    const[px,py]=ptrs.get(e.pointerId);ptrs.set(e.pointerId,[e.clientX,e.clientY]);
+    if(ptrs.size===1){
+      const dx=e.clientX-px,dy=e.clientY-py;moved+=Math.abs(dx)+Math.abs(dy);
+      if(moved>6&&sceneView.scale>1){
+        const r=box.getBoundingClientRect();
+        sceneView.ox+=dx/r.width*412;sceneView.oy+=dy/r.height*sceneH;
+        sceneView.ox=Math.max(-220,Math.min(220,sceneView.ox));
+        sceneView.oy=Math.max(-160,Math.min(160,sceneView.oy));drawScene();}}
+    else if(ptrs.size===2){
+      const v=[...ptrs.values()],d=Math.hypot(v[0][0]-v[1][0],v[0][1]-v[1][1]);
+      if(lastDist)sceneView.scale=Math.max(1,Math.min(2.6,sceneView.scale*d/lastDist));
+      lastDist=d;moved=99;drawScene();}});
+  const up=e=>{ptrs.delete(e.pointerId);if(ptrs.size<2)lastDist=0;};
+  box.addEventListener("pointerup",up);box.addEventListener("pointercancel",up);
+  box.addEventListener("click",e=>{if(moved>6){e.stopPropagation();e.preventDefault();moved=0;}},true);
+  box.addEventListener("wheel",e=>{e.preventDefault();
+    sceneView.scale=Math.max(1,Math.min(2.6,sceneView.scale*(e.deltaY<0?1.12:.9)));
+    if(sceneView.scale===1){sceneView.ox=0;sceneView.oy=0;}drawScene();},{passive:false});
+})();
+function sceneZoom(f){sceneView.scale=Math.max(1,Math.min(2.6,sceneView.scale*f));
+  if(sceneView.scale===1){sceneView.ox=0;sceneView.oy=0;}drawScene();}
+function viewMapX(v){return (v-206)*sceneView.scale+206+sceneView.ox;}
+function viewMapY(v,H){return (v-H/2)*sceneView.scale+H/2+sceneView.oy;}
+
+function namePlate(x,cx,ny,label,isMe){
+  x.font="bold 10px serif";const tw=x.measureText(label).width+12;
+  x.fillStyle=isMe?"rgba(24,64,44,.85)":"rgba(26,20,14,.72)";
+  x.beginPath();x.roundRect(cx-tw/2,ny,tw,16,4);x.fill();
+  x.strokeStyle=isMe?"#7fd08a":"#c9a227";x.lineWidth=1;x.stroke();
+  x.fillStyle=isMe?"#b8f0bc":"#f2d98a";x.textAlign="center";
+  x.fillText(label,cx,ny+12);
+  if(isMe){x.fillStyle="#7fd08a";const bob=Math.sin(sceneTick*3)*2;
+    x.beginPath();x.moveTo(cx-5,ny-7+bob);x.lineTo(cx+5,ny-7+bob);
+    x.lineTo(cx,ny-1+bob);x.fill();}
+}
+
+function drawScene(info){
+  if(info)sceneInfo=info;
+  const box=document.getElementById("scene");if(!box)return;
+  box.style.display=!sceneOpen?"none":box.classList.contains("full")?"flex":"block";
+  const btn=document.getElementById("sceneToggle");
+  if(btn)btn.textContent=sceneOpen?"收起":"场景";
+  if(!sceneOpen||!sceneInfo)return;
+  const cv=document.getElementById("sceneCanvas"),x=cv.getContext("2d");
+  const full=box.classList.contains("full");
+  const W=412,H=full?640:340,hy=Math.round(H*(full?.40:.42)),info2=sceneInfo;
+  sceneH=H;
+  if(cv.height!==H*2)cv.height=H*2;
+  x.setTransform(2,0,0,2,0,0);
+  const type=sceneType(info2),hour=info2.hour??12,month=info2.month??1;
+  const indoor=type==="inn"||type==="underworld";
+  const p=scenePalette(hour,indoor),rnd=sceneSeed(info2.hash||info2.name);
+  const season=[0,0,1,1,1,2,2,2,3,3,3,0][month-1]||0;
+  const occ=crowdPlan(info2,sceneType(info2),H).fg;
+  const R=sceneSeed((info2.hash||"")+type);
+  if(sceneView.hash!==(info2.hash||"")){sceneView={scale:1,ox:0,oy:0,hash:info2.hash||""};}
+  x.save();x.translate(206+sceneView.ox,H/2+sceneView.oy);
+  x.scale(sceneView.scale,sceneView.scale);x.translate(-206,-H/2);
+  const assetMode=drawSceneAssets(x,info2,type,H,p);
+  if(!assetMode){
+  // ---- 天空与远景（景深远层，雾化）----
+  const g=x.createLinearGradient(0,0,0,H);
+  g.addColorStop(0,p.sky[0]);g.addColorStop(.55,p.sky[1]);
+  g.addColorStop(1,p.ground[1]);
+  x.fillStyle=g;x.fillRect(0,0,W,H);
+  if(!indoor){
+    if(p.night){x.fillStyle="#fff";for(let i=0;i<60;i++){
+        x.globalAlpha=.3+rnd()*.7;x.fillRect(rnd()*W,rnd()*96,1.6,1.6);}
+      x.globalAlpha=1;
+      const mg=x.createRadialGradient(356,36,4,356,36,44);
+      mg.addColorStop(0,"rgba(230,238,255,.75)");mg.addColorStop(1,"rgba(230,238,255,0)");
+      x.fillStyle=mg;x.fillRect(308,-8,96,96);
+      x.fillStyle="#f5eed2";x.beginPath();x.arc(356,36,13,0,7);x.fill();
+      x.fillStyle=p.sky[0];x.beginPath();x.arc(350,32,11,0,7);x.fill();}
+    else{const sx=hour<12?64:348,sy=hour<7||hour>=17?86:40;
+      const sg=x.createRadialGradient(sx,sy,4,sx,sy,86);
+      sg.addColorStop(0,p.sun);sg.addColorStop(1,"rgba(255,230,150,0)");
+      x.fillStyle=sg;x.fillRect(sx-90,sy-90,180,180);
+      x.fillStyle="#ffdf6b";x.beginPath();x.arc(sx,sy,16,0,7);x.fill();
+      x.fillStyle="rgba(255,255,255,.88)";
+      for(let i=0;i<5;i++){const cx=((rnd()*W+sceneTick*(2+i))%(W+110))-55,
+          cy=16+rnd()*52;x.beginPath();x.ellipse(cx,cy,32,8.5,0,0,7);
+        x.ellipse(cx+20,cy+3.4,21,6.4,0,0,7);
+        x.ellipse(cx-20,cy+3,18,5.6,0,0,7);x.fill();}}
+    // 远山两重+塔影
+    for(const[baseY,amp,alpha]of[[hy-6,58,.5],[hy+8,40,.75]]){
+      x.globalAlpha=alpha;x.fillStyle=p.far;x.beginPath();
+      x.moveTo(0,baseY);
+      for(let i=0;i<=10;i++)x.lineTo(i*W/10,
+        baseY-((i%2)?amp*(.55+rnd()*.6):amp*rnd()*.3));
+      x.lineTo(W,baseY+26);x.lineTo(0,baseY+26);x.fill();x.globalAlpha=1;}
+    x.fillStyle=p.haze;x.fillRect(0,hy-44,W,52); // 山间雾
+    if(["market","street","temple","village"].includes(type)){
+      x.globalAlpha=.55;x.fillStyle=p.far; // 远塔
+      for(let i=0;i<4;i++)x.fillRect(332+i*3,hy-96+i*13,26-i*6,5);
+      x.fillRect(341,hy-96,8,52);x.globalAlpha=1;}
+  }
+  // ---- 地面透视平面 ----
+  const groundTop=type==="river"?hy+34:hy+22;
+  const gg=x.createLinearGradient(0,groundTop,0,H);
+  const gcol=type==="field"?(season===3?["#d9b84a","#a8862e"]
+      :season===0?["#cfd8dc","#9aa8a0"]:["#8fbf5a","#5d8a3c"])
+    :type==="village"||type==="mountain"?["#a8a06e","#7a7350"]
+    :type==="inn"?["#9a6f42","#6b4a2a"]
+    :type==="underworld"?["#3a3448","#221e2e"]
+    :season===0&&!indoor?["#d7dee2","#a8b4ba"]:p.ground;
+  gg.addColorStop(0,gcol[0]);gg.addColorStop(1,gcol[1]);
+  x.fillStyle=gg;x.fillRect(0,groundTop,W,H-groundTop);
+  if(type!=="river"&&type!=="field"){
+    // 石板/木板透视格
+    x.strokeStyle=type==="inn"?"rgba(60,38,18,.55)":"rgba(52,56,64,.4)";
+    x.lineWidth=1.2;
+    for(let i=-6;i<=6;i++){x.beginPath();
+      x.moveTo(206+i*17,groundTop);x.lineTo(206+i*52,H);x.stroke();}
+    let ry=groundTop,gap=7;
+    while(ry<H){x.beginPath();x.moveTo(0,ry);x.lineTo(W,ry);x.stroke();
+      ry+=gap;gap*=1.34;}
+    const R2=sceneSeed((info2.hash||"")+"stone");
+    x.fillStyle="rgba(255,255,255,.14)"; // 石面高光斑
+    for(let i=0;i<26;i++){x.beginPath();
+      x.ellipse(R2()*W,groundTop+8+R2()*(H-groundTop-14),
+        8+R2()*20,2.6+R2()*3.4,0,0,7);x.fill();}
+  }
+  // 树影光斑（HD-2D 标志性斑驳光）
+  if(!indoor&&!p.night){const R3=sceneSeed((info2.hash||"")+"dapple");
+    x.fillStyle="rgba(255,246,200,.34)";
+    for(let i=0;i<34;i++){x.beginPath();
+      x.ellipse(R3()*W,groundTop+10+R3()*(H-groundTop-18),
+        5+R3()*15,2+R3()*3.6,R3()*.8-.4,0,7);x.fill();}}
+  // ---- 中景：按类型拼绘 ----
+  const base=hy+34;
+  if(type==="village"){
+    x.globalAlpha=.75;sHouse(x,120,base-46,72,46,p,R);
+    sHouse(x,300,base-50,76,48,p,R);x.globalAlpha=1;
+    sHouse(x,58,base,80,52,p,R);sHouse(x,152,base-4,88,58,p,R);
+    sHouse(x,262,base-4,90,58,p,R);sHouse(x,356,base,78,50,p,R);
+    x.fillStyle=p.night?"#2a4a66":"#6ab0d8"; // 村边小河
+    x.beginPath();x.moveTo(0,base+52);x.quadraticCurveTo(140,base+38,260,base+54);
+    x.quadraticCurveTo(340,base+64,412,base+52);x.lineTo(412,base+66);
+    x.quadraticCurveTo(200,base+82,0,base+66);x.fill();
+    sTree(x,138,base+8,1.05,p,R,true);sTree(x,286,base+6,.85,p,R);
+    x.strokeStyle="#8a6a42";x.lineWidth=3.4;x.beginPath(); // 井
+    x.ellipse(206,base+34,15,5.6,0,0,7);x.stroke();
+    x.fillStyle="#5a7a8a";x.beginPath();
+    x.ellipse(206,base+34,12,4,0,0,7);x.fill();
+    x.strokeStyle="#7a5c36";x.lineWidth=3; // 篱笆
+    for(let i=0;i<9;i++){x.beginPath();x.moveTo(8+i*13,base+26);
+      x.lineTo(8+i*13,base+12);x.stroke();}
+    x.beginPath();x.moveTo(4,base+19);x.lineTo(116,base+19);x.stroke();
+  }else if(type==="market"||type==="street"){
+    x.globalAlpha=.72;sHouse(x,104,base-64,84,58,p,R);
+    sHouse(x,318,base-68,88,60,p,R);x.globalAlpha=1;
+    sBamboo(x,14,base+10,1.25,p,R);
+    // 全景：后景石桥小河与对岸民居一并入画
+    x.fillStyle=p.night?"#24405e":"#63a9d2";
+    x.fillRect(120,base-58,190,20);
+    x.strokeStyle=p.night?"#4a5468":"#9a9484";x.lineWidth=7;
+    x.beginPath();x.moveTo(150,base-44);
+    x.quadraticCurveTo(215,base-72,282,base-44);x.stroke();
+    x.globalAlpha=.8;sHouse(x,338,base-52,64,42,p,R);x.globalAlpha=1;
+    sHouse(x,44,base,78,62,p,R,type==="market"?"市集":null);
+    sHouse(x,132,base-6,86,72,p,R,type==="street"?"酒肆":null);
+    sHouse(x,226,base-4,84,68,p,R);
+    sHouse(x,316,base-2,80,64,p,R);
+    sHouse(x,382,base,62,54,p,R);
+    sTree(x,112,base+10,.8,p,R,true);sBamboo(x,398,base+16,.8,p,R);
+    if(type==="market"){
+      for(const[cx,col]of[[74,"#c94f38"],[338,"#3f7a8a"]]){ // 前景摊位
+        x.fillStyle=col;x.beginPath();
+        x.moveTo(cx-52,base+44);x.lineTo(cx-38,base+16);
+        x.lineTo(cx+44,base+16);x.lineTo(cx+56,base+44);
+        x.quadraticCurveTo(cx,base+54,cx-52,base+44);x.fill();
+        x.strokeStyle="rgba(255,220,160,.55)";x.lineWidth=1.4;
+        x.beginPath();x.moveTo(cx-44,base+38);
+        x.quadraticCurveTo(cx,base+47,cx+48,base+38);x.stroke();
+        x.fillStyle="#7a5230";x.fillRect(cx-44,base+46,92,26);
+        x.fillStyle="#5a3a22";x.fillRect(cx-44,base+46,92,5);
+        const goods=["#e86a4a","#f2b84a","#8ac95a","#e88aa8"];
+        for(let j=0;j<12;j++){x.fillStyle=goods[j%4];x.beginPath();
+          x.arc(cx-36+(j%6)*14,base+42-Math.floor(j/6)*7,5.4,0,7);x.fill();}}}
+  }else if(type==="inn"){
+    x.fillStyle="#4a3220";x.fillRect(0,0,W,groundTop);
+    x.fillStyle="#5f4228";for(let i=0;i<6;i++)x.fillRect(14+i*72,26,11,groundTop-26);
+    x.fillStyle="#33241a";x.fillRect(0,20,W,12);
+    x.fillStyle=p.night?"#ffca6a":"#c9d8dc"; // 格窗月光/天光
+    x.fillRect(316,48,64,72);
+    x.strokeStyle="#4a3220";x.lineWidth=2.4;x.strokeRect(316,48,64,72);
+    x.lineWidth=1.2;for(let i=1;i<4;i++){x.beginPath();
+      x.moveTo(316+i*16,48);x.lineTo(316+i*16,120);
+      x.moveTo(316,48+i*18);x.lineTo(380,48+i*18);x.stroke();}
+    sHouse(x,150,base+6,196,116,p,R,"客栈");
+    for(const cx of[64,344]){ // 桌凳酒坛
+      x.fillStyle="#7a4a28";x.beginPath();
+      x.ellipse(cx,base+40,36,8,0,0,7);x.fill();
+      x.fillRect(cx-4,base+40,8,26);
+      x.fillStyle="#e8dcc8";x.beginPath();x.arc(cx-12,base+34,5.4,0,7);x.fill();
+      x.fillStyle="#8a5a36";x.beginPath();
+      x.ellipse(cx+22,base+58,11,13,0,0,7);x.fill();}
+    for(const cx of[56,206,356]){ // 灯笼光晕
+      x.strokeStyle="#2a1a0d";x.beginPath();x.moveTo(cx,32);x.lineTo(cx,50);x.stroke();
+      const fl=.85+Math.sin(sceneTick*2+cx)*.15;
+      const gl=x.createRadialGradient(cx,64,3,cx,64,46);
+      gl.addColorStop(0,`rgba(255,190,90,${.55*fl})`);
+      gl.addColorStop(1,"rgba(255,190,90,0)");
+      x.fillStyle=gl;x.fillRect(cx-48,16,96,96);
+      x.fillStyle=`rgba(232,${100+fl*40|0},54,.96)`;
+      x.beginPath();x.ellipse(cx,64,11,14,0,0,7);x.fill();
+      x.fillStyle="#ffe9b0";x.font="bold 11px serif";x.textAlign="center";
+      x.fillText("福",cx,68);}
+  }else if(type==="gate"){
+    // 城墙透视：两侧墙体向门洞收束
+    x.fillStyle=p.night?"#39435a":"#9a8a76";
+    x.beginPath();x.moveTo(0,base-104);x.lineTo(150,base-84);
+    x.lineTo(150,base+6);x.lineTo(0,base+16);x.fill();
+    x.beginPath();x.moveTo(W,base-104);x.lineTo(262,base-84);
+    x.lineTo(262,base+6);x.lineTo(W,base+16);x.fill();
+    x.fillStyle="rgba(0,0,0,.16)";
+    for(let r2=0;r2<5;r2++)for(let i=0;i<8;i++){
+      x.fillRect(6+i*19+(r2%2)*9,base-88+r2*18,15,2.4);
+      x.fillRect(W-160+i*19+(r2%2)*9,base-88+r2*18,15,2.4);}
+    x.fillStyle=p.night?"#2c3648":"#7d6f5c"; // 垛口
+    for(let i=0;i<8;i++){x.fillRect(2+i*19,base-114+i*1.6,13,12);
+      x.fillRect(W-152+i*19,base-102-i*1.6,13,12);}
+    x.fillStyle=p.night?"#10141f":"#3d2f20";x.beginPath(); // 门洞
+    x.moveTo(158,base+8);x.lineTo(158,base-58);
+    x.quadraticCurveTo(206,base-88,254,base-58);
+    x.lineTo(254,base+8);x.fill();
+    x.strokeStyle="#6a5a48";x.lineWidth=5;x.beginPath();
+    x.moveTo(158,base+8);x.lineTo(158,base-58);
+    x.quadraticCurveTo(206,base-88,254,base-58);x.lineTo(254,base+8);x.stroke();
+    sHouse(x,206,base-84,132,46,p,R,null); // 城楼
+    x.fillStyle="#8a2f23";x.fillRect(190,base-122,32,24);
+    x.strokeStyle="#c9a227";x.strokeRect(190,base-122,32,24);
+    x.fillStyle="#f2d98a";x.font="bold 14px serif";x.textAlign="center";
+    x.fillText("晟",206,base-105);
+    sTree(x,44,base+14,.95,p,R);sTree(x,372,base+14,.95,p,R);
+  }else if(type==="temple"){
+    for(let i=0;i<5;i++){x.fillStyle=p.night?"#3d4658":"#a8a294";
+      x.fillRect(104-i*18,base+16-i*10,204+i*36,9);} // 石阶
+    sHouse(x,206,base-30,186,92,p,R,null);
+    x.fillStyle="#274b4a";x.fillRect(168,base-140,76,20);
+    x.strokeStyle="#c9a227";x.strokeRect(168,base-140,76,20);
+    x.fillStyle="#f2d98a";x.font="bold 12px serif";x.textAlign="center";
+    x.fillText((info2.name||"宗门").slice(0,5),206,base-126);
+    sTree(x,52,base+16,1.25,p,R);sTree(x,362,base+16,1.25,p,R);
+    sBamboo(x,398,base+20,.9,p,R);
+    x.fillStyle="#6a5a48";x.beginPath(); // 香炉
+    x.ellipse(206,base+30,17,8,0,0,7);x.fill();
+    x.strokeStyle="rgba(240,240,240,.65)";x.lineWidth=2;
+    for(let i=0;i<3;i++){x.beginPath();
+      x.moveTo(198+i*8,base+24);
+      x.quadraticCurveTo(194+i*8+Math.sin(sceneTick*2+i)*4,base+6,
+        200+i*8,base-12);x.stroke();}
+    x.fillStyle="rgba(255,255,255,.4)"; // 山雾带
+    for(let i=0;i<3;i++){x.beginPath();
+      x.ellipse(66+i*150,base-96-i*10,74,10,0,0,7);x.fill();}
+  }else if(type==="river"){
+    const wg2=x.createLinearGradient(0,groundTop,0,H);
+    wg2.addColorStop(0,p.night?"#1e4066":"#5aa8d4");
+    wg2.addColorStop(1,p.night?"#12283f":"#2f7ab0");
+    x.fillStyle=wg2;x.fillRect(0,groundTop,W,H-groundTop);
+    x.strokeStyle="rgba(255,255,255,.6)";x.lineWidth=1.8;
+    for(let i=0;i<20;i++){const yy=groundTop+8+R()*(H-groundTop-16),
+        xx=(R()*W+sceneTick*9)%W;
+      x.beginPath();x.moveTo(xx,yy);
+      x.quadraticCurveTo(xx+13,yy-4,xx+28,yy);x.stroke();}
+    x.fillStyle="rgba(255,255,255,.75)"; // 水面碎光
+    for(let i=0;i<26;i++)x.fillRect(R()*W,groundTop+6+R()*(H-groundTop-12),
+      5+R()*9,1.6);
+    // 石拱桥
+    x.strokeStyle=p.night?"#4a5468":"#9a9484";x.lineWidth=13;x.beginPath();
+    x.moveTo(24,base+18);x.quadraticCurveTo(206,base-58,388,base+18);x.stroke();
+    x.strokeStyle=p.night?"#39435a":"#7d7768";x.lineWidth=3;x.beginPath();
+    x.moveTo(24,base+6);x.quadraticCurveTo(206,base-70,388,base+6);x.stroke();
+    for(let i=0;i<=10;i++){const t=i/10,bx=24+364*t,
+        by=base+18-76*Math.sin(Math.PI*t);
+      x.fillStyle=p.night?"#39435a":"#7d7768";x.fillRect(bx-2,by-15,4.4,15);
+      x.beginPath();x.arc(bx,by-16,3.4,0,7);x.fill();}
+    sTree(x,34,base+16,1.05,p,R,true);sTree(x,382,base+16,1.05,p,R,true);
+    x.fillStyle="#7a5230";x.beginPath(); // 小船
+    x.moveTo(88,H-34);x.lineTo(152,H-34);x.lineTo(140,H-22);
+    x.lineTo(100,H-22);x.fill();
+    x.strokeStyle="#5a3a22";x.lineWidth=2.6;x.beginPath();
+    x.moveTo(128,H-34);x.lineTo(142,H-58);x.stroke();
+    x.fillStyle="#e8dcc0";x.beginPath();x.moveTo(142,H-58);
+    x.lineTo(142,H-36);x.lineTo(124,H-36);x.fill();
+  }else if(type==="mountain"){
+    for(let i=0;i<10;i++)sTree(x,20+i*42+R()*18,base+14-R()*26,
+      .85+R()*.75,p,R);
+    x.fillStyle=p.night?"#39404e":"#8a8578";x.beginPath(); // 巨石
+    x.moveTo(316,base+18);x.lineTo(346,base-34);x.lineTo(380,base+18);x.fill();
+    x.fillStyle="rgba(255,255,255,.22)";x.beginPath();
+    x.moveTo(346,base-34);x.lineTo(380,base+18);x.lineTo(352,base+18);x.fill();
+    x.strokeStyle="rgba(240,232,205,.85)";x.lineWidth=11;x.lineCap="round";
+    x.beginPath();x.moveTo(150,H-6);
+    x.quadraticCurveTo(196,base+30,238,base-44);x.stroke(); // 山径
+    x.strokeStyle="rgba(120,100,70,.5)";x.lineWidth=1.6;
+    for(let i=0;i<7;i++){x.beginPath();
+      x.moveTo(158+i*11,H-16-i*17);x.lineTo(178+i*11,H-20-i*17);x.stroke();}
+  }else if(type==="field"){
+    for(let i=-7;i<=7;i++){ // 田垄透视
+      x.fillStyle=i%2?"rgba(255,255,255,.13)":"rgba(0,0,0,.1)";
+      x.beginPath();x.moveTo(206+i*15,groundTop);
+      x.lineTo(206+(i+1)*15,groundTop);
+      x.lineTo(206+(i+1)*54,H);x.lineTo(206+i*54,H);x.fill();}
+    x.strokeStyle="rgba(90,120,140,.75)";x.lineWidth=3; // 水渠
+    x.beginPath();x.moveTo(206,groundTop);x.lineTo(150,H);x.stroke();
+    x.beginPath();x.moveTo(206,groundTop);x.lineTo(268,H);x.stroke();
+    sHouse(x,352,base,84,52,p,R);sTree(x,52,base+10,1.15,p,R,true);
+    x.strokeStyle="#6a4a28";x.lineWidth=3.4;x.beginPath(); // 水车
+    x.arc(118,base-16,21,0,7);x.stroke();
+    for(let i=0;i<8;i++){const a=i*Math.PI/4+sceneTick*.45;
+      x.beginPath();x.moveTo(118,base-16);
+      x.lineTo(118+Math.cos(a)*21,base-16+Math.sin(a)*21);x.stroke();
+      x.fillStyle="#8a653c";x.fillRect(118+Math.cos(a)*21-3,
+        base-16+Math.sin(a)*21-3,6,6);}
+  }else if(type==="yamen"){
+    for(let i=0;i<4;i++){x.fillStyle=p.night?"#3d4658":"#a8a294";
+      x.fillRect(116-i*16,base+14-i*9,180+i*32,8);}
+    sHouse(x,206,base-22,238,104,p,R,null);
+    x.fillStyle="#22222e";x.fillRect(146,base-140,120,22);
+    x.strokeStyle="#c9a227";x.strokeRect(146,base-140,120,22);
+    x.fillStyle="#ffd76a";x.font="bold 14px serif";x.textAlign="center";
+    x.fillText((info2.name||"衙门").slice(0,6),206,base-125);
+    for(const cx of[58,354]){x.fillStyle=p.night?"#4a5468":"#8a8a92";
+      x.beginPath();x.arc(cx,base+2,15,0,7);x.fill(); // 石狮
+      x.beginPath();x.arc(cx-9,base-9,5,0,7);x.arc(cx+9,base-9,5,0,7);x.fill();
+      x.fillRect(cx-13,base+10,26,16);}
+    sTree(x,104,base+12,.85,p,R);sTree(x,310,base+12,.85,p,R);
+  }else if(type==="camp"){
+    for(let i=0;i<4;i++){const cx=58+i*98;
+      x.fillStyle=i%2?"#d3c6a6":"#b3a37f";x.beginPath();
+      x.moveTo(cx-40,base+16);x.lineTo(cx,base-52);x.lineTo(cx+40,base+16);
+      x.fill();x.strokeStyle="rgba(90,70,40,.6)";x.stroke();
+      x.fillStyle="#4a3a28";x.beginPath();x.moveTo(cx-10,base+16);
+      x.lineTo(cx,base-26);x.lineTo(cx+10,base+16);x.fill();
+      x.strokeStyle="rgba(90,70,40,.45)";
+      x.beginPath();x.moveTo(cx,base-52);x.lineTo(cx-40,base+16);
+      x.moveTo(cx,base-52);x.lineTo(cx+40,base+16);x.stroke();}
+    x.strokeStyle="#5a4028";x.lineWidth=3.4;x.beginPath();
+    x.moveTo(206,base+16);x.lineTo(206,base-104);x.stroke();
+    x.fillStyle="#b03a2a";x.beginPath();x.moveTo(206,base-104);
+    x.quadraticCurveTo(234,base-98+Math.sin(sceneTick*3)*3,256,base-90);
+    x.quadraticCurveTo(230,base-84,206,base-80);x.fill();
+    x.fillStyle="#ffe9b0";x.font="bold 14px serif";x.textAlign="center";
+    x.fillText("军",224,base-88);
+    x.strokeStyle="#7a5c36";x.lineWidth=3; // 寨栅
+    for(let i=0;i<16;i++){x.beginPath();x.moveTo(6+i*26,base+34);
+      x.lineTo(6+i*26,base+18);x.stroke();}
+  }else if(type==="underworld"){
+    x.fillStyle="#171126";x.fillRect(0,0,W,groundTop);
+    x.fillStyle="#2e2642";x.fillRect(88,base-138,22,156);
+    x.fillRect(302,base-138,22,156);x.fillRect(66,base-152,280,22);
+    x.strokeStyle="#5a4a7a";x.strokeRect(66,base-152,280,22);
+    x.fillStyle="#0b0814";x.beginPath();x.moveTo(146,base+18);
+    x.lineTo(146,base-92);x.quadraticCurveTo(206,base-122,266,base-92);
+    x.lineTo(266,base+18);x.fill();
+    x.fillStyle="#c9b8e8";x.font="bold 16px serif";x.textAlign="center";
+    x.fillText((info2.name||"阴曹").slice(0,5),206,base-136);
+    for(const cx of[62,350]){const fl=.8+Math.sin(sceneTick*2.4+cx)*.2;
+      const gl=x.createRadialGradient(cx,base-58,3,cx,base-58,42);
+      gl.addColorStop(0,`rgba(140,230,195,${.5*fl})`);
+      gl.addColorStop(1,"rgba(140,230,195,0)");
+      x.fillStyle=gl;x.fillRect(cx-44,base-102,88,88);
+      x.fillStyle=`rgba(150,235,200,${.9*fl})`;x.beginPath();
+      x.ellipse(cx,base-58,9,13,0,0,7);x.fill();}
+    x.fillStyle="rgba(180,220,255,.8)"; // 魂火
+    for(let i=0;i<16;i++){x.beginPath();
+      x.arc(R()*W,base-70+R()*90,1.8,0,7);x.fill();}
+  }
+  // 前景框景（景深前层）：檐角/竹叶/花枝半透压边
+  if(!indoor){
+    x.fillStyle=p.night?"rgba(16,26,20,.92)":"rgba(38,66,40,.92)";
+    x.beginPath();x.moveTo(0,0);x.lineTo(120,0);
+    x.quadraticCurveTo(60,26,0,44);x.fill();
+    x.beginPath();x.moveTo(W,0);x.lineTo(W-110,0);
+    x.quadraticCurveTo(W-52,24,W,40);x.fill();
+    const Rf=sceneSeed((info2.hash||"")+"fore");
+    for(let i=0;i<26;i++){const left=i<13;
+      x.fillStyle=left?"rgba(70,140,70,.9)":"rgba(240,170,195,.9)";
+      x.beginPath();x.ellipse(left?Rf()*104:W-Rf()*96,Rf()*30,
+        6+Rf()*7,3+Rf()*3,Rf(),0,7);x.fill();}
+    const vg=x.createLinearGradient(0,H-56,0,H); // 底部压暗
+    vg.addColorStop(0,"rgba(0,0,0,0)");vg.addColorStop(1,"rgba(10,8,4,.42)");
+    x.fillStyle=vg;x.fillRect(0,H-56,W,56);
+  }
+  // ---- 景深：移轴虚化带（远景上沿/前景下沿）+ 丁达尔光束 + 地面反光 ----
+  if(!indoor){
+    try{x.save();x.filter="blur(2.2px)";
+      x.drawImage(cv,0,0,824,84,0,0,412,42);
+      x.drawImage(cv,0,H*2-76,824,76,0,H-38,412,38);
+      x.restore();}catch(e){}
+    if(!p.night){x.fillStyle="rgba(255,240,190,.07)";
+      for(let i=0;i<4;i++){x.beginPath();
+        x.moveTo(268+i*38,0);x.lineTo(300+i*38,0);
+        x.lineTo(196+i*44,H);x.lineTo(150+i*44,H);x.fill();}}
+    x.fillStyle="rgba(255,255,255,.08)"; // 湿石反光竖纹
+    const Rw=sceneSeed((info2.hash||"")+"wet");
+    for(let i=0;i<22;i++){const wx=Rw()*W,wy=groundTop+16+Rw()*70;
+      x.fillRect(wx,wy,2.2,10+Rw()*22);}
+  }
+  // ---- 人物站空地 ----
+  /*occ 已定义*/
+  drawCrowd(x,info2,type,H);
+  sSprite(x,206,H-20,.9,"#b03a2a","me","你",true,false);
+  } // 程序绘景回退结束
+  // ---- 昼夜/天气光影滤镜 ----
+  if(p.dark){x.fillStyle=`rgba(8,12,36,${p.dark})`;x.fillRect(0,0,W,H);}
+  if(!indoor&&!p.night){ // 暖阳罩
+    const wg3=x.createRadialGradient(206,90,40,206,140,330);
+    wg3.addColorStop(0,"rgba(255,236,180,.2)");
+    wg3.addColorStop(1,"rgba(255,236,180,0)");
+    x.fillStyle=wg3;x.fillRect(0,0,W,H);}
+  const wth=indoor?"clear":sceneWeather(info2);
+  if(wth==="rain"){x.strokeStyle="rgba(190,220,255,.65)";x.lineWidth=1.3;
+    for(let i=0;i<80;i++){const rx=(R()*W+sceneTick*170)%W,
+        ry=(R()*H+sceneTick*280)%H;
+      x.beginPath();x.moveTo(rx,ry);x.lineTo(rx-4,ry+12);x.stroke();}
+    x.fillStyle="rgba(70,90,110,.18)";x.fillRect(0,0,W,H);}
+  if(wth==="snow"){x.fillStyle="rgba(255,255,255,.92)";
+    for(let i=0;i<70;i++){const rx=(R()*W+Math.sin(sceneTick+i)*9+W)%W,
+        ry=(R()*H+sceneTick*38)%H;x.beginPath();x.arc(rx,ry,2.1,0,7);x.fill();}}
+  if(wth==="fog"){x.fillStyle="rgba(230,235,240,.32)";x.fillRect(0,0,W,H);
+    x.fillStyle="rgba(255,255,255,.42)";
+    for(let i=0;i<4;i++){x.beginPath();
+      x.ellipse((sceneTick*15+i*140)%(W+170)-85,80+i*42,118,16,0,0,7);x.fill();}}
+  // ---- 前景虚化层：檐角/花枝/木栅大块压边，真模糊 ----
+  if(!indoor&&!window.__plateMode){
+    if(!drawScene._fore){const fc=document.createElement("canvas");
+      fc.width=824;fc.height=1200;drawScene._fore=fc;}
+    const fc=drawScene._fore,fx2=fc.getContext("2d");
+    fx2.setTransform(2,0,0,2,0,0);fx2.clearRect(0,0,412,H);
+    fx2.fillStyle=p.night?"rgba(14,20,26,.96)":"rgba(44,40,38,.96)";
+    fx2.beginPath();fx2.moveTo(0,0);fx2.lineTo(150,0);
+    fx2.lineTo(78,24);fx2.lineTo(0,38);fx2.fill(); // 左上檐角
+    fx2.beginPath();fx2.moveTo(412,H);fx2.lineTo(412,H-58);
+    fx2.lineTo(318,H);fx2.fill(); // 右下檐角
+    fx2.strokeStyle="rgba(52,38,24,.96)";fx2.lineWidth=9; // 左下木栅
+    fx2.beginPath();fx2.moveTo(-6,H);fx2.lineTo(118,H-42);fx2.stroke();
+    fx2.lineWidth=7;fx2.beginPath();fx2.moveTo(30,H);fx2.lineTo(30,H-38);
+    fx2.moveTo(84,H);fx2.lineTo(84,H-48);fx2.stroke();
+    const Rf2=sceneSeed((info2.hash||"")+"fore2");
+    for(let i=0;i<30;i++){const left=i<16;
+      fx2.fillStyle=left?"rgba(240,190,205,.95)":"rgba(120,190,110,.95)";
+      fx2.beginPath();fx2.ellipse(left?Rf2()*120:412-Rf2()*110,
+        left?Rf2()*44:H-Rf2()*40,7+Rf2()*9,3.6+Rf2()*4,Rf2(),0,7);fx2.fill();}
+    try{x.save();x.filter="blur(2.6px)";
+      x.drawImage(fc,0,0,824,H*2,0,0,412,H);x.restore();}catch(e){}
+  }
+  x.restore();
+  // ---- 地点名牌（顶部牌匾）----
+  const shichen=["子","丑","寅","卯","辰","巳","午","未","申","酉","戌","亥"]
+    [Math.floor(((hour+1)%24)/2)];
+  const title=info2.name||"万世江湖";
+  x.font="bold 17px serif";const tw=x.measureText(title).width+44;
+  x.fillStyle="rgba(24,44,42,.92)";x.beginPath();
+  x.roundRect(206-tw/2,5,tw,30,6);x.fill();
+  x.strokeStyle="#c9a227";x.lineWidth=1.6;x.stroke();
+  x.strokeStyle="rgba(242,217,138,.6)";x.lineWidth=.8;
+  x.beginPath();x.roundRect(206-tw/2+3,8,tw-6,24,4);x.stroke();
+  x.fillStyle="#f2d98a";x.textAlign="center";x.fillText(title,206,26);
+  const sub=shichen+"时"+(info2.weather_desc?" · "+
+    info2.weather_desc.replace(/【[^】]*】/g,"").trim().slice(0,14):"");
+  x.font="11px serif";const sw=x.measureText(sub).width+18;
+  x.fillStyle="rgba(20,14,8,.78)";x.beginPath();
+  x.roundRect(206-sw/2,38,sw,16,8);x.fill();
+  x.fillStyle="#ffe9b0";x.fillText(sub,206,50);
+  renderSceneBtns(info2,occ);
+}
+function renderSceneBtns(info,occ){
+  const layer=document.getElementById("sceneBtns");if(!layer)return;
+  layer.innerHTML="";
+  const H0=sceneH;
+  for(const hs of sceneHotspots||[]){
+    const b=document.createElement("button");b.className="sceneBtn";
+    b.style.cssText=`left:${viewMapX(hs.x)/412*100}%;top:${viewMapY(hs.y,H0)/H0*100}%;`+
+      `width:${hs.w*sceneView.scale/412*100}%;height:${hs.h*sceneView.scale/H0*100}%;`+
+      "background:transparent;border:none;box-shadow:none;padding:0";
+    b.title=hs.label+"（点选互动）";
+    b.onclick=()=>sceneAct(hs.act,hs.label,info);
+    layer.appendChild(b);}
+  const mk=(label,style,fn,title)=>{
+    const b=document.createElement("button");b.textContent=label;
+    b.className="sceneBtn";b.style.cssText=style;if(title)b.title=title;
+    b.onclick=fn;layer.appendChild(b);return b;};
+  const H=sceneH;
+  for(const cb of crowdBtns||[]){
+    mk("",`left:${viewMapX(cb.x)/412*100}%;top:${viewMapY(cb.y,H)/H*100}%;`+
+      `width:${cb.w*sceneView.scale/412*100}%;height:${cb.h*sceneView.scale/H*100}%;`+
+      "background:transparent;border:none;box-shadow:none;padding:0;z-index:3",
+      ()=>personSheet(cb.o),(cb.o.name||"")+"（点选互动）");}
+  const plan=crowdPlanCache||crowdPlan(info,sceneType(info),H);
+  if(plan.total>0)mk("在场 "+plan.total,"left:6px;top:44px;z-index:5;opacity:.82;padding:2px 7px;font-size:11px",
+    ()=>crowdSheet(),"在场名单点选（共"+plan.total+"人）");
+  if(sceneView.scale>1)mk("全景","left:6px;top:74px;z-index:5;opacity:.85",
+    ()=>{sceneView.scale=1;sceneView.ox=0;sceneView.oy=0;drawScene();},"回到全景");
+  const pos={north:"right:6px;top:44px",
+    south:"left:50%;bottom:3px;transform:translateX(-50%)",
+    west:"left:3px;top:52%",east:"right:3px;top:52%",
+    northwest:"left:3px;top:44px",northeast:"right:3px;top:74px",
+    southwest:"left:3px;bottom:26px",southeast:"right:3px;bottom:26px",
+    up:"right:3px;top:104px",down:"right:3px;bottom:56px",
+    enter:"left:50%;top:58px;transform:translateX(-50%)",
+    out:"left:50%;bottom:30px;transform:translateX(-50%)"};
+  const arrow={north:"▲北",south:"▼南",west:"◀西",east:"东▶",
+    northwest:"◤西北",northeast:"东北◥",southwest:"◣西南",
+    southeast:"东南◢",up:"⬆上",down:"⬇下",enter:"进入▶",out:"◀出去"};
+  for(const d of info.exits||[]){
+    if(!pos[d])continue;
+    const dest=(info.exit_names||{})[d]||"";
+    mk(arrow[d]+(dest?"·"+dest.slice(0,4):""),pos[d],()=>cmd(d),
+      "去"+dest);}
+}
+function toggleSceneFull(){const b=document.getElementById("scene");
+  if(b)b.classList.toggle("full");drawScene();}
+function toggleScene(){sceneOpen=!sceneOpen;
+  localStorage.setItem("mud.scene",sceneOpen?"1":"0");drawScene();}
+setInterval(()=>{if(sceneOpen&&sceneInfo&&document.visibilityState==="visible"){
+  sceneTick+=.12;drawScene();}},240);
+
+connect();
+</script></body></html>
