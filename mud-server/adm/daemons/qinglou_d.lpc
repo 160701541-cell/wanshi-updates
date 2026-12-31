@@ -1,0 +1,323 @@
+// qinglou_d.lpc 万世青楼与成人感情守护
+// 四国场所律法各异：大晟倚翠楼官府发牌纳税一成，万商盟临澜
+// 歌舞坊商会自律纳税半成，幽都夜巷暗坊与镇岳山下暗门皆查禁
+// （黑市经营、官差突袭风险）。从业者皆成年，各有背景生计性情
+// 才艺身价；被拐强迫者标记 forced，可报官解救。状态（在籍/
+// 赎身从良/嫁人/为妾/获救）、花魁竞价、税银、退竞价待领款
+// 落盘。成人亲密一律含蓄带过，未成年玩家与从业者双拦截在
+// qinglou 指令层执行。
+
+inherit F_CLEAN_UP;
+inherit F_SAVE;
+
+mapping workers;  // wid -> 从业者档案
+mapping bids;    // country -> ([amount, bidder, name, at])
+mapping claims;  // player id -> 待领退竞价（文）
+mapping tax_paid;  // country -> 累计税银（文）
+int state_version;
+
+nosave mapping venues = ([
+    "dasheng": ([
+        "name": "倚翠楼", "country_name": "大晟", "legal": 1,
+        "tax": 10, "raid": 0,
+        "anchor": "/d/dasheng/dajie",
+        "room": "/d/qinglou/dasheng",
+        "law": "大晟律：官府发牌、按月纳税一成，从业者须成年自愿、"
+        "身契在官府备案，强迫卖淫按拐卖论处。",
+    ]),
+    "wanshang": ([
+        "name": "临澜歌舞坊", "country_name": "万商盟", "legal": 1,
+        "tax": 5, "raid": 0,
+        "anchor": "/d/wanshang/dajie",
+        "room": "/d/qinglou/wanshang",
+        "law": "万商盟约：商会发牌自律、纳税半成，明码标价，"
+        "强迫卖淫逐出商籍并送官。",
+    ]),
+    "youdu": ([
+        "name": "夜巷暗坊", "country_name": "幽都", "legal": 0,
+        "tax": 0, "raid": 25,
+        "anchor": "/d/youdu/dajie",
+        "room": "/d/qinglou/youdu",
+        "law": "幽都律：明令查禁娼馆，此处是黑市暗坊，"
+        "夜巡司突袭抓现行罚银记过。",
+    ]),
+    "zhenyue": ([
+        "name": "山下暗门", "country_name": "镇岳", "legal": 0,
+        "tax": 0, "raid": 35,
+        "anchor": "/d/zhenyue/zhaijie",
+        "room": "/d/qinglou/zhenyue",
+        "law": "镇岳宗辖下禁娼，此处是矿工私下聚的暗门，"
+        "宗门执法队与官差都会来查。",
+    ]),
+]);
+
+public string query_save_file() { return DATA_DIR "qinglou"; }
+
+mapping seed_workers() {
+    return ([
+        "suqing": ([ "name": "苏晴", "age": 22, "country": "dasheng",
+            "talent": "琵琶", "price": 300, "baoye": 3000,
+            "shenjia": 30000, "huakui": 1, "status": "active",
+            "temper": "清冷自持", "bg": "苏州织户之女，幼年学琵琶，"
+            "家道中落后自卖身契入楼，攒钱想赎身开琴馆。" ]),
+        "liuwan": ([ "name": "柳宛", "age": 24, "country": "dasheng",
+            "talent": "歌舞", "price": 200, "baoye": 2000,
+            "shenjia": 15000, "huakui": 0, "status": "active",
+            "temper": "温婉多情", "bg": "临江府人，唱曲养活寡母，"
+            "每月寄钱回家，盼着遇个知冷知热的人。" ]),
+        "meier": ([ "name": "梅儿", "age": 20, "country": "dasheng",
+            "talent": "陪酒谈心", "price": 100, "baoye": 1000,
+            "shenjia": 8000, "huakui": 0, "status": "active",
+            "temper": "爽利爱笑", "bg": "京郊农家女，爹娘给弟弟娶亲"
+            "欠了债，她进楼还债，性子却不肯低头。" ]),
+        "qinshu": ([ "name": "琴书", "age": 26, "country": "dasheng",
+            "talent": "琴棋书画", "price": 250, "baoye": 2500,
+            "shenjia": 20000, "huakui": 0, "status": "active",
+            "temper": "沉静博学", "bg": "落第秀才的女儿，读过四书，"
+            "在楼里陪客人下棋论诗，自称卖艺不卖笑。" ]),
+        "haiyue": ([ "name": "海月", "age": 23, "country": "wanshang",
+            "talent": "舞", "price": 350, "baoye": 3500,
+            "shenjia": 35000, "huakui": 1, "status": "active",
+            "temper": "明艳大方", "bg": "临澜港船户之女，一支海月舞"
+            "跳遍商队宴席，攒钱想买条自己的船。" ]),
+        "jinling": ([ "name": "金铃", "age": 21, "country": "wanshang",
+            "talent": "歌", "price": 180, "baoye": 1800,
+            "shenjia": 12000, "huakui": 0, "status": "active",
+            "temper": "活泼机灵", "bg": "驿站驿卒的妹妹，嗓子脆，"
+            "消息比驿马还快，商队都爱请她唱开席曲。" ]),
+        "yupan": ([ "name": "玉盘", "age": 25, "country": "wanshang",
+            "talent": "谈商算账", "price": 220, "baoye": 2200,
+            "shenjia": 18000, "huakui": 0, "status": "active",
+            "temper": "精明稳重", "bg": "钱庄学徒出身被逐，算盘打得"
+            "比掌柜还快，陪商人谈生意抽成攒身价。" ]),
+        "xiaoman": ([ "name": "小满", "age": 19, "country": "wanshang",
+            "talent": "陪酒谈心", "price": 120, "baoye": 1200,
+            "shenjia": 9000, "huakui": 0, "status": "active",
+            "temper": "乖巧贴心", "bg": "盐场灶户之女，成年后自愿"
+            "签契入坊，工钱一半寄回家给爹治腿。" ]),
+        "yemei": ([ "name": "夜梅", "age": 24, "country": "youdu",
+            "talent": "歌", "price": 150, "baoye": 1500,
+            "shenjia": 10000, "huakui": 1, "status": "active",
+            "temper": "冷艳寡言", "bg": "幽都守夜人的女儿，夜里唱曲"
+            "白天睡觉，查禁的风声她最先知道。" ]),
+        "xuegu": ([ "name": "雪姑", "age": 28, "country": "youdu",
+            "talent": "陪酒谈心", "price": 90, "baoye": 900,
+            "shenjia": 6000, "huakui": 0, "status": "active",
+            "temper": "看透世情", "bg": "在暗坊待了十年，攒够了赎身钱"
+            "却没处可去，索性留下带新人。" ]),
+        "azao": ([ "name": "阿枣", "age": 20, "country": "youdu",
+            "talent": "歌", "price": 80, "baoye": 800,
+            "shenjia": 5000, "huakui": 0, "status": "active",
+            "forced": 1, "temper": "怯懦含泪",
+            "bg": "乡下姑娘，被人贩子拐来暗坊，身契是假的，"
+            "夜里总哭着说想回家——这是强迫卖淫，可报官解救。" ]),
+        "hongxiu": ([ "name": "红袖", "age": 22, "country": "youdu",
+            "talent": "舞", "price": 130, "baoye": 1300,
+            "shenjia": 9000, "huakui": 0, "status": "active",
+            "temper": "泼辣要强", "bg": "镖局趟子手的遗孀，舞袖藏着"
+            "短刃，谁敢动粗她先动手。" ]),
+        "shancha": ([ "name": "山茶", "age": 23, "country": "zhenyue",
+            "talent": "歌", "price": 140, "baoye": 1400,
+            "shenjia": 10000, "huakui": 1, "status": "active",
+            "temper": "山野率真", "bg": "梯田农家女，山歌唱得矿工"
+            "们落泪，攒钱给家里修梯田。" ]),
+        "kuangmei": ([ "name": "矿梅", "age": 26, "country": "zhenyue",
+            "talent": "陪酒谈心", "price": 100, "baoye": 1000,
+            "shenjia": 7000, "huakui": 0, "status": "active",
+            "temper": "爽快仗义", "bg": "矿难遗孀，矿工们都敬她三分，"
+            "暗门里谁受欺负她出头。" ]),
+        "luoxia": ([ "name": "落霞", "age": 21, "country": "zhenyue",
+            "talent": "舞", "price": 110, "baoye": 1100,
+            "shenjia": 8000, "huakui": 0, "status": "active",
+            "forced": 1, "temper": "惊恐沉默",
+            "bg": "被同乡以做工为名骗下山，卖进暗门抵赌债，"
+            "这是强迫卖淫，可报官解救。" ]),
+        "bailu": ([ "name": "白鹭", "age": 24, "country": "zhenyue",
+            "talent": "琴", "price": 160, "baoye": 1600,
+            "shenjia": 11000, "huakui": 0, "status": "active",
+            "temper": "清雅安静", "bg": "药谷采药人的女儿，琴声能让"
+            "吵闹的矿工安静下来听完一曲。" ]),
+    ]);
+}
+
+void ensure_state() {
+    if (!mapp(workers) || sizeof(workers) == 0)
+        workers = seed_workers();
+    if (!mapp(bids))
+        bids = ([]);
+    if (!mapp(claims))
+        claims = ([]);
+    if (!mapp(tax_paid))
+        tax_paid = ([]);
+    if (state_version < 1) {
+        state_version = 1;
+        save();
+    }
+}
+
+void create() {
+    seteuid(getuid());
+    restore();
+    ensure_state();
+}
+
+// 巫师维护/测试恢复：从业者与竞价回到种子状态
+int reset_state() {
+    workers = seed_workers();
+    bids = ([]);
+    claims = ([]);
+    tax_paid = ([]);
+    state_version = 1;
+    save();
+    return 1;
+}
+
+mapping query_venues() { return venues; }
+mapping query_venue(string country) { return venues[country]; }
+mapping query_workers() { ensure_state(); return workers; }
+mapping query_worker(string wid) {
+    ensure_state();
+    return workers[wid];
+}
+
+string country_of_room(object room) {
+    string c;
+    string *cs;
+    int i;
+    if (!room)
+        return 0;
+    c = (string)room->query("qinglou_venue");
+    if (c && venues[c])
+        return c;
+    cs = keys(venues);
+    for (i = 0; i < sizeof(cs); i++)
+        if (base_name(room) == venues[cs[i]]["anchor"])
+            return cs[i];
+    return 0;
+}
+
+int in_venue(object me) {
+    object env;
+    env = environment(me);
+    return env && stringp(env->query("qinglou_venue"));
+}
+
+string venue_country(object me) {
+    object env;
+    env = environment(me);
+    if (!env)
+        return 0;
+    return (string)env->query("qinglou_venue");
+}
+
+// 成交纳税：合法场所按律抽成入五本账 tax_coin，黑市不纳税
+int pay_tax(string country, int amount) {
+    mapping v;
+    int tax;
+    ensure_state();
+    v = venues[country];
+    if (!v || !(int)v["legal"] || amount <= 0)
+        return 0;
+    tax = amount * (int)v["tax"] / 100;
+    if (tax > 0) {
+        "/adm/daemons/guozhang_d"->adjust_book(country, "tax_coin", tax);
+        tax_paid[country] = (int)tax_paid[country] + tax;
+        save();
+    }
+    return tax;
+}
+
+int query_tax_paid(string country) {
+    ensure_state();
+    return (int)tax_paid[country];
+}
+
+void set_worker_status(string wid, string status, string by_id) {
+    ensure_state();
+    if (!workers[wid])
+        return;
+    workers[wid]["status"] = status;
+    workers[wid]["status_by"] = by_id;
+    workers[wid]["status_at"] = time();
+    save();
+}
+
+mapping query_bid(string country) {
+    ensure_state();
+    return bids[country];
+}
+
+void set_bid(string country, int amount, string bidder, string name) {
+    ensure_state();
+    bids[country] = ([ "amount": amount, "bidder": bidder,
+        "name": name, "at": time() ]);
+    save();
+}
+
+void add_claim(string id, int amount) {
+    ensure_state();
+    claims[id] = (int)claims[id] + amount;
+    save();
+}
+
+int take_claim(string id) {
+    int n;
+    ensure_state();
+    n = (int)claims[id];
+    if (n > 0) {
+        map_delete(claims, id);
+        save();
+    }
+    return n;
+}
+
+// 在籍从业者在场所现身（成年 NPC 实体），已赎身/嫁人/获救者撤下
+void ensure_npcs(object room, string country) {
+    string *wids;
+    object *obs;
+    object ob;
+    mapping w;
+    int i;
+    ensure_state();
+    if (!room)
+        return;
+    obs = all_inventory(room);
+    foreach (ob in obs) {
+        string wid;
+        wid = (string)ob->query("qinglou_wid");
+        if (wid && workers[wid] &&
+            workers[wid]["status"] != "active")
+            destruct(ob);
+    }
+    wids = keys(workers);
+    for (i = 0; i < sizeof(wids); i++) {
+        int found;
+        w = workers[wids[i]];
+        if (w["country"] != country || w["status"] != "active")
+            continue;
+        found = 0;
+        obs = all_inventory(room);
+        foreach (ob in obs)
+            if ((string)ob->query("qinglou_wid") == wids[i])
+                found = 1;
+        if (found)
+            continue;
+        ob = new("/d/qinglou/npc/guniang");
+        ob->set_name(w["name"], ({ wids[i] }));
+        ob->set("id", wids[i]);
+        ob->set("age", (int)w["age"]);
+        ob->set("gender", "女性");
+        ob->set("qinglou_wid", wids[i]);
+        ob->set("country", country);
+        ob->set("long", w["name"] + "，" + (int)w["age"] + "岁，擅"
+            +w["talent"] + "，性子" + w["temper"] + "。\n" + w["bg"]
+            + "\n（qinglou kan " + wids[i] + " 看身价才艺）\n");
+        ob->set("inquiry", ([
+            "身世": w["bg"],
+            "家里": w["bg"],
+            "生计": "靠" + w["talent"] + "挣钱，身价"
+            +(int)w["shenjia"] + "文，攒够了就赎身从良。",
+        ]));
+        ob->move(room);
+    }
+}

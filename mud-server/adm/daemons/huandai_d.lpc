@@ -1,0 +1,497 @@
+// huandai_d.lpc 死了换代守护（学 CK3/太吾传人，用户拍板）
+// 死亡定死不可撤销：寿终（年龄达寿元上限）或战死/意外
+// （feature/damage die() 挂账）后进入 huandai/death_pending
+// 待结算，不可还阳。结算二选一：
+//   换代：点选继承人接管（成年子嗣优先、未成年子嗣摄政、
+//         配偶、族中晚辈子嗣），同一账号同一世界同一日期
+//         继续，家产家园店铺族产官职军衔声望债务仇家关系
+//         账全继承；个人修为境界不全继承（境界清零、功法
+//         只留家传三门降级、潜能留两成加先人指点），灵根
+//         按血脉延伸重掷定死，先人入族谱祠堂牌位可祭拜。
+//   放弃/无后：走阴曹轮回（lunhui 口径，继承点 5+层数*2
+//         保留，年龄回十四随机投胎）。
+// 修士寿元千年，活着看家族换代：子孙在族谱上长大，可为
+// 继承人，也可认祖自立（claimed_by 他人者不可再接管）。
+// 未成年继承人（<18）由配偶或族长摄政：不得解散家族、
+// 族库取银一次不超十两，满十八亲政自动解除。
+
+inherit F_CLEAN_UP;
+
+#define JIAZU_CMD "/cmds/usr/jiazu"
+#define LINGGEN_D "/adm/daemons/linggen_d"
+#define YINCAO_D "/adm/daemons/yincao_d"
+
+int lifespan_of_me(object me) {
+    if (!me->query("xiuxian/realm"))
+        return 80;
+    return "/cmds/usr/tupo"->lifespan_of((int)me->query("xiuxian/layer"));
+}
+
+// 死亡挂账：只挂一次，定死不可撤销
+int mark_death(object me, string cause, string killer_name) {
+    if (!objectp(me) || !userp(me))
+        return 0;
+    if ((int)me->query("huandai/death_pending"))
+        return 0;
+    me->set("huandai/death_pending", 1);
+    me->set("huandai/death_cause", cause);
+    me->set("huandai/death_killer", killer_name || "");
+    me->set("huandai/death_at", time());
+    me->set("huandai/death_age", (int)me->query("age"));
+    me->set("huandai/death_layer", (int)me->query("xiuxian/layer"));
+    me->set("huandai/death_name", me->query("name"));
+    me->save();
+    tell_object(me, "【生死结算】" + me->query("name") + "已" + cause +
+        "，这一世定死不可撤销。huandai 查看一生结算与可选继承人，"
+        "点选继承人接管家业继续同一世界；无后或放弃则走阴曹轮回。\n");
+    return 1;
+}
+
+// 寿终自动挂账（查看换代/轮回时调用）
+int ensure_pending(object me) {
+    if ((int)me->query("huandai/death_pending"))
+        return 1;
+    if ((int)me->query("age") >= lifespan_of_me(me))
+        return mark_death(me, "寿终", "");
+    return 0;
+}
+
+int is_pending(object me) {
+    return ensure_pending(me);
+}
+
+// 可选继承人：成年子嗣（年龄大者先）> 未成年子嗣 > 配偶 >
+// 族中晚辈子嗣。已认祖自立（claimed_by 他人）的子嗣不可接管。
+mixed *candidates(object me) {
+    mixed *adult;
+    mixed *minor;
+    mixed *wanbei;
+    mixed *out;
+    mixed *kids;
+    mapping kid;
+    mapping cand;
+    object spouse;
+    string fam_name;
+    string my_id;
+    int my_gen;
+    int i;
+    int j;
+
+    adult = ({});
+    minor = ({});
+    wanbei = ({});
+    my_id = me->query("id");
+    kids = JIAZU_CMD->children_of(my_id, "");
+    foreach (kid in kids) {
+        if (stringp(kid["claimed_by"]) && kid["claimed_by"] != "")
+            continue;
+        cand = JIAZU_CMD->child_detail(kid["family"], kid["name"]);
+        if (!mapp(cand))
+            continue;
+        cand["kind"] = (int)cand["age"] >= 16 ? "成年子嗣" : "未成年子嗣";
+        if ((int)cand["age"] >= 16)
+            adult += ({ cand });
+        else
+            minor += ({ cand });
+    }
+    // 成年子嗣按年龄从大到小（长子优先口径）
+    for (i = 0; i < sizeof(adult); i++)
+        for (j = i + 1; j < sizeof(adult); j++)
+            if ((int)adult[j]["age"] > (int)adult[i]["age"]) {
+                cand = adult[i];
+                adult[i] = adult[j];
+                adult[j] = cand;
+            }
+    out = adult + minor;
+    if (me->query("couple/id") && me->query("couple/name")) {
+        spouse = find_player(me->query("couple/id"));
+        out += ({ ([
+            "kind": "配偶",
+            "name": me->query("couple/name"),
+            "age": spouse ? (int)spouse->query("age") : 25,
+            "gender": spouse ? spouse->query("gender") :
+            (me->query("gender") == "男性" ? "女性" : "男性"),
+            "family": me->query("jiazu/name") || "",
+            "generation": (int)me->query("jiazu/generation"),
+            "innate": spouse ? (spouse->query("character") || "未定") :
+            "未定",
+            "houtian_label": "原配",
+        ]) });
+    }
+    fam_name = me->query("jiazu/name");
+    my_gen = (int)me->query("jiazu/generation");
+    if (stringp(fam_name) && fam_name != "" && my_gen > 0) {
+        foreach (kid in JIAZU_CMD->family_children(fam_name)) {
+            if (!mapp(kid))
+                continue;
+            if (kid["father"] == my_id || kid["mother"] == my_id)
+                continue;
+            if (stringp(kid["claimed_by"]) && kid["claimed_by"] != "")
+                continue;
+            if ((int)kid["generation"] <= my_gen)
+                continue;
+            cand = copy(kid);
+            cand["kind"] = "族中晚辈";
+            wanbei += ({ cand });
+        }
+    }
+    return out + wanbei;
+}
+
+// 一生结算预览（死亡结算页正文）
+string preview(object me) {
+    mixed *cands;
+    mapping cand;
+    string out;
+    int i;
+
+    ensure_pending(me);
+    out = "【一生结算】" + (me->query("huandai/death_name") ||
+        me->query("name")) + "，" + (me->query("huandai/death_cause") || "未死") + (me->query("huandai/death_killer") ?
+        "（" + me->query("huandai/death_killer") + "）" : "") + "，享年 " + (int)me->query("huandai/death_age") + " 岁，最高境界 " + (int)me->query("huandai/death_layer") + " 层，已换代 " + (int)me->query("huandai/generation_count") + " 次。\n";
+    out += "家产对账（接管全继承）：钱庄存款 " + (int)me->query("balance") + " 文" + (me->query("jiayuan/site") ? "、有家园" : "") + (mapp(me->query("shichang/shop")) ? "、有店铺" : "") + (me->query("jiazu/name") ? "、家族【" +
+        me->query("jiazu/name") + "】" +
+        (me->query("jiazu/role") == "族长" ? "族长之位" : "") : "") + (me->query("wanshi/guanzhi") ? "、官职" +
+        me->query("wanshi/guanzhi") : "") + ((int)me->query("junying/rank") ? "、军衔 " +
+        (int)me->query("junying/rank") + " 档" : "") + "、声望 " + (int)me->query("wanshi/shengwang") + "、赊欠债务 " + (int)me->query("zuixing/debt") + " 文" +
+        "、仇家账 " + (int)me->query("zuixing/revenge") + "。\n";
+    out += "不全继承：境界清零，功法只留家传三门降级，潜能留两成"
+        "加先人指点，灵根按血脉延伸重掷，功名（科举）不袭、"
+        "通缉罪不及子孙清零。\n";
+    cands = candidates(me);
+    if (!sizeof(cands)) {
+        out += "可选继承人：无（无子嗣、无配偶、无族中晚辈）。"
+            "只能走阴曹轮回：huandai fangqi（继承点 " + (5 + (int)me->query("huandai/death_layer") * 2) +
+            " 点保留，随机投胎）。\n";
+        return out;
+    }
+    out += "可选继承人（点选接管，同一世界同一日期继续）：\n";
+    for (i = 0; i < sizeof(cands); i++) {
+        cand = cands[i];
+        out += "  " + (i + 1) + ". " + cand["name"] + "（" + cand["kind"] + "，" + (int)cand["age"] + " 岁，" + cand["gender"] + "，先天骨架 " + cand["innate"] + "，后天" + cand["houtian_label"] + ((int)cand["age"] < 18 ? "，未成年须摄政" : "") + "） huandai jie " + (i + 1) + "\n";
+    }
+    out += "放弃换代走轮回：huandai fangqi（继承点 " + (5 + (int)me->query("huandai/death_layer") * 2) + " 点保留，家产不带走）。\n";
+    return out;
+}
+
+// 先人入祠堂：玩家档 ancestors + 家族注册表 ancestors 双记
+void record_ancestor(object me, string cause) {
+    mixed *list;
+    mapping record;
+    string fam_name;
+
+    record = ([
+        "name": me->query("huandai/death_name") || me->query("name"),
+        "age": (int)me->query("huandai/death_age"),
+        "layer": (int)me->query("huandai/death_layer"),
+        "cause": cause,
+        "at": time(),
+        "generation": (int)me->query("jiazu/generation"),
+    ]);
+    list = me->query("huandai/ancestors");
+    if (!pointerp(list))
+        list = ({});
+    list += ({ record });
+    me->set("huandai/ancestors", list);
+    fam_name = me->query("jiazu/name");
+    if (stringp(fam_name) && fam_name != "")
+        JIAZU_CMD->add_ancestor(fam_name, record);
+}
+
+// 家传功法：留等级最高三门，等级降为四分之一封顶三十
+string keep_family_skills(object me) {
+    mapping skills;
+    string *names;
+    string *keep;
+    string name;
+    string out;
+    int i;
+    int j;
+    int lvl;
+
+    skills = me->query_skills();
+    if (!mapp(skills) || !sizeof(skills))
+        return "无家传功法";
+    names = keys(skills);
+    for (i = 0; i < sizeof(names); i++)
+        for (j = i + 1; j < sizeof(names); j++)
+            if ((int)skills[names[j]] > (int)skills[names[i]]) {
+                name = names[i];
+                names[i] = names[j];
+                names[j] = name;
+            }
+    keep = names[0..2];
+    out = "";
+    foreach (name in names) {
+        if (member_array(name, keep) >= 0) {
+            lvl = (int)skills[name] / 4;
+            if (lvl > 30)
+                lvl = 30;
+            if (lvl < 1)
+                lvl = 1;
+            me->set_skill(name, lvl);
+            out += name + " " + lvl + " 级、";
+        } else
+            me->delete_skill(name);
+    }
+    return out == "" ? "无家传功法" : out[0..<3];
+}
+
+// 继承人接管：key 为序号（1 起）或继承人名。成功返回结算文，
+// 失败返回以「!」开头的拦截原因（档案未改）。
+string do_inherit(object me, string key) {
+    mixed *cands;
+    mapping cand;
+    mapping roll;
+    string old_name;
+    string fam_name;
+    string skills_text;
+    string regent;
+    int idx;
+    int i;
+    int layer;
+    int potential_keep;
+    int heir_age;
+    object room;
+
+    if (!ensure_pending(me))
+        return "!你还没死，换什么代。寿终或战死后 huandai 结算。";
+    cands = candidates(me);
+    if (!sizeof(cands))
+        return "!没有可选继承人，只能 huandai fangqi 走阴曹轮回。";
+    cand = 0;
+    if (sscanf(key, "%d", idx) == 1 && idx >= 1 && idx <= sizeof(cands))
+        cand = cands[idx - 1];
+    else
+        for (i = 0; i < sizeof(cands); i++)
+            if (cands[i]["name"] == key)
+                cand = cands[i];
+    if (!mapp(cand))
+        return "!没有这个继承人，huandai 看可选名单（序号或名字）。";
+    if (me->is_fighting() || me->is_busy())
+        return "!你正忙着，脱不开身办丧事换代。";
+
+    old_name = me->query("huandai/death_name") || me->query("name");
+    layer = (int)me->query("huandai/death_layer");
+    heir_age = (int)cand["age"];
+    if (heir_age < 1)
+        heir_age = 1;
+    fam_name = cand["family"];
+    if (!stringp(fam_name) || fam_name == "")
+        fam_name = me->query("jiazu/name") || "";
+
+    record_ancestor(me, me->query("huandai/death_cause") || "寿终");
+    skills_text = keep_family_skills(me);
+    potential_keep = (int)me->query("potential") / 5 + layer * 2;
+
+    // 身份变换：继承人真实年龄性别先天后天，账号与家产不变
+    me->set("name", cand["name"]);
+    me->set("surname", cand["name"][0..0]);
+    me->set("purename", strlen(cand["name"]) > 1 ?
+        cand["name"][1..] : cand["name"]);
+    me->set("gender", cand["gender"]);
+    me->set("character", cand["innate"]);
+    me->set("age", heir_age);
+    me->set("age_modify", heir_age - 14);
+    me->set("mud_age", 0);
+    me->set("huandai/houtian_label", cand["houtian_label"]);
+    me->add("huandai/generation_count", 1);
+    me->set("huandai/prev_name", old_name);
+    me->set("huandai/inherited_at", time());
+
+    // 个人修为不全继承：境界宗门清零，灵根血脉延伸重掷定死
+    roll = LINGGEN_D->roll_bloodline(me->query("linggen/born_element"),
+        me->query("linggen/born_grade"));
+    me->delete("linggen");
+    me->set("linggen/born_has", roll["has"]);
+    me->set("linggen/born_element", roll["element"]);
+    me->set("linggen/born_grade", roll["grade"]);
+    me->set("linggen/born_rolled", 1);
+    me->set("linggen/born_at", time());
+    me->set("huandai/linggen_bloodline", (int)roll["bloodline"]);
+    me->set("xiuxian/layer", 0);
+    me->delete("xiuxian/realm");
+    me->set("xiuxian/lifespan", 80);
+    me->delete("family");
+    me->delete("qingming");
+    me->delete("qingming_task");
+    if (me->query("zichuang/name"))
+        me->set("zichuang/level", 1);
+    me->set("potential", potential_keep);
+    me->set("learned_points", 0);
+    me->set("max_qi", 100 + heir_age * 2);
+    me->set("max_jing", 100 + heir_age);
+    me->set("eff_qi", (int)me->query("max_qi"));
+    me->set("qi", (int)me->query("max_qi"));
+    me->set("eff_jing", (int)me->query("max_jing"));
+    me->set("jing", (int)me->query("max_jing"));
+    me->set("max_neili", 10);
+    me->set("neili", 10);
+
+    // 家业继承口径：声望留七成、军功减半袭军衔、功名不袭、
+    // 通缉清零，债务仇家关系账原样保留（字段不动即继承）
+    me->set("wanshi/shengwang",
+        (int)me->query("wanshi/shengwang") * 7 / 10);
+    me->set("junying/gonglao", (int)me->query("junying/gonglao") / 2);
+    me->delete("wanshi/keju_rank");
+    me->delete("zuixing/wanted");
+    regent = me->query("couple/name") || "";
+    me->delete("couple");
+    me->delete("hunyin/pregnant_since");
+    me->delete("hunyin/npc_pregnant_since");
+
+    // 家族落档：子嗣 claimed、成员名与族长名换继承人、辈分更新
+    if (stringp(fam_name) && fam_name != "") {
+        JIAZU_CMD->heir_takeover(fam_name,
+            cand["kind"] == "配偶" ? "" : cand["name"],
+            me->query("id"), cand["name"], (int)cand["generation"]);
+        me->set("jiazu/name", fam_name);
+        if ((int)cand["generation"] > 0)
+            me->set("jiazu/generation", (int)cand["generation"]);
+        if (JIAZU_CMD->family_info(fam_name) &&
+            JIAZU_CMD->family_info(fam_name)["leader"] == me->query("id"))
+            me->set("jiazu/role", "族长");
+    }
+
+    // 未成年摄政：原配（另一方父母）优先，其次族长，满十八亲政
+    if (heir_age < 18) {
+        if (cand["kind"] == "配偶")
+            regent = "";
+        if (fam_name != "" && JIAZU_CMD->family_info(fam_name) &&
+            JIAZU_CMD->family_info(fam_name)["leader_name"] &&
+            JIAZU_CMD->family_info(fam_name)["leader"] != me->query("id"))
+            regent = JIAZU_CMD->family_info(fam_name)["leader_name"];
+        if (regent == "")
+            regent = "族中长辈";
+        me->set("huandai/regent_name", regent);
+        me->set("huandai/regent_until_age", 18);
+    } else {
+        me->delete("huandai/regent_name");
+        me->delete("huandai/regent_until_age");
+    }
+
+    me->delete("huandai/death_pending");
+    me->delete("huandai/death_cause");
+    me->delete("huandai/death_killer");
+    me->save();
+    me->reincarnate();
+    if (environment(me) &&
+        strsrch(base_name(environment(me)), "/d/death/") == 0) {
+        room = load_object("/d/dasheng/kedian");
+        if (room)
+            me->move(room);
+    }
+    return "换代结算：" + old_name + "入族谱祠堂牌位，" + cand["name"] + "（" + cand["kind"] + "，" + heir_age + " 岁）接管家业，" +
+        "同一世界同一日期继续。家产家园店铺族产官职军衔债务仇家" +
+        "全继承，声望留七成；境界清零，家传功法留：" + skills_text +
+        "，潜能留 " + potential_keep + " 点（含先人指点），灵根" + ((int)roll["bloodline"] ? "承血脉" : "按出生随机定死") +
+        "（测灵根才揭示）。" + (heir_age < 18 ? "未成年由" + regent +
+            "摄政：不得解散家族、族库取银一次不超十两，满十八亲政。" :
+            "") +
+        "huandai jibai " + old_name + " 可祭拜先人。";
+}
+
+// 放弃换代/无后走轮回：lunhui 口径，继承点保留，家产不带
+string do_abandon(object me) {
+    int layer;
+    int gain;
+    int age;
+    object room;
+
+    if (!ensure_pending(me))
+        return "!你还没死，不能轮回。寿终或战死后 huandai 结算。";
+    if (me->is_fighting() || me->is_busy())
+        return "!你正忙着，脱不开身轮回。";
+    layer = (int)me->query("huandai/death_layer");
+    age = (int)me->query("huandai/death_age");
+    gain = 5 + layer * 2;
+    record_ancestor(me, me->query("huandai/death_cause") || "寿终");
+    me->add("lunhui/inherit", gain);
+    me->add("lunhui/count", 1);
+    me->set("lunhui/last_layer", layer);
+    me->set("lunhui/last_age", age);
+    me->set("lunhui/last_at", time());
+    me->set("age", 14);
+    me->set("mud_age", 0);
+    me->set("age_modify", 0);
+    me->set("xiuxian/layer", 0);
+    me->delete("xiuxian/realm");
+    me->set("xiuxian/lifespan", 80);
+    me->delete("family");
+    me->delete("qingming");
+    me->delete("qingming_task");
+    if (me->query("zichuang/name"))
+        me->set("zichuang/level", 1);
+    me->set("max_qi", 100);
+    me->set("max_jing", 100);
+    me->set("eff_qi", 100);
+    me->set("qi", 100);
+    me->set("eff_jing", 100);
+    me->set("jing", 100);
+    me->set("max_neili", 10);
+    me->set("neili", 10);
+    me->delete("couple");
+    me->delete("huandai/death_pending");
+    me->delete("huandai/death_cause");
+    me->delete("huandai/death_killer");
+    me->save();
+    me->reincarnate();
+    room = load_object("/d/dasheng/kedian");
+    if (room)
+        me->move(room);
+    return "阴曹轮回：这一世家业无人接（或你放弃），魂归阴曹随机" +
+        "投胎，年龄回十四、境界清零，得继承点 " + gain + " 点（现有 " + (int)me->query("lunhui/inherit") +
+        " 点，lunhui duihuan 一点兑潜能十点），先人牌位留在族谱。";
+}
+
+// 祭拜先人：祠堂牌位在册者可祭，一日一次功德+1
+string do_jibai(object me, string name) {
+    mixed *list;
+    mapping record;
+    int found;
+
+    list = me->query("huandai/ancestors");
+    found = 0;
+    if (pointerp(list))
+        foreach (record in list)
+            if (mapp(record) && record["name"] == name)
+                found = 1;
+    if (!found)
+        return "!祠堂牌位上没有「" + name + "」，huandai zupu 看先人名单。";
+    if (time() - (int)me->query("huandai/last_jibai") < 300)
+        return "!今日已祭拜过先人，心意到了即可，明日再来。";
+    me->set("huandai/last_jibai", time());
+    me->save();
+    YINCAO_D->record(me, "gongde", 1, "祠堂祭拜先人" + name);
+    return "你在祠堂牌位前给" + name + "上了一炷香，报了这一代的" +
+        "家业近况。先人荫庇，功德+1。";
+}
+
+// 先人名单（祠堂牌位）
+string ancestors_text(object me) {
+    mixed *list;
+    mapping record;
+    string out;
+
+    list = me->query("huandai/ancestors");
+    if (!pointerp(list) || !sizeof(list))
+        return "祠堂尚无牌位：换代或轮回结算后，先人入族谱祠堂。\n";
+    out = "祠堂牌位（先人）：\n";
+    foreach (record in list)
+        if (mapp(record))
+            out += "  " + record["name"] + "（享年 " + (int)record["age"] + " 岁，最高 " + (int)record["layer"] + " 层，" + record["cause"] + "） huandai jibai " + record["name"] + "\n";
+    return out;
+}
+
+// 摄政亲政懒解除：满十八自动亲政（huandai 查看时调用）
+int settle_regent(object me) {
+    if (me->query("huandai/regent_name") &&
+        (int)me->query("age") >= 18) {
+        me->delete("huandai/regent_name");
+        me->delete("huandai/regent_until_age");
+        me->save();
+        tell_object(me, "你已满十八岁，摄政解除，正式亲政接管家业。\n");
+        return 1;
+    }
+    return 0;
+}

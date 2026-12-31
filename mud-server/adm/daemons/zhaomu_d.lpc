@@ -1,0 +1,260 @@
+// zhaomu_d.lpc 招募与组队守护：随从/门客/护卫账、忠诚欠饷、
+// 战利分配（经验/潜能/银钱按均分/队长多分/按功劳分）。
+// 复用现成：follow 跟随（feature/team.c follow_me）、team 队伍
+// （mudcore/inherit/team.c）、ziyou 交情账（ziyou/rel/<id>）、
+// ziyou guyong 短工与 paigong 派活。本守护补长期招募与分配缺口。
+// 招募记录存玩家档 zhaomu/retainers/<key>，NPC 身上只挂 temp，
+// 房间重置后记录仍在、名单标不在场，不凭空复制人。
+
+inherit F_CLEAN_UP;
+
+#define PERIOD 3000
+
+void create() { seteuid(getuid()); }
+
+string key_of(object npc) {
+    return replace_string((string)npc->query("id"), " ", "_");
+}
+
+int rel_of(object me, object npc) {
+    return (int)me->query("ziyou/rel/" + key_of(npc));
+}
+
+void add_rel(object me, object npc, int delta) {
+    int v;
+    v = rel_of(me, npc) + delta;
+    if (v > 100)
+        v = 100;
+    if (v < -100)
+        v = -100;
+    me->set("ziyou/rel/" + key_of(npc), v);
+    me->set("ziyou/relname/" + key_of(npc), npc->name());
+}
+
+mapping retainers(object me) {
+    mapping r;
+    r = me->query("zhaomu/retainers");
+    if (!mapp(r))
+        r = ([]);
+    return r;
+}
+
+string role_name(string role) {
+    if (role == "menke")
+        return "门客";
+    if (role == "huwei")
+        return "护卫";
+    return "随从";
+}
+
+// 最低工钱（文/旬）：身份角色底价 + 本事溢价，封顶防天价
+int min_wage(object npc, string role) {
+    int base;
+    int extra;
+    base = role == "huwei" ? 500 : role == "menke" ? 300 : 100;
+    extra = (int)npc->query("combat_exp") / 50;
+    if (extra > 1000)
+        extra = 1000;
+    return base + extra;
+}
+
+// 在场且归我招募的 NPC（按记录核 temp，防冒认）
+object *present_retainers(object me) {
+    object *obs;
+    object ob;
+    object *out;
+    mapping r;
+    out = ({});
+    if (!environment(me))
+        return out;
+    r = retainers(me);
+    obs = all_inventory(environment(me));
+    foreach (ob in obs) {
+        if (userp(ob) || !ob->is_character() || !living(ob))
+            continue;
+        if (ob->query_temp("zhaomu/owner") == me->query("id") &&
+            mapp(r[key_of(ob)]))
+            out += ({ ob });
+    }
+    return out;
+}
+
+object find_retainer(object me, string id) {
+    object ob;
+    object *list;
+    if (!id)
+        return 0;
+    ob = present(id, environment(me));
+    if (ob && ob->query_temp("zhaomu/owner") == me->query("id") &&
+        mapp(retainers(me)[key_of(ob)]))
+        return ob;
+    list = present_retainers(me);
+    foreach (ob in list)
+        if (ob->name() == id)
+            return ob;
+    return 0;
+}
+
+// 欠饷结算：逾期每旬忠诚 -10、欠饷计数 +1；忠诚见底叛离。
+// last_check 防重复扣。返回变动说明（无变动为空串）。
+string check_arrears(object me) {
+    mapping r;
+    string *keys;
+    string key;
+    mapping rec;
+    int periods;
+    int loyalty;
+    object npc;
+    string msg;
+    r = retainers(me);
+    if (!sizeof(r))
+        return "";
+    msg = "";
+    keys = keys(r);
+    foreach (key in keys) {
+        rec = r[key];
+        if (!mapp(rec))
+            continue;
+        if (time() <= (int)rec["paid_until"])
+            continue;
+        periods = (time() - (int)rec["paid_until"]) / PERIOD + 1 - (int)rec["arrears_checked"];
+        if (periods <= 0)
+            continue;
+        rec["arrears_checked"] = (int)rec["arrears_checked"] + periods;
+        rec["arrears"] = (int)rec["arrears"] + periods;
+        loyalty = (int)rec["loyalty"] - 10 * periods;
+        rec["loyalty"] = loyalty;
+        npc = present((string)rec["id"], environment(me));
+        if (loyalty <= 0) {
+            map_delete(r, key);
+            if (npc && npc->query_temp("zhaomu/owner") == me->query("id")) {
+                npc->delete_temp("zhaomu/owner");
+                npc->delete_temp("zhaomu/role");
+                npc->set_leader(0);
+                add_rel(me, npc, -10);
+                message_vision(npc->name() + "把包袱往肩上一甩：\"工钱一拖再拖，"
+                    "这活没法干了，告辞！\"说罢头也不回地走了。\n", me);
+            }
+            msg += rec["name"] + "因欠饷叛离了。\n";
+        } else {
+            if (npc && npc->query_temp("zhaomu/owner") == me->query("id"))
+                npc->set_temp("zhaomu/loyalty", loyalty);
+            msg += rec["name"] + "的工钱已欠了" + rec["arrears"] + "旬，忠诚降到" + loyalty + "，再拖下去怕是要走。\n";
+        }
+        r[key] = rec;
+    }
+    me->set("zhaomu/retainers", r);
+    if (msg != "")
+        me->save();
+    return msg;
+}
+
+string fenpei_rule(object me) {
+    object *team;
+    string rule;
+    team = me->query_team();
+    if (arrayp(team) && sizeof(team))
+        rule = (string)team[0]->query("zhaomu/fenpei");
+    else
+        rule = (string)me->query("zhaomu/fenpei");
+    if (rule != "duizhang" && rule != "gongxian")
+        rule = "junfen";
+    return rule;
+}
+
+string rule_name(string rule) {
+    if (rule == "duizhang")
+        return "队长多分（队长双份）";
+    if (rule == "gongxian")
+        return "按功劳分（本事大者多分）";
+    return "均分";
+}
+
+// 战利分配真结算：同房队伍成员 + 在场随从（不在队中者）
+// 按规则分经验/潜能/银钱，余数归队长（或本人）。
+// 返回分配明细串。solo 时全归本人，与旧口径一致。
+string award_split(object me, int exp, int pot, int coin, string reason) {
+    object *members;
+    object *team;
+    object ob;
+    int *weights;
+    int total_w;
+    int i;
+    int share_exp;
+    int share_pot;
+    int share_coin;
+    int left_exp;
+    int left_pot;
+    int left_coin;
+    string rule;
+    string msg;
+
+    members = ({});
+    team = me->query_team();
+    if (arrayp(team)) {
+        foreach (ob in team)
+            if (objectp(ob) && living(ob) &&
+                environment(ob) == environment(me) &&
+                member_array(ob, members) == -1)
+                members += ({ ob });
+    }
+    if (!sizeof(members))
+        members = ({ me });
+    foreach (ob in present_retainers(me))
+        if (member_array(ob, members) == -1)
+            members += ({ ob });
+
+    rule = fenpei_rule(me);
+    weights = allocate(sizeof(members));
+    total_w = 0;
+    for (i = 0; i < sizeof(members); i++) {
+        int w;
+        w = 1;
+        if (rule == "duizhang" && i == 0)
+            w = 2;
+        if (rule == "gongxian") {
+            w = 1 + (int)members[i]->query("combat_exp") / 10000;
+            if (w > 5)
+                w = 5;
+        }
+        weights[i] = w;
+        total_w += w;
+    }
+
+    left_exp = exp;
+    left_pot = pot;
+    left_coin = coin;
+    msg = reason + "按" + rule_name(rule) + "分配：";
+    for (i = 0; i < sizeof(members); i++) {
+        if (i == sizeof(members) - 1) {
+            share_exp = left_exp;
+            share_pot = left_pot;
+            share_coin = left_coin;
+        } else {
+            share_exp = exp * weights[i] / total_w;
+            share_pot = pot * weights[i] / total_w;
+            share_coin = coin * weights[i] / total_w;
+            left_exp -= share_exp;
+            left_pot -= share_pot;
+            left_coin -= share_coin;
+        }
+        if (share_exp > 0)
+            members[i]->add("combat_exp", share_exp);
+        if (share_pot > 0)
+            members[i]->add("potential", share_pot);
+        if (share_coin > 0) {
+            if (userp(members[i]))
+                MONEY_D->pay_player(members[i], share_coin);
+            else
+                members[i]->add_money("coin", share_coin);
+        }
+        if (userp(members[i]))
+            members[i]->save();
+        msg += members[i]->name() + "得经验" + share_exp + "、潜能" + share_pot + "、银钱" + share_coin + "文";
+        msg += i == sizeof(members) - 1 ? "。\n" : "；";
+        if (members[i] != me)
+            tell_object(members[i], reason + "分配：你得经验" + share_exp +
+                "、潜能" + share_pot + "、银钱" + share_coin + "文。\n");
+    }
+    return msg;
+}

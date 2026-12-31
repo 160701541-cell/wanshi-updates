@@ -1,0 +1,590 @@
+// dajun_d.lpc 万世大军作战守护：房间图坐标层 + 军队实体 + 统计层战斗
+// 扩展办法（试点大晟-幽都边关走廊）：
+// 1) 坐标层只给关键房间标 (x,y) 与类型（关隘/军营/城池/驿道），
+//    不改房间本身；舆图按坐标画节点。
+// 2) 道路不另造：军队寻路读房间真实 exits 做 BFS，只走已标坐标
+//    的节点，MUD 房间图就是行军图，出口改了行军自动跟着改。
+// 3) 军队是统计层实体（兵力/粮草/士气/将领），不生成士兵 NPC；
+//    每 tick 沿路线进一格、耗粮，敌军同房即统计结算一轮：
+//    战力=兵力×士气×将领，守关方有关隘地利，伤亡士气真扣，
+//    士气崩或兵力折损过六成溃退回本国，胜方占住该地。
+// 4) GMCP World.Armies 下发节点/道路/军队位置，客户端舆图
+//    canvas 画旗帜兵力并平滑移动；dajun 指令文本同源查看。
+
+inherit F_CLEAN_UP;
+inherit F_SAVE;
+
+#define TICK_SECONDS 60
+
+private void ai_decide(string id);
+
+mapping armies;
+string reports_text(int n);
+string *find_route(string from, string to);
+string tick();
+string *reports;
+int tick_count;
+
+public string query_save_file() { return DATA_DIR "dajun"; }
+
+// 坐标层：房间路径 -> 名称/坐标/所属国/类型
+nosave mapping nodes = ([
+    "/d/youdu/chengmen": ([ "name": "临渊城东门", "x": 0, "y": 2,
+        "country": "youdu", "kind": "city" ]),
+    "/d/youdu/hetan": ([ "name": "黑水河滩", "x": 1, "y": 2,
+        "country": "youdu", "kind": "road" ]),
+    "/d/youdu/yidao": ([ "name": "雾中驿道", "x": 2, "y": 2,
+        "country": "youdu", "kind": "road" ]),
+    "/d/youdu/dongguan": ([ "name": "幽都东关", "x": 3, "y": 2,
+        "country": "youdu", "kind": "pass" ]),
+    "/d/dasheng/guankou": ([ "name": "大晟边关", "x": 4, "y": 2,
+        "country": "dasheng", "kind": "pass" ]),
+    "/d/dasheng/junying": ([ "name": "大晟边军大营", "x": 5, "y": 3,
+        "country": "dasheng", "kind": "camp" ]),
+    "/d/dasheng/yidao": ([ "name": "大晟官道", "x": 4, "y": 4,
+        "country": "dasheng", "kind": "road" ]),
+    "/d/dasheng/chengmen": ([ "name": "京城南门", "x": 4, "y": 5,
+        "country": "dasheng", "kind": "city" ]),
+    "/d/dasheng/dajie": ([ "name": "朱雀大街", "x": 4, "y": 6,
+        "country": "dasheng", "kind": "city" ]),
+    "/d/dasheng/guangchang": ([ "name": "皇城广场", "x": 4, "y": 7,
+        "country": "dasheng", "kind": "city" ]),
+    // 地图补齐：四国主要城池关隘军营成链（mapfix-pilot）
+    "/d/youdu/dajie": ([ "name": "临渊大街", "x": -1, "y": 2,
+        "country": "youdu", "kind": "city" ]),
+    "/d/youdu/chenghuang": ([ "name": "城隍庙", "x": -1, "y": 3,
+        "country": "youdu", "kind": "city" ]),
+    "/d/youdu/yexun": ([ "name": "夜巡司", "x": 0, "y": 3,
+        "country": "youdu", "kind": "city" ]),
+    "/d/youdu/junying": ([ "name": "夜巡军大营", "x": 1, "y": 3,
+        "country": "youdu", "kind": "camp" ]),
+    "/d/dasheng/huangcheng": ([ "name": "皇城外苑", "x": 4, "y": 8,
+        "country": "dasheng", "kind": "city" ]),
+    "/d/dasheng/shanmen": ([ "name": "青冥山门", "x": 5, "y": 8,
+        "country": "dasheng", "kind": "sect" ]),
+    "/d/wanshang/xiguan": ([ "name": "万商盟西关", "x": 5, "y": 2,
+        "country": "wanshang", "kind": "pass" ]),
+    "/d/wanshang/yidao": ([ "name": "商队驿道", "x": 6, "y": 2,
+        "country": "wanshang", "kind": "road" ]),
+    "/d/wanshang/paifang": ([ "name": "入市牌坊", "x": 7, "y": 2,
+        "country": "wanshang", "kind": "city" ]),
+    "/d/wanshang/dajie": ([ "name": "临澜大街", "x": 8, "y": 2,
+        "country": "wanshang", "kind": "city" ]),
+    "/d/wanshang/matou": ([ "name": "市舶司码头", "x": 9, "y": 2,
+        "country": "wanshang", "kind": "city" ]),
+    "/d/wanshang/xunshi": ([ "name": "巡市队营房", "x": 7, "y": 3,
+        "country": "wanshang", "kind": "camp" ]),
+    "/d/wanshang/junying": ([ "name": "巡市队大营", "x": 7, "y": 4,
+        "country": "wanshang", "kind": "camp" ]),
+    "/d/zhenyue/beiguan": ([ "name": "镇岳北关", "x": 3, "y": 1,
+        "country": "zhenyue", "kind": "pass" ]),
+    "/d/zhenyue/junying": ([ "name": "镇岳山军大营", "x": 4, "y": 1,
+        "country": "zhenyue", "kind": "camp" ]),
+    "/d/zhenyue/shandao": ([ "name": "盘山驿道", "x": 3, "y": 0,
+        "country": "zhenyue", "kind": "road" ]),
+    "/d/zhenyue/zhaijie": ([ "name": "山城寨街", "x": 3, "y": -1,
+        "country": "zhenyue", "kind": "city" ]),
+    "/d/zhenyue/zongmen": ([ "name": "镇岳宗山门", "x": 4, "y": -1,
+        "country": "zhenyue", "kind": "sect" ]),
+]);
+
+void create() {
+    seteuid(getuid());
+    restore();
+    if (!mapp(armies))
+        armies = ([]);
+    if (!arrayp(reports))
+        reports = ({});
+    call_out("auto_tick", TICK_SECONDS);
+}
+
+mapping query_nodes() { return copy(nodes); }
+mapping query_armies() { return copy(armies); }
+string *query_reports() { return copy(reports); }
+int query_tick() { return tick_count; }
+
+private void add_report(string s) {
+    reports += ({ s });
+    if (sizeof(reports) > 30)
+        reports = reports[<30..];
+}
+
+// 道路：读房间真实 exits，只保留坐标层内的邻居
+string *neighbors(string room) {
+    object ob;
+    mapping exits;
+    string *out;
+    string *dirs;
+    int i;
+
+    out = ({});
+    ob = load_object(room);
+    if (!ob)
+        return out;
+    exits = ob->query("exits") || ([]);
+    dirs = keys(exits);
+    for (i = 0; i < sizeof(dirs); i++)
+        if (mapp(nodes[exits[dirs[i]]]))
+            out += ({ exits[dirs[i]] });
+    return out;
+}
+
+// BFS 寻路：返回含起点终点的房间路径数组，无路返回空
+string *find_route(string from, string to) {
+    mapping prev;
+    string *queue;
+    string *route;
+    string cur;
+
+    if (!mapp(nodes[from]) || !mapp(nodes[to]))
+        return ({});
+    prev = ([ from: "" ]);
+    queue = ({ from });
+    while (sizeof(queue)) {
+        cur = queue[0];
+        queue = queue[1..];
+        if (cur == to)
+            break;
+        foreach (string nb in neighbors(cur))
+            if (undefinedp(prev[nb])) {
+                prev[nb] = cur;
+                queue += ({ nb });
+            }
+    }
+    if (undefinedp(prev[to]))
+        return ({});
+    route = ({});
+    cur = to;
+    while (cur != "") {
+        route = ({ cur }) + route;
+        cur = prev[cur];
+    }
+    return route;
+}
+
+// 开试点局：大晟边军前锋出营西进夺幽都东关，
+// 幽都巡夜军东进犯大晟边关，两军对进必在关口相遇
+int start_pilot() {
+    armies = ([
+        "dasheng_bianjun": ([
+            "name": "大晟边军前锋", "country": "dasheng",
+            "general": "镇边将军陆衡", "skill": 80,
+            "troops": 30000, "initial": 30000,
+            "grain": 9000, "morale": 85,
+            "room": "/d/dasheng/junying", "home": "/d/dasheng/junying",
+            "dest": "/d/youdu/dongguan", "state": "march",
+            "route": find_route("/d/dasheng/junying", "/d/youdu/dongguan"),
+            "casualties": 0, "ai": 1, "parent": "",
+        ]),
+        "youdu_xunye": ([
+            "name": "幽都巡夜军", "country": "youdu",
+            "general": "夜巡都督白烛", "skill": 75,
+            "troops": 24000, "initial": 24000,
+            "grain": 6000, "morale": 80,
+            "room": "/d/youdu/chengmen", "home": "/d/youdu/chengmen",
+            "dest": "/d/dasheng/guankou", "state": "march",
+            "route": find_route("/d/youdu/chengmen", "/d/dasheng/guankou"),
+            "casualties": 0, "ai": 1, "parent": "",
+        ]),
+    ]);
+    reports = ({});
+    tick_count = 0;
+    add_report("边关烽火起：大晟边军前锋三万出营西进，"
+        "幽都巡夜军二万四千东进，两军对进。");
+    save();
+    return 1;
+}
+
+int reset_all() {
+    armies = ([]);
+    reports = ({});
+    tick_count = 0;
+    save();
+    return 1;
+}
+
+private int power_of(mapping a, string room, int defender, string id) {
+    int p;
+    object shili;
+
+    p = a["troops"] / 100 * a["morale"] * a["skill"] / 100;
+    // 营地寨墙：扎营守方按营地等级加成（shili_d 势力动态）
+    if (defender && id) {
+        shili = load_object("/adm/daemons/shili_d");
+        if (shili)
+            p = p * (100 + shili->camp_defense(id)) / 100;
+    }
+    // 关隘地利：守方在关口战力加三成
+    if (defender && nodes[room]["kind"] == "pass")
+        p = p * 130 / 100;
+    // 断粮士气已跌，战力再打对折
+    if (a["grain"] <= 0)
+        p = p / 2;
+    return p;
+}
+
+private void retreat(string id, mapping a, string winner) {
+    a["state"] = "retreat";
+    a["dest"] = a["home"];
+    a["route"] = find_route(a["room"], a["home"]);
+    add_report(a["name"] + "士气崩溃，丢盔弃甲溃退回"
+        +nodes[a["home"]]["name"] + "，" + winner + "占住"
+        +nodes[a["room"]]["name"] + "。");
+}
+
+// 同房敌军统计结算一轮
+private void battle_round(string id1, string id2) {
+    mapping a;
+    mapping b;
+    string room;
+    int pa;
+    int pb;
+    int loss_a;
+    int loss_b;
+
+    a = armies[id1];
+    b = armies[id2];
+    room = a["room"];
+    // 先到扎营者为守方吃地利；同 tick 相遇则本国地界者守
+    pa = power_of(a, room, a["state"] == "camp"
+        || nodes[room]["country"] == a["country"], id1);
+    pb = power_of(b, room, b["state"] == "camp"
+        || nodes[room]["country"] == b["country"], id2);
+    loss_a = pb / 10;
+    loss_b = pa / 10;
+    if (loss_a > a["troops"])
+        loss_a = a["troops"];
+    if (loss_b > b["troops"])
+        loss_b = b["troops"];
+    a["troops"] -= loss_a;
+    b["troops"] -= loss_b;
+    a["casualties"] += loss_a;
+    b["casualties"] += loss_b;
+    a["morale"] -= loss_a * 100 / (a["initial"] > 0 ? a["initial"] : 1) + 2;
+    b["morale"] -= loss_b * 100 / (b["initial"] > 0 ? b["initial"] : 1) + 2;
+    a["state"] = "battle";
+    b["state"] = "battle";
+    add_report(nodes[room]["name"] + "激战："
+        +a["name"] + "折损" + loss_a + "人，余" + a["troops"]
+        + "人士气" + a["morale"] + "；"
+        +b["name"] + "折损" + loss_b + "人，余" + b["troops"]
+        + "人士气" + b["morale"] + "。");
+    if (a["morale"] <= 35 || a["troops"] * 100 < a["initial"] * 35)
+        retreat(id1, a, b["name"]);
+    else if (b["morale"] <= 35 || b["troops"] * 100 < b["initial"] * 35)
+        retreat(id2, b, a["name"]);
+}
+
+// 推进一 tick：行军一格、耗粮、相遇开战
+string tick() {
+    string *ids;
+    string *log;
+    int i;
+    int j;
+
+    ids = keys(armies);
+    log = ({});
+    if (!sizeof(ids))
+        return "天下无战事，没有军队在野。\n";
+    tick_count++;
+    for (i = 0; i < sizeof(ids); i++) {
+        mapping a = armies[ids[i]];
+        int eat;
+
+        // 耗粮：每万人每 tick 耗粮三百石，断粮士气跌
+        eat = a["troops"] / 10000 * 300;
+        if (eat < 100)
+            eat = 100;
+        a["grain"] -= eat;
+        if (a["grain"] < 0) {
+            a["grain"] = 0;
+            a["morale"] -= 5;
+            add_report(a["name"] + "粮草断绝，军心浮动。");
+        }
+        if (a["state"] == "march" || a["state"] == "retreat") {
+            string *route = a["route"];
+            int idx = member_array(a["room"], route);
+
+            if (idx >= 0 && idx + 1 < sizeof(route)) {
+                a["room"] = route[idx + 1];
+                log += ({ a["name"] + "进至" + nodes[a["room"]]["name"] });
+                add_report(a["name"] + "进至" + nodes[a["room"]]["name"]
+                    + "，兵力" + a["troops"] + "人，粮草"
+                    +a["grain"] + "石，士气" + a["morale"] + "。");
+            }
+            if (a["room"] == a["dest"]) {
+                if (a["state"] == "retreat") {
+                    a["state"] = "camp";
+                    a["morale"] += 20;
+                    if (a["morale"] > 60)
+                        a["morale"] = 60;
+                    add_report(a["name"] + "退回"
+                        +nodes[a["room"]]["name"] + "收拢残部。");
+                } else {
+                    a["state"] = "camp";
+                    add_report(a["name"] + "抵达"
+                        +nodes[a["room"]]["name"] + "扎营。");
+                }
+            }
+        }
+    }
+    // 相遇开战：同房不同国且都未溃退
+    for (i = 0; i < sizeof(ids); i++)
+        for (j = i + 1; j < sizeof(ids); j++) {
+            mapping a = armies[ids[i]];
+            mapping b = armies[ids[j]];
+
+            if (a["room"] == b["room"]
+                && a["country"] != b["country"]
+                && a["state"] != "retreat" && b["state"] != "retreat")
+                battle_round(ids[i], ids[j]);
+        }
+    for (i = 0; i < sizeof(ids); i++)
+        if (mapp(armies[ids[i]]))
+            ai_decide(ids[i]);
+    save();
+    return "第" + tick_count + "轮推进完成。\n"
+        +(sizeof(log) ? implode(log, "；") + "。\n" : "") + reports_text(3);
+}
+
+void auto_tick() {
+    string *ids;
+    int active;
+    int i;
+
+    ids = keys(armies);
+    active = 0;
+    for (i = 0; i < sizeof(ids); i++)
+        if (armies[ids[i]]["state"] == "march"
+            || armies[ids[i]]["state"] == "battle"
+            || armies[ids[i]]["state"] == "retreat")
+            active = 1;
+    if (active)
+        tick();
+    call_out("auto_tick", TICK_SECONDS);
+}
+
+string reports_text(int n) {
+    string *tail;
+
+    if (!sizeof(reports))
+        return "暂无战报。\n";
+    tail = reports[<n..];
+    return "【战报】\n" + implode(tail, "\n") + "\n";
+}
+
+string armies_text() {
+    string *ids;
+    string out;
+    int i;
+
+    ids = keys(armies);
+    if (!sizeof(ids))
+        return "天下无战事，没有军队在野。\n";
+    out = "【大军在野】第" + tick_count + "轮\n";
+    for (i = 0; i < sizeof(ids); i++) {
+        mapping a = armies[ids[i]];
+
+        out += a["name"] + "（" + a["general"] + "）在"
+            +nodes[a["room"]]["name"] + "，兵力" + a["troops"] + "人，粮草" + a["grain"] + "石，士气" + a["morale"] + "，状态" + a["state"] + "，目标"
+            +nodes[a["dest"]]["name"] + "，累计伤亡"
+            +a["casualties"] + "人。\n";
+    }
+    return out + reports_text(5);
+}
+
+
+// 分兵：从一军分出偏师（同地出发，粮草按兵力比例分，副将领兵）
+string split_army(string id, int troops) {
+    mapping a;
+    string nid;
+    int grain_share;
+
+    a = armies[id];
+    if (!mapp(a) || troops <= 0 || troops >= a["troops"])
+        return "";
+    nid = id + "_fen" + (tick_count + 1) + "_" + troops;
+    if (mapp(armies[nid]))
+        nid += "x";
+    grain_share = a["grain"] * troops / a["troops"];
+    armies[nid] = ([
+        "name": a["name"] + "偏师", "country": a["country"],
+        "general": a["general"] + "副将", "skill": a["skill"] - 5,
+        "troops": troops, "initial": troops,
+        "grain": grain_share, "morale": a["morale"],
+        "room": a["room"], "home": a["home"],
+        "dest": a["room"], "state": "camp",
+        "route": ({ a["room"] }), "casualties": 0,
+        "ai": a["ai"], "parent": id,
+    ]);
+    a["troops"] -= troops;
+    a["grain"] -= grain_share;
+    add_report(a["name"] + "分兵" + troops + "人为偏师，由副将领军，"
+        + "主力余" + a["troops"] + "人。");
+    save();
+    return nid;
+}
+
+// 合兵：同地同国两军合并，兵力粮草相加，士气按兵力加权
+int merge_army(string id1, string id2) {
+    mapping a;
+    mapping b;
+
+    a = armies[id1];
+    b = armies[id2];
+    if (!mapp(a) || !mapp(b) || id1 == id2)
+        return 0;
+    if (a["room"] != b["room"] || a["country"] != b["country"])
+        return 0;
+    a["morale"] = (a["morale"] * a["troops"] + b["morale"] * b["troops"]) / (a["troops"] + b["troops"]);
+    a["troops"] += b["troops"];
+    a["initial"] += b["initial"];
+    a["grain"] += b["grain"];
+    a["casualties"] += b["casualties"];
+    map_delete(armies, id2);
+    add_report(b["name"] + "并入" + a["name"] + "，合兵"
+        +a["troops"] + "人。");
+    save();
+    return 1;
+}
+
+// 随时改道：给一军下新目标（地名或房间路径），立刻重算路线行军
+int order_army(string id, string dest) {
+    mapping a;
+    string *rooms;
+    string *route;
+    int i;
+
+    a = armies[id];
+    if (!mapp(a))
+        return 0;
+    if (!mapp(nodes[dest])) {
+        rooms = keys(nodes);
+        for (i = 0; i < sizeof(rooms); i++)
+            if (nodes[rooms[i]]["name"] == dest)
+                dest = rooms[i];
+    }
+    if (!mapp(nodes[dest]))
+        return 0;
+    route = find_route(a["room"], dest);
+    if (!sizeof(route))
+        return 0;
+    a["dest"] = dest;
+    a["route"] = route;
+    a["state"] = a["room"] == dest ? "camp" : "march";
+    add_report(a["name"] + "奉令改道，目标" + nodes[dest]["name"] + "。");
+    save();
+    return 1;
+}
+
+// AI 将领自主决策：扎营时每轮判断——粮尽回营补给、
+// 敌弱则进击、敌强临境则据关驻守、无战事则袭扰敌境后撤回
+private void ai_decide(string id) {
+    mapping a;
+    string *ids;
+    mapping enemy;
+    int i;
+
+    a = armies[id];
+    if (!a["ai"] || a["state"] != "camp")
+        return;
+    ids = keys(armies);
+    enemy = 0;
+    for (i = 0; i < sizeof(ids); i++)
+        if (armies[ids[i]]["country"] != a["country"]
+            && armies[ids[i]]["state"] != "retreat")
+            enemy = armies[ids[i]];
+    if (a["grain"] < a["troops"] / 100 && a["room"] != a["home"]) {
+        add_report(a["general"] + "见粮草将尽，下令" + a["name"]
+            + "回营补给。");
+        order_army(id, a["home"]);
+        return;
+    }
+    if (mapp(enemy)) {
+        int dist = sizeof(find_route(a["room"], enemy["room"])) - 1;
+
+        if (a["troops"] * a["morale"] > enemy["troops"] * enemy["morale"]
+            && dist <= 3 && dist > 0) {
+            add_report(a["general"] + "探得敌军势弱，下令" + a["name"]
+                + "进击" + nodes[enemy["room"]]["name"] + "。");
+            order_army(id, enemy["room"]);
+            return;
+        }
+        if (dist <= 1 && nodes[a["room"]]["kind"] == "pass") {
+            add_report(a["general"] + "见敌势盛，据"
+                +nodes[a["room"]]["name"] + "驻守待援。");
+            return;
+        }
+    }
+    // 袭扰：在本国边关与敌境一格之间往返扰边
+    if (a["room"] == a["home"] && a["grain"] > a["troops"] / 50
+        && a["morale"] >= 60) {
+        string target = a["country"] == "dasheng" ? "/d/youdu/dongguan" : "/d/dasheng/guankou";
+
+        add_report(a["general"] + "整军出营，率" + a["name"]
+            + "袭扰" + nodes[target]["name"] + "。");
+        order_army(id, target);
+    }
+}
+
+// GMCP 下发：节点坐标/道路边/军队位置，客户端舆图 canvas 绘制
+mapping gmcp_data() {
+    mixed *node_list;
+    mixed *edge_list;
+    mixed *army_list;
+    string *rooms;
+    string *ids;
+    int i;
+
+    node_list = ({});
+    edge_list = ({});
+    rooms = keys(nodes);
+    for (i = 0; i < sizeof(rooms); i++) {
+        mapping n = nodes[rooms[i]];
+
+        node_list += ({ ([ "room": rooms[i], "name": n["name"],
+            "x": n["x"], "y": n["y"], "country": n["country"],
+            "kind": n["kind"]]) });
+        foreach (string nb in neighbors(rooms[i]))
+            if (rooms[i] < nb)
+                edge_list += ({ ([ "a": rooms[i], "b": nb ]) });
+    }
+    army_list = ({});
+    ids = keys(armies);
+    for (i = 0; i < sizeof(ids); i++) {
+        mapping a = armies[ids[i]];
+        mapping n = nodes[a["room"]];
+
+        army_list += ({ ([ "id": ids[i], "name": a["name"],
+            "country": a["country"], "general": a["general"],
+            "troops": a["troops"], "grain": a["grain"],
+            "morale": a["morale"], "state": a["state"],
+            "room": a["room"], "room_name": n["name"],
+            "x": n["x"], "y": n["y"],
+            "dest_name": nodes[a["dest"]]["name"],
+            "casualties": a["casualties"]]) });
+    }
+    // 动态层：季节时辰/各国灾荒战火/城池归属（mapfix 动态舆图）
+    mapping dyn = ([]);
+    object gz = load_object("/adm/daemons/guozhang_d");
+    object sh = load_object("/adm/daemons/shili_d");
+    foreach (string cid in ({ "dasheng", "youdu", "wanshang", "zhenyue" })) {
+        mapping b = gz ? gz->query_book(cid) : 0;
+        dyn[cid] = b ? ([ "shock_type": b["shock_type"] || "",
+            "shock_level": (int)b["shock_level"],
+            "refugees": (int)b["refugees"]]): ([]);
+    }
+    mixed *city_list = ({});
+    if (sh) {
+        mapping forces = sh->query_forces();
+        foreach (string fid, mapping f in forces)
+            if (f["kind"] == "city" || f["pop"])
+                city_list += ({ ([ "id": fid, "name": f["name"],
+                    "owner": f["owner"] || "", "pop": (int)f["pop"]]) });
+    }
+    return ([ "tick": tick_count, "nodes": node_list,
+        "edges": edge_list, "armies": army_list,
+        "reports": reports[<5..],
+        "month": NATURE_D->query_month(), "hour": NATURE_D->query_hour(),
+        "countries": dyn, "cities": city_list ]);
+}

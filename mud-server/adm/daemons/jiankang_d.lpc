@@ -1,0 +1,270 @@
+// jiankang_d.lpc 生老病死守护（万世）
+// 疾病/衰老/伤残/医疗/死亡原因结算。玩家与 NPC 同一套账：
+// jiankang/disease|severity|since|injury|disability|debt|death_cause。
+// 概率按季节、地区卫生、贫富、年龄、境界算；传染同房家人。
+// 死亡接阴曹功德业障与死了换代（huandai 若在则指引）。
+
+inherit F_CLEAN_UP;
+
+mapping diseases = ([
+    "fenghan": ([ "name": "风寒", "contagion": 20, "deadly": 2,
+        "symptom": "鼻塞咳嗽、浑身发冷" ]),
+    "fashao": ([ "name": "发热", "contagion": 15, "deadly": 5,
+        "symptom": "额头发烫、口干舌燥" ]),
+    "fuxie": ([ "name": "腹泻", "contagion": 10, "deadly": 4,
+        "symptom": "腹痛跑肚、浑身没劲" ]),
+    "liji": ([ "name": "痢疾", "contagion": 35, "deadly": 12,
+        "symptom": "腹痛下痢、里急后重" ]),
+    "wenyi": ([ "name": "瘟疫", "contagion": 60, "deadly": 30,
+        "symptom": "高热寒战、身上起疹" ]),
+    "hualiu": ([ "name": "花柳症", "contagion": 5, "deadly": 6,
+        "symptom": "身上起了异样、难以启齿" ]),
+    "manbing": ([ "name": "慢性咳喘", "contagion": 0, "deadly": 8,
+        "symptom": "久咳不止、夜里喘不上气" ]),
+    "jiushang": ([ "name": "旧伤复发", "contagion": 0, "deadly": 6,
+        "symptom": "旧伤处隐隐作痛、阴雨天更甚" ]),
+]);
+
+mapping disease_of(string id) { return diseases[id]; }
+string disease_name(string id) {
+    if (!diseases[id]) return id;
+    return diseases[id]["name"];
+}
+
+int lifespan_of_me(object me) {
+    if (!me->query("xiuxian/realm")) return 80;
+    return "/cmds/usr/tupo"->lifespan_of((int)me->query("xiuxian/layer"));
+}
+
+// 有效衰老比：年龄/寿元。修士寿元长，衰老自然延缓。
+int age_ratio(object me) {
+    int life = lifespan_of_me(me);
+    if (life < 1) life = 80;
+    return (int)me->query("age") * 100 / life;
+}
+
+string age_stage(object me) {
+    int r = age_ratio(me);
+    int age = (int)me->query("age");
+    if (age < 18) return "少年";
+    if (r < 35) return "青年";
+    if (r < 55) return "壮年";
+    if (r < 75) return "中年";
+    if (r < 92) return "老年";
+    return "耄耋";
+}
+
+// 衰老衰退：体力/视力/记忆/生育/行动，0-100 保留率
+mapping aging_profile(object me) {
+    int r = age_ratio(me);
+    int decay;
+    decay = r <= 40 ? 0 : (r - 40) * 100 / 60;
+    if (decay > 85) decay = 85;
+    return ([
+        "stage": age_stage(me), "ratio": r,
+        "stamina": 100 - decay, "vision": 100 - decay * 8 / 10,
+        "memory": 100 - decay * 6 / 10,
+        "fertility": (int)me->query("age") < 18 ? 0 :
+        (100 - decay * 12 / 10 < 0 ? 0 : 100 - decay * 12 / 10),
+        "speed": 100 - decay * 7 / 10,
+        "need_care": (r >= 85 || (r >= 75 &&
+            (int)me->query("jiankang/severity") >= 2)) ? 1 : 0,
+    ]);
+}
+
+// 患病风险（千分比/日）：季节地区贫富年龄境界
+int risk_of(object me) {
+    int risk = 4;
+    int month = NATURE_D->query_month();
+    int r = age_ratio(me);
+    object room = environment(me);
+    string path = room ? base_name(room) : "";
+    if (month == 12 || month == 1 || month == 2) risk += 6;  // 冬风寒
+    if (month >= 6 && month <= 8) risk += 5;                // 夏痢疾
+    if (strsrch(path, "youdu") >= 0) risk += 4;             // 幽都阴湿
+    if (strsrch(path, "shiji") >= 0 || strsrch(path, "market") >= 0)
+        risk += 3;                                          // 市集人杂
+        if (r > 75) risk += 10;
+    else if (r > 55) risk += 5;
+    if ((int)me->query("age") < 18) risk += 2;
+    // 贫富：身上无钱卫生差，富贵有仆役照料
+    if (!present("cash_money", me) && !present("silver_money", me))
+        risk += 3;
+    // 境界护体
+    risk -= (int)me->query("xiuxian/layer") / 12;
+    if (risk < 1) risk = 1;
+    return risk;
+}
+
+string pick_disease(object me) {
+    int month = NATURE_D->query_month();
+    int roll = random(100);
+    if (age_ratio(me) > 70 && roll < 25) return "manbing";
+    if ((int)me->query("jiankang/old_injury") && roll < 20)
+        return "jiushang";
+    if (month == 12 || month == 1 || month == 2)
+        return roll < 60 ? "fenghan" : "fashao";
+    if (month >= 6 && month <= 8)
+        return roll < 40 ? "fuxie" : (roll < 70 ? "liji" : "fashao");
+    return roll < 50 ? "fenghan" : (roll < 80 ? "fashao" : "fuxie");
+}
+
+int infect(object me, string id, int sev) {
+    if (!diseases[id]) return 0;
+    if (me->query("jiankang/disease")) return 0;
+    if (sev < 1) sev = 1;
+    if (sev > 3) sev = 3;
+    me->set("jiankang/disease", id);
+    me->set("jiankang/severity", sev);
+    me->set("jiankang/since", time());
+    if (id == "hualiu") {
+        me->set("qinglou/disease", 1);
+        me->set("qinglou/disease_name", "花柳症");
+    }
+    if (userp(me)) {
+        tell_object(me, "你觉得身子不对劲——" +
+            diseases[id]["symptom"] + "，像是染了" +
+            diseases[id]["name"] + "（" +
+            (sev == 1 ? "轻症" : sev == 2 ? "中症" : "重症") +
+            "）。jiankang cha 查看，尽早就医。\n");
+        me->save();
+    }
+    return 1;
+}
+
+int maybe_infect(object me) {
+    if (me->query("jiankang/disease")) return 0;
+    if (random(1000) >= risk_of(me)) return 0;
+    return infect(me, pick_disease(me), random(10) < 7 ? 1 : 2);
+}
+
+void cure(object me) {
+    me->delete("jiankang/disease");
+    me->delete("jiankang/severity");
+    me->delete("jiankang/since");
+    me->delete("qinglou/disease");
+    me->delete("qinglou/disease_name");
+    if (userp(me)) me->save();
+}
+
+// 伤残：guzhe 骨折/neishang 内伤/waishang 外伤/canji 残疾
+int hurt(object me, string kind) {
+    mapping names = ([ "guzhe": "骨折", "neishang": "内伤",
+        "waishang": "外伤", "canji": "残疾" ]);
+    if (!names[kind]) return 0;
+    me->set("jiankang/injury", kind);
+    me->set("jiankang/injury_name", names[kind]);
+    me->set("jiankang/injury_since", time());
+    if (kind == "canji") me->set("jiankang/disability", 1);
+    else me->set("jiankang/old_injury", 1);
+    if (userp(me)) {
+        tell_object(me, "你受了" + names[kind] +
+            "，营生战斗都受影响，须疗养（jiankang liaoyang）。\n");
+        me->save();
+    }
+    return 1;
+}
+
+// 健康总罚分：营生/战斗效率扣减百分比
+int penalty_of(object me) {
+    int p = (int)me->query("jiankang/severity") * 12;
+    string inj = me->query("jiankang/injury");
+    if (inj == "guzhe") p += 30;
+    else if (inj == "neishang") p += 25;
+    else if (inj == "waishang") p += 15;
+    else if (inj == "canji") p += 40;
+    p += (100 - aging_profile(me)["stamina"]) / 3;
+    if (p > 90) p = 90;
+    return p;
+}
+
+void notify_family(object me, string msg) {
+    string sid = me->query("couple/id");
+    object spouse;
+    if (sid && (spouse = find_player(sid)))
+        tell_object(spouse, "【家人消息】" + msg + "\n");
+    me->set("jiankang/family_notice", msg);
+}
+
+// 死亡原因结算：记账、通知家人、指引换代/阴曹，不删档
+string die_of(object me, string cause) {
+    mapping causes = ([ "bingsi": "病死", "laosi": "老死",
+        "nanchan": "难产而死", "zhansi": "战死",
+        "yiwai": "意外身亡", "zouhuo": "走火入魔而死",
+        "wenyi": "染瘟疫而死" ]);
+    string cname = causes[cause] ? causes[cause] : cause;
+    me->set("jiankang/death_cause", cause);
+    me->set("jiankang/death_cause_name", cname);
+    me->set("jiankang/death_age", (int)me->query("age"));
+    me->set("jiankang/dead", 1);
+    me->add("jiankang/deaths", 1);
+    notify_family(me, me->query("name") + cname + "，享年" +
+        (int)me->query("age") + "岁。");
+    if (userp(me)) {
+        tell_object(me, "你" + cname + "了，享年" +
+            (int)me->query("age") + "岁。魂魄离体，往阴曹去——" +
+            "有子嗣家人可死了换代接管家业（huandai），" +
+            "无后则阴曹四站轮回投胎（yincao）。功德业障账随魂走。\n");
+        me->save();
+    }
+    return cname;
+}
+
+// 病程推进：好转/加重/传染同房/病死。返回事件文案
+string tick(object me) {
+    string id = me->query("jiankang/disease");
+    int sev, roll;
+    object room;
+    object *others;
+    int i;
+    if (!id) {
+        maybe_infect(me);
+        return "";
+    }
+    sev = (int)me->query("jiankang/severity");
+    // 传染同房者（家人同房更易）
+    room = environment(me);
+    if (room && diseases[id]["contagion"] > 0) {
+        others = all_inventory(room);
+        for (i = 0; i < sizeof(others); i++) {
+            if (others[i] == me || !living(others[i])) continue;
+            if (others[i]->query("jiankang/disease")) continue;
+            if (random(100) < diseases[id]["contagion"] * sev / 2) {
+                infect(others[i], id, 1);
+                if (userp(me))
+                    tell_object(me, "你的" + disease_name(id) +
+                        "传染给了同房的" + others[i]->query("name") +
+                        "。\n");
+            }
+        }
+    }
+    roll = random(100);
+    // 老弱重症可病死
+    if (sev >= 3 && roll < diseases[id]["deadly"] +
+        (age_ratio(me) > 80 ? 15 : 0)) {
+        return die_of(me, id == "wenyi" ? "wenyi" : "bingsi");
+    }
+    if (roll < 35) {  // 好转
+        if (sev <= 1) {
+            cure(me);
+            if (userp(me)) tell_object(me, "你的病慢慢好了。\n");
+            return "cured";
+        }
+        me->set("jiankang/severity", sev - 1);
+        if (userp(me)) tell_object(me, "病情轻了些。\n");
+        return "better";
+    }
+    if (roll > 85 && sev < 3) {
+        me->set("jiankang/severity", sev + 1);
+        if (userp(me)) {
+            tell_object(me, "病情加重了，再拖下去怕是不好。\n");
+            if (sev + 1 >= 3)
+                notify_family(me, me->query("name") + "病重，" +
+                    disease_name(id) + "已是重症。");
+        }
+        return "worse";
+    }
+    return "same";
+}
+
+int query_save_stats() { return sizeof(diseases); }

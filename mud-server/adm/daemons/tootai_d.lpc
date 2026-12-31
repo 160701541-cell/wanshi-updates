@@ -1,0 +1,253 @@
+// tootai_d.lpc 万世投胎守护：命运随机家庭背景（2026-12-31 用户拍板）
+// 投胎不再点选出身。点「投胎」那一刻按生死簿功德业障福缘判词
+// 加权随机定家庭：国家州县村镇、家境贫寒/小康/富贵/权贵、父母
+// 姓名营生性格、兄弟姐妹、身份轨迹起点、落点亲故安家钱随家境。
+// 功德厚提高好家境概率但不保证，业障重提高苦出身概率；轮回继承
+// 点小幅修正概率（至多 +5 权重移位），不可指定。灵根出生随机独立
+// （linggen_d），与家境互不影响。命运掷定即落盘 wanshi/fate/*，
+// 断线重连不重掷防刷；已投胎老号不调用、不受影响。
+
+inherit F_CLEAN_UP;
+
+// 家境四档：名/安家钱下限/跨度
+mixed *tiers = ({
+    ({ "贫寒", 100, 200 }),
+    ({ "小康", 400, 400 }),
+    ({ "富贵", 1000, 1000 }),
+    ({ "权贵", 2000, 2000 }),
+});
+
+// 家庭池：出身/身份/国家/州府县镇村/落点房/落点名/亲故/亲故id/
+// 初始技能/技能名/技能级/父亲营生/母亲营生/家境一句
+mixed *families = ({
+    ({ "农户之家", "farmer", "大晟", "江州临江府青河县柳溪镇柳溪村",
+        "/d/dasheng/cunzhuang", "柳溪村", "柳溪村村长", "cun zhang",
+        "cooking", "烹饪", 10, "种田", "织布养蚕", "几亩薄田，一家人靠天吃饭" }),
+    ({ "猎户之家", "hunter", "大晟", "江州临江府青河县柳溪镇山坳村",
+        "/d/dasheng/liechang", "柳溪山猎场", "老猎人", "lao lie ren",
+        "hunting", "狩猎", 20, "打猎设陷阱", "晒肉缝皮", "山里讨生活，弓箭陷阱是家当" }),
+    ({ "读书人家", "scholar", "大晟", "江州临江府青河县柳溪镇",
+        "/d/dasheng/shuyuan", "柳溪书院", "书院先生", "xian sheng",
+        "literate", "读书写字", 20, "教蒙学", "抄书补贴家用", "清贫书香，盼你科举改命" }),
+    ({ "行商之家", "merchant", "大晟", "中州京兆府晟京县晟京",
+        "/d/dasheng/shiji", "京城市集", "行商前辈", "shang fan",
+        "mathematics", "算术", 15, "挑担行商", "守摊记账", "挑担走四方，账本不离身" }),
+    ({ "匠人之家", "artisan", "大晟", "中州京兆府晟京县晟京",
+        "/d/dasheng/tiejiang", "铁匠铺", "铁匠", "tie jiang",
+        "craft-cognize", "手艺", 15, "打铁", "纳鞋底接零活", "一门手艺传家，靠活计吃饭" }),
+    ({ "平民百姓", "pingmin", "大晟", "中州京兆府晟京县晟京",
+        "/d/dasheng/kedian", "悦来客栈", "店小二", "xiao er",
+        "literate", "读书写字", 5, "做零工", "浆洗缝补", "无田无业，这一世怎么活自己选" }),
+    ({ "落魄修士旁支", "cultivator", "大晟", "江州临江府青河县青冥山脚村",
+        "/d/dasheng/shanmen", "青冥山门", "青冥宗执事弟子", "di zi",
+        "literate", "读书写字", 15, "守山脚茶摊", "采药", "祖上出过修士，如今只剩几句口诀" }),
+    ({ "江湖门派子弟", "wu", "大晟", "中州京兆府晟京县晟京",
+        "/d/dasheng/huangcheng", "皇城外苑", "禁军校尉", "jin jun",
+        "unarmed", "拳脚", 20, "在禁军当差", "开武馆教拳", "生在门派里，刀剑是日常" }),
+    ({ "商贾世家", "merchant", "大晟", "中州京兆府晟京县晟京",
+        "/d/dasheng/qianzhuang", "大通钱庄", "钱庄掌柜", "zhang gui",
+        "higgling", "讨价还价", 20, "经营铺面田产", "管内宅账目", "铺面田产都有，规矩也多" }),
+    ({ "官宦之家", "official", "大晟", "中州京兆府晟京县晟京",
+        "/d/dasheng/yamen", "京兆府衙", "府衙文吏", "wen li",
+        "persuading", "说服", 15, "在衙门当差", "操持家宅人情", "父辈在衙门当差，人情世故早熟" }),
+    ({ "宗门弟子", "cultivator", "大晟", "江州临江府青河县青冥山",
+        "/d/dasheng/qingming", "青冥宗前殿", "青冥宗执事弟子", "di zi",
+        "literate", "读书写字", 10, "在宗门做杂役执事", "在宗门药圃当差", "自幼在宗门长大，灵根待测" }),
+    ({ "农户之家", "farmer", "幽都", "幽都府幽都县临渊镇送灯村",
+        "/d/youdu/hedi", "送灯河湾", "田阿九", "tian ajiu",
+        "cooking", "烹饪", 10, "种低山薄田", "编香囊", "夜长地薄，靠河湾几亩田过活" }),
+    ({ "匠人之家", "artisan", "幽都", "幽都府幽都县临渊城",
+        "/d/youdu/xiangfang", "素珍香坊", "苏巧手", "su qiaoshou",
+        "craft-cognize", "手艺", 15, "制香", "糊灯笼", "一门制香手艺，夜里也开工" }),
+    ({ "行商之家", "merchant", "幽都", "幽都府幽都县临渊城",
+        "/d/youdu/dajie", "临渊大街", "周算盘", "zhou suanpan",
+        "mathematics", "算术", 15, "贩药材香料", "守夜市摊子", "走夜路贩货，账算得比谁都清" }),
+    ({ "落魄修士旁支", "cultivator", "幽都", "幽都府幽都县清心观山脚村",
+        "/d/youdu/qingxin", "清心观山门", "白芷", "bai zhi",
+        "literate", "读书写字", 15, "给道观挑水种菜", "采药晒药", "祖上与清心观有旧，如今只剩香火情" }),
+    ({ "官宦之家", "official", "幽都", "幽都府幽都县临渊城",
+        "/d/youdu/youduguan", "夜巡司", "巡夜都头", "du tou",
+        "persuading", "说服", 15, "在夜巡司当差", "操持家宅", "父辈守夜巡街，规矩严得很" }),
+    ({ "行商之家", "merchant", "万商盟", "万商府万商县临澜城",
+        "/d/wanshang/jishi", "什么都有集市", "周秤", "zhou cheng",
+        "mathematics", "算术", 15, "跑商队贩货", "守集市摊位", "生在商盟，秤杆子就是家当" }),
+    ({ "商贾世家", "merchant", "万商盟", "万商府万商县临澜城",
+        "/d/wanshang/piaoju", "顾记票号", "沈照海", "shen zhaohai",
+        "higgling", "讨价还价", 20, "经营票号货栈", "管商队账目", "票号货栈都有，盟里说得上话" }),
+    ({ "匠人之家", "artisan", "万商盟", "万商府万商县临澜港",
+        "/d/wanshang/gangwan", "港湾船队", "韩铁山", "han tieshan",
+        "craft-cognize", "手艺", 15, "修船打铁件", "织渔网", "靠港吃港，手艺不愁饭" }),
+    ({ "读书人家", "scholar", "万商盟", "万商府万商县临澜城",
+        "/d/wanshang/dajie", "临澜大街", "邵文正", "shao wenzheng",
+        "literate", "读书写字", 20, "做账房先生", "教邻里孩子认字", "商盟里的读书人家，盼你走文路" }),
+    ({ "农户之家", "farmer", "镇岳", "镇岳府镇岳县盘山镇梯田村",
+        "/d/zhenyue/titian", "层层梯田", "梯田老农", "tian lao",
+        "cooking", "烹饪", 10, "种梯田", "养蚕织布", "山高田陡，一家人靠梯田吃饭" }),
+    ({ "匠人之家", "artisan", "镇岳", "镇岳府镇岳县盘山镇",
+        "/d/zhenyue/kuangdong", "铁矿洞口", "矿洞矿工", "kuang gong",
+        "craft-cognize", "手艺", 15, "下矿采铁", "背篓运矿", "靠山吃山，矿洞是全家饭碗" }),
+    ({ "行商之家", "merchant", "镇岳", "镇岳府镇岳县山城市集",
+        "/d/zhenyue/yaoshi", "药市长街", "药行东家", "yao shang",
+        "mathematics", "算术", 15, "贩山药材", "守药摊", "骡队驮药下山，账本不离身" }),
+    ({ "读书人家", "scholar", "镇岳", "镇岳府镇岳县山城",
+        "/d/zhenyue/xueyuan", "山学书院", "山学先生", "xian sheng",
+        "literate", "读书写字", 20, "在山学教书", "抄经补贴家用", "山里的书香人家，盼你走出大山" }),
+    ({ "官宦之家", "official", "镇岳", "镇岳府镇岳县山城",
+        "/d/zhenyue/wangfu", "镇岳王府", "王府账房", "zhang fang",
+        "persuading", "说服", 15, "在王府当差", "操持家宅", "父辈在王府当差，山里的人情门道都懂" }),
+    ({ "宗门弟子", "cultivator", "镇岳", "镇岳府镇岳县镇岳山",
+        "/d/zhenyue/zongmen", "镇岳宗山门", "山门执事", "zhi shi",
+        "literate", "读书写字", 10, "在镇岳宗做执事", "在宗门药圃当差", "自幼在镇岳宗长大，灵根待测" }),
+    ({ "平民百姓", "pingmin", "华夏", "扬州府江都县扬州城",
+        "/d/city/kedian", "扬州客店", "店小二", "xiao er",
+        "literate", "读书写字", 5, "在码头做零工", "浆洗缝补", "生在扬州城里，日子自己挣" }),
+    ({ "行商之家", "merchant", "华夏", "扬州府江都县扬州城",
+        "/d/city/kedian", "扬州客店", "店小二", "xiao er",
+        "mathematics", "算术", 15, "走江湖行商", "守小铺子", "挑担走四方，扬州是根" }),
+});
+
+// 各家境可落的家庭池下标（贫寒多农猎平民，权贵多官商宗门）
+mixed *tier_pools = ({
+    ({ 0, 1, 4, 5, 6, 11, 17, 19, 20, 25 }),
+    ({ 0, 2, 3, 4, 5, 12, 13, 15, 17, 18, 20, 21, 22, 23, 25, 26 }),
+    ({ 2, 3, 7, 8, 9, 10, 13, 14, 16, 18, 22, 24 }),
+    ({ 7, 8, 9, 10, 14, 16, 24 }),
+});
+
+string *surnames = ({
+    "沈", "陆", "顾", "苏", "陈", "林", "周", "吴", "郑", "王",
+    "李", "张", "刘", "杨", "黄", "赵", "何", "罗", "梁", "宋",
+});
+string *given_m = ({
+    "大山", "守田", "长青", "有福", "铁柱", "文远", "承业", "望山",
+    "老实", "根生", "明堂", "景行", "怀仁", "清晏", "照海", "听澜",
+});
+string *given_f = ({
+    "秀英", "桂花", "春娘", "巧云", "素珍", "月娥", "清芬", "婉娘",
+    "阿珍", "玉兰", "秋菊", "雪梅", "静姝", "灵犀", "采薇", "明珠",
+});
+string *traits = ({
+    "老实本分", "精明能干", "脾气火爆", "温和宽厚", "沉默寡言",
+    "爱说爱笑", "固执认死理", "心软好说话", "要强好面子", "豁达看得开",
+});
+
+// 权重移位：功德业障差 + 福缘判词 + 继承点小幅修正，钳制 -12..12
+int shift_of(int gongde, int yezhang, int fuyuan, int inherit_pts) {
+    int shift;
+
+    shift = gongde - yezhang;
+    if (shift > 10)
+        shift = 10;
+    if (shift < -10)
+        shift = -10;
+    shift += fuyuan;
+    if (inherit_pts > 50)
+        inherit_pts = 50;
+    if (inherit_pts > 0)
+        shift += inherit_pts / 10;
+    if (shift > 12)
+        shift = 12;
+    if (shift < -12)
+        shift = -12;
+    return shift;
+}
+
+// 家境权重：贫寒35/小康40/富贵18/权贵7，移位只挪概率不保证
+int *tier_weights(int shift) {
+    int *w = ({ 35, 40, 18, 7 });
+
+    w[0] -= shift * 2;
+    w[2] += shift;
+    w[3] += shift / 2;
+    if (w[0] < 5)
+        w[0] = 5;
+    if (w[2] < 3)
+        w[2] = 3;
+    if (w[3] < 1)
+        w[3] = 1;
+    return w;
+}
+
+int pick_tier(int shift) {
+    int *w = tier_weights(shift);
+    int total = w[0] + w[1] + w[2] + w[3];
+    int roll = random(total);
+
+    if (roll < w[0])
+        return 0;
+    if (roll < w[0] + w[1])
+        return 1;
+    if (roll < w[0] + w[1] + w[2])
+        return 2;
+    return 3;
+}
+
+// 纯掷一次（不落盘）：验收多样本分布与巫师探针用
+mapping roll_fate(int gongde, int yezhang, int fuyuan, int inherit_pts) {
+    int shift = shift_of(gongde, yezhang, fuyuan, inherit_pts);
+    int tier = pick_tier(shift);
+    mixed pool = tier_pools[tier];
+    mixed fam = families[pool[random(sizeof(pool))]];
+    string surname = surnames[random(sizeof(surnames))];
+    string father = surname + given_m[random(sizeof(given_m))];
+    string mother = surnames[random(sizeof(surnames))] + given_f[random(sizeof(given_f))];
+    int siblings = random(5);
+    string sib_text = "";
+    string *used = ({ father, mother });
+    string sib_name;
+    int i;
+    int tries;
+
+    if (siblings == 0)
+        sib_text = "独生子女，家里就你一个";
+    else {
+        for (i = 0; i < siblings; i++) {
+            if (i > 0)
+                sib_text += "、";
+            if (random(2))
+                sib_text += (random(2) ? "哥哥" : "弟弟") + surname + given_m[random(sizeof(given_m))];
+            else
+                sib_text += (random(2) ? "姐姐" : "妹妹") + surname + given_f[random(sizeof(given_f))];
+        }
+    }
+    return ([
+        "origin": fam[0], "identity": fam[1], "country": fam[2],
+        "place": fam[3], "room": fam[4], "room_name": fam[5],
+        "kin": fam[6], "kin_id": fam[7], "skill": fam[8],
+        "skill_name": fam[9], "skill_lv": fam[10],
+        "father_job": fam[11], "mother_job": fam[12], "desc": fam[13],
+        "tier": tier, "tier_name": tiers[tier][0],
+        "money": tiers[tier][1] + random(tiers[tier][2]),
+        "father": father, "mother": mother,
+        "father_trait": traits[random(sizeof(traits))],
+        "mother_trait": traits[random(sizeof(traits))],
+        "siblings": siblings, "siblings_text": sib_text,
+        "shift": shift,
+    ]);
+}
+
+// 命运定死：只掷一次落盘，断线重连返回同一份，防刷
+mapping ensure_fate(object me) {
+    mapping fate;
+
+    if (!objectp(me))
+        return 0;
+    if (me->query("wanshi/fate/rolled"))
+        return me->query("wanshi/fate");
+    fate = roll_fate((int)me->query("yincao/gongde"),
+        (int)me->query("yincao/yezhang"),
+        (int)me->query("yincao/fuyuan"),
+        (int)me->query("lunhui/inherit"));
+    fate["rolled"] = 1;
+    fate["rolled_at"] = time();
+    me->set("wanshi/fate", fate);
+    me->set("wanshi/identity", fate["identity"]);
+    me->set("wanshi/origin", fate["origin"]);
+    me->save();
+    return fate;
+}
+
+string birth_text(mapping fate) {
+    return "这一世，你生在" + fate["country"] + fate["place"] + "的" + fate["origin"] + "，家境" + fate["tier_name"] + "——" + fate["desc"] + "。父亲" + fate["father"] + "，" + fate["father_trait"] + "，营生是" + fate["father_job"] + "；母亲" + fate["mother"] + "，" + fate["mother_trait"] + "，营生是" + fate["mother_job"] + "。家中" + (fate["siblings"] ? "有兄弟姐妹：" + fate["siblings_text"] :
+        fate["siblings_text"]) + "。落脚" + fate["room_name"] + "，" + fate["kin"] + "是你的亲故；" + fate["skill_name"] + "你已有" + fate["skill_lv"] + "级，家里给你备了安家钱" + fate["money"] + "文。";
+}

@@ -1,0 +1,286 @@
+// yincao_d.lpc 功德业障持续记账 / 六道分流 / 十八层地狱 / 前世旧账（万世）
+// 开局判官簿只判福缘；投胎之后行善作恶持续落账：
+//   行善：赈济流民、请客、送礼、还钱、雇工付薪、除恶（杀邪派）
+//   作恶：滥杀无辜（杀善/中立可言语者、杀玩家）、偷窃
+// 账落玩家存档 yincao/gongde、yincao/yezhang，近十笔明细
+// yincao/ledger，滥杀计数 yincao/lansha。业障压功德五十以上
+// 绝慧：tupo 突破被拦，须行善/地狱受刑把账还下来。
+// 六道按功德-业障差分流（轮回结算时落判），十八层按业障
+// 深度定层，地狱受刑可洗业障。前世旧账：查簿后定一位
+// 阳间故人后人，ask 前世/旧账相认，yincao huanzhang 了结。
+
+inherit F_CLEAN_UP;
+
+string *hell_names = ({
+    "拔舌地狱", "剪刀地狱", "铁树地狱", "孽镜地狱",
+    "蒸笼地狱", "铜柱地狱", "刀山地狱", "冰山地狱",
+    "油锅地狱", "牛坑地狱", "石压地狱", "舂臼地狱",
+    "血池地狱", "枉死地狱", "磔刑地狱", "火山地狱",
+    "石磨地狱", "刀锯地狱",
+});
+
+// 前世旧账故人池：大晟常驻 NPC（id / 名字 / 所在说明）
+string *past_npc_ids = ({
+    "cun zhang", "lang zhong", "tie jiang",
+    "xian sheng", "zhang gui", "nong fu",
+});
+string *past_npc_names = ({
+    "柳溪村村长", "老郎中", "铁匠", "书院先生", "掌柜", "老农",
+});
+string *past_types = ({ "债", "恩", "憾" });
+
+int diff_of(object me) {
+    return (int)me->query("yincao/gongde") - (int)me->query("yincao/yezhang");
+}
+
+int juehui(object me) {
+    // 业障压功德五十以上，绝慧难进，无法突破
+    return -diff_of(me) >= 50;
+}
+
+string liudao_of(object me) {
+    int diff = diff_of(me);
+    int gongde = (int)me->query("yincao/gongde");
+
+    if (diff >= 20 && gongde >= 30)
+        return "天道";
+    if (diff >= -5)
+        return "人道";
+    if (diff >= -15)
+        return "修罗道";
+    if (diff >= -30)
+        return "饿鬼道";
+    if (diff >= -50)
+        return "畜生道";
+    return "地狱道";
+}
+
+string liudao_desc(string dao) {
+    switch (dao) {
+        case "天道":
+            return "积善深厚，福缘深厚，继承点多两成";
+        case "人道":
+            return "功过相抵，寻常命数";
+        case "修罗道":
+            return "杀气未消，下一世好勇斗狠，福缘薄一分";
+        case "饿鬼道":
+            return "贪念缠身，下一世开局多坎坷，福缘薄两分";
+        case "畜生道":
+            return "业障深重，下一世命数多舛，福缘薄三分";
+        default:
+            return "业障压顶，先入地狱受刑洗账，福缘薄三分";
+    }
+}
+
+int hell_layer_of(object me) {
+    int diff = diff_of(me);
+    int layer;
+
+    if (diff >= -5)
+        return 0;
+    layer = 1 + (-diff - 6) / 3;
+    if (layer > 18)
+        layer = 18;
+    return layer;
+}
+
+string hell_name(int layer) {
+    if (layer < 1 || layer > 18)
+        return "无";
+    return hell_names[layer - 1];
+}
+
+void push_ledger(object me, string entry) {
+    string *ledger;
+
+    ledger = me->query("yincao/ledger");
+    if (!arrayp(ledger))
+        ledger = ({});
+    ledger += ({ entry });
+    if (sizeof(ledger) > 10)
+        ledger = ledger[sizeof(ledger) - 10..];
+    me->set("yincao/ledger", ledger);
+}
+
+// 持续记账入口：kind=gongde/yezhang，n>0，reason 写明缘由
+int record(object me, string kind, int n, string reason) {
+    if (!objectp(me) || !userp(me) || n <= 0)
+        return 0;
+    if (kind != "gongde" && kind != "yezhang")
+        return 0;
+    me->add("yincao/" + kind, n);
+    me->add("yincao/ledger_count", 1);
+    push_ledger(me, reason + "，" +
+        (kind == "gongde" ? "功德" : "业障") + "+" + n +
+        "（功德 " + (int)me->query("yincao/gongde") +
+        " / 业障 " + (int)me->query("yincao/yezhang") + "）");
+    tell_object(me, "（生死簿上添了一笔：" + reason + "，" +
+        (kind == "gongde" ? "功德" : "业障") + "+" + n +
+        "。现有功德 " + (int)me->query("yincao/gongde") +
+        "、业障 " + (int)me->query("yincao/yezhang") +
+        "，yincao zhang 可查账。）\n");
+    me->save();
+    return 1;
+}
+
+// 杀戮记账：由 combatd killer_reward 调用
+// 杀邪派（shen<-500）记功德；滥杀无辜（可言语、非邪派、
+// 非通缉犯）记业障，杀玩家更重；杀野兽不记。
+int on_kill(object killer, object victim) {
+    int vshen;
+
+    if (!objectp(killer) || !objectp(victim) || !userp(killer))
+        return 0;
+    if (killer == victim)
+        return 0;
+    if (!victim->query("can_speak") && !userp(victim))
+        return 0;
+    vshen = (int)victim->query("shen");
+    if (vshen < -500)
+        return record(killer, "gongde", 2,
+            "除恶杀" + victim->name(1));
+    if (victim->query_condition("killer"))
+        return record(killer, "gongde", 1,
+            "擒杀通缉犯" + victim->name(1));
+    killer->add("yincao/lansha", 1);
+    if (userp(victim))
+        return record(killer, "yezhang", 10,
+            "滥杀玩家" + victim->name(1));
+    return record(killer, "yezhang", 5,
+        "滥杀无辜" + victim->name(1));
+}
+
+// 前世旧账：查簿后一次定死故人后人，不重掷
+void ensure_past_debt(object me) {
+    int idx;
+
+    if (me->query("yincao/past_npc_id"))
+        return;
+    idx = random(sizeof(past_npc_ids));
+    me->set("yincao/past_npc_id", past_npc_ids[idx]);
+    me->set("yincao/past_npc_name", past_npc_names[idx]);
+    me->set("yincao/past_debt_type",
+        past_types[random(sizeof(past_types))]);
+    me->set("yincao/past_debt_amount", 200);
+    me->save();
+}
+
+string past_hint(object me) {
+    if (!me->query("yincao/past_npc_id"))
+        return "";
+    if ((int)me->query("yincao/past_debt_settled"))
+        return "前世旧账已了结（" + me->query("yincao/past_npc_name") + "）。";
+    return "前世一桩" + me->query("yincao/past_debt_type") + "账，牵着阳间的" + me->query("yincao/past_npc_name") + "。去问他前世/旧账，或当面 yincao huanzhang 了结。";
+}
+
+// ask 前世/旧账 时的相认答话（ask.c 调用）；不相干返回 0
+string past_answer(object me, object ob, string topic) {
+    if (topic != "前世" && topic != "旧账" && topic != "因果")
+        return 0;
+    ensure_past_debt(me);
+    if (ob->query("id") != me->query("yincao/past_npc_id"))
+        return 0;
+    if ((int)me->query("yincao/past_debt_settled"))
+        return ob->name() + "笑道：前世那桩账咱俩已经了结了，" +
+            "这一世是新交情。";
+    return ob->name() + "怔了半晌，压低声音：怪了，我头回见你，" +
+        "却像认得你几辈子。家里老人说过，先祖欠过一桩" +
+        me->query("yincao/past_debt_type") +
+        "账，簿子上记着你的面相……你若想了结这桩因果，" +
+        "当面 yincao huanzhang，咱俩把账清了。";
+}
+
+// 了结前世旧账：须故人后人在场，出银二两（200文），功德+3
+int settle_past(object me) {
+    object ob;
+    string key;
+
+    ensure_past_debt(me);
+    if ((int)me->query("yincao/past_debt_settled"))
+        return notify_fail("前世旧账已经了结过了，因果已清。\n");
+    ob = present(me->query("yincao/past_npc_id"), environment(me));
+    if (!ob)
+        return notify_fail("了结前世旧账须当着" +
+            me->query("yincao/past_npc_name") +
+            "的面。他不在这里，去找他。\n" + past_hint(me) + "\n");
+    if (MONEY_D->player_pay(me, 200) != 1)
+        return notify_fail("了结这桩" +
+            me->query("yincao/past_debt_type") +
+            "账要备二两银子作了结之礼，你身上钱不够。\n");
+    me->set("yincao/past_debt_settled", 1);
+    key = replace_string((string)ob->query("id"), " ", "_");
+    me->add("ziyou/rel/" + key, 10);
+    me->set("ziyou/mem/" + key, "前世旧账了结");
+    message_vision("$N与" + ob->name() +
+        "对坐半晌，把前世那桩账一笔一笔说清、了结。"
+        "心口那点牵挂，散了。\n", me);
+    record(me, "gongde", 3,
+        "了结前世" + me->query("yincao/past_debt_type") + "账");
+    me->save();
+    return 1;
+}
+
+// 地狱受刑洗业障：须在十八层地狱房，业障>功德才可受刑
+int suffer_hell(object me) {
+    int layer;
+    int wash;
+
+    if (!environment(me) ||
+        base_name(environment(me)) != "/d/register/yincao/diyu")
+        return notify_fail("受刑洗账须在十八层地狱。判官殿往下即是。\n");
+    if (diff_of(me) >= 0)
+        return notify_fail("鬼差摇头：你功德不输业障，不用受刑，"
+            "回去行善积德便是。\n");
+    if (time() - (int)me->query("yincao/hell_last") < 60)
+        return notify_fail("鬼差摆手：刚受过一轮刑，缓一缓再来。\n");
+    if ((int)me->query("qi") <= 30 || (int)me->query("jing") <= 30)
+        return notify_fail("你气血精神太虚，再受刑魂要散了，先歇歇。\n");
+    layer = hell_layer_of(me);
+    wash = 2;
+    if ((int)me->query("yincao/yezhang") < wash)
+        wash = (int)me->query("yincao/yezhang");
+    me->add("yincao/yezhang", -wash);
+    me->add("yincao/hell_count", 1);
+    me->set("yincao/hell_last", time());
+    me->add("qi", -20);
+    me->add("jing", -20);
+    push_ledger(me, "地狱受刑（第" + layer + "层" +
+        hell_name(layer) + "），业障-" + wash +
+        "（功德 " + (int)me->query("yincao/gongde") +
+        " / 业障 " + (int)me->query("yincao/yezhang") + "）");
+    me->add("yincao/ledger_count", 1);
+    message_vision("$N在第" + layer + "层" + hell_name(layer) +
+        "受刑一轮，业障洗去" + wash + "分。\n", me);
+    write("现有功德 " + (int)me->query("yincao/gongde") +
+        "、业障 " + (int)me->query("yincao/yezhang") +
+        "，六道分流眼下是" + liudao_of(me) + "。\n");
+    me->save();
+    return 1;
+}
+
+string ledger_view(object me) {
+    string out;
+    string *ledger;
+    int i;
+    int layer;
+
+    ensure_past_debt(me);
+    out = "生死簿因果账：功德 " + (int)me->query("yincao/gongde") + "、业障 " + (int)me->query("yincao/yezhang") + "（差 " + diff_of(me) + "），累计记账 " + (int)me->query("yincao/ledger_count") + " 笔，滥杀 " + (int)me->query("yincao/lansha") + " 次。\n";
+    out += "六道分流眼下判：" + liudao_of(me) + "（" + liudao_desc(liudao_of(me)) + "）。\n";
+    layer = hell_layer_of(me);
+    if (layer > 0)
+        out += "业障深度对应地狱第" + layer + "层" + hell_name(layer) + "，判官殿往下可受刑洗账"
+            "（yincao shouxing）。\n";
+    if (juehui(me))
+        out += "业障压功德五十以上，绝慧难进：突破被拦，"
+            "先行善或受刑把账还下来。\n";
+    out += past_hint(me) + "\n";
+    ledger = me->query("yincao/ledger");
+    if (arrayp(ledger) && sizeof(ledger)) {
+        out += "近十笔：\n";
+        for (i = 0; i < sizeof(ledger); i++)
+            out += "  " + ledger[i] + "\n";
+    } else
+        out += "近十笔：暂无新账（行善作恶都会落账）。\n";
+    return out;
+}

@@ -1,0 +1,361 @@
+// hierarchy_d.lpc 万世行政层级守护：百州-国-府/郡-县-镇-村
+// 原版炎黄只有江湖区域名，没有州郡县。万世世界观：天下百州，
+// 国在州内分府郡县镇村。大晟底账：十二州、八十六府、
+// 六百一十四县，都中州晟京；柳溪镇隶江州临江府青河县。
+// 本守护是层级注册表唯一口径：房间归属、环顾/GMCP 显示、
+// 官员管辖、驿站按层级计价、边关关隘盘查都读这里，
+// 不在各房间各写一套。第一批大晟全层级细化到村，
+// 幽都/万商盟/镇岳/华夏先标国与都城府县，细化后续刀。
+// 关隘：大晟边关守军盘查路引、按货值收关税（三十税一，
+// 无货二十文）、夜里闭关（戌时至卯时）、战时封关
+// （国账战争冲击期间或巫师封关）、绕山间小路偷渡有风险、
+// 攻关接边关战场（zhanchang）。
+
+inherit F_CLEAN_UP;
+inherit F_SAVE;
+
+mapping pass_state;  // 关隘状态：sealed 巫师封关标记等，落盘
+
+public string query_save_file() { return DATA_DIR "hierarchy"; }
+
+void create() {
+    seteuid(getuid());
+    restore();
+    if (!mapp(pass_state))
+        pass_state = ([]);
+}
+
+// ---- 层级注册表 ----
+// 每条：zhou 州 / country 国id / country_name 国名 / fu 府郡 /
+// xian 县 / zhen 镇 / cun 村 / level 本地层级 / capital 是否都城
+nosave mapping exact_rooms = ([
+    // 大晟·中州·京兆府·晟京县·晟京（都城）
+    "/d/dasheng/chengmen": "jing", "/d/dasheng/dajie": "jing",
+    "/d/dasheng/guangchang": "jing", "/d/dasheng/huangcheng": "jing",
+    "/d/dasheng/gongmen": "jing", "/d/dasheng/yamen": "jing",
+    "/d/dasheng/qianzhuang": "jing", "/d/dasheng/kedian": "jing",
+    "/d/dasheng/kedian2": "jing", "/d/dasheng/shiji": "jing",
+    "/d/dasheng/yaopu": "jing", "/d/dasheng/tiejiang": "jing",
+    // 大晟·江州·临江府·青河县·柳溪镇·柳溪村
+    "/d/dasheng/cunzhuang": "liuxi", "/d/dasheng/citang": "liuxi",
+    "/d/dasheng/shuyuan": "liuxi", "/d/dasheng/tianye": "liuxi",
+    "/d/dasheng/liechang": "liuxi", "/d/dasheng/yidao": "liuxi",
+    // 大晟·江州·临江府·青河县·青冥山（宗门，不属县治）
+    "/d/dasheng/shanmen": "qingming", "/d/dasheng/shandao": "qingming",
+    "/d/dasheng/qingming": "qingming", "/d/dasheng/dongfu": "qingming",
+    // 大晟边关关隘
+    "/d/dasheng/guankou": "guankou", "/d/dasheng/zhanchang": "guankou",
+    "/d/dasheng/shanxiaolu": "guankou",
+    "/d/dasheng/jiazudi": "jiazudi",
+    // 地图补齐：四国府县镇村场景层级（mapfix-pilot）
+    "/d/dasheng/minju": "jing", "/d/dasheng/heliu": "jing",
+    "/d/dasheng/linchang": "jing", "/d/dasheng/yizhan": "jing",
+    "/d/dasheng/zhenkou": "liuxi", "/d/dasheng/zhuanyao": "liuxi",
+    "/d/youdu/kedian": "youdu", "/d/youdu/tiejiang": "youdu",
+    "/d/youdu/futing": "youdu", "/d/youdu/minju": "youdu",
+    "/d/youdu/hetan": "youdu_hetan", "/d/youdu/hedi": "youdu_hetan",
+    "/d/youdu/tianye": "youdu_hetan",
+    "/d/youdu/yidao": "youdu_wuling", "/d/youdu/yaotian": "youdu_wuling",
+    "/d/youdu/yizhan": "youdu_wuling", "/d/youdu/dongguan": "youdu_wuling",
+    "/d/wanshang/kedian": "wanshang", "/d/wanshang/yaopu": "wanshang",
+    "/d/wanshang/tiejiang": "wanshang", "/d/wanshang/yamen": "wanshang",
+    "/d/wanshang/minju": "wanshang",
+    "/d/wanshang/gangwan": "wanshang_gang", "/d/wanshang/matou": "wanshang_gang",
+    "/d/wanshang/baishen": "wanshang_gang",
+    "/d/wanshang/yantian": "wanshang_yan", "/d/wanshang/pingcang": "wanshang_yan",
+    "/d/wanshang/mimashi": "wanshang_yan",
+    "/d/zhenyue/yamen": "zhenyue", "/d/zhenyue/minju": "zhenyue",
+    "/d/zhenyue/chaguan": "zhenyue",
+    "/d/zhenyue/kuangdong": "zhenyue_kuang", "/d/zhenyue/tiejiang": "zhenyue_kuang",
+    "/d/zhenyue/guanqiao": "zhenyue_kuang",
+    "/d/zhenyue/titian": "zhenyue_cun", "/d/zhenyue/yaogu": "zhenyue_cun",
+    "/d/zhenyue/heliu": "zhenyue_cun", "/d/zhenyue/linchang": "zhenyue_cun",
+]);
+
+nosave mapping areas = ([
+    "jing": ([ "zhou": "中州", "country": "dasheng", "country_name": "大晟",
+        "fu": "京兆府", "xian": "晟京县", "zhen": "晟京", "cun": "",
+        "level": "都城", "capital": 1 ]),
+    "liuxi": ([ "zhou": "江州", "country": "dasheng", "country_name": "大晟",
+        "fu": "临江府", "xian": "青河县", "zhen": "柳溪镇", "cun": "柳溪村",
+        "level": "村", "capital": 0 ]),
+    "qingming": ([ "zhou": "江州", "country": "dasheng", "country_name": "大晟",
+        "fu": "临江府", "xian": "青河县", "zhen": "青冥山", "cun": "",
+        "level": "宗门", "capital": 0 ]),
+    "guankou": ([ "zhou": "江州", "country": "dasheng", "country_name": "大晟",
+        "fu": "临江府", "xian": "青河县", "zhen": "镇边关", "cun": "",
+        "level": "关隘", "capital": 0 ]),
+    "jiazudi": ([ "zhou": "", "country": "dasheng", "country_name": "大晟",
+        "fu": "", "xian": "", "zhen": "家族族地", "cun": "",
+        "level": "族地", "capital": 0 ]),
+    "youdu": ([ "zhou": "", "country": "youdu", "country_name": "幽都",
+        "fu": "幽都府", "xian": "幽都县", "zhen": "幽都城", "cun": "",
+        "level": "都城", "capital": 1 ]),
+    "wanshang": ([ "zhou": "", "country": "wanshang", "country_name": "万商盟",
+        "fu": "万商府", "xian": "万商县", "zhen": "万商城", "cun": "",
+        "level": "都城", "capital": 1 ]),
+    "zhenyue": ([ "zhou": "", "country": "zhenyue", "country_name": "镇岳",
+        "fu": "镇岳府", "xian": "镇岳县", "zhen": "镇岳城", "cun": "",
+        "level": "都城", "capital": 1 ]),
+    "youdu_hetan": ([ "zhou": "黑水州", "country": "youdu", "country_name": "幽都",
+        "fu": "幽都府", "xian": "临渊县", "zhen": "黑水镇", "cun": "河滩村",
+        "level": "村", "capital": 0 ]),
+    "youdu_wuling": ([ "zhou": "黑水州", "country": "youdu", "country_name": "幽都",
+        "fu": "幽都府", "xian": "临渊县", "zhen": "雾岭镇", "cun": "",
+        "level": "镇", "capital": 0 ]),
+    "wanshang_gang": ([ "zhou": "临澜州", "country": "wanshang", "country_name": "万商盟",
+        "fu": "万商府", "xian": "临澜县", "zhen": "临澜港", "cun": "",
+        "level": "港镇", "capital": 0 ]),
+    "wanshang_yan": ([ "zhou": "临澜州", "country": "wanshang", "country_name": "万商盟",
+        "fu": "万商府", "xian": "临澜县", "zhen": "盐场镇", "cun": "盐田村",
+        "level": "村", "capital": 0 ]),
+    "zhenyue_kuang": ([ "zhou": "岷山州", "country": "zhenyue", "country_name": "镇岳",
+        "fu": "镇岳府", "xian": "山城县", "zhen": "铁矿镇", "cun": "",
+        "level": "镇", "capital": 0 ]),
+    "zhenyue_cun": ([ "zhou": "岷山州", "country": "zhenyue", "country_name": "镇岳",
+        "fu": "镇岳府", "xian": "山城县", "zhen": "岷山乡", "cun": "梯田村",
+        "level": "村", "capital": 0 ]),
+    "huaxia_yangzhou": ([ "zhou": "", "country": "huaxia", "country_name": "华夏",
+        "fu": "扬州府", "xian": "江都县", "zhen": "扬州城", "cun": "",
+        "level": "府城", "capital": 0 ]),
+    "yincao": ([ "zhou": "", "country": "yincao", "country_name": "阴曹地府",
+        "fu": "", "xian": "", "zhen": "", "cun": "",
+        "level": "阴司", "capital": 0 ]),
+    "huaxia": ([ "zhou": "", "country": "huaxia", "country_name": "华夏",
+        "fu": "", "xian": "", "zhen": "江湖", "cun": "",
+        "level": "江湖", "capital": 0 ]),
+]);
+
+nosave mapping prefix_areas = ([
+    "/d/youdu/": "youdu",
+    "/d/wanshang/": "wanshang",
+    "/d/zhenyue/": "zhenyue",
+    "/d/city/": "huaxia_yangzhou",
+    "/d/dasheng/": "jing",
+    "/d/register/": "yincao",
+    "/d/death/": "yincao",
+]);
+
+mapping info_of_room(object room) {
+    string base, key, *prefixes;
+    int i;
+    if (!room)
+        return 0;
+    base = base_name(room);
+    key = exact_rooms[base];
+    if (!key) {
+        prefixes = keys(prefix_areas);
+        for (i = 0; i < sizeof(prefixes); i++)
+            if (strsrch(base, prefixes[i]) == 0) {
+                key = prefix_areas[prefixes[i]];
+                break;
+            }
+    }
+    if (!key) {
+        // 华夏旧江湖区域：只标国，不冒充州郡县细化
+        if (strsrch(base, "/d/") == 0)
+            key = "huaxia";
+        else
+            return 0;
+    }
+    return areas[key] + ([ "area_key": key, "room": base ]);
+}
+
+string path_string(mapping info) {
+    string *parts = ({});
+    if (!mapp(info))
+        return "";
+    if (info["zhou"] != "") parts += ({ info["zhou"] });
+    parts += ({ info["country_name"] });
+    if (info["fu"] != "") parts += ({ info["fu"] });
+    if (info["xian"] != "") parts += ({ info["xian"] });
+    if (info["zhen"] != "") parts += ({ info["zhen"] });
+    if (info["cun"] != "" && info["cun"] != info["zhen"])
+        parts += ({ info["cun"] });
+    return implode(parts, "·");
+}
+
+string room_path(object room) {
+    mapping info = info_of_room(room);
+    return info ? path_string(info) : "";
+}
+
+// ---- 官员管辖 ----
+// 官职 -> 管辖层级与范围说明。差役/捕头管镇县治安，
+// 文吏/主簿/县丞管县政务；无官职无管辖。
+mapping jurisdiction_of(object me) {
+    string rank = me ? me->query("wanshi/guanzhi") : 0;
+    if (!rank)
+        return 0;
+    if (rank == "差役" || rank == "捕头")
+        return ([ "rank": rank, "level": "镇县", "country": "dasheng",
+            "scope": "大晟镇县治安巡逻" ]);
+    return ([ "rank": rank, "level": "县", "country": "dasheng",
+        "scope": "大晟一县政务（京兆府衙办卷宗）" ]);
+}
+
+// 是否在本官管辖地界内（同国且有府县归属）
+int in_jurisdiction(object me, object room) {
+    mapping j = jurisdiction_of(me);
+    mapping info = info_of_room(room);
+    if (!j || !info)
+        return 0;
+    return info["country"] == j["country"] && info["xian"] != "";
+}
+
+// ---- 驿站 ----
+// 驿站节点按层级计价：同县20文/同府50/同州100/跨州200/跨国500
+nosave mapping stations = ([
+    "晟京驿": "/d/dasheng/guangchang",
+    "柳溪驿": "/d/dasheng/cunzhuang",
+    "镇边关驿": "/d/dasheng/guankou",
+    "幽都驿": "/d/youdu/yidao",
+    "万商驿": "/d/wanshang/yidao",
+    "镇岳驿": "/d/zhenyue/yizhan",
+    "扬州驿": "/d/city/beimen",
+]);
+
+mapping station_map() { return stations; }
+
+string station_at(object room) {
+    string base, *names;
+    int i;
+    if (!room)
+        return "";
+    base = base_name(room);
+    names = keys(stations);
+    for (i = 0; i < sizeof(names); i++)
+        if (stations[names[i]] == base)
+            return names[i];
+    return "";
+}
+
+int fare_between(mapping from, mapping to) {
+    if (!mapp(from) || !mapp(to))
+        return 500;
+    if (from["country"] != to["country"])
+        return 500;
+    if (from["zhou"] != "" && from["zhou"] == to["zhou"]) {
+        if (from["fu"] == to["fu"]) {
+            if (from["xian"] == to["xian"])
+                return 20;
+            return 50;
+        }
+        return 100;
+    }
+    return 200;
+}
+
+// ---- 关隘 ----
+// 夜里闭关：戌时(19)至卯时(5) 游戏时辰
+int pass_closed_night() {
+    int hour = NATURE_D->query_hour();
+    return hour >= 19 || hour < 5;
+}
+
+// 战时封关：国账战争冲击中，或巫师手动封关
+int pass_sealed_war() {
+    object d;
+    mapping book;
+    if ((int)pass_state["sealed"])
+        return 1;
+    d = load_object("/adm/daemons/guozhang_d");
+    if (!d)
+        return 0;
+    book = d->query_book("dasheng");
+    return mapp(book) && book["shock_type"] == "zhanzheng" && (int)book["shock_months"] > 0;
+}
+
+void set_sealed(int sealed) {
+    pass_state["sealed"] = sealed;
+    save();
+}
+
+int query_sealed() { return (int)pass_state["sealed"]; }
+
+// 路引：办于府衙/关口，五十文，三十游戏日有效
+// （双轨时钟现实五分钟=游戏一日，三十日=九千秒）
+int has_luyin(object me) {
+    return (int)me->query("wanshi/luyin_until") > time();
+}
+
+// 关税：货值三十税一（商税口径），无货过关二十文
+int guanshui_of(object me) {
+    object *inv = all_inventory(me);
+    int value = 0, tax;
+    foreach (object o in inv) {
+        if (o->query("money_id"))
+            continue;
+        value += (int)o->query("value") * ((int)o->query_amount() || 1);
+    }
+    tax = value / 30;
+    return tax > 20 ? tax : 20;
+}
+
+// 过关盘查：返回 1 放行，0 拦截（已写明原因）
+int check_pass(object me, string dir) {
+    int tax;
+    if (wizardp(me) || !userp(me))
+        return 1;
+    // 刚验过关的半个时辰内往返不再重复盘查收费
+    if ((int)me->query("wanshi/pass_stamp") > time() - 900 &&
+        !pass_sealed_war())
+        return 1;
+    if (pass_sealed_war()) {
+        write("守关校尉横枪拦住去路：「战时封关！边关战场正吃紧，"
+            "军民一律不得出入。想为国出力，去 zhanchang 报名攻关守关。」\n");
+        return 0;
+    }
+    if (pass_closed_night()) {
+        write("关门已经落闩。守卒在门楼上喊：「戌时闭关，卯时开门！"
+            "夜里过关的，要么在关外客栈等天亮，要么绕山间小路——"
+            "小路夜里有巡哨，抓住了按偷渡论。」\n");
+        return 0;
+    }
+    if (!has_luyin(me)) {
+        write("边关守卒拦住你：「路引呢？过关先查路引，再查货。"
+            "没有路引，去京兆府衙或在本关 guanqia luyin 办一张，"
+            "五十文，管三十日。」\n");
+        return 0;
+    }
+    tax = guanshui_of(me);
+    if (MONEY_D->player_pay(me, tax) != 1) {
+        write("守卒翻了翻你的行囊：「关税" + tax + "文，三十税一，"
+            "钱不够过不了关。先讨生活攒够再来。」\n");
+        return 0;
+    }
+    me->add("wanshi/guanshui_paid", tax);
+    me->add("wanshi/pass_count", 1);
+    me->set("wanshi/pass_stamp", time());
+    me->save();
+    write("守卒验过路引，收关税" + tax + "文，挥手放行："
+        "「大晟地界，盐引路引都齐全，过吧。」\n");
+    return 1;
+}
+
+// 绕小路偷渡风险：三成被巡哨抓获，罚银二百文没收
+// 一件货，赶回关口；轻功/身法高者风险减半
+int sneak_risk(object me) {
+    int chance = 30;
+    if (!userp(me))
+        return 1;
+    int dex = (int)me->query_skill("dodge", 1);
+    if (dex >= 100)
+        chance = 15;
+    else if (dex >= 50)
+        chance = 20;
+    if (random(100) >= chance) {
+        me->add("wanshi/sneak_ok", 1);
+        me->save();
+        write("你贴着山壁摸过巡哨的火把，脚下碎石没响，"
+            "总算绕过了关卡。\n");
+        return 1;
+    }
+    MONEY_D->player_pay(me, 200);
+    me->add("wanshi/sneak_caught", 1);
+    me->save();
+    write("「站住！」巡哨从暗处窜出来，刀架在你脖子上。"
+        "偷渡被抓，罚银二百文，人被押回镇边关。\n");
+    me->move("/d/dasheng/guankou");
+    return 0;
+}

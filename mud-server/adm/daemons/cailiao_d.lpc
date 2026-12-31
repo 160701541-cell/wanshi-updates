@@ -1,0 +1,748 @@
+// cailiao_d.lpc 万世材料库注册表（建材/矿石/药材/食材/布料皮革/组件）
+// 盘点缺口（2026-12-31）：原有药材 clone/herb 53 种、成品衣 42、
+// 食物 9、木材一捆；矿石/石料/砖瓦/布匹/皮革/食材原料基本空白，
+// 且无产地、品质、仓库堆叠与配方消耗口径。本表为统一材料账：
+// 每种材料记分类、单位、基准价（文）、产地、采集地形关键词；
+// 本地价随五本账物价（guozhang_d 米/布/盐/工钱）浮动，食材另叠
+// 灾后/战后加价（price_pct）。品质四档粗/常/精/极，价倍率
+// 70/100/180/350%。配方消耗接建造组件、锻造、炼丹、烹饪、裁缝。
+
+inherit F_CLEAN_UP;
+
+// id: ({ 名称, 分类, 单位, 基准价文, 产地, 采集地形类 })
+// 地形类 lin林/shan山/kuang矿/cao草/tian田/shi市/he河/lie猎/
+// yao窑与yan盐为专属锚点(见 anchors),空串不可采集靠制造购买。
+nosave mapping mats = ([
+    "yuanmu": ({ "原木", "建材", "根", 80, "山林", "lin" }),
+    "muban": ({ "木板", "建材", "块", 120, "木作坊", "" }),
+    "shiliao": ({ "石料", "建材", "块", 60, "采石场", "shan" }),
+    "qingzhuan": ({ "青砖", "建材", "块", 25, "砖窑", "yao" }),
+    "wawa": ({ "瓦片", "建材", "片", 15, "砖窑", "yao" }),
+    "shihui": ({ "石灰", "建材", "袋", 40, "灰窑", "yao" }),
+    "chaihuo": ({ "柴火", "建材", "捆", 30, "山林田头", "lin" }),
+    "zhutan": ({ "木炭", "建材", "筐", 70, "炭窑", "yao" }),
+    "tiekuang": ({ "铁矿", "矿石", "块", 90, "铁矿山", "kuang" }),
+    "tongkuang": ({ "铜矿", "矿石", "块", 140, "铜矿山", "kuang" }),
+    "meitan": ({ "煤炭", "矿石", "筐", 50, "煤矿", "kuang" }),
+    "yushi": ({ "玉石", "矿石", "块", 800, "玉矿", "kuang" }),
+    "jinkuang": ({ "金矿", "矿石", "块", 2000, "金矿山", "kuang" }),
+    "huangqi": ({ "黄芪", "药材", "株", 300, "山坡草地", "cao" }),
+    "gancao": ({ "甘草", "药材", "株", 120, "田野草地", "cao" }),
+    "chaihu": ({ "柴胡", "药材", "株", 200, "山野", "cao" }),
+    "dangui": ({ "当归", "药材", "块", 1000, "药田山地", "cao" }),
+    "lingzhi": ({ "灵芝", "药材", "朵", 3000, "深山老林", "lin" }),
+    "renshen": ({ "人参", "药材", "株", 5000, "深山", "shan" }),
+    "dami": ({ "大米", "食材", "斤", 12, "稻田", "tian" }),
+    "mianfen": ({ "面粉", "食材", "斤", 15, "麦田磨坊", "tian" }),
+    "shucai": ({ "蔬菜", "食材", "斤", 8, "菜地", "tian" }),
+    "zhurou": ({ "猪肉", "食材", "斤", 60, "市集屠户", "shi" }),
+    "yu": ({ "鲜鱼", "食材", "条", 40, "江河湖泊", "he" }),
+    "yan": ({ "食盐", "食材", "斤", 52, "盐场", "yan" }),
+    "shiyou": ({ "食用油", "食材", "斤", 80, "油坊市集", "shi" }),
+    "mabu": ({ "麻布", "布料皮革", "匹", 80, "织坊", "shi" }),
+    "mianbu": ({ "棉布", "布料皮革", "匹", 150, "织坊", "shi" }),
+    "sichou": ({ "丝绸", "布料皮革", "匹", 900, "蚕桑织坊", "shi" }),
+    "niupi": ({ "牛皮", "布料皮革", "张", 400, "猎场市集", "lie" }),
+    "yangpi": ({ "羊皮", "布料皮革", "张", 250, "猎场市集", "lie" }),
+    "muliang": ({ "木梁组件", "组件", "根", 220, "木作坊", "" }),
+    "qiangti": ({ "墙体组件", "组件", "段", 320, "工地", "" }),
+    "tieting": ({ "铁锭", "组件", "块", 350, "铁匠铺", "" }),
+]);
+
+// 配方 id: ({ 名称, 用途, 消耗 mapping, 产物, 产物数 })
+// 产物以 mat: 开头为材料组件，否则为 clone 路径
+nosave mapping recipes = ([
+    "muliang": ({ "木梁组件", "建造", ([ "yuanmu": 2 ]), "mat:muliang", 1 }),
+    "qiangti": ({ "墙体组件", "建造",
+        ([ "qingzhuan": 10, "shihui": 2 ]), "mat:qiangti", 1 }),
+    "tieting": ({ "铁锭", "锻造",
+        ([ "tiekuang": 3, "meitan": 2 ]), "mat:tieting", 1 }),
+    "gangdao": ({ "钢刀", "锻造",
+        ([ "tieting": 2, "yuanmu": 1 ]), "/clone/weapon/gangdao", 1 }),
+    "huiyuan": ({ "回元丹", "炼丹",
+        ([ "huangqi": 1, "gancao": 1 ]), "/clone/dasheng/huiyuan", 1 }),
+    "baozi": ({ "肉包子", "烹饪",
+        ([ "mianfen": 2, "zhurou": 1 ]), "/clone/food/baozi", 3 }),
+    "bupao": ({ "粗布袍", "裁缝",
+        ([ "mianbu": 3 ]), "/clone/cloth/bupao", 1 }),
+]);
+
+nosave string *quality_names = ({ "粗品", "常品", "精品", "极品" });
+nosave int *quality_pct = ({ 70, 100, 180, 350 });
+
+string *query_ids() { return keys(mats); }
+mixed *query_mat(string id) { return mats[id]; }
+string *query_recipe_ids() { return keys(recipes); }
+mixed *query_recipe(string id) { return recipes[id]; }
+string quality_name(int q) {
+    if (q < 0) q = 0;
+    if (q > 3) q = 3;
+    return quality_names[q];
+}
+
+int quality_pct_of(int q) {
+    if (q < 0) q = 0;
+    if (q > 3) q = 3;
+    return quality_pct[q];
+}
+
+// 仓库容量（件）接家园实体：基础五百件 + 花银扩容一级五百件
+// （cailiao kuorong）+ 家园加成（房屋每级一百件、仓房每级
+// 五百件，仓房为 jiayuan 建造的库房建筑）。无家园/老档无家园
+// 字段时家园加成为零，容量与旧口径一致；家园降级后存量超容
+// 不清仓，只拦新增存入（cailiao cun 把关，取出照常）。
+mapping home_levels(object me) {
+    object jy;
+    mapping lv;
+    jy = load_object("/cmds/usr/jiayuan");
+    if (!jy)
+        return ([]);
+    lv = jy->query_home_levels(me);
+    return mapp(lv) ? lv : ([]);
+}
+
+mapping cap_breakdown(object me) {
+    mapping lv;
+    int base;
+    int kuorong;
+    int fangwu;
+    int cangfang;
+    int home;
+    lv = home_levels(me);
+    base = 500;
+    kuorong = 500 * (int)me->query("cailiao/ku_level");
+    fangwu = (int)lv["fangwu"];
+    cangfang = (int)lv["cangfang"];
+    home = fangwu * 100 + cangfang * 500;
+    return ([
+        "base": base, "kuorong": kuorong, "fangwu": fangwu,
+        "cangfang": cangfang, "home": home,
+        "cap": base + kuorong + home,
+    ]);
+}
+
+int store_cap(object me) {
+    return (int)cap_breakdown(me)["cap"];
+}
+
+// 容量拆分一句话：上限怎么来的，玩家一眼看懂
+string cap_text(object me) {
+    mapping cap;
+    cap = cap_breakdown(me);
+    return "上限 " + (int)cap["cap"] + " 件（基础 " + (int)cap["base"] + " + 花银扩容 " + (int)cap["kuorong"] + " + 家园加成 " + (int)cap["home"] + "：房屋 " + (int)cap["fangwu"] + " 级×100 + 仓房 " + (int)cap["cangfang"] + " 级×500）";
+}
+
+// 市集/店铺/工坊有仓储行市（与材料买卖同一地点口径）。
+// cailiao12 收紧：旧口径 short+long 含单字 市/铺/店/坊 即放行，
+// 描述里仅提及店铺市集的街道/广场/牌坊/营房（青石铺地、店铺
+// 林立、巡市队）全被误判。现只认房间自身属性与房名：
+// 1) 显式标记 cailiao_market 或玩家店铺 /clone/shop/；
+// 2) 房名多字词（市集/集市/坊市/市场/工坊/作坊/客栈/药坊等
+//    坊类工坊/酒楼茶馆钱庄等商业房名）；
+// 3) 房名含 铺/店（杂货铺/药店/客店二楼等店铺本体及附属房）；
+// 4) 房名以 市 结尾（菜市/鸟市/骡马市），市中心/市舶司/巡市队
+//    /药市长街/米市码头不算；
+// 5) 招牌名店铺（望星楼/立春堂等房名无商业词）：驻店商贩
+//    （vendor_goods 且 startroom 为本房）在场且房名以
+//    楼/阁/轩/斋/居/堂/行/馆/庄/苑/二楼/大堂等结尾。
+// 长描述 long 提及市集店铺不得单独放行。
+int at_market(object me) {
+    object room;
+    string short_name;
+    string *words;
+    string *suffixes;
+    room = environment(me);
+    if (!room)
+        return 0;
+    if (room->query("cailiao_market"))
+        return 1;
+    if (strsrch(base_name(room), "/clone/shop/") == 0)
+        return 1;
+    short_name = (string)room->query("short");
+    if (!short_name || short_name == "")
+        return 0;
+    words = ({
+        "市集", "集市", "坊市", "市场", "工坊", "作坊", "客栈",
+        "药坊", "香坊", "膳坊", "染坊", "酒坊", "油坊", "磨坊",
+        "纸坊", "绣坊", "织坊", "窑坊", "酒楼", "茶馆", "面馆",
+        "饭馆", "酒馆", "钱庄", "票号", "典当", "货栈", "扇庄",
+    });
+    foreach (string word in words)
+        if (strsrch(short_name, word) >= 0)
+            return 1;
+    if (strsrch(short_name, "铺") >= 0 || strsrch(short_name, "店") >= 0)
+        return 1;
+    if (strlen(short_name) >= 3 &&
+        short_name[strlen(short_name) - 3..] == "市")
+        return 1;
+    suffixes = ({
+        "楼", "阁", "轩", "斋", "居", "堂", "行", "馆", "庄", "苑",
+        "二楼", "三楼", "大堂", "四层",
+    });
+    foreach (string suffix in suffixes) {
+        if (strlen(short_name) < strlen(suffix) ||
+            short_name[strlen(short_name) - strlen(suffix)..] != suffix)
+            continue;
+        foreach (object ob in all_inventory(room))
+            if (living(ob) && !userp(ob) && ob->query("vendor_goods") &&
+                ob->query("startroom") == base_name(room))
+                return 1;
+        break;
+    }
+    return 0;
+}
+
+// 此地能否存取材料：自家家园内、家园选址地、市集店铺工坊。
+// 返回地点名（可存取）或空串（不可）。查看仓库不受地点限制。
+string store_place(object me) {
+    object jy;
+    object room;
+    jy = load_object("/cmds/usr/jiayuan");
+    room = environment(me);
+    if (jy && jy->in_own_home(me))
+        return "自家家园";
+    if (jy && room && jy->query_home_site(me) != "" &&
+        base_name(room) == jy->query_home_site(me))
+        return "家园选址地";
+    if (at_market(me))
+        return "市集店铺工坊";
+    return "";
+}
+
+// 不能存取时指路：有家园指回家，无家园指市集与建家园
+string store_hint(object me) {
+    object jy;
+    string site_name;
+    jy = load_object("/cmds/usr/jiayuan");
+    site_name = jy ? jy->query_home_site_name(me) : "";
+    if (site_name != "")
+        return "存取材料须在自家家园（选址地在" + site_name + "，回到选址地 jiayuan ru 进家）或市集、店铺、工坊；" +
+            "查看仓库随时，材料先带在身上不会丢";
+    return "存取材料须在市集、店铺、工坊，或先建家园" +
+        "（jiayuan xuanzhi 选址、盖房屋与仓房扩仓库）；" +
+        "查看仓库随时，材料先带在身上不会丢";
+}
+
+// 给非材料产物打品质标记并按 70/100/180/350% 缩放关键数值
+void apply_product_quality(object ob, string recipe_id, int q) {
+    int pct;
+    string qname;
+    string base_long;
+
+    pct = quality_pct_of(q);
+    qname = quality_name(q);
+    ob->set("cailiao/product_quality", q);
+    base_long = (string)ob->query("long");
+    if (recipe_id == "gangdao") {
+        int dmg;
+        dmg = 25 * pct / 100;
+        ob->set("weapon_prop/damage", dmg);
+        ob->set("cailiao/product_stat", dmg);
+        ob->set_name(qname + "钢刀", ({ "iron blade", "blade", "dao" }));
+        ob->set("value", 300 * pct / 100);
+        ob->set("long", base_long + "【" + qname +
+            "】锻造品质决定锋利：伤害力 " + dmg + "。\n");
+    } else if (recipe_id == "huiyuan") {
+        ob->setup_quality(q);
+        ob->set("cailiao/product_stat", 200 * pct / 100);
+    } else if (recipe_id == "baozi") {
+        int supply;
+        supply = 20 * pct / 100;
+        ob->set("food_supply", supply);
+        ob->set("cailiao/product_stat", supply);
+        ob->set_name(qname + "肉包子", ({ "baozi", "dumpling" }));
+        ob->set("long", base_long + "【" + qname +
+            "】烹饪品质决定饱食：饱食 " + supply + "。\n");
+    } else if (recipe_id == "bupao") {
+        int armor;
+        armor = 3 * pct / 100;
+        ob->set("armor_prop/armor", armor);
+        ob->set("cailiao/product_stat", armor);
+        ob->set_name(qname + "粗布袍", ({ "qing bupao", "bupao", "pao" }));
+        ob->set("long", "一件" + qname +
+            "粗布袍，裁缝品质决定防护：防护力 " + armor + "。\n");
+    }
+}
+
+// 制造地点与存取/买卖同一口径（cailiao7）：家园内/选址地/
+// 市集店铺工坊可制造，野外拦截。七配方含建造/锻造/炼丹/
+// 烹饪/裁缝，现有房间无逐艺专用工坊数据（铁匠铺等店铺
+// 本就在市集店铺工坊口径内、家园有工坊建筑），不另加严
+// 到某配方无处可造；统一口径玩家一眼可判。
+string craft_place(object me) {
+    return store_place(me);
+}
+
+// 不能制造时指路：有家园指回家，无家园指市集与建家园
+string craft_hint(object me) {
+    object jy;
+    string site_name;
+    jy = load_object("/cmds/usr/jiayuan");
+    site_name = jy ? jy->query_home_site_name(me) : "";
+    if (site_name != "")
+        return "制造须在自家家园（选址地在" + site_name + "，回到选址地 jiayuan ru 进家）或市集、店铺、工坊；" +
+            "配方表随时可看，材料先带在身上不会丢";
+    return "制造须在市集、店铺、工坊，或先建家园" +
+        "（jiayuan xuanzhi 选址、盖房屋后在家制造）；" +
+        "配方表随时可看，材料先带在身上不会丢";
+}
+
+// 扩容地点与存取/买卖/制造同一口径（cailiao9）：家园内/
+// 选址地/市集店铺工坊可花银扩容，野外拦截在扣银之前，
+// 不扣银不涨级。复用 store_place 同一判定，不另写关键词。
+string kuorong_place(object me) {
+    return store_place(me);
+}
+
+// 不能扩容时指路：有家园指回家，无家园指市集与建家园
+string kuorong_hint(object me) {
+    object jy;
+    string site_name;
+    jy = load_object("/cmds/usr/jiayuan");
+    site_name = jy ? jy->query_home_site_name(me) : "";
+    if (site_name != "")
+        return "扩容仓库须在自家家园（选址地在" + site_name + "，回到选址地 jiayuan ru 进家）或市集、店铺、工坊；" +
+            "查看仓库随时，一文未扣";
+    return "扩容仓库须在市集、店铺、工坊，或先建家园" +
+        "（jiayuan xuanzhi 选址、盖房屋与仓房扩仓库）；" +
+        "查看仓库随时，一文未扣";
+}
+
+// 仓库存量归一：键为 材料id|品质档。老存档无档键（只有材料id）
+// 或档位写坏的，一律按常品（1）并入，不丢料；未知材料原样保留。
+mapping normalize_store(object me) {
+    mapping s;
+    mapping out;
+    string *ks;
+    int i;
+
+    s = me->query("cailiao/store");
+    if (!mapp(s))
+        s = ([]);
+    out = ([]);
+    ks = keys(s);
+    for (i = 0; i < sizeof(ks); i++) {
+        string *parts;
+        string id;
+        string key;
+        int q;
+        int n;
+
+        n = (int)s[ks[i]];
+        if (n <= 0)
+            continue;
+        parts = explode(ks[i], "|");
+        id = parts[0];
+        if (!mats[id]) {
+            out[ks[i]] = (int)out[ks[i]] + n;
+            continue;
+        }
+        q = 1;
+        if (sizeof(parts) > 1 && parts[1] == to_int(parts[1]) + "")
+            q = to_int(parts[1]);
+        if (q < 0 || q > 3)
+            q = 1;
+        key = id + "|" + q;
+        out[key] = (int)out[key] + n;
+    }
+    me->set("cailiao/store", out);
+    return out;
+}
+
+string country_of(object room);
+int local_price(string id, string country, int quality);
+string *gatherable(object room);
+
+// 点选客户端取出/买卖选档用：仓库与身上各材料四档库存数
+// （粗/常/精/极）+已用/上限+本地四档买入单价（文，卖价为
+// 本地价六成，客户端按同一公式算）+身上可用银钱（文，不含
+// 银票，与 MONEY_D 小额付款口径一致）+此地可否存取买卖。
+mapping gmcp_data(object me) {
+    mapping s;
+    mapping store;
+    mapping bag;
+    mapping names;
+    mapping prices;
+    mapping cats;
+    mapping units;
+    string *ks;
+    string country;
+    object *inv;
+    int i;
+    int used;
+    int money;
+
+    s = normalize_store(me);
+    store = ([]);
+    bag = ([]);
+    names = ([]);
+    prices = ([]);
+    cats = ([]);
+    units = ([]);
+    used = 0;
+    money = 0;
+    country = country_of(environment(me));
+    ks = keys(mats);
+    for (i = 0; i < sizeof(ks); i++) {
+        names[ks[i]] = mats[ks[i]][0];
+        cats[ks[i]] = mats[ks[i]][1];
+        units[ks[i]] = mats[ks[i]][2];
+        prices[ks[i]] = ({ local_price(ks[i], country, 0),
+            local_price(ks[i], country, 1),
+            local_price(ks[i], country, 2),
+            local_price(ks[i], country, 3) });
+    }
+    ks = keys(s);
+    for (i = 0; i < sizeof(ks); i++) {
+        string *parts;
+        mixed *arr;
+
+        parts = explode(ks[i], "|");
+        if (!mats[parts[0]] || sizeof(parts) < 2)
+            continue;
+        arr = store[parts[0]];
+        if (!arr)
+            arr = ({ 0, 0, 0, 0 });
+        arr[to_int(parts[1])] = (int)s[ks[i]];
+        store[parts[0]] = arr;
+        used += (int)s[ks[i]];
+    }
+    inv = all_inventory(me);
+    for (i = 0; i < sizeof(inv); i++) {
+        string mid;
+        mixed *arr;
+
+        if (member_array(inv[i]->query("money_id"),
+            ({ "coin", "silver", "gold" })) >= 0)
+            money += (int)inv[i]->query_amount() * (int)inv[i]->query("base_value");
+        mid = inv[i]->query("cailiao/id");
+        if (!mid || !mats[mid])
+            continue;
+        arr = bag[mid];
+        if (!arr)
+            arr = ({ 0, 0, 0, 0 });
+        arr[(int)inv[i]->query("cailiao/quality")] += (int)inv[i]->query_amount();
+        bag[mid] = arr;
+    }
+    {
+        mapping cap;
+        string *gather;
+        cap = cap_breakdown(me);
+        gather = gatherable(environment(me));
+        return ([
+            "used": used, "cap": (int)cap["cap"],
+            "base": (int)cap["base"], "kuorong": (int)cap["kuorong"],
+            "home": (int)cap["home"], "fangwu": (int)cap["fangwu"],
+            "cangfang": (int)cap["cangfang"],
+            "can_store": store_place(me) != "" ? 1 : 0,
+            "can_trade": store_place(me) != "" ? 1 : 0,
+            "can_zhizao": craft_place(me) != "" ? 1 : 0,
+            "can_kuorong": kuorong_place(me) != "" ? 1 : 0,
+            // 采集直入仓：采集地同时是存仓地且此地真有可采
+            // （复用 store_place 与 gatherable 两处既有判定，
+            // 客户端据此置灰直入仓钮，服务端拦截兜底）
+            "can_caiji_ku": store_place(me) != "" && sizeof(gather) ? 1 : 0,
+            "place": store_place(me),
+            "store": store, "bag": bag, "names": names,
+            "prices": prices, "money": money, "cats": cats,
+            "units": units, "gather": gather,
+        ]);
+    }
+}
+
+// 专属采集锚点：窑货与食盐只在锚点房采得到，路过提一句窑/盐
+// 的房间不算产地。盐锚复用资源点盐场房（送灯/临澜）与海盐田，
+// 窑锚为柳溪村东新设砖窑场。
+nosave mapping anchors = ([
+    "/d/dasheng/zhuanyao": ({ "qingzhuan", "wawa", "shihui", "zhutan" }),
+    "/d/wanshang/yantian": ({ "yan" }),
+    "/d/youdu/hedi": ({ "yan" }),
+    "/d/wanshang/gangwan": ({ "yan" }),
+]);
+
+nosave string *exclusive = ({ "qingzhuan", "wawa", "shihui", "zhutan", "yan" });
+
+string anchor_hint(string id) {
+    if (id == "yan")
+        return "万商盟海盐田、港湾船队（临澜海盐场）或幽都送灯河湾（送灯盐场）";
+    return "大晟柳溪村东砖窑场（田野向东）";
+}
+
+int is_exclusive(string id) { return member_array(id, exclusive) >= 0; }
+
+string country_of(object room) {
+    string f;
+    if (!room) return "dasheng";
+    if (room->query("country")) return room->query("country");
+    f = base_name(room);
+    if (strsrch(f, "/d/youdu/") >= 0) return "youdu";
+    if (strsrch(f, "/d/zhenyue/") >= 0) return "zhenyue";
+    if (strsrch(f, "/d/wanshang/") >= 0) return "wanshang";
+    return "dasheng";
+}
+
+// 本地价（文）：基准价随五本账对应物价指数浮动
+int local_price(string id, string country, int quality) {
+    mixed *m;
+    object gz;
+    mapping book;
+    int idx_num;
+    int idx_den;
+    int price;
+
+    m = mats[id];
+    if (!m) return 0;
+    idx_num = 100;
+    idx_den = 100;
+    gz = load_object("/adm/daemons/guozhang_d");
+    book = gz ? gz->query_book(country) : 0;
+    if (book) {
+        if (id == "yan") {
+            idx_num = (int)book["salt"];
+            idx_den = 52;
+        } else if (m[1] == "食材") {
+            idx_num = (int)book["rice"];
+            idx_den = 1200;
+        } else if (m[1] == "布料皮革") {
+            idx_num = (int)book["cloth"];
+            idx_den = 300;
+        } else {
+            idx_num = (int)book["wage"];
+            idx_den = 30;
+        }
+    }
+    price = (int)m[3] * idx_num / idx_den;
+    if (m[1] == "食材" && gz)
+        price = price * gz->price_pct(country, 1) / 100;
+    if (quality < 0) quality = 0;
+    if (quality > 3) quality = 3;
+    price = price * quality_pct[quality] / 100;
+    return price < 1 ? 1 : price;
+}
+
+// 采集地形判定（cailiao13 收紧）：旧口径 short+long 含单字
+// 林/山/矿/草/田/市/河/猎 即放行，描述提一句山林矿石药材的
+// 街道广场客栈衙门全能采，人参灵芝遍地。与 at_market（cailiao12）
+// /ziyou water_place 同机制收紧：只认房间自身——
+// 1) 显式标记 cailiao_gather（地形类或材料 id 数组）或
+//    resource/<地形类> 属性；
+// 2) 房名多字语境（树林/密林、山坡/山谷/以山结尾、矿山/矿洞/
+//    采石场、草地/草原/药田、稻田/菜地、市集/杂货铺/猪肉铺、
+//    猎场/草原等），借字地名（石林/碑林/山庄/山门/山海关/
+//    草堂/草棚/盐田/丝绸之路）不算，山路/山道等通道不算山地；
+// 3) 在场物件（矿石/药草/大树/稻穗/猎物等或带 cailiao_gather
+//    标记的物件）。
+// 长描述 long 提及不得单独放行。鲜鱼复用 ziyou water_place_room
+// 真水面口径（与钓鱼同一判定）。贵重材料再收窄：灵芝须深山老林、
+// 人参须深山雪山、玉石须玉矿/石矿、金矿须金矿房名（暂无此房，
+// 靠标记补）、当归须药田或山地草坡；柴火林/田皆可，石料山/矿
+// 皆可，田/市类逐种认对应房名（稻田采米、菜地采菜、猪肉铺采肉，
+// 书店钱庄采不了猪肉布匹）。专属窑货/食盐仍只认 anchors 锚点。
+private int gather_name_has(string s, string *words) {
+    foreach (string word in words)
+        if (strsrch(s, word) >= 0)
+            return 1;
+    return 0;
+}
+
+private int gather_name_ends(string s, string suffix) {
+    return strlen(s) >= strlen(suffix) && s[strlen(s) - strlen(suffix)..] == suffix;
+}
+
+// 房名地形类：返回 mapping 类->1（shi/he 逐种判定不在此列）
+private mapping gather_terrain_name(string s) {
+    mapping out;
+
+    out = ([]);
+    if (strsrch(s, "林") >= 0 &&
+        !gather_name_has(s, ({ "石林", "碑林", "塔林", "狮子林",
+            "林荫", "古德林", "林间小屋", "林中大屋", "竹林小舍",
+            "林间小舍" })))
+        out["lin"] = 1;
+    if (!gather_name_has(s, ({ "小院", "别院", "暗门", "山口",
+        "山庄", "山门", "山神", "假山", "半山亭", "温泉" })) &&
+        (gather_name_has(s, ({ "山坡", "山谷", "山崖", "山顶",
+            "山腰", "山脚", "山麓", "后山", "深山", "高山", "雪山",
+            "青山", "荒山", "野山", "悬崖", "峭壁", "峡谷",
+            "山间平地", "山间平台", "山区", "山地", "山野", "山中",
+            "山外", "山下", "山上", "山后", "山前", "山边", "山旁",
+            "山涧" })) || gather_name_ends(s, "山")))
+        out["shan"] = 1;
+    if (gather_name_has(s, ({ "矿山", "矿洞", "矿场", "矿坑",
+        "矿井", "石矿", "采石场", "石场" })))
+        out["kuang"] = 1;
+    if (!gather_name_has(s, ({ "草棚", "草堂", "草屋", "烟草",
+        "草垛", "草莓" })) &&
+        gather_name_has(s, ({ "草地", "草原", "草坡", "草丛",
+            "荒草", "药田", "药圃", "山坡", "田野", "草甸",
+            "牧草" })))
+        out["cao"] = 1;
+    if (strsrch(s, "盐田") < 0 &&
+        gather_name_has(s, ({ "稻田", "麦田", "水田", "梯田",
+            "农田", "田地", "田野", "菜地", "菜园", "瓜田", "桑田",
+            "药田", "田埂", "棉田", "豆田", "果园", "茶园",
+            "桑园" })))
+        out["tian"] = 1;
+    if (gather_name_has(s, ({ "猎场", "猎户", "草原", "牧场",
+        "围场" })))
+        out["lie"] = 1;
+    return out;
+}
+
+// 田/市类逐种房名（同类不同产地：稻田不采菜、菜地不采米）
+private int gather_kind_name(string id, string s) {
+    switch (id) {
+        case "dami":
+            return gather_name_has(s, ({ "稻田", "水田", "梯田", "农田",
+                "田地", "田野" }));
+        case "mianfen":
+            return gather_name_has(s, ({ "麦田", "磨坊", "农田", "田地",
+                "田野", "梯田" }));
+        case "shucai":
+            return gather_name_has(s, ({ "菜地", "菜园", "农田", "田地",
+                "田野", "田埂", "瓜田", "果园" }));
+        case "zhurou":
+            return gather_name_has(s, ({ "猪肉铺", "肉铺", "菜市",
+                "菜市场", "市集", "集市" }));
+        case "shiyou":
+            return gather_name_has(s, ({ "油坊", "粮铺", "杂货铺",
+                "杂货店", "市集", "集市", "菜市" }));
+        case "mabu":
+        case "mianbu":
+            return gather_name_has(s, ({ "织坊", "染坊", "布庄", "布店",
+                "绸缎庄", "市集", "集市", "杂货铺", "杂货店" }));
+        case "sichou":
+            return gather_name_has(s, ({ "织坊", "绸缎庄", "市集",
+                "集市" })) || (strsrch(s, "丝绸") >= 0 && strsrch(s, "丝绸之路") < 0);
+    }
+    return 0;
+}
+
+// 本房间可采集材料 id 列表：锚点房给专属材料，其余按地形类
+// 判定（标记/房名/在场物件，见上）；专属材料不走地形类。
+string *gatherable(object room) {
+    string s;
+    string *out;
+    string *ids;
+    string *marks;
+    mapping terrain;
+    mapping marked;
+    object ziyou;
+    int i;
+
+    if (!room) return ({});
+    out = ({});
+    if (anchors[base_name(room)])
+        out += anchors[base_name(room)];
+    s = (string)room->query("short");
+    if (!s) s = "";
+    terrain = gather_terrain_name(s);
+    marked = ([]);
+    marks = room->query("cailiao_gather");
+    if (pointerp(marks))
+        foreach (string mark in marks) {
+            terrain[mark] = 1;
+            marked[mark] = 1;
+        }
+    foreach (string cls in ({ "lin", "shan", "kuang", "cao", "tian",
+        "shi", "lie" }))
+        if (room->query("resource/" + cls)) {
+            terrain[cls] = 1;
+            marked[cls] = 1;
+        }
+    foreach (object ob in all_inventory(room)) {
+        string ob_name;
+        string *ob_marks;
+
+        if (ob->is_character())
+            continue;
+        ob_marks = ob->query("cailiao_gather");
+        if (pointerp(ob_marks))
+            foreach (string mark in ob_marks) {
+                terrain[mark] = 1;
+                marked[mark] = 1;
+            }
+        ob_name = (string)ob->query("name");
+        if (!ob_name)
+            continue;
+        if (gather_name_has(ob_name, ({ "矿石", "矿脉" })))
+            terrain["kuang"] = 1;
+        if (gather_name_has(ob_name, ({ "药草", "草药" })))
+            terrain["cao"] = 1;
+        if (gather_name_has(ob_name, ({ "大树", "树木", "古树" })))
+            terrain["lin"] = 1;
+        if (gather_name_has(ob_name, ({ "稻穗", "麦穗", "菜畦" })))
+            terrain["tian"] = 1;
+        if (gather_name_has(ob_name, ({ "猎物", "野兽" })))
+            terrain["lie"] = 1;
+    }
+    ziyou = load_object("/cmds/usr/ziyou");
+    if (ziyou && ziyou->water_place_room(room, "fish"))
+        terrain["he"] = 1;
+    ids = keys(mats);
+    for (i = 0; i < sizeof(ids); i++) {
+        string id;
+        string cls;
+        int ok;
+
+        id = ids[i];
+        if (is_exclusive(id)) continue;
+        if (member_array(id, out) >= 0) continue;
+        cls = mats[id][5];
+        if (cls == "") continue;
+        ok = (int)terrain[cls] || (int)terrain[id];
+        if (cls == "tian" || cls == "shi")
+            ok = gather_kind_name(id, s) || (int)marked[cls] || (int)terrain[id];
+        if (id == "chaihuo")
+            ok = (int)terrain["lin"] || (int)terrain["tian"] || (int)terrain[id];
+        if (id == "shiliao")
+            ok = (int)terrain["shan"] || (int)terrain["kuang"] || (int)terrain[id];
+        if (id == "lingzhi")
+            ok = gather_name_has(s, ({ "老林", "密林", "原始森林",
+                "森林深处", "林深处", "竹林深处", "深山", "黑森林" })) || ((int)terrain["lin"] && strsrch(
+                s,
+                "深"
+            ) >= 0) || (int)terrain[id];
+        if (id == "renshen")
+            ok = (!gather_name_has(s, ({ "温泉", "别院", "山口",
+                "小院" })) &&
+                gather_name_has(s, ({ "深山", "雪山", "高山",
+                    "原始森林", "老林", "密林" }))) || (int)terrain[id];
+        if (id == "yushi")
+            ok = ((int)terrain["kuang"] &&
+                gather_name_has(s, ({ "玉", "石矿" }))) || (int)terrain[id];
+        if (id == "jinkuang")
+            ok = ((int)terrain["kuang"] && strsrch(s, "金") >= 0) || (int)terrain[id];
+        if (id == "dangui")
+            ok = gather_name_has(
+                s,
+                ({ "药田", "药圃" })
+            ) || ((int)terrain["cao"] && strsrch(s, "山") >= 0) || (int)terrain[id];
+        if (ok)
+            out += ({ id });
+    }
+    return out;
+}
+
+// 采集品质掷骰：粗50 常35 精12 极3
+int roll_quality() {
+    int r;
+    r = random(100);
+    if (r < 50) return 0;
+    if (r < 85) return 1;
+    if (r < 97) return 2;
+    return 3;
+}
+
+object make_mat(string id, int quality, int amount) {
+    object ob;
+    mixed *m;
+
+    m = mats[id];
+    if (!m) return 0;
+    ob = new("/clone/cailiao/mat");
+    if (!ob) return 0;
+    ob->setup_mat(id, m[0], m[1], m[2], (int)m[3], quality);
+    ob->set_amount(amount);
+    return ob;
+}

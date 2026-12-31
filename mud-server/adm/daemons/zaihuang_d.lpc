@@ -1,0 +1,415 @@
+// zaihuang_d.lpc 万世灾荒深化守护：旱灾/水灾/蝗灾/疫病
+// 四类灾荒。已有 guozhang_d 灾年冲击（隐患压力积攒爆发、
+// 流民 refugees 账、店铺食货加价、zhenji 赈济）不重复造，
+// 本守护在其上补缺口：
+// 1) 征兆积攒：每国四类征兆按国账条件月度积攒（国库亏、
+//    米价高、岁出超岁入、耕地紧），征兆到三档有可见迹象，
+//    满一百爆发对应灾型一至三等（极端事件不随机突发）。
+// 2) 灾型结算：爆发先走 guozhang apply_shock 灾年底账，再
+//    按灾型加账（旱伤地涨米、水冲田耗国库、蝗伤岁入、
+//    疫伤人口工钱），粮价飞涨、流民入账。
+// 3) 流民实体：灾期在都城锚点房现身流民 NPC 乞讨投亲，
+//    玩家救济/送投亲真结算，不只是账面数字。
+// 4) 官仓赈济与贪污：各国常平仓储粮，官府开仓按储粮放
+//    赈，胥吏截留比例各国不同、截留量落账抬隐患，玩家
+//    可举报追回、压截留比例。
+// 5) 灾后恢复与迁移：逐月流民一部分返乡（人口回账）、
+//    一部分落籍城镇，米价回落，灾满期耕地岁入部分恢复，
+//    全部落五本账。
+// 历史苦难只呈现社会后果与救济选择，不做极端描写玩法。
+
+inherit F_CLEAN_UP;
+inherit F_SAVE;
+
+mapping states;
+int tick_count;
+
+void settle_disaster_month(string id);
+
+nosave mapping type_names = ([
+    "han": "旱灾", "shui": "水灾", "huang": "蝗灾", "yi": "疫病",
+]);
+nosave mapping type_omen = ([
+    "han": "井水见底，田里土块开裂，老农望天叹气",
+    "shui": "河水连日上涨，堤上夜夜有人巡看",
+    "huang": "田边飞起零星蚂蚱，老人说年景怕要坏",
+    "yi": "邻村传来有人病倒的消息，药铺抓药的人多了",
+]);
+nosave mapping anchors = ([
+    "dasheng": "/d/dasheng/guangchang",
+    "youdu": "/d/youdu/chengmen",
+    "wanshang": "/d/wanshang/jishi",
+    "zhenyue": "/d/zhenyue/zhaijie",
+]);
+nosave mapping base_state = ([
+    "dasheng": ([ "granary": 8000, "corrupt": 20 ]),
+    "youdu": ([ "granary": 1500, "corrupt": 35 ]),
+    "wanshang": ([ "granary": 3000, "corrupt": 10 ]),
+    "zhenyue": ([ "granary": 2000, "corrupt": 25 ]),
+]);
+
+public string query_save_file() { return DATA_DIR "zaihuang"; }
+
+void ensure_state() {
+    string *ids;
+    int i;
+
+    if (!mapp(states))
+        states = ([]);
+    ids = keys(base_state);
+    for (i = 0; i < sizeof(ids); i++) {
+        if (!mapp(states[ids[i]]))
+            states[ids[i]] = ([
+                "granary": base_state[ids[i]]["granary"],
+                "corrupt": base_state[ids[i]]["corrupt"],
+                "omen_han": 0, "omen_shui": 0,
+                "omen_huang": 0, "omen_yi": 0,
+                "active": "", "level": 0, "months": 0,
+                "kaicang_last": 0, "corrupt_total": 0,
+                "relieved_total": 0, "disasters": 0,
+                "last": "",
+            ]);
+    }
+}
+
+void create() {
+    seteuid(getuid());
+    restore();
+    ensure_state();
+    save();
+}
+
+int clamp_int(int v, int lo, int hi) {
+    if (v < lo)
+        return lo;
+    if (v > hi)
+        return hi;
+    return v;
+}
+
+string type_name(string t) {
+    return type_names[t] ? type_names[t] : t;
+}
+
+mapping state_of(string id) {
+    ensure_state();
+    if (!mapp(states[id]))
+        return 0;
+    return copy(states[id]);
+}
+
+string anchor_of(string id) { return anchors[id]; }
+
+// 流民实体现身：灾期在都城锚点补足三名流民（不重复堆积）
+int summon_refugees(string id) {
+    object room;
+    object *inv;
+    object ob;
+    int i;
+    int have;
+
+    ensure_state();
+    if (!mapp(states[id]) || states[id]["active"] == "")
+        return 0;
+    room = load_object(anchors[id]);
+    if (!room)
+        return 0;
+    inv = all_inventory(room);
+    have = 0;
+    for (i = 0; i < sizeof(inv); i++)
+        if (inv[i]->query("zaihuang_refugee"))
+            have++;
+    for (i = have; i < 3; i++) {
+        ob = clone_object("/d/dasheng/npc/liumin");
+        if (!ob)
+            break;
+        ob->set("zaihuang_country", id);
+        ob->move(room);
+    }
+    return 3;
+}
+
+void clear_refugees(string id) {
+    object room;
+    object *inv;
+    int i;
+
+    room = load_object(anchors[id]);
+    if (!room)
+        return;
+    inv = all_inventory(room);
+    for (i = 0; i < sizeof(inv); i++)
+        if (inv[i]->query("zaihuang_refugee"))
+            destruct(inv[i]);
+}
+
+// 爆发一类灾荒：底账走 guozhang 灾年冲击，灾型再加账
+mapping trigger(string id, string type, int level) {
+    object gz;
+    mapping b;
+    mapping s;
+
+    ensure_state();
+    if (!mapp(states[id]) || !type_names[type])
+        return 0;
+    if (level < 1 || level > 3)
+        return 0;
+    s = states[id];
+    if (s["active"] != "")
+        return 0;
+    gz = load_object("/adm/daemons/guozhang_d");
+    if (!gz)
+        return 0;
+    gz->apply_shock(id, "zainan", level);
+    b = gz->query_book(id);
+    if (type == "han") {
+        gz->adjust_book(id, "land", -(int)b["land"] * level / 100);
+        gz->adjust_book(id, "rice", (int)b["rice"] * 10 * level / 100);
+    } else if (type == "shui") {
+        gz->adjust_book(id, "land", -(int)b["land"] * 2 * level / 100);
+        gz->adjust_book(id, "treasury", -(int)b["income"] * level / 30);
+        gz->adjust_book(id, "refugees", (int)b["pop"] * 20 * level);
+    } else if (type == "huang") {
+        gz->adjust_book(id, "income", -(int)b["income"] * 5 * level / 100);
+        gz->adjust_book(id, "rice", (int)b["rice"] * 15 * level / 100);
+    } else if (type == "yi") {
+        gz->adjust_book(id, "pop", -(int)b["pop"] * 2 * level / 1000);
+        gz->adjust_book(id, "wage", -3 * level);
+        gz->adjust_book(id, "expense", (int)b["expense"] * 3 * level / 100);
+    }
+    s["active"] = type;
+    s["level"] = level;
+    s["months"] = 3 + level;
+    s["omen_" + type] = 0;
+    s["disasters"] = (int)s["disasters"] + 1;
+    s["last"] = type_names[type] + level + "等";
+    states[id] = s;
+    save();
+    summon_refugees(id);
+    return copy(s);
+}
+
+// 征兆积攒一月：按国账条件涨四类征兆，满一百爆发
+// 返回爆发灾型或空串。由 guozhang 月度结算挂接，也可巫师推。
+string on_month(string id) {
+    object gz;
+    mapping b;
+    mapping s;
+    string *types;
+    int i;
+    int base;
+    int v;
+
+    ensure_state();
+    if (!mapp(states[id]))
+        return "";
+    gz = load_object("/adm/daemons/guozhang_d");
+    if (!gz)
+        return "";
+    b = gz->query_book(id);
+    if (!b)
+        return "";
+    s = states[id];
+    tick_count++;
+    if (s["active"] != "") {
+        settle_disaster_month(id);
+        return "";
+    }
+    base = ((int)b["treasury"] < 0 ? 6 : 0) + ((int)b["rice"] > 1500 ? 5 : 0) + ((int)b["expense"] > (int)b["income"] ? 4 : 0) + ((int)b["pressure"] > 50 ? 5 : 0);
+    types = keys(type_names);
+    for (i = 0; i < sizeof(types); i++) {
+        v = (int)s["omen_" + types[i]];
+        // 条件好时征兆消退，条件差时按灾型偏重积攒
+        if (base == 0)
+            v -= 3;
+        else
+            v += base + (types[i] == "han" && (int)b["rice"] > 1600 ? 4 : 0) + (types[i] == "yi" && (int)b["refugees"] > 5000 ? 4 : 0);
+        s["omen_" + types[i]] = clamp_int(v, 0, 120);
+    }
+    // 常平仓无灾时逐月补仓（岁入拨粮口径，封顶底仓两倍）
+    if ((int)s["granary"] < (int)base_state[id]["granary"] * 2)
+        s["granary"] = (int)s["granary"] + (int)b["pop"] / 10;
+    states[id] = s;
+    save();
+    for (i = 0; i < sizeof(types); i++) {
+        if ((int)s["omen_" + types[i]] >= 100) {
+            trigger(id, types[i],
+                (int)b["pressure"] >= 70 ? 2 : 1);
+            return types[i];
+        }
+    }
+    return "";
+}
+
+// 灾期逐月：流民返乡/落籍迁移、米价回落、期满恢复
+void settle_disaster_month(string id) {
+    object gz;
+    mapping b;
+    mapping s;
+    int refugees;
+    int back;
+    int settle;
+
+    ensure_state();
+    if (!mapp(states[id]) || states[id]["active"] == "")
+        return;
+    gz = load_object("/adm/daemons/guozhang_d");
+    if (!gz)
+        return;
+    s = states[id];
+    b = gz->query_book(id);
+    refugees = (int)b["refugees"];
+    if (refugees > 0) {
+        back = refugees / 6;
+        settle = refugees / 12;
+        gz->relieve_refugees(id, back + settle);
+        // 返乡人口回编户（万口径，攒够一万才显）
+        if (back >= 10000)
+            gz->adjust_book(id, "pop", back / 10000);
+        s["relieved_total"] = (int)s["relieved_total"] + back + settle;
+    }
+    if ((int)b["rice"] > 1200)
+        gz->adjust_book(id, "rice", -((int)b["rice"] - 1200) / 10);
+    s["months"] = (int)s["months"] - 1;
+    if ((int)s["months"] <= 0) {
+        // 灾后恢复：撂荒地与岁入部分回补，隐患清压
+        b = gz->query_book(id);
+        gz->adjust_book(id, "land", (int)b["land"] / 200);
+        gz->adjust_book(id, "income", (int)b["income"] / 100);
+        gz->adjust_book(id, "pressure", -30);
+        s["active"] = "";
+        s["level"] = 0;
+        clear_refugees(id);
+    } else {
+        summon_refugees(id);
+    }
+    states[id] = s;
+    save();
+}
+
+// 官府开仓放赈：放粮石数，截留后实赈流民，返回明细
+mapping kaicang(string id) {
+    object gz;
+    mapping s;
+    int release;
+    int stolen;
+    int real;
+    int relieved;
+
+    ensure_state();
+    if (!mapp(states[id]) || states[id]["active"] == "")
+        return 0;
+    s = states[id];
+    if (time() - (int)s["kaicang_last"] < 1800)
+        return ([ "wait": 1800 - (time() - (int)s["kaicang_last"]) ]);
+    if ((int)s["granary"] < 100)
+        return ([ "empty": 1 ]);
+    gz = load_object("/adm/daemons/guozhang_d");
+    release = (int)s["granary"] / 5;
+    if (release < 100)
+        release = 100;
+    stolen = release * (int)s["corrupt"] / 100;
+    real = release - stolen;
+    s["granary"] = (int)s["granary"] - release;
+    s["corrupt_total"] = (int)s["corrupt_total"] + stolen;
+    s["kaicang_last"] = time();
+    // 一石粮赈十人
+    relieved = gz ? gz->relieve_refugees(id, real * 10) : 0;
+    s["relieved_total"] = (int)s["relieved_total"] + relieved;
+    if (gz && stolen > 0)
+        gz->adjust_book(id, "pressure", stolen / 200 + 1);
+    states[id] = s;
+    save();
+    return ([
+        "release": release, "stolen": stolen, "real": real,
+        "relieved": relieved, "granary": s["granary"],
+    ]);
+}
+
+// 举报截留：追回半数截留粮回仓，截留比例下降
+mapping jubao(string id) {
+    mapping s;
+    int back;
+
+    ensure_state();
+    if (!mapp(states[id]) || (int)states[id]["corrupt_total"] < 50)
+        return 0;
+    s = states[id];
+    back = (int)s["corrupt_total"] / 2;
+    s["granary"] = (int)s["granary"] + back;
+    s["corrupt_total"] = (int)s["corrupt_total"] - back;
+    if ((int)s["corrupt"] > 5)
+        s["corrupt"] = (int)s["corrupt"] - 5;
+    states[id] = s;
+    save();
+    return ([ "back": back, "corrupt": s["corrupt"] ]);
+}
+
+// 捐粮入仓（玩家捐粮/巫师维护）
+int add_granary(string id, int shi) {
+    ensure_state();
+    if (!mapp(states[id]) || shi < 1)
+        return 0;
+    states[id]["granary"] = (int)states[id]["granary"] + shi;
+    save();
+    return (int)states[id]["granary"];
+}
+
+// 巫师维护：征兆直设（验收构造）
+int set_omen(string id, string type, int v) {
+    ensure_state();
+    if (!mapp(states[id]) || !type_names[type])
+        return 0;
+    states[id]["omen_" + type] = clamp_int(v, 0, 120);
+    save();
+    return (int)states[id]["omen_" + type];
+}
+
+// 巫师维护：清灾复原（验收清理，不动五本账底账恢复）
+void reset_country(string id) {
+    ensure_state();
+    if (!mapp(states[id]))
+        return;
+    clear_refugees(id);
+    states[id] = ([
+        "granary": base_state[id]["granary"],
+        "corrupt": base_state[id]["corrupt"],
+        "omen_han": 0, "omen_shui": 0,
+        "omen_huang": 0, "omen_yi": 0,
+        "active": "", "level": 0, "months": 0,
+        "kaicang_last": 0, "corrupt_total": 0,
+        "relieved_total": 0, "disasters": 0, "last": "",
+    ]);
+    save();
+}
+
+string status_text(string id) {
+    object gz;
+    mapping b;
+    mapping s;
+    string out;
+    string *types;
+    int i;
+    int v;
+
+    ensure_state();
+    if (!mapp(states[id]))
+        return "此地不在百国灾荒册上。\n";
+    s = states[id];
+    gz = load_object("/adm/daemons/guozhang_d");
+    b = gz ? gz->query_book(id) : 0;
+    out = (b ? b["name"] : id) + "灾荒册：";
+    if (s["active"] != "")
+        out += "正遭" + type_names[s["active"]] + s["level"] + "等，灾期还剩约" + s["months"] + "个月，米一石" + (b ? b["rice"] : 0) + "文，待安置流民" + (b ? b["refugees"] : 0) + "人。";
+    else
+        out += "眼下无灾，米一石" + (b ? b["rice"] : 0) + "文，待安置流民" + (b ? b["refugees"] : 0) + "人。";
+    out += "常平仓储粮" + s["granary"] + "石。\n征兆：";
+    types = keys(type_names);
+    for (i = 0; i < sizeof(types); i++) {
+        v = (int)s["omen_" + types[i]];
+        out += type_names[types[i]] + v + "/100" + (v >= 60 ? "（" + type_omen[types[i]] + "）" : "") + (i < sizeof(types) - 1 ? "；" : "。\n");
+    }
+    if ((int)s["corrupt_total"] > 0)
+        out += "坊间传闻赈粮账目对不上，累计截留约" + s["corrupt_total"] + "石，可 zaihuang jubao 举报。\n";
+    return out;
+}

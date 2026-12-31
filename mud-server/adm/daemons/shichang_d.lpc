@@ -1,0 +1,438 @@
+// shichang_d.lpc 万世市场经济守护（供需定价/商队套利/开店/税收关税/物价指数）
+// 六类大宗货（米/盐/布/茶/铁/药）四国各有库存与目标库存：
+// 产地国库存丰、价低；缺货国库存紧、价高。成交真动库存，
+// 价随库存松紧浮动（目标/库存比钳制 0.5~2.5 倍），买卖差价
+// 一成半。米盐布基准价读国家五本账活账（guozhang_d），灾年
+// 战争冲击经五本账米盐价与食货加价双路传导；茶铁药基准价
+// 为市面口径，乘本国物价指数。物价指数=本国米盐布价对底账
+// 口径的加权比（百分制），月结算漂移与冲击都推得动它。
+// 商队：玩家在本国买货入货单，yun 派商队跨国，路上耗时、
+// 有损耗风险（战时更高），到埠按当地卖价自动售出，扣关税
+// （万商盟二分、余国五分，战时加五分）与运费，余款入账；
+// 人不在线则记待领款，shichang ling 领取。交易税二分、开店
+// 营业税三分，税银记入本国税账（五本账 tax_coin 字段，文），
+// 累满一万两划入国库。玩家开店：租铺上架货单货物自定价
+// 浮动，市面客人按价与市价比陆续买走，shoukuan 结算。
+// 货币兑换：文/银/金固定十进制，灵石市价随物价指数浮动。
+
+inherit F_CLEAN_UP;
+inherit F_SAVE;
+
+#define TICK_SECONDS 600
+#define CARGO_CAP 200
+
+mapping stocks;    // country -> good -> 库存
+mapping tax_pool;  // country -> 未划国库税银（文）
+mapping caravans;  // player id -> 商队单
+mapping claims;    // player id -> 待领款（文）
+int tick_count;
+int state_version;
+
+nosave mapping goods = ([
+    "mi": ([ "name": "米", "unit": "石", "base": 1200 ]),
+    "yan": ([ "name": "盐", "unit": "斤", "base": 50 ]),
+    "bu": ([ "name": "布", "unit": "匹", "base": 300 ]),
+    "cha": ([ "name": "茶叶", "unit": "斤", "base": 800 ]),
+    "tie": ([ "name": "铁器", "unit": "件", "base": 1500 ]),
+    "yao": ([ "name": "药材", "unit": "包", "base": 600 ]),
+]);
+
+// 各国产地禀赋：目标库存（产地丰、缺地紧），初始库存同目标
+nosave mapping targets = ([
+    "dasheng": ([ "mi": 800, "yan": 500, "bu": 600, "cha": 500, "tie": 400, "yao": 300 ]),
+    "zhenyue": ([ "mi": 300, "yan": 200, "bu": 200, "cha": 300, "tie": 500, "yao": 800 ]),
+    "youdu": ([ "mi": 200, "yan": 300, "bu": 250, "cha": 150, "tie": 350, "yao": 400 ]),
+    "wanshang": ([ "mi": 500, "yan": 900, "bu": 700, "cha": 600, "tie": 300, "yao": 350 ]),
+]);
+
+nosave mapping country_names = ([
+    "dasheng": "大晟", "zhenyue": "镇岳",
+    "youdu": "幽都", "wanshang": "万商盟",
+]);
+
+public string query_save_file() { return DATA_DIR "shichang"; }
+
+void ensure_state() {
+    string *cs;
+    string *gs;
+    int i;
+    int j;
+
+    if (!mapp(stocks))
+        stocks = ([]);
+    if (!mapp(tax_pool))
+        tax_pool = ([]);
+    if (!mapp(caravans))
+        caravans = ([]);
+    if (!mapp(claims))
+        claims = ([]);
+    // 首版库存初始化缺陷修复：旧存档库存残缺，重置到目标库存
+    if (state_version < 2) {
+        stocks = ([]);
+        state_version = 2;
+    }
+    cs = keys(targets);
+    gs = keys(goods);
+    for (i = 0; i < sizeof(cs); i++) {
+        if (!mapp(stocks[cs[i]]))
+            stocks[cs[i]] = ([]);
+        for (j = 0; j < sizeof(gs); j++)
+            if (undefinedp(stocks[cs[i]][gs[j]]))
+                stocks[cs[i]][gs[j]] = targets[cs[i]][gs[j]];
+    }
+}
+
+int clamp_int(int v, int lo, int hi) {
+    if (v < lo)
+        return lo;
+    if (v > hi)
+        return hi;
+    return v;
+}
+
+string *query_goods() { return keys(goods); }
+string *query_countries() { return keys(targets); }
+string good_name(string g) { return mapp(goods[g]) ? goods[g]["name"] : g; }
+string good_unit(string g) { return mapp(goods[g]) ? goods[g]["unit"] : "份"; }
+string country_name(string c) {
+    return country_names[c] ? country_names[c] : c;
+}
+
+// 物价指数（百分制）：米盐布对底账口径加权，读五本账活账
+int price_index(string country) {
+    object d;
+    mapping b;
+    int idx;
+
+    d = load_object("/adm/daemons/guozhang_d");
+    if (!d)
+        return 100;
+    b = d->query_book(country);
+    if (!b)
+        return 100;
+    idx = ((int)b["rice"] * 100 / 1200 * 5 +
+        (int)b["salt"] * 100 / 50 * 2 +
+        (int)b["cloth"] * 100 / 300 * 3) / 10;
+    return clamp_int(idx, 50, 300);
+}
+
+// 基准价：米盐布读五本账，茶铁药市面口径乘物价指数
+int base_price(string country, string good) {
+    object d;
+    mapping b;
+
+    d = load_object("/adm/daemons/guozhang_d");
+    b = d ? d->query_book(country) : 0;
+    if (b) {
+        if (good == "mi")
+            return (int)b["rice"];
+        if (good == "yan")
+            return (int)b["salt"];
+        if (good == "bu")
+            return (int)b["cloth"];
+    }
+    if (!mapp(goods[good]))
+        return 0;
+    return goods[good]["base"] * price_index(country) / 100;
+}
+
+// 供需价：库存越紧价越高，灾后战后食货再加价（与店铺同口径）
+int buy_price(string country, string good) {
+    object d;
+    int base;
+    int stock;
+    int target;
+    int pct;
+    int price;
+
+    ensure_state();
+    if (!mapp(targets[country]) || !mapp(goods[good]))
+        return 0;
+    base = base_price(country, good);
+    stock = stocks[country][good];
+    target = targets[country][good];
+    pct = clamp_int(target * 100 / (stock > 0 ? stock : 1), 50, 250);
+    price = base * pct / 100;
+    d = load_object("/adm/daemons/guozhang_d");
+    if (d && (good == "mi" || good == "yan"))
+        price = price * d->price_pct(country, 1) / 100;
+    return price > 0 ? price : 1;
+}
+
+int sell_price(string country, string good) {
+    int p;
+
+    p = buy_price(country, good) * 85 / 100;
+    return p > 0 ? p : 1;
+}
+
+int stock_of(string country, string good) {
+    ensure_state();
+    if (!mapp(stocks[country]))
+        return 0;
+    return stocks[country][good];
+}
+
+// 税银入账：记本国税账，累满一万两（10^8 文）划国库一万两
+void add_tax(string country, int coin) {
+    object d;
+
+    ensure_state();
+    if (coin <= 0 || !mapp(targets[country]))
+        return;
+    tax_pool[country] = (int)tax_pool[country] + coin;
+    d = load_object("/adm/daemons/guozhang_d");
+    if (d)
+        d->adjust_book(country, "tax_coin", coin);
+    if ((int)tax_pool[country] >= 100000000) {
+        tax_pool[country] = (int)tax_pool[country] - 100000000;
+        if (d)
+            d->adjust_book(country, "treasury", 1);
+    }
+    save();
+}
+
+int tax_of(string country) {
+    ensure_state();
+    return (int)tax_pool[country];
+}
+
+// 买货入货单：返回总价（含二分交易税），失败返回负数码
+// -1 货不对 -2 库存不足 -3 货单满 -4 付不起
+int trade_buy(object me, string country, string good, int qty) {
+    mapping cargo;
+    int total;
+    int tax;
+    int i;
+    int held;
+    string *gs;
+
+    ensure_state();
+    if (!mapp(targets[country]) || !mapp(goods[good]) || qty < 1)
+        return -1;
+    if (stocks[country][good] < qty)
+        return -2;
+    cargo = me->query("shichang/cargo");
+    if (!mapp(cargo))
+        cargo = ([]);
+    gs = keys(cargo);
+    held = 0;
+    for (i = 0; i < sizeof(gs); i++)
+        held += (int)cargo[gs[i]];
+    if (held + qty > CARGO_CAP)
+        return -3;
+    total = buy_price(country, good) * qty;
+    tax = total * 2 / 100;
+    if (MONEY_D->player_pay(me, total + tax) != 1)
+        return -4;
+    stocks[country][good] = stocks[country][good] - qty;
+    cargo[good] = (int)cargo[good] + qty;
+    me->set("shichang/cargo", cargo);
+    add_tax(country, tax);
+    save();
+    return total + tax;
+}
+
+// 卖货出货单：返回到手钱（扣二分交易税），失败负数码
+int trade_sell(object me, string country, string good, int qty) {
+    mapping cargo;
+    int total;
+    int tax;
+
+    ensure_state();
+    if (!mapp(targets[country]) || !mapp(goods[good]) || qty < 1)
+        return -1;
+    cargo = me->query("shichang/cargo");
+    if (!mapp(cargo) || (int)cargo[good] < qty)
+        return -2;
+    total = sell_price(country, good) * qty;
+    tax = total * 2 / 100;
+    cargo[good] = (int)cargo[good] - qty;
+    if (cargo[good] <= 0)
+        map_delete(cargo, good);
+    me->set("shichang/cargo", cargo);
+    stocks[country][good] = stocks[country][good] + qty;
+    MONEY_D->pay_player(me, total - tax);
+    add_tax(country, tax);
+    save();
+    return total - tax;
+}
+
+// 关税率（百分）：万商盟二分、余国五分，目的地战时加五分
+int tariff_pct(string dest) {
+    object d;
+    mapping b;
+    int pct;
+
+    pct = dest == "wanshang" ? 2 : 5;
+    d = load_object("/adm/daemons/guozhang_d");
+    b = d ? d->query_book(dest) : 0;
+    if (b && (int)b["shock_months"] > 0 && b["shock_type"] == "zhanzheng")
+        pct += 5;
+    return pct;
+}
+
+// 派商队：货单全部货物运往 dest，耗时与损耗在到埠结算
+// 返回 1 成功，负数码失败
+int dispatch_caravan(object me, string from, string dest) {
+    mapping cargo;
+    string id;
+
+    ensure_state();
+    id = me->query("id");
+    if (!mapp(targets[dest]) || dest == from)
+        return -1;
+    if (mapp(caravans[id]))
+        return -2;
+    cargo = me->query("shichang/cargo");
+    if (!mapp(cargo) || !sizeof(cargo))
+        return -3;
+    caravans[id] = ([
+        "from": from, "dest": dest, "cargo": copy(cargo),
+        "arrive": time() + 180, "owner_name": me->query("name"),
+    ]);
+    me->set("shichang/cargo", ([]));
+    save();
+    call_out("deliver_caravan", 180, id);
+    return 1;
+}
+
+void deliver_caravan(string id) {
+    mapping cv;
+    mapping cargo;
+    string *gs;
+    object me;
+    object d;
+    mapping b;
+    int i;
+    int qty;
+    int lost;
+    int gross;
+    int tariff;
+    int freight;
+    int net;
+    int loss_pct;
+
+    ensure_state();
+    cv = caravans[id];
+    if (!mapp(cv))
+        return;
+    map_delete(caravans, id);
+    cargo = cv["cargo"];
+    gs = keys(cargo);
+    // 路上损耗：平世二分，目的地战时一成半、灾时一成
+    loss_pct = 2;
+    d = load_object("/adm/daemons/guozhang_d");
+    b = d ? d->query_book(cv["dest"]) : 0;
+    if (b && (int)b["shock_months"] > 0)
+        loss_pct = b["shock_type"] == "zhanzheng" ? 15 : 10;
+    gross = 0;
+    for (i = 0; i < sizeof(gs); i++) {
+        qty = (int)cargo[gs[i]];
+        lost = qty * loss_pct / 100;
+        qty -= lost;
+        if (qty > 0) {
+            gross += sell_price(cv["dest"], gs[i]) * qty;
+            stocks[cv["dest"]][gs[i]] = stocks[cv["dest"]][gs[i]] + qty;
+        }
+    }
+    tariff = gross * tariff_pct(cv["dest"]) / 100;
+    freight = 50 + gross / 50;
+    net = gross - tariff - freight;
+    if (net < 0)
+        net = 0;
+    add_tax(cv["dest"], tariff);
+    me = find_player(id);
+    if (me) {
+        MONEY_D->pay_player(me, net);
+        tell_object(me, sprintf(
+            "商队抵达%s，货物售得%d文，扣关税%d文、运费%d文，"
+            "净得%d文已入账。\n",
+            country_name(cv["dest"]), gross, tariff, freight, net));
+    } else {
+        claims[id] = (int)claims[id] + net;
+    }
+    save();
+}
+
+int claim_money(object me) {
+    int amt;
+
+    ensure_state();
+    amt = (int)claims[me->query("id")];
+    if (amt <= 0)
+        return 0;
+    map_delete(claims, me->query("id"));
+    MONEY_D->pay_player(me, amt);
+    save();
+    return amt;
+}
+
+mapping caravan_of(string id) {
+    ensure_state();
+    return mapp(caravans[id]) ? copy(caravans[id]) : 0;
+}
+
+// 灵石市价（文/枚）：底价一千文随物价指数浮动
+int lingshi_price(string country) {
+    return 1000 * price_index(country) / 100;
+}
+
+// 库存再生与市面消费：每 tick 向目标库存回归一成，
+// 产地净产出、缺地净消费由目标差自然体现
+void market_tick() {
+    string *cs;
+    string *gs;
+    int i;
+    int j;
+    int cur;
+    int target;
+
+    remove_call_out("market_tick");
+    call_out("market_tick", TICK_SECONDS);
+    ensure_state();
+    tick_count++;
+    // 首版库存初始化缺陷修复：旧存档库存残缺，重置到目标库存
+    if (state_version < 2) {
+        stocks = ([]);
+        state_version = 2;
+    }
+    cs = keys(targets);
+    gs = keys(goods);
+    for (i = 0; i < sizeof(cs); i++)
+        for (j = 0; j < sizeof(gs); j++) {
+            cur = stocks[cs[i]][gs[j]];
+            target = targets[cs[i]][gs[j]];
+            stocks[cs[i]][gs[j]] = cur + (target - cur) / 10;
+        }
+    save();
+}
+
+string market_text(string country) {
+    string *gs;
+    string out;
+    int i;
+
+    ensure_state();
+    if (!mapp(targets[country]))
+        return "查无此国市面。\n";
+    gs = keys(goods);
+    out = sprintf("%s市面（物价指数%d，税账累计%d文）：\n",
+        country_name(country), price_index(country), tax_of(country));
+    for (i = 0; i < sizeof(gs); i++)
+        out += sprintf("  %s：买价%d文/%s，卖价%d文，库存%d%s\n",
+            good_name(gs[i]), buy_price(country, gs[i]),
+            good_unit(gs[i]), sell_price(country, gs[i]),
+            stock_of(country, gs[i]), good_unit(gs[i]));
+    out += sprintf("  灵石市价%d文/枚，关税率%d%%。\n",
+        lingshi_price(country), tariff_pct(country));
+    return out;
+}
+
+void create() {
+    seteuid(getuid());
+    restore();
+    ensure_state();
+    save();
+    call_out("market_tick", TICK_SECONDS);
+}

@@ -1,0 +1,523 @@
+// shili_d.lpc 万世势力动态守护：大营拔寨扎营/匪盗山寨/
+// 自立为王/独立城池。接大军实体（dajun_d）与国家五本账
+// （guozhang_d）：
+// 1) 扎营：军队在节点驻扎（state=camp）即成营地，营地有
+//    等级（驻扎越久寨墙越固，守方战力加成），玩家可进营
+//    （虚拟房间 /d/shili/yingdi/<军队id>）；拔寨即下令行军，
+//    营地随军消失，营地不是死建筑。
+// 2) 匪盗：山寨占山劫道，每轮劫商队攒赃银、抬本国隐患
+//    压力；玩家到寨前剿匪（统计结算，友军同地助战）夺赃
+//    银降压力，或出银招安改编民团入本国军额账。
+// 3) 独立城池：无主城池自治（盐关镇），有主城池可攻占；
+//    攻占后城池人口岁入从原国五本账划出，归附大国则划入
+//    该国账本，城池归属不是一句话是账目迁移。
+// 4) 自立为王：据有城池者出银称王建国，新国入五本账
+//    月度结算与四国同跑，所据城池归新国。
+
+inherit F_CLEAN_UP;
+inherit F_SAVE;
+
+string text();
+
+mapping forces;
+mapping camps;
+string *reports;
+int tick_count;
+
+public string query_save_file() { return DATA_DIR "shili"; }
+
+void ensure_seed() {
+    if (!mapp(forces))
+        forces = ([]);
+    if (!mapp(camps))
+        camps = ([]);
+    if (!arrayp(reports))
+        reports = ({});
+    if (!sizeof(forces)) {
+        forces = ([
+            "heifeng": ([
+                "kind": "bandit", "name": "黑风寨",
+                "leader": "独眼彪", "room": "/d/dasheng/shanxiaolu",
+                "room_name": "山间小路", "country": "dasheng",
+                "troops": 800, "loot": 30, "morale": 70,
+                "state": "active", "rob": 0,
+            ]),
+            "wuling": ([
+                "kind": "bandit", "name": "雾岭寨",
+                "leader": "白面狐", "room": "/d/youdu/yidao",
+                "room_name": "雾中驿道", "country": "youdu",
+                "troops": 600, "loot": 20, "morale": 65,
+                "state": "active", "rob": 0,
+            ]),
+            "yanguan": ([
+                "kind": "city", "name": "盐关镇",
+                "room": "/d/dasheng/guankou", "room_name": "大晟边关",
+                "owner": "", "pop": 12, "income": 18,
+                "garrison": 2000, "morale": 60,
+            ]),
+            "linyuan": ([
+                "kind": "city", "name": "临渊城",
+                "room": "/d/youdu/chengmen", "room_name": "临渊城东门",
+                "owner": "youdu", "pop": 45, "income": 60,
+                "garrison": 8000, "morale": 75,
+            ]),
+        ]);
+    }
+}
+
+void create() {
+    seteuid(getuid());
+    restore();
+    ensure_seed();
+    save();
+}
+
+private void add_report(string s) {
+    reports += ({ s });
+    if (sizeof(reports) > 30)
+        reports = reports[<30..];
+}
+
+int reset_all() {
+    forces = ([]);
+    camps = ([]);
+    reports = ({});
+    tick_count = 0;
+    ensure_seed();
+    save();
+    return 1;
+}
+
+mapping query_forces() {
+    ensure_seed();
+    return copy(forces);
+}
+
+mapping query_camps() {
+    ensure_seed();
+    return copy(camps);
+}
+
+// 扎营同步：读大军实体，驻扎的军队成营地（等级随驻扎轮次
+// 涨，最高三级），行军/溃退的军队营地拔寨消失。
+string sync_camps(int grow) {
+    object d;
+    mapping armies;
+    string *ids;
+    string *old;
+    int i;
+
+    ensure_seed();
+    d = load_object("/adm/daemons/dajun_d");
+    if (!d)
+        return "";
+    armies = d->query_armies();
+    ids = keys(armies);
+    old = keys(camps);
+    for (i = 0; i < sizeof(old); i++)
+        if (!mapp(armies[old[i]])
+            || armies[old[i]]["state"] != "camp") {
+            add_report(camps[old[i]]["name"] + "拔寨起营，"
+                "营地撤去，军队开拔。");
+            map_delete(camps, old[i]);
+        }
+    for (i = 0; i < sizeof(ids); i++) {
+        mapping a = armies[ids[i]];
+
+        if (a["state"] != "camp")
+            continue;
+        if (mapp(camps[ids[i]])
+            && camps[ids[i]]["room"] == a["room"]) {
+            if (grow && (int)camps[ids[i]]["level"] < 3)
+                camps[ids[i]]["level"] = (int)camps[ids[i]]["level"] + 1;
+            camps[ids[i]]["troops"] = a["troops"];
+        } else {
+            camps[ids[i]] = ([
+                "name": a["name"] + "大营", "army": ids[i],
+                "country": a["country"], "general": a["general"],
+                "room": a["room"], "level": 1,
+                "troops": a["troops"],
+            ]);
+            add_report(a["name"] + "扎下大营，寨墙鹿角一夜成形。");
+        }
+    }
+    save();
+    return "";
+}
+
+// 营地守方战力加成百分比（每级一成），dajun 战斗结算调用
+int camp_defense(string army_id) {
+    ensure_seed();
+    if (!mapp(camps[army_id]))
+        return 0;
+    return (int)camps[army_id]["level"] * 10;
+}
+
+// 拔寨移动：有权者（巫师/本国军营校尉以上）下令军队开拔
+// 到新目标，营地随之撤去，行军走大军实体真实路线。
+string baizhai(object me, string army_id, string dest) {
+    object d;
+    mapping armies;
+
+    ensure_seed();
+    d = load_object("/adm/daemons/dajun_d");
+    if (!d)
+        return "兵部舆图房不开门。\n";
+    armies = d->query_armies();
+    if (!mapp(armies[army_id]))
+        return "查无此军，拔寨无从下手。\n";
+    if (!wizardp(me)
+        && !(me->query("junying/country") == armies[army_id]["country"]
+            && (int)me->query("junying/rank") >= 4))
+        return "拔寨调兵须本国校尉以上军衔，你还号令不动这支军队。\n";
+    if (!d->order_army(army_id, dest))
+        return "目标地名不对，军队无路可走。\n";
+    if (mapp(camps[army_id]))
+        map_delete(camps, army_id);
+    add_report(armies[army_id]["name"] + "拔寨起营，开拔向"
+        +dest + "。");
+    save();
+    return armies[army_id]["name"] + "已拔寨开拔，目标" + dest + "，营地撤去，舆图上旗帜开始移动。\n";
+}
+
+// 玩家战力（统计口径）：底子+军功+江湖阅历，友军同地助战
+int player_power(object me, string room) {
+    object d;
+    mapping armies;
+    string *ids;
+    int p;
+    int i;
+
+    p = 500 + (int)me->query("junying/gonglao") * 20 + (int)me->query("combat_exp") / 200;
+    if (p > 6000)
+        p = 6000;
+    d = load_object("/adm/daemons/dajun_d");
+    if (d) {
+        armies = d->query_armies();
+        ids = keys(armies);
+        for (i = 0; i < sizeof(ids); i++)
+            if (armies[ids[i]]["room"] == room
+                && armies[ids[i]]["country"]
+                == me->query("junying/country"))
+                p += (int)armies[ids[i]]["troops"] / 10;
+    }
+    return p;
+}
+
+// 剿匪：到山寨所在房间统计结算，胜夺赃银降本国压力，
+// 败则气血受损、匪众亦折损可再战。
+string jiao(object me, string id) {
+    mapping f;
+    object gz;
+    int p;
+    int enemy;
+    int loss;
+
+    ensure_seed();
+    f = forces[id];
+    if (!mapp(f) || f["kind"] != "bandit")
+        return "查无此寨。\n";
+    if (f["state"] != "active")
+        return f["name"] + "已经" + (f["state"] == "zhaoan"
+            ? "招安改编民团，不再为匪" : "剿灭") + "了。\n";
+    if (!environment(me)
+        || base_name(environment(me)) != f["room"])
+        return "剿匪须亲到" + f["name"] + "所在的" + f["room_name"] + "，隔空喊打没用。\n";
+    p = player_power(me, f["room"]);
+    enemy = (int)f["troops"] * (int)f["morale"] / 50;
+    gz = load_object("/adm/daemons/guozhang_d");
+    if (p >= enemy) {
+        int loot = (int)f["loot"];
+
+        f["state"] = "jiaomie";
+        f["troops"] = 0;
+        f["loot"] = 0;
+        forces[id] = f;
+        if (loot > 0)
+            MONEY_D->pay_player(me, loot * 100);
+        me->add("potential", 10);
+        if (me->query("junying/country"))
+            me->add("junying/gonglao", 10);
+        me->save();
+        if (gz)
+            gz->adjust_book(f["country"], "pressure", -10);
+        add_report(me->query("name") + "剿灭" + f["name"]
+            + "，寨主" + f["leader"] + "授首，赃银充公赏功。");
+        save();
+        return "你率众攻上" + f["name"] + "，与" + f["leader"] + "恶战一场，匪众溃散山寨告破。夺回赃银" + loot + "两，潜能加十" + (me->query("junying/country")
+            ? "，军功加十" : "") + "，本国隐患压力下降。\n";
+    }
+    loss = enemy / 10;
+    f["troops"] = (int)f["troops"] - loss;
+    f["morale"] = (int)f["morale"] + 5;
+    forces[id] = f;
+    me->add("qi", -((int)me->query("max_qi") / 4));
+    if ((int)me->query("qi") < 1)
+        me->set("qi", 1);
+    me->save();
+    add_report(me->query("name") + "攻" + f["name"]
+        + "不克，退下山来，匪势反涨。");
+    save();
+    return f["name"] + "匪众据险死守，你攻寨不克气血受损，"
+        "只杀伤匪众" + loss + "人。攒够军功阅历、或等友军"
+        "大营扎到此地再来，或出银招安。\n";
+}
+
+// 招安：出银安抚改编民团，匪众入本国军额账、岁出添饷
+string zhaoan(object me, string id) {
+    mapping f;
+    object gz;
+    int cost;
+
+    ensure_seed();
+    f = forces[id];
+    if (!mapp(f) || f["kind"] != "bandit")
+        return "查无此寨。\n";
+    if (f["state"] != "active")
+        return f["name"] + "已不在为匪，用不着招安。\n";
+    if (!environment(me)
+        || base_name(environment(me)) != f["room"])
+        return "招安须亲到" + f["room_name"] + "寨前宣读赦令。\n";
+    cost = (int)f["troops"] / 40;
+    if (cost < 5)
+        cost = 5;
+    if (MONEY_D->player_pay(me, cost * 100) != 1)
+        return "招安" + f["name"] + "须安家银" + cost + "两，你身上钱不够。\n";
+    f["state"] = "zhaoan";
+    forces[id] = f;
+    gz = load_object("/adm/daemons/guozhang_d");
+    if (gz) {
+        gz->adjust_book(f["country"], "army_k",
+            (int)f["troops"] / 1000 > 0 ? (int)f["troops"] / 1000 : 1);
+        gz->adjust_book(f["country"], "expense", 1);
+        gz->adjust_book(f["country"], "pressure", -5);
+    }
+    me->add("potential", 5);
+    me->save();
+    add_report(f["name"] + "接受招安，寨主" + f["leader"]
+        + "率众改编民团，守土安民。");
+    save();
+    return "你出银" + cost + "两宣读赦令，" + f["leader"] + "率" + f["troops"] + "众下山受抚，改编民团入"
+        "本国军额账，岁出添一笔民团饷，地方压力下降。\n";
+}
+
+// 攻占城池：亲到城下统计结算，友军大营同地助战；胜则
+// 城池人口岁入从原主国五本账划出，归攻占者持有。
+string gongcheng(object me, string id) {
+    mapping f;
+    object gz;
+    int p;
+    int enemy;
+    string old_owner;
+
+    ensure_seed();
+    f = forces[id];
+    if (!mapp(f) || f["kind"] != "city")
+        return "查无此城。\n";
+    if (f["owner"] == me->query("id"))
+        return f["name"] + "已在你治下。\n";
+    if (!environment(me)
+        || base_name(environment(me)) != f["room"])
+        return "攻城须亲临" + f["name"] + "城下（" + f["room_name"] + "）。\n";
+    p = player_power(me, f["room"]);
+    enemy = (int)f["garrison"] * (int)f["morale"] / 50;
+    gz = load_object("/adm/daemons/guozhang_d");
+    if (p < enemy) {
+        f["garrison"] = (int)f["garrison"] - p / 5;
+        forces[id] = f;
+        me->add("qi", -((int)me->query("max_qi") / 3));
+        if ((int)me->query("qi") < 1)
+            me->set("qi", 1);
+        me->save();
+        add_report(me->query("name") + "攻" + f["name"]
+            + "不克，城头守军击退来犯。");
+        save();
+        return f["name"] + "守军" + f["garrison"] + "人据城死守，你攻城不克气血大损。带友军大营"
+            "扎到城下、或攒够军功再来。\n";
+    }
+    old_owner = f["owner"];
+    if (gz && old_owner && old_owner != ""
+        && gz->query_book(old_owner)) {
+        gz->adjust_book(old_owner, "pop", -(int)f["pop"]);
+        gz->adjust_book(old_owner, "income", -(int)f["income"]);
+        gz->adjust_book(old_owner, "pressure", 5);
+    }
+    f["owner"] = me->query("id");
+    f["garrison"] = (int)f["garrison"] / 2;
+    f["morale"] = 50;
+    forces[id] = f;
+    me->add("potential", 20);
+    me->save();
+    add_report(me->query("name") + "攻占" + f["name"]
+        + "，城池易主，编户岁入划出原账。");
+    save();
+    return "城头旗帜倒下，" + f["name"] + "归你治下：编户"
+        +f["pop"] + "万口、岁入" + f["income"] + "万两已从"
+        +(old_owner && old_owner != "" ? "原主国账划出"
+            : "自治账转入你名下") + "。据城可 shili chengwang <国名> 自立为王，"
+        "也可 shili guifu " + id + " <国> 归附大国。\n";
+}
+
+// 自立为王：据有城池者出银称王，新国入五本账结算
+string chengwang(object me, string name) {
+    string *ids;
+    string kid;
+    object gz;
+    int pop;
+    int income;
+    int cities;
+    int i;
+
+    ensure_seed();
+    if (!name || strlen(name) < 2 || strlen(name) > 12)
+        return "国名须一至六个汉字。\n";
+    ids = keys(forces);
+    pop = 0;
+    income = 0;
+    cities = 0;
+    for (i = 0; i < sizeof(ids); i++)
+        if (forces[ids[i]]["kind"] == "city"
+            && forces[ids[i]]["owner"] == me->query("id")) {
+            pop += (int)forces[ids[i]]["pop"];
+            income += (int)forces[ids[i]]["income"];
+            cities++;
+        }
+    if (!cities)
+        return "自立为王须先据有城池（shili gongcheng 攻占一城）。\n";
+    kid = "wang_" + me->query("id");
+    gz = load_object("/adm/daemons/guozhang_d");
+    if (gz && gz->query_book(kid))
+        return "你已称王建国，国账在册。\n";
+    if (MONEY_D->player_pay(me, 5000) != 1)
+        return "登基建国须银五十两置办仪仗印信，你钱不够。\n";
+    if (gz)
+        gz->add_country(kid, name, pop, pop * 2, income,
+            income, cities);
+    for (i = 0; i < sizeof(ids); i++)
+        if (forces[ids[i]]["kind"] == "city"
+            && forces[ids[i]]["owner"] == me->query("id"))
+            forces[ids[i]]["owner"] = kid;
+    forces[kid] = ([
+        "kind": "kingdom", "name": name, "king": me->query("id"),
+        "king_name": me->query("name"), "cities": cities,
+    ]);
+    me->set("shili/kingdom", kid);
+    me->set("title", name + "王");
+    me->save();
+    add_report(me->query("name") + "据" + cities + "城自立为"
+        +name + "王，建国入账，天下多一国。");
+    save();
+    return "登基大典毕，你自立为" + name + "王：据城" + cities + "座，编户" + pop + "万口、岁入" + income + "万两立入五本账，guozhang 可查新国账，"
+        "月度结算与四国同跑。\n";
+}
+
+// 城池归附：自治城池或自据城池归附大国，人口岁入划入该国账
+string guifu(object me, string id, string country) {
+    mapping f;
+    object gz;
+
+    ensure_seed();
+    f = forces[id];
+    if (!mapp(f) || f["kind"] != "city")
+        return "查无此城。\n";
+    gz = load_object("/adm/daemons/guozhang_d");
+    if (!gz || !gz->query_book(country))
+        return "归附目标国查无账本（dasheng/youdu/zhenyue/wanshang）。\n";
+    if (f["owner"] == country)
+        return f["name"] + "本就归" + country + "治下。\n";
+    if (f["owner"] != "" && f["owner"] != me->query("id")
+        && !wizardp(me))
+        return f["name"] + "有主之地，你无权替人归附。先攻占再说。\n";
+    if (f["owner"] == "" && MONEY_D->player_pay(me, 2000) != 1)
+        return "说服自治城池归附须安抚银二十两，你钱不够。\n";
+    gz->adjust_book(country, "pop", (int)f["pop"]);
+    gz->adjust_book(country, "income", (int)f["income"]);
+    gz->adjust_book(country, "pressure", -3);
+    f["owner"] = country;
+    forces[id] = f;
+    me->add("potential", 10);
+    me->save();
+    add_report(f["name"] + "归附" + gz->query_book(country)["name"]
+        + "，编户岁入划入国账。");
+    save();
+    return f["name"] + "归附" + gz->query_book(country)["name"] + "：编户" + f["pop"] + "万口、岁入" + f["income"] + "万两划入国账，地方压力下降，潜能加十。\n";
+}
+
+// 势力推进一轮：营地同步升级、匪盗劫道攒赃抬压力
+string tick() {
+    string *ids;
+    object gz;
+    int i;
+
+    ensure_seed();
+    tick_count++;
+    sync_camps(1);
+    gz = load_object("/adm/daemons/guozhang_d");
+    ids = keys(forces);
+    for (i = 0; i < sizeof(ids); i++) {
+        mapping f = forces[ids[i]];
+
+        if (f["kind"] == "bandit" && f["state"] == "active") {
+            int gain = (int)f["troops"] / 100;
+
+            f["loot"] = (int)f["loot"] + gain;
+            f["rob"] = (int)f["rob"] + 1;
+            forces[ids[i]] = f;
+            if (gz)
+                gz->adjust_book(f["country"], "pressure", 2);
+            add_report(f["name"] + "下山劫道，劫得商队银"
+                +gain + "两，地方人心惶惶。");
+        }
+    }
+    save();
+    return "势力推进第" + tick_count + "轮。\n" + text();
+}
+
+string text() {
+    string *ids;
+    string *cids;
+    string out;
+    int i;
+
+    ensure_seed();
+    sync_camps(0);
+    out = "【天下势力】\n";
+    cids = keys(camps);
+    if (sizeof(cids))
+        for (i = 0; i < sizeof(cids); i++) {
+            mapping c = camps[cids[i]];
+
+            out += "营地：" + c["name"] + "（" + c["general"] + "）扎在" + c["room"] + "，寨墙" + c["level"] + "级，守方战力加" + ((int)c["level"] * 10) + "%，shili ying " + cids[i] + " 进营。\n";
+        } else
+            out += "营地：眼下无大军扎营在野。\n";
+    ids = keys(forces);
+    for (i = 0; i < sizeof(ids); i++) {
+        mapping f = forces[ids[i]];
+
+        if (f["kind"] == "bandit")
+            out += "山寨：" + f["name"] + "（" + ids[i] + "，寨主"
+                +f["leader"] + "）在" + f["room_name"] + "，"
+                +(f["state"] == "active"
+                    ? "匪众" + f["troops"] + "人，赃银" + f["loot"]
+                    + "两，已劫道" + f["rob"] + "回"
+                    : f["state"] == "zhaoan" ? "已招安改编民团"
+                    : "已剿灭") + "。\n";
+        else if (f["kind"] == "city")
+            out += "城池：" + f["name"] + "（" + ids[i] + "）在"
+                +f["room_name"] + "，"
+                +(f["owner"] == "" ? "无主自治"
+                    : "归" + f["owner"] + "治下") + "，编户" + f["pop"] + "万口，岁入" + f["income"] + "万两，守军" + f["garrison"] + "人。\n";
+        else if (f["kind"] == "kingdom")
+            out += "王国：" + f["name"] + "（" + f["king_name"] + "王）据城" + f["cities"] + "座，国账在册。\n";
+    }
+    if (sizeof(reports))
+        out += "【势力动静】\n" + implode(reports[<5..], "\n") + "\n";
+    return out;
+}
+
+mapping gmcp_data() {
+    ensure_seed();
+    sync_camps(0);
+    return ([ "tick": tick_count, "forces": copy(forces),
+        "camps": copy(camps), "reports": reports[<5..]]);
+}

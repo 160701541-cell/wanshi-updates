@@ -1,0 +1,296 @@
+// Only explicit administrator operations create persistent worlds.
+inherit "/inherit/illusion/identity";
+inherit "/inherit/illusion/topology";
+
+#define WORLD_ROOT "/data/illusion_world"
+
+private mapping chunk_cache = ([]);
+private string *chunk_order = ({});
+private mapping catalogs = ([]);
+private mapping instances = ([]);
+private int instance_serial;
+private string active_world;
+private int narration_enabled;
+
+varargs mapping read_catalog(string version) {
+    string text, path;
+    mapping entry;
+
+    // Keep the original test catalog byte-for-byte intact for frozen test worlds.
+    path = version == "wuxia-v1" ? "/d/illusion/catalog-wuxia-v1.json" : "/d/illusion/catalog.json";
+    entry = catalogs[path];
+    if (!entry) {
+        if (file_size(path) < 1 || file_size(path) > 65536)
+            error("illusion: missing or oversized catalog.\n");
+        text = read_file(path);
+        entry = ([ "data": validate_catalog(json_decode(text)), "digest": hash("sha256", text) ]);
+        catalogs[path] = entry;
+    }
+    if (version && entry["data"]["version"] != version)
+        error("illusion: unavailable catalog version.\n");
+    return copy(entry["data"]);
+}
+
+mapping catalog_manifest(string id, int seed, int test_world) {
+    mapping catalog;
+    string path;
+
+    catalog = read_catalog(test_world ? 0 : "wuxia-v1");
+    path = test_world ? "/d/illusion/catalog.json" : "/d/illusion/catalog-wuxia-v1.json";
+    if (!test_world && strsrch(catalog["version"], "test-") == 0)
+        error("illusion: test catalog cannot initialize a production world.\n");
+    return make_manifest(id, seed, test_world, catalog["version"], catalogs[path]["digest"]);
+}
+
+private string manifest_path(string id) {
+    if (!valid_world_id(id)) error("illusion: invalid world ID.\n");
+    return WORLD_ROOT + "/worlds/" + id + ".json";
+}
+
+mapping read_world(string id) {
+    mapping world;
+    string path;
+    int size;
+
+    path = manifest_path(id);
+    size = file_size(path);
+    if (size < 1 || size > 8192) error("illusion: missing or oversized world manifest.\n");
+    world = validate_manifest(json_decode(read_file(path)));
+    if (world["world_id"] != id) error("illusion: world ID does not match filename.\n");
+    return world;
+}
+
+mapping initialize_world(mapping requested) {
+    mapping world, existing;
+    string path, temporary;
+
+    if (!objectp(previous_object()) || !is_root(previous_object()))
+        error("illusion: administrator authority required.\n");
+    world = validate_manifest(requested);
+    if (!world["test_world"] && strsrch(world["catalog_version"], "test-") == 0)
+        error("illusion: test catalog cannot initialize a production world.\n");
+    path = manifest_path(world["world_id"]);
+    if (file_size(path) != -1) {
+        existing = read_world(world["world_id"]);
+        if (existing["manifest_digest"] != world["manifest_digest"])
+            error("illusion: world ID already frozen with different facts.\n");
+        return existing;
+    }
+    if (file_size(WORLD_ROOT) != -2 && !mkdir(WORLD_ROOT)) error("illusion: cannot create world root.\n");
+    if (file_size(WORLD_ROOT + "/worlds") != -2 && !mkdir(WORLD_ROOT + "/worlds"))
+        error("illusion: cannot create manifest directory.\n");
+    temporary = path + ".pending";
+    // A failed earlier publication is deliberately left for explicit operator recovery.
+    if (file_size(temporary) != -1) error("illusion: pending manifest requires inspection.\n");
+    if (!write_file(
+        temporary,
+        json_encode(world) + "\n",
+        1
+    )) error("illusion: cannot write manifest.\n");
+    if (rename(temporary, path) != 0) error("illusion: cannot publish manifest.\n");
+    return copy(world);
+}
+
+// Internal cache access; only public wrappers may expose defensive copies.
+private mapping cached_chunk(string id, int cx, int cy) {
+    mapping world, chunk, catalog;
+    string key, path;
+
+    world = read_world(id);
+    catalog = read_catalog(world["catalog_version"]);
+    path = world["catalog_version"] == "wuxia-v1" ? "/d/illusion/catalog-wuxia-v1.json" : "/d/illusion/catalog.json";
+    if (world["catalog_digest"] != catalogs[path]["digest"])
+        error("illusion: catalog no longer matches frozen world.\n");
+    key = world["manifest_digest"] + ":" + cell_key(cx, cy);
+    chunk = chunk_cache[key];
+    if (!chunk) {
+        chunk = build_chunk(world["seed"], cx, cy, catalog);
+        if (sizeof(chunk_order) == 64) {
+            map_delete(chunk_cache, chunk_order[0]); chunk_order = chunk_order[1..];
+        }
+        chunk_cache[key] = chunk;
+    }
+    chunk_order -= ({ key }); chunk_order += ({ key });
+    return chunk;
+}
+
+mapping query_chunk(string id, int cx, int cy) {
+    return copy(cached_chunk(id, cx, cy));
+}
+
+mapping query_room_facts(string id, int x, int y) {
+    mapping chunk, facts;
+
+    if (!valid_coordinate(x, y)) error("illusion: coordinate outside world.\n");
+    chunk = cached_chunk(id, floor_div(x, 16), floor_div(y, 16));
+    facts = chunk["cells"][cell_key(x, y)];
+    return facts ? copy(facts) : 0;
+}
+
+int query_cached_chunks() { return sizeof(chunk_cache); }
+
+private void prune_instances() {
+    string token;
+
+    foreach (token in keys(instances))
+        if (!objectp(instances[token]["owner"])) map_delete(instances, token);
+}
+
+string register_instance(object owner, string id) {
+    string token;
+
+    if (!objectp(previous_object()) || !is_root(previous_object()) || !objectp(owner))
+        error("illusion: unauthorized instance registration.\n");
+    read_world(id);
+    prune_instances();
+    foreach (token in keys(instances))
+        if (instances[token]["owner"] == owner && instances[token]["world"] == id) return token;
+    if (sizeof(instances) >= 256) error("illusion: instance capacity reached.\n");
+    token = hash("sha256", sprintf("%O:%d:%d", this_object(), time_ns(), ++instance_serial));
+    instances[token] = ([ "owner": owner, "world": id ]);
+    return token;
+}
+
+int instance_valid(string id, string token) {
+    return valid_digest(token) && mapp(instances[token]) && objectp(instances[token]["owner"]) && instances[token]["world"] == id;
+}
+
+int instance_owned_by(string id, string token, object owner) {
+    return instance_valid(id, token) && instances[token]["owner"] == owner;
+}
+
+void release_instance(string token, object owner) {
+    if (!objectp(previous_object()) || (previous_object() != owner && !is_root(previous_object())))
+        error("illusion: unauthorized instance release.\n");
+    if (mapp(instances[token]) && instances[token]["owner"] == owner) map_delete(instances, token);
+}
+
+string room_path(string id, int x, int y, string token) {
+    if (!valid_coordinate(
+        x,
+        y
+    ) || !instance_valid(id, token)) error("illusion: invalid room identity.\n");
+    return sprintf("/d/illusion/world/%s~%d~%d~%s", id, x, y, token);
+}
+
+mapping parse_room_path(string suffix) {
+    string *parts;
+    string id, token;
+    int x, y;
+
+    if (!stringp(suffix) || sizeof(suffix) > 160) error("illusion: invalid virtual suffix.\n");
+    parts = explode(suffix, "~");
+    if (sizeof(parts) != 4 || sizeof(parts[1]) > 11 || sizeof(parts[2]) > 11)
+        error("illusion: invalid virtual path fields.\n");
+    id = parts[0]; token = parts[3]; x = to_int(parts[1]); y = to_int(parts[2]);
+    if (!valid_world_id(id) || !valid_coordinate(x, y) || !instance_valid(id, token) ||
+        suffix != sprintf(
+            "%s~%d~%d~%s",
+            id,
+            x,
+            y,
+            token
+        )) error("illusion: invalid or expired room path.\n");
+    return ([ "world": id, "x": x, "y": y, "instance": token ]);
+}
+
+string query_active_world() { return active_world; }
+int query_narration_enabled() { return narration_enabled; }
+
+private void validate_entry(string id) {
+    mapping world;
+
+    if (id) {
+        world = read_world(id);
+        if (world["test_world"] || strsrch(world["catalog_version"], "test-") == 0)
+            error("illusion: test world cannot be opened as the public entrance.\n");
+        if (!query_room_facts(id, 0, 0)) error("illusion: world origin unavailable.\n");
+    }
+}
+
+private void save_runtime(string id, int ai_enabled) {
+    string path;
+
+    if (file_size(WORLD_ROOT) != -2 && !mkdir(WORLD_ROOT)) error("illusion: cannot create world root.\n");
+    path = WORLD_ROOT + "/runtime.json";
+    if (!write_file(path + ".pending", json_encode(([
+        "active_world": id || "", "ai_enabled": ai_enabled
+    ])) + "\n", 1) || rename(path + ".pending", path) != 0)
+        error("illusion: cannot save entrance settings.\n");
+}
+
+private void load_runtime() {
+    mapping settings;
+    string id, path;
+
+    path = WORLD_ROOT + "/runtime.json";
+    if (file_size(path) == -1) { active_world = 0; narration_enabled = 0; return; }
+    if (file_size(path) < 1 || file_size(path) > 4096) error("illusion: invalid runtime settings.\n");
+    settings = json_decode(read_file(path));
+    if (!mapp(settings) || sizeof(settings) != 2 || !stringp(settings["active_world"]) || undefinedp(settings["ai_enabled"]) ||
+        !intp(settings["ai_enabled"]) || member_array(settings["ai_enabled"], ({ 0, 1 })) < 0)
+        error("illusion: invalid runtime settings.\n");
+    id = settings["active_world"] == "" ? 0 : settings["active_world"];
+    validate_entry(id);
+    active_world = id;
+    narration_enabled = settings["ai_enabled"];
+}
+
+void reload_runtime() {
+    if (!objectp(previous_object()) || !is_root(previous_object())) error("illusion: administrator authority required.\n");
+    load_runtime();
+}
+
+void set_active_world(string id) {
+    if (!objectp(previous_object()) || !is_root(previous_object())) error("illusion: administrator authority required.\n");
+    validate_entry(id);
+    save_runtime(id, narration_enabled);
+    active_world = id;
+}
+
+void set_narration_enabled(int value) {
+    if (!objectp(previous_object()) || !is_root(previous_object())) error("illusion: administrator authority required.\n");
+    save_runtime(active_world, value ? 1 : 0);
+    narration_enabled = value ? 1 : 0;
+}
+
+void create() {
+    mixed err;
+
+    seteuid(getuid());
+    err = catch(load_runtime());
+    if (err) {
+        active_world = 0; narration_enabled = 0;
+        debug_message("illusion: entrance disabled; inspect frozen manifest, catalog and runtime.json: " + err);
+    } else {
+        debug_message(sprintf(
+            "illusion: active_world=%s ai_enabled=%d",
+            active_world || "off",
+            narration_enabled
+        ));
+    }
+}
+
+int enter_world(object owner, string id) {
+    string token, existing;
+    object room;
+    mixed err;
+    int moved;
+
+    if (!objectp(previous_object()) || !is_root(previous_object())) error("illusion: unauthorized entrance.\n");
+    foreach (token in keys(instances))
+        if (instances[token]["owner"] == owner && instances[token]["world"] == id) existing = token;
+    token = register_instance(owner, id);
+    err = catch(room = load_object(room_path(id, 0, 0, token)));
+    if (err || !objectp(room)) {
+        if (!existing) release_instance(token, owner);
+        error("illusion: world entrance unavailable.\n");
+    }
+    err = catch(moved = owner->move(room));
+    if (err || !moved) {
+        if (!existing) release_instance(token, owner);
+        if (err) error("illusion: entrance movement failed.\n");
+        return 0;
+    }
+    return moved;
+}

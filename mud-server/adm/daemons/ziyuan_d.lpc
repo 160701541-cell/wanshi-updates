@@ -1,0 +1,399 @@
+// ziyuan_d.lpc 万世世界资源点守护（矿脉/林场/药谷/渔场/盐场/灵脉）
+// 四国各布四点共十六处，锚在现有房间：到点 ziyuan cai 开采，
+// 产出接材料库真材料（cailiao_d make_mat，本地价随五本账物价），
+// 灵脉产下品灵石。储量有上限、按游戏月再生（现实九千秒一月，
+// 惰性结算），采空入枯竭休养：再生减半，恢复到上限一成才解。
+// 开采权归控制势力：本势力开采交一成税，外人散人交三成，
+// 税银一半入所在国五本账资源收益（ziyuan_shouyi，文），
+// 一半入控制势力收益池，势力成员 ziyuan lingqu 领取。
+// 月度势力收益：控制势力每月抽采再生量之半变卖入池，
+// 另抽二成入国账；储量真扣，不凭空生钱。
+// 争夺：有势力者亲到点上 ziyuan duo，出银五两挑战守卫，
+// 战力（经验/气血/内力/境界）压过守卫强度则易主，
+// 败则守卫警戒加固。注册表落盘 /data/ziyuan。
+
+inherit F_CLEAN_UP;
+inherit F_SAVE;
+
+#define MONTH_SECONDS 9000
+
+mapping sites;
+
+public string query_save_file() { return DATA_DIR "ziyuan"; }
+
+// id: 名称/类型/国家/锚房/初始控制势力/材料id/储量上限/月再生/守卫强度
+nosave mapping base_sites = ([
+    "ds_lingmai": ([ "name": "青冥灵脉", "type": "灵脉", "country": "dasheng",
+        "room": "/d/dasheng/shanmen", "controller": "青冥宗",
+        "mat": "lingshi", "cap": 120, "regen": 12, "guard": 260 ]),
+    "ds_linchang": ([ "name": "柳溪林场", "type": "林场", "country": "dasheng",
+        "room": "/d/dasheng/liechang", "controller": "大晟官府",
+        "mat": "yuanmu", "cap": 800, "regen": 90, "guard": 120 ]),
+    "ds_kuangmai": ([ "name": "京畿铁矿脉", "type": "矿脉", "country": "dasheng",
+        "room": "/d/dasheng/shanxiaolu", "controller": "大晟官府",
+        "mat": "tiekuang", "cap": 600, "regen": 45, "guard": 160 ]),
+    "ds_yaogu": ([ "name": "青冥药谷", "type": "药谷", "country": "dasheng",
+        "room": "/d/dasheng/qingming", "controller": "青冥宗",
+        "mat": "huangqi", "cap": 300, "regen": 40, "guard": 200 ]),
+    "yd_yaogu": ([ "name": "低山药谷", "type": "药谷", "country": "youdu",
+        "room": "/d/youdu/yaotian", "controller": "幽都药庄",
+        "mat": "danggui", "cap": 260, "regen": 32, "guard": 150 ]),
+    "yd_yuchang": ([ "name": "黑水渔场", "type": "渔场", "country": "youdu",
+        "room": "/d/youdu/hetan", "controller": "幽都官府",
+        "mat": "yu", "cap": 900, "regen": 140, "guard": 90 ]),
+    "yd_lingmai": ([ "name": "清心灵脉", "type": "灵脉", "country": "youdu",
+        "room": "/d/youdu/qingxin", "controller": "清心观",
+        "mat": "lingshi", "cap": 100, "regen": 10, "guard": 220 ]),
+    "yd_yanchang": ([ "name": "送灯盐场", "type": "盐场", "country": "youdu",
+        "room": "/d/youdu/hedi", "controller": "幽都官府",
+        "mat": "yan", "cap": 700, "regen": 80, "guard": 130 ]),
+    "ws_yanchang": ([ "name": "临澜海盐场", "type": "盐场", "country": "wanshang",
+        "room": "/d/wanshang/gangwan", "controller": "万商盟盐商行会",
+        "mat": "yan", "cap": 1200, "regen": 160, "guard": 140 ]),
+    "ws_yuchang": ([ "name": "港湾渔场", "type": "渔场", "country": "wanshang",
+        "room": "/d/wanshang/matou", "controller": "市舶司",
+        "mat": "yu", "cap": 1000, "regen": 160, "guard": 100 ]),
+    "ws_linchang": ([ "name": "商队林场", "type": "林场", "country": "wanshang",
+        "room": "/d/wanshang/yidao", "controller": "万商盟木行",
+        "mat": "yuanmu", "cap": 700, "regen": 80, "guard": 110 ]),
+    "ws_kuangmai": ([ "name": "西关铜矿脉", "type": "矿脉", "country": "wanshang",
+        "room": "/d/wanshang/xiguan", "controller": "万商盟矿行",
+        "mat": "tongkuang", "cap": 500, "regen": 38, "guard": 170 ]),
+    "zy_kuangmai": ([ "name": "镇岳铁矿脉", "type": "矿脉", "country": "zhenyue",
+        "room": "/d/zhenyue/kuangdong", "controller": "镇岳宗",
+        "mat": "tiekuang", "cap": 900, "regen": 70, "guard": 240 ]),
+    "zy_yaogu": ([ "name": "岷山药谷", "type": "药谷", "country": "zhenyue",
+        "room": "/d/zhenyue/yaogu", "controller": "镇岳宗",
+        "mat": "danggui", "cap": 320, "regen": 42, "guard": 210 ]),
+    "zy_lingmai": ([ "name": "镇岳灵脉", "type": "灵脉", "country": "zhenyue",
+        "room": "/d/zhenyue/zongmen", "controller": "镇岳宗",
+        "mat": "lingshi", "cap": 140, "regen": 14, "guard": 300 ]),
+    "zy_linchang": ([ "name": "盘山林场", "type": "林场", "country": "zhenyue",
+        "room": "/d/zhenyue/shandao", "controller": "镇岳王府",
+        "mat": "yuanmu", "cap": 650, "regen": 70, "guard": 130 ]),
+]);
+
+nosave mapping country_names = ([
+    "dasheng": "大晟", "youdu": "幽都",
+    "wanshang": "万商盟", "zhenyue": "镇岳",
+]);
+
+void ensure_sites() {
+    string *ids;
+    int i;
+
+    if (!mapp(sites))
+        sites = ([]);
+    ids = keys(base_sites);
+    for (i = 0; i < sizeof(ids); i++) {
+        if (!mapp(sites[ids[i]])) {
+            sites[ids[i]] = copy(base_sites[ids[i]]);
+            sites[ids[i]]["reserve"] = (int)base_sites[ids[i]]["cap"] * 3 / 4;
+            sites[ids[i]]["pool"] = 0;
+            sites[ids[i]]["tax_total"] = 0;
+            sites[ids[i]]["harvest_total"] = 0;
+            sites[ids[i]]["contest_count"] = 0;
+            sites[ids[i]]["depleted"] = 0;
+            sites[ids[i]]["last_regen"] = time();
+            sites[ids[i]]["last_contest"] = 0;
+        }
+    }
+}
+
+// 再生 n 个游戏月：枯竭休养期减半，恢复到上限一成解枯竭
+void regen_months(mapping s, int n) {
+    int gain;
+
+    if (n < 1)
+        return;
+    gain = (int)s["regen"] * n;
+    if ((int)s["depleted"])
+        gain = gain / 2;
+    s["reserve"] = (int)s["reserve"] + gain;
+    if ((int)s["reserve"] > (int)s["cap"])
+        s["reserve"] = (int)s["cap"];
+    if ((int)s["depleted"] && (int)s["reserve"] > (int)s["cap"] / 10)
+        s["depleted"] = 0;
+}
+
+// 惰性再生：按距上次结算的真实时间折游戏月
+void lazy_regen(mapping s) {
+    int months;
+
+    months = (time() - (int)s["last_regen"]) / MONTH_SECONDS;
+    if (months < 1)
+        return;
+    regen_months(s, months);
+    s["last_regen"] = (int)s["last_regen"] + months * MONTH_SECONDS;
+}
+
+mapping query_site(string id) {
+    ensure_sites();
+    if (!mapp(sites[id]))
+        return 0;
+    lazy_regen(sites[id]);
+    return copy(sites[id]);
+}
+
+string *query_ids() {
+    ensure_sites();
+    return keys(sites);
+}
+
+// 房间锚点反查资源点
+string site_at_room(string room) {
+    string *ids;
+    int i;
+
+    ensure_sites();
+    ids = keys(sites);
+    for (i = 0; i < sizeof(ids); i++)
+        if (sites[ids[i]]["room"] == room)
+            return ids[i];
+    return 0;
+}
+
+// 玩家所属势力：帮派/家族/师门，散人返回 0
+string faction_of(object me) {
+    if (stringp(me->query("bangpai/name")) && me->query("bangpai/name") != "")
+        return "帮派·" + me->query("bangpai/name");
+    if (stringp(me->query("jiazu/name")) && me->query("jiazu/name") != "")
+        return "家族·" + me->query("jiazu/name");
+    if (stringp(me->query("family/family_name")) &&
+        me->query("family/family_name") != "")
+        return me->query("family/family_name");
+    return 0;
+}
+
+// 单位产出本地价（文）：灵石折银十两，余走材料库本地价
+int unit_price(mapping s, int quality) {
+    object cl;
+
+    if (s["mat"] == "lingshi")
+        return 1000;
+    cl = load_object("/adm/daemons/cailiao_d");
+    if (!cl)
+        return 50;
+    return cl->local_price(s["mat"], s["country"], quality);
+}
+
+string site_text(string id) {
+    mapping s;
+    int pct;
+
+    s = query_site(id);
+    if (!s)
+        return "查无此资源点。\n";
+    pct = (int)s["cap"] > 0 ? (int)s["reserve"] * 100 / (int)s["cap"] : 0;
+    return sprintf(
+        "【%s·%s】%s所辖，控制势力：%s。储量 %d/%d（%d%%），"
+        "月再生 %d，守卫强度 %d，势力收益池 %d 文，累计税银 %d 文，"
+        "累计开采 %d，争夺 %d 次。%s\n",
+        country_names[s["country"]], s["type"], s["name"],
+        s["controller"], s["reserve"], s["cap"], pct, s["regen"],
+        s["guard"], s["pool"], s["tax_total"], s["harvest_total"],
+        s["contest_count"],
+        (int)s["depleted"] ? "现处枯竭休养，再生减半，采无可采。" :
+        pct < 20 ? "储量见底，再采恐枯竭。" : "储量尚可开采。");
+}
+
+string list_text(string country) {
+    string *ids;
+    string out;
+    int i;
+
+    ensure_sites();
+    ids = sort_array(keys(sites), 1);
+    out = "天下资源点（到点 ziyuan cai 开采、ziyuan duo 争夺开采权）：\n";
+    for (i = 0; i < sizeof(ids); i++) {
+        mapping s;
+
+        s = query_site(ids[i]);
+        if (country && s["country"] != country)
+            continue;
+        out += site_text(ids[i]);
+    }
+    return out;
+}
+
+// 开采结算：扣储量、税银分账（半入国账资源收益、半入势力池）
+// 返回 mapping: n/quality/price/tax/pool_add/book_add，或 0 失败
+mapping harvest(string id, object me, int n) {
+    mapping s;
+    object cl;
+    object gz;
+    string faction;
+    int quality;
+    int price;
+    int tax;
+    int tax_pct;
+
+    ensure_sites();
+    if (!mapp(sites[id]) || n < 1)
+        return 0;
+    s = sites[id];
+    lazy_regen(s);
+    if ((int)s["depleted"] || (int)s["reserve"] < n)
+        return 0;
+    cl = load_object("/adm/daemons/cailiao_d");
+    quality = cl ? cl->roll_quality() : 1;
+    price = unit_price(s, quality) * n;
+    faction = faction_of(me);
+    tax_pct = (faction && faction == s["controller"]) ? 10 : 30;
+    tax = price * tax_pct / 100;
+    if (tax > 0 && MONEY_D->player_pay(me, tax) != 1)
+        return ([ "fail": "tax", "tax": tax ]);
+    s["reserve"] = (int)s["reserve"] - n;
+    if ((int)s["reserve"] <= 0) {
+        s["reserve"] = 0;
+        s["depleted"] = 1;
+    }
+    s["pool"] = (int)s["pool"] + tax / 2;
+    s["tax_total"] = (int)s["tax_total"] + tax;
+    s["harvest_total"] = (int)s["harvest_total"] + n;
+    gz = load_object("/adm/daemons/guozhang_d");
+    if (gz && tax - tax / 2 > 0)
+        gz->adjust_book(s["country"], "ziyuan_shouyi", tax - tax / 2);
+    sites[id] = s;
+    save();
+    return ([ "n": n, "quality": quality, "price": price, "tax": tax,
+        "tax_pct": tax_pct, "reserve": s["reserve"],
+        "depleted": s["depleted"]]);
+}
+
+// 争夺开采权：战力压守卫则易主，败守卫加固
+// 返回 mapping: win/power/defense/controller
+mapping contest(string id, object me) {
+    mapping s;
+    string faction;
+    int power;
+    int defense;
+    int win;
+
+    ensure_sites();
+    if (!mapp(sites[id]))
+        return 0;
+    s = sites[id];
+    lazy_regen(s);
+    faction = faction_of(me);
+    if (!faction || faction == s["controller"])
+        return 0;
+    power = (int)me->query("combat_exp") / 1000 + (int)me->query("max_qi") / 10 + (int)me->query("max_neili") / 10 + (int)me->query("xiuxian/layer") * 20 + random(50);
+    defense = (int)s["guard"] + ((int)s["cap"] > 0 ? (int)s["reserve"] * 50 / (int)s["cap"] : 0);
+    win = power >= defense;
+    s["contest_count"] = (int)s["contest_count"] + 1;
+    s["last_contest"] = time();
+    if (win) {
+        s["controller"] = faction;
+        s["guard"] = (int)base_sites[id]["guard"] * 3 / 4;
+    } else {
+        s["guard"] = (int)s["guard"] + 10;
+    }
+    sites[id] = s;
+    save();
+    return ([ "win": win, "power": power, "defense": defense,
+        "controller": s["controller"]]);
+}
+
+// 领取势力收益池：须本势力控制
+int claim_pool(string id, object me) {
+    mapping s;
+    string faction;
+    int amount;
+
+    ensure_sites();
+    if (!mapp(sites[id]))
+        return -1;
+    s = sites[id];
+    faction = faction_of(me);
+    if (!faction || faction != s["controller"])
+        return -1;
+    amount = (int)s["pool"];
+    if (amount < 1)
+        return 0;
+    s["pool"] = 0;
+    sites[id] = s;
+    save();
+    MONEY_D->pay_player(me, amount);
+    return amount;
+}
+
+// 月度结算（巫师/定时调用）：再生 + 控制势力抽采收益入池、国账抽二成
+int settle_months(int n) {
+    string *ids;
+    object gz;
+    int i;
+
+    ensure_sites();
+    if (n < 1)
+        return 0;
+    gz = load_object("/adm/daemons/guozhang_d");
+    ids = keys(sites);
+    for (i = 0; i < sizeof(ids); i++) {
+        mapping s;
+        int take;
+        int value;
+        int book_tax;
+
+        s = sites[ids[i]];
+        regen_months(s, n);
+        take = (int)s["regen"] * n / 2;
+        if (take > (int)s["reserve"])
+            take = (int)s["reserve"];
+        if (take > 0 && !(int)s["depleted"]) {
+            value = unit_price(s, 1) * take;
+            book_tax = value * 20 / 100;
+            s["reserve"] = (int)s["reserve"] - take;
+            if ((int)s["reserve"] <= 0) {
+                s["reserve"] = 0;
+                s["depleted"] = 1;
+            }
+            s["pool"] = (int)s["pool"] + value - book_tax;
+            s["tax_total"] = (int)s["tax_total"] + book_tax;
+            if (gz && book_tax > 0)
+                gz->adjust_book(s["country"], "ziyuan_shouyi", book_tax);
+        }
+        s["last_regen"] = time();
+        sites[ids[i]] = s;
+    }
+    save();
+    return sizeof(ids);
+}
+
+// 巫师维护：单点储量/控制势力重置回底账
+int reset_site(string id) {
+    ensure_sites();
+    if (!mapp(base_sites[id]))
+        return 0;
+    sites[id] = copy(base_sites[id]);
+    sites[id]["reserve"] = (int)base_sites[id]["cap"] * 3 / 4;
+    sites[id]["pool"] = 0;
+    sites[id]["tax_total"] = 0;
+    sites[id]["harvest_total"] = 0;
+    sites[id]["contest_count"] = 0;
+    sites[id]["depleted"] = 0;
+    sites[id]["last_regen"] = time();
+    sites[id]["last_contest"] = 0;
+    save();
+    return 1;
+}
+
+void create() {
+    seteuid(getuid());
+    restore();
+    ensure_sites();
+    save();
+}
+
+// 巫师维护：直设单点储量（枯竭/恢复演练与运营调账）
+int set_reserve(string id, int n) {
+    ensure_sites();
+    if (!mapp(sites[id]) || n < 0)
+        return 0;
+    if (n > (int)sites[id]["cap"])
+        n = (int)sites[id]["cap"];
+    sites[id]["reserve"] = n;
+    sites[id]["depleted"] = n <= 0 ? 1 : 0;
+    save();
+    return 1;
+}

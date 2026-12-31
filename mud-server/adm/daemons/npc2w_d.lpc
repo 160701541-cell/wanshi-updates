@@ -1,0 +1,717 @@
+// npc2w_d.lpc 万世两万关键 NPC 注册表守护（登记二万条）
+//
+// 设计（据 system-archive/47-两万NPC.md）：两万 NPC 是注册表里的数据，
+// 不是两万个常驻克隆。玩家近场时才把本房登记的乡邻实例化成克隆
+// （每房同时至多五人），玩家离开后由巡回收回、对象销毁，身份与
+// 搭话次数等账本字段留在注册表里，下次现身还是同一个人。
+//
+// 生成规则（种子确定性，同一编号永远同一人）：
+// - 编号 npc00001 起顺序发号，编号即种子，线性同余推进取数，
+//   不用 random()，回收重生不换人；姓名可重名，编号唯一。
+// - 姓名：姓氏表四十姓 + 男女名表，按性别拼二至三字。
+// - 年龄：十四至七十八岁；性别男女各半。
+// - 职业：农户/行商/读书人/猎户/工匠/官吏/郎中/店伙/渔夫/樵夫/
+//   铁匠/织工十二类加权（农户最重，官吏郎中最轻）。
+// - 所属国：大晟七成、华夏两成、幽都与万商盟各半成（客居大晟者）。
+// - 家乡：大晟地名表十六处；居所登记地共三十四处（大晟十八处 +
+//   幽都十六处）。前二千人（样本期已登记）居所仍按大晟十八处
+//   轮转、原样保留不搬家；二千零一人起在三十四处间轮转登记，
+//   每房登记约五百三十至六百四十二人，近场只实例化至多五人。
+// - 先天骨架：性格（沉稳/急躁/温厚/孤僻/爽利/多疑/乐天/执拗）
+//   + 胆量/善心/贪念各一至十，出生定死、后天漂移后续再叠。
+// - 账本字段：talk_count 搭话次数、last_player 上次搭话者，
+//   实例回收不丢。
+// 扩容只补缺号、绝不整表重刷：已有记录（含 talk_count/
+// last_player 账本）原样保留，只生成缺失编号后全量落盘。
+
+inherit F_CLEAN_UP;
+inherit F_SAVE;
+
+#define REGISTRY_SIZE 20000
+#define LEGACY_SIZE 2000
+#define ROOM_CAP 5
+#define SWEEP_INTERVAL 60
+#define SAVE_FLUSH_INTERVAL 30
+
+// 常量表必须 nosave：否则 restore() 会把存档里没有的新表清零。
+mapping registry;
+int world_days_offset;
+nosave mapping room_index;
+nosave mapping instantiated;
+nosave int last_expand_added;
+nosave int last_expand_ms;
+// 节流落盘状态：搭话只记脏账，三十秒内多次交谈合并成一次全量写。
+nosave int registry_dirty;
+nosave int pending_talks;
+nosave int flush_scheduled;
+nosave int flush_count;
+nosave int last_flush_ms;
+
+nosave string *surnames = ({
+    "赵", "钱", "孙", "李", "周", "吴", "郑", "王", "冯", "陈",
+    "褚", "卫", "蒋", "沈", "韩", "杨", "朱", "秦", "尤", "许",
+    "何", "吕", "施", "张", "孔", "曹", "严", "华", "金", "魏",
+    "陶", "姜", "戚", "谢", "邹", "喻", "柏", "水", "窦", "章",
+});
+nosave string *given_male = ({
+    "大牛", "二柱", "三顺", "四海", "五福", "六斤", "七郎", "八斤",
+    "长生", "长贵", "有才", "有福", "根生", "根宝", "铁柱", "铁生",
+    "石头", "山子", "海子", "林子", "文斌", "文才", "武斌", "志强",
+    "志刚", "建国", "建军", "国强", "国栋", "永强", "永胜", "春生",
+    "秋生", "冬生", "满仓", "满堂", "福贵", "富贵", "平安", "安顺",
+});
+nosave string *given_female = ({
+    "春花", "秋菊", "冬梅", "夏荷", "桃花", "杏花", "桂花", "兰花",
+    "秀英", "秀兰", "秀珍", "玉兰", "玉珍", "玉英", "金花", "银花",
+    "翠花", "翠兰", "小翠", "小红", "小梅", "小兰", "小菊", "小凤",
+    "凤英", "凤兰", "雪梅", "雪兰", "月英", "月兰", "彩云", "彩霞",
+    "红梅", "红霞", "素珍", "素兰", "婉清", "婉如", "清芬", "清芳",
+});
+nosave string *jobs = ({
+    "农户", "农户", "农户", "农户", "行商", "行商", "读书人", "猎户",
+    "工匠", "工匠", "官吏", "郎中", "店伙", "店伙", "渔夫", "樵夫",
+    "铁匠", "织工", "织工", "农户",
+});
+nosave string *countries = ({
+    "大晟", "大晟", "大晟", "大晟", "大晟", "大晟", "大晟",
+    "华夏", "华夏", "幽都", "万商盟", "大晟",
+});
+nosave string *hometowns = ({
+    "柳溪村", "青溪镇", "白沙渡", "临河县", "望山集", "石桥镇",
+    "芦花荡", "枫林坞", "盐井镇", "茶山村", "渔梁洲", "铁炉寨",
+    "杏花村", "槐树里", "桑园镇", "雁回乡",
+});
+nosave string *tempers = ({
+    "沉稳", "急躁", "温厚", "孤僻", "爽利", "多疑", "乐天", "执拗",
+});
+nosave string *dasheng_rooms = ({
+    "/d/dasheng/guankou", "/d/dasheng/yidao", "/d/dasheng/tianye",
+    "/d/dasheng/cunzhuang", "/d/dasheng/citang", "/d/dasheng/chengmen",
+    "/d/dasheng/dajie", "/d/dasheng/kedian", "/d/dasheng/kedian2",
+    "/d/dasheng/shiji", "/d/dasheng/yaopu", "/d/dasheng/tiejiang",
+    "/d/dasheng/guangchang", "/d/dasheng/yamen", "/d/dasheng/qianzhuang",
+    "/d/dasheng/huangcheng", "/d/dasheng/gongmen", "/d/dasheng/shanmen",
+});
+nosave string *youdu_rooms = ({
+    "/d/youdu/dongguan", "/d/youdu/yidao", "/d/youdu/yaotian",
+    "/d/youdu/hetan", "/d/youdu/hedi", "/d/youdu/chengmen",
+    "/d/youdu/dajie", "/d/youdu/chenghuang", "/d/youdu/yexun",
+    "/d/youdu/youduguan", "/d/youdu/yaofang", "/d/youdu/xiangfang",
+    "/d/youdu/yanxiang", "/d/youdu/zhoupeng", "/d/youdu/qingxin",
+    "/d/youdu/qingxindian",
+});
+
+public string query_save_file() { return DATA_DIR "npc2w"; }
+
+void save_registry_now();
+
+// 单机快进全世界同步：两万 NPC 年龄随世界天数一起涨。
+// 登记年龄是出生口径，现身与家人介绍时加偏移年数。
+int query_world_days_offset() { return world_days_offset; }
+
+int advance_world_days(int days) {
+    if (days <= 0)
+        return world_days_offset;
+    world_days_offset += days;
+    save_registry_now();
+    return world_days_offset;
+}
+
+int aged(int base) { return base + world_days_offset / 365; }
+
+// 合并落盘：注册表整表约六点四兆，逐次搭话全量写太重。搭话只置
+// 脏标记并排三十秒后的合并写；扩容/织网这类大改动与守护被更新、
+// 巡回兜底时立即落。服务被硬杀时至多丢最后三十秒内的搭话计数与
+// 漂移（正常运行与正常更新不丢），这是节流换来的明确窗口。
+void flush_registry() {
+    int t0;
+
+    flush_scheduled = 0;
+    if (!registry_dirty)
+        return;
+    t0 = perf_counter_ns();
+    save();
+    last_flush_ms = (perf_counter_ns() - t0) / 1000000;
+    registry_dirty = 0;
+    pending_talks = 0;
+    flush_count++;
+}
+
+// 立即落盘（大改动/兜底）：取消已排的合并写后马上写。
+void save_registry_now() {
+    remove_call_out("flush_registry");
+    registry_dirty = 1;
+    flush_registry();
+}
+
+void mark_registry_dirty() {
+    registry_dirty = 1;
+    pending_talks++;
+    if (!flush_scheduled) {
+        flush_scheduled = 1;
+        call_out("flush_registry", SAVE_FLUSH_INTERVAL);
+    }
+}
+
+// 落盘状态（巫师核验用）：脏标记/待落搭话数/已合并写次数/上次写耗时。
+mapping query_save_stats() {
+    return ([
+        "dirty": registry_dirty,
+        "pending_talks": pending_talks,
+        "flush_count": flush_count,
+        "last_flush_ms": last_flush_ms,
+        "flush_interval": SAVE_FLUSH_INTERVAL,
+    ]);
+}
+
+// 守护被 update/销毁前把脏账落盘，热加载不丢计数。
+void remove() {
+    if (registry_dirty)
+        save();
+}
+
+void rebuild_index() {
+    string id;
+    string room;
+
+    room_index = ([]);
+    foreach (id in keys(registry)) {
+        room = registry[id]["room"];
+        if (!arrayp(room_index[room]))
+            room_index[room] = ({});
+        room_index[room] += ({ id });
+    }
+}
+
+mapping make_record(int n) {
+    int s;
+    int female;
+    string id;
+
+    id = sprintf("npc%05d", n);
+    s = n * 2654435761 % 2147483647;
+    if (s <= 0)
+        s += 2147483646;
+    s = (s * 1103515245 + 12345) & 0x7fffffff;
+    female = s % 2;
+    s = (s * 1103515245 + 12345) & 0x7fffffff;
+    return ([
+        "id": id,
+        "name": surnames[s % sizeof(surnames)] +
+        (female ? given_female[(s / 40) % sizeof(given_female)]
+            : given_male[(s / 40) % sizeof(given_male)]),
+        "gender": female ? "女性" : "男性",
+        "age": 14 + (s / 1600) % 65,
+        "job": jobs[(s / 7) % sizeof(jobs)],
+        "country": countries[(s / 11) % sizeof(countries)],
+        "hometown": hometowns[(s / 13) % sizeof(hometowns)],
+        "room": n <= LEGACY_SIZE
+        ? dasheng_rooms[(n - 1) % sizeof(dasheng_rooms)]
+        : (dasheng_rooms + youdu_rooms)[(n - LEGACY_SIZE - 1) % (sizeof(dasheng_rooms) + sizeof(youdu_rooms))],
+        "temper": tempers[(s / 17) % sizeof(tempers)],
+        "courage": 1 + (s / 19) % 10,
+        "kindness": 1 + (s / 23) % 10,
+        "greed": 1 + (s / 29) % 10,
+        "talk_count": 0,
+        "last_player": "",
+    ]);
+}
+
+int ensure_registry() {
+    int i;
+    int t0;
+    mapping rec;
+    string id;
+
+    if (!mapp(registry))
+        registry = ([]);
+    if (sizeof(registry) >= REGISTRY_SIZE)
+        return sizeof(registry);
+    // 只补缺号：已有记录与搭话账本原样保留，绝不整表重刷。
+    t0 = perf_counter_ns();
+    last_expand_added = 0;
+    for (i = 1; i <= REGISTRY_SIZE; i++) {
+        id = sprintf("npc%05d", i);
+        if (mapp(registry[id]))
+            continue;
+        rec = make_record(i);
+        registry[rec["id"]] = rec;
+        last_expand_added++;
+    }
+    save_registry_now();
+    rebuild_index();
+    last_expand_ms = (perf_counter_ns() - t0) / 1000000;
+    return sizeof(registry);
+}
+
+// 上次扩容实测：({新增条数, 生成+落盘+建索引耗时毫秒})。
+int *query_expand_info() {
+    return ({ last_expand_added, last_expand_ms });
+}
+
+// 分布统计（巫师核验用）：所属国/职业/性格/性别/年龄段/登记地计数。
+mapping query_stats() {
+    mapping stats;
+    mapping rec;
+    string id;
+    string bucket;
+
+    ensure_registry();
+    stats = ([
+        "country": ([]), "job": ([]), "temper": ([]),
+        "gender": ([]), "age": ([]), "room": ([]),
+    ]);
+    foreach (id in keys(registry)) {
+        rec = registry[id];
+        stats["country"][rec["country"]] = (int)stats["country"][rec["country"]] + 1;
+        stats["job"][rec["job"]] = (int)stats["job"][rec["job"]] + 1;
+        stats["temper"][rec["temper"]] = (int)stats["temper"][rec["temper"]] + 1;
+        stats["gender"][rec["gender"]] = (int)stats["gender"][rec["gender"]] + 1;
+        stats["room"][rec["room"]] = (int)stats["room"][rec["room"]] + 1;
+        if ((int)rec["age"] < 20)
+            bucket = "14-19";
+        else if ((int)rec["age"] < 35)
+            bucket = "20-34";
+        else if ((int)rec["age"] < 50)
+            bucket = "35-49";
+        else if ((int)rec["age"] < 65)
+            bucket = "50-64";
+        else
+            bucket = "65-78";
+        stats["age"][bucket] = (int)stats["age"][bucket] + 1;
+    }
+    return stats;
+}
+
+void create() {
+    seteuid(getuid());
+    restore();
+    if (!mapp(registry))
+        registry = ([]);
+    instantiated = ([]);
+    registry_dirty = 0;
+    pending_talks = 0;
+    flush_scheduled = 0;
+    flush_count = 0;
+    last_flush_ms = 0;
+    rebuild_index();
+    call_out("sweep_idle", SWEEP_INTERVAL);
+}
+
+int query_count() {
+    ensure_registry();
+    return sizeof(registry);
+}
+
+int query_instantiated() {
+    string id;
+    int n;
+
+    n = 0;
+    foreach (id in keys(instantiated))
+        if (objectp(instantiated[id]))
+            n++;
+    return n;
+}
+
+mapping query_record(string id) {
+    ensure_registry();
+    return registry[id];
+}
+
+int query_room_registered(object room) {
+    string path;
+
+    ensure_registry();
+    path = base_name(room);
+    if (!arrayp(room_index[path]))
+        return 0;
+    return sizeof(room_index[path]);
+}
+
+// 作息：白天街市人多（至多五人），傍晚收摊回家（至多三人），
+// 夜里多半歇下了（至多二人，店伙官吏郎中这类夜里当值优先）。
+int cap_by_hour(int hour) {
+    if (hour >= 6 && hour < 18)
+        return ROOM_CAP;
+    if (hour >= 18 && hour < 22)
+        return 3;
+    return 2;
+}
+
+int night_duty(string job) {
+    return job == "店伙" || job == "官吏" || job == "郎中";
+}
+
+// 近场实例化：把本房登记乡邻现身至多 cap 人，已现身的不重复克隆。
+// 选人按游戏日+时辰轮转（同一时辰进房见同一批，换时辰换一批，
+// 作息移动的粗粒度实现）；夜里当值的营生排前面。返回新现身人数，
+// 本房无登记返回 -1。
+int summon_to(object room, int cap) {
+    object npc;
+    string path;
+    string id;
+    string *ids;
+    int made;
+    int here;
+    int hour;
+    int start;
+    int i;
+    int n;
+
+    ensure_registry();
+    path = base_name(room);
+    if (!arrayp(room_index[path]))
+        return -1;
+    here = 0;
+    foreach (id in room_index[path])
+        if (objectp(instantiated[id]) && environment(instantiated[id]) == room)
+            here++;
+    if (here >= cap)
+        return 0;
+    hour = NATURE_D->query_hour();
+    ids = room_index[path];
+    n = sizeof(ids);
+    start = (NATURE_D->query_day() * 24 + hour) % n;
+    made = 0;
+    // 两趟：夜里先挑当值的，第二趟补齐；白天一趟即可。
+    for (i = 0; i < n * 2 && here + made < cap; i++) {
+        id = ids[(start + i) % n];
+        if (objectp(instantiated[id]))
+            continue;
+        if (i < n && cap <= 2 && !night_duty(registry[id]["job"]))
+            continue;
+        npc = new("/clone/npc/wanshi_npc");
+        {
+            mapping rec = copy(registry[id]);
+
+            rec["age"] = aged((int)rec["age"]);
+            npc->init_from_record(rec);
+        }
+        if (!npc->move(room)) {
+            destruct(npc);
+            continue;
+        }
+        instantiated[id] = npc;
+        made++;
+    }
+    return made;
+}
+
+int summon_nearby(object me) {
+    return summon_to(environment(me), ROOM_CAP);
+}
+
+// 玩家进房自动现身（feature/move.c 在 look 前调用）：登记地房间
+// 按作息现身乡邻，look 与点选在场列表直接看得见；一句提示不刷屏，
+// 已在场的不重复招呼。离开后 sweep_idle 回收。
+int on_player_enter(object me, object room) {
+    int made;
+    int hour;
+
+    if (!objectp(me) || !objectp(room) || !userp(me))
+        return 0;
+    hour = NATURE_D->query_hour();
+    made = summon_to(room, cap_by_hour(hour));
+    if (made > 0)
+        tell_object(me, hour >= 22 || hour < 6
+            ? "夜深了，附近还有" + made + "位乡邻没歇下，各自忙着。\n"
+            : "附近" + made + "位乡邻各自忙着营生，点名字就能搭话。\n");
+    return made > 0 ? made : 0;
+}
+
+// 回收一房的近场乡邻：账本字段已在注册表，对象直接销毁。
+int recycle_room(object room) {
+    string id;
+    int n;
+
+    n = 0;
+    foreach (id in keys(instantiated)) {
+        if (objectp(instantiated[id]) && environment(instantiated[id]) == room) {
+            destruct(instantiated[id]);
+            map_delete(instantiated, id);
+            n++;
+        }
+    }
+    return n;
+}
+
+// 巡回：玩家已离开的房间，乡邻自行散去回收，不常驻克隆。
+void sweep_idle() {
+    string id;
+    object room;
+    object ob;
+    int has_player;
+
+    foreach (id in keys(instantiated)) {
+        if (!objectp(instantiated[id])) {
+            map_delete(instantiated, id);
+            continue;
+        }
+        room = environment(instantiated[id]);
+        if (!room)
+            continue;
+        has_player = 0;
+        foreach (ob in all_inventory(room))
+            if (userp(ob))
+                has_player = 1;
+        if (!has_player) {
+            destruct(instantiated[id]);
+            map_delete(instantiated, id);
+        }
+    }
+    // 兜底：巡回时脏账一并落盘，合并写 call_out 丢失也不积压。
+    if (registry_dirty)
+        flush_registry();
+    call_out("sweep_idle", SWEEP_INTERVAL);
+}
+
+// 搭话记账+后天漂移：次数与上次搭话者落注册表，回收重生不失忆。
+// 先天骨架（temper 与 base_*）定死不改；善心/贪念/胆量是后天值，
+// 随经历小幅漂移：与人攀谈每满三回，善心+1、贪念-1（有人情味的
+// 话题家里/旧账/身世额外攒一分）；问消息/营生这类见世面的话题
+// 每满三回胆量+1。单值钳制一至十，漂移次数与先天原值留账可查。
+varargs void note_talk(string id, string player_id, string topic) {
+    mapping rec;
+    int score;
+
+    if (!mapp(registry[id]))
+        return;
+    rec = registry[id];
+    if (undefinedp(rec["base_kindness"])) {
+        rec["base_kindness"] = rec["kindness"];
+        rec["base_greed"] = rec["greed"];
+        rec["base_courage"] = rec["courage"];
+        rec["drift_count"] = 0;
+        rec["drift_score"] = 0;
+        rec["bold_score"] = 0;
+    }
+    rec["talk_count"] = (int)rec["talk_count"] + 1;
+    rec["last_player"] = player_id;
+    score = (int)rec["drift_score"] + 1;
+    if (topic == "家里" || topic == "旧账" || topic == "身世")
+        score++;
+    if (score >= 3) {
+        score -= 3;
+        if ((int)rec["kindness"] < 10) {
+            rec["kindness"] = (int)rec["kindness"] + 1;
+            rec["drift_count"] = (int)rec["drift_count"] + 1;
+        }
+        if ((int)rec["greed"] > 1) {
+            rec["greed"] = (int)rec["greed"] - 1;
+            rec["drift_count"] = (int)rec["drift_count"] + 1;
+        }
+    }
+    rec["drift_score"] = score;
+    if (topic == "消息" || topic == "营生" || topic == "生计") {
+        score = (int)rec["bold_score"] + 1;
+        if (score >= 3) {
+            score -= 3;
+            if ((int)rec["courage"] < 10) {
+                rec["courage"] = (int)rec["courage"] + 1;
+                rec["drift_count"] = (int)rec["drift_count"] + 1;
+            }
+        }
+        rec["bold_score"] = score;
+    }
+    mark_registry_dirty();
+}
+
+// ---- 家庭血脉关系网 ----
+// 两万人不是孤零零的登记行：按家乡把成年男女配成配偶（年龄相差
+// 不过十五岁），再把年轻一辈认到年龄合宜的夫妻名下作子女（父母
+// 至少大十八岁、至多三名子女，优先同姓），父母/配偶/子女三向索引
+// 落回注册表。生成是确定性的：按编号顺序配对，建过一次以 fam 标记
+// 为准不再重织，搭话账本与后天漂移不受影响。攀谈问家里/家人时
+// 乡邻报得出家人真名，见 clone/npc/wanshi_npc 与 query_family_summary。
+nosave mapping family_stats;
+
+string surname_of(mapping rec) {
+    return rec["name"][0..2];
+}
+
+int ensure_family() {
+    mapping rec;
+    mapping men;
+    mapping women;
+    mapping kids;
+    string id;
+    string town;
+    string *towns;
+    string *couples;
+    int i;
+    int j;
+    int k;
+    int paired;
+    int assigned;
+    int t0;
+
+    ensure_registry();
+    if (mapp(registry["npc00001"]) && registry["npc00001"]["fam"] == 2)
+        return 1;
+    t0 = perf_counter_ns();
+    men = ([]);
+    women = ([]);
+    kids = ([]);
+    foreach (id in keys(registry)) {
+        rec = registry[id];
+        rec["father"] = "";
+        rec["mother"] = "";
+        rec["spouse"] = "";
+        rec["children"] = ({});
+        rec["fam"] = 2;
+        town = rec["hometown"];
+        if (!arrayp(men[town])) {
+            men[town] = ({});
+            women[town] = ({});
+            kids[town] = ({});
+        }
+        if (rec["gender"] == "男性" && (int)rec["age"] >= 24 && (int)rec["age"] <= 68)
+            men[town] += ({ id });
+        else if (rec["gender"] == "女性" && (int)rec["age"] >= 22 && (int)rec["age"] <= 63)
+            women[town] += ({ id });
+        if ((int)rec["age"] >= 14 && (int)rec["age"] <= 32)
+            kids[town] += ({ id });
+    }
+    paired = 0;
+    assigned = 0;
+    towns = keys(men);
+    foreach (town in towns) {
+        couples = ({});
+        j = 0;
+        foreach (id in men[town]) {
+            // 找一位年龄相差不过十五岁的未婚女子，顺序扫描确定性配对。
+            while (j < sizeof(women[town])) {
+                rec = registry[women[town][j]];
+                j++;
+                if (rec["spouse"] != "")
+                    continue;
+                if (abs((int)rec["age"] - (int)registry[id]["age"]) > 15)
+                    continue;
+                registry[id]["spouse"] = rec["id"];
+                rec["spouse"] = id;
+                couples += ({ id });
+                paired++;
+                break;
+            }
+        }
+        // 子女认亲：夫妻按丈夫年龄降序、子女按年龄降序双指针贪心，
+        // 父母至少大十八岁、每对至多三名，同姓优先在窗口内挑。
+        couples = sort_array(couples, (: (int)registry[$2]["age"] - (int)registry[$1]["age"] :));
+        kids[town] = sort_array(
+            kids[town],
+            (: (int)registry[$2]["age"] - (int)registry[$1]["age"] :)
+        );
+        k = 0;
+        foreach (id in couples) {
+            int got;
+            int pick;
+
+            got = 0;
+            while (got < 3 && k < sizeof(kids[town])) {
+                // 跳过已认亲或就是这对夫妻本人的
+                while (k < sizeof(kids[town]) &&
+                    (registry[kids[town][k]]["father"] != "" ||
+                        kids[town][k] == id ||
+                        kids[town][k] == registry[id]["spouse"]))
+                    k++;
+                if (k >= sizeof(kids[town]))
+                    break;
+                rec = registry[kids[town][k]];
+                if ((int)registry[id]["age"] < (int)rec["age"] + 18)
+                    break;
+                pick = k;
+                for (i = k; i < sizeof(kids[town]) && i < k + 10; i++) {
+                    if (registry[kids[town][i]]["father"] != "")
+                        continue;
+                    if ((int)registry[registry[id]["spouse"]]["age"] <
+                        (int)registry[kids[town][i]]["age"] + 18)
+                        continue;
+                    pick = i;
+                    if (surname_of(registry[kids[town][i]]) == surname_of(registry[id]))
+                        break;
+                }
+                rec = registry[kids[town][pick]];
+                if ((int)registry[registry[id]["spouse"]]["age"] < (int)rec["age"] + 18) {
+                    k++;
+                    continue;
+                }
+                rec["father"] = id;
+                rec["mother"] = registry[id]["spouse"];
+                registry[id]["children"] += ({ rec["id"] });
+                registry[registry[id]["spouse"]]["children"] += ({ rec["id"] });
+                assigned++;
+                got++;
+                if (pick == k)
+                    k++;
+            }
+        }
+    }
+    save_registry_now();
+    family_stats = ([
+        "couples": paired,
+        "children_assigned": assigned,
+        "build_ms": (perf_counter_ns() - t0) / 1000000,
+    ]);
+    return 1;
+}
+
+mapping query_family_stats() {
+    mapping stats;
+    mapping rec;
+    string id;
+
+    ensure_family();
+    if (mapp(family_stats) && family_stats["couples"])
+        return family_stats;
+    stats = ([ "couples": 0, "children_assigned": 0, "build_ms": 0 ]);
+    foreach (id in keys(registry)) {
+        rec = registry[id];
+        if (rec["spouse"] != "" && rec["gender"] == "男性")
+            stats["couples"] = (int)stats["couples"] + 1;
+        if (rec["father"] != "")
+            stats["children_assigned"] = (int)stats["children_assigned"] + 1;
+    }
+    family_stats = stats;
+    return stats;
+}
+
+string kin_line(string id, string label) {
+    mapping rec;
+
+    if (!stringp(id) || id == "" || !mapp(registry[id]))
+        return "";
+    rec = registry[id];
+    return label + rec["name"] + "（" + aged((int)rec["age"]) + "岁，" + rec["job"] + "）";
+}
+
+// 家人一句话：配偶/父母/子女真名真营生，攀谈与 ai 情境共用。
+string query_family_summary(string id) {
+    mapping rec;
+    string *parts;
+    string child;
+    string line;
+
+    ensure_family();
+    if (!mapp(registry[id]))
+        return "";
+    rec = registry[id];
+    parts = ({});
+    line = kin_line(rec["spouse"], rec["gender"] == "男性" ? "妻子" : "丈夫");
+    if (line != "")
+        parts += ({ line });
+    line = kin_line(rec["father"], "父亲");
+    if (line != "")
+        parts += ({ line });
+    line = kin_line(rec["mother"], "母亲");
+    if (line != "")
+        parts += ({ line });
+    foreach (child in rec["children"]) {
+        line = kin_line(child, registry[child]["gender"] == "男性" ? "儿子" : "女儿");
+        if (line != "")
+            parts += ({ line });
+    }
+    if (!sizeof(parts))
+        return "家里就我一个，亲故都在老家" + rec["hometown"] + "，平日少有往来。";
+    return "家里有" + implode(parts, "、") + "。";
+}

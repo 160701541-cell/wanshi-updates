@@ -1,0 +1,429 @@
+// guozhang_d.lpc 万世国家五本账守护（人口/耕地/岁入岁出/军额/物价）
+// 底账先行：大晟数出自百国底账（编户四千八百万、登记耕地
+// 八千二百万亩、岁入岁出各二千六百二十万两、名册军六十四万、
+// 米一石一两二钱、官盐五十二文、粗布三钱、码头工日钱三十文）；
+// 镇岳为第四国试点底账（编户九百万、梯田二千四百万亩、
+// 岁入岁出各六百二十万两、山军九万、米一石一两四钱、
+// 盐七十文、粗布三百五十文、山工日钱二十五文）。
+// 幽都底账原文：编户三百一十八万、登记耕地八百二十万亩、
+// 岁入银四百二十万两（岁出明面同额，暗账宗门补贴）、
+// 禁军三万边军三万八千巡夜人六千四百合七万四千四百；
+// 物价为缺粮国推导口径（米一石一千五百文、盐六十文、
+// 粗布三百二十文、超役工食日五十文取四十文记账）。
+// 万商盟底账原文：编户四百八十万、岁入岁出各九百六十万两、
+// 无常备军巡市队一万八千、米一石一千二百文、盐二十文、
+// 脚夫日八十文；耕地按本地丰年二百六十万石均产推导二百万亩，
+// 粗布三百文为推导口径。
+// 灾年/战争冲击：隐患压力月度积攒（国库负/米价高/岁出超岁入
+// 各积压），满一百自动爆发一等灾年并清压；巫师可用
+// guozhang shock 手动触发一至三等冲击，结算落账可查。
+// 冲击联动：冲击后六个月为灾后/战后状态（shock_type/level/
+// months），期间 NPC 台词报灾情、店铺食货按灾年每等加价
+// 一成半/战争每等加价一成（price_pct），流亡人口记 refugees
+// （人）逐月安置消退，玩家可在本国地界 zhenji 赈济安置。
+// 幽都香火账 xianghuo（文）记玩家捐香火累计。
+// 月度结算：双轨时钟现实五分钟=游戏一日，一游戏月三十日
+// =现实九千秒。结算时五本账按确定性种子微动（同月同果，
+// 不用 random 免得重演对不上账），国库按岁入岁出差月摊增减，
+// 物价有界漂移。话题与 guozhang 指令读活账，数字随账变。
+
+inherit F_CLEAN_UP;
+inherit F_SAVE;
+
+#define MONTH_SECONDS 9000
+#define CHECK_INTERVAL 600
+
+mapping books;
+mapping apply_shock(string id, string type, int level);
+int last_settle;
+
+public string query_save_file() { return DATA_DIR "guozhang"; }
+
+nosave mapping base_books = ([
+    "dasheng": ([
+        "name": "大晟", "pop": 4800, "land": 8200,
+        "income": 2620, "expense": 2620, "army": 64,
+        "rice": 1200, "salt": 52, "cloth": 300, "wage": 30,
+        "treasury": 0, "month": 0,
+    ]),
+    "zhenyue": ([
+        "name": "镇岳", "pop": 900, "land": 2400,
+        "income": 620, "expense": 620, "army": 9,
+        "rice": 1400, "salt": 70, "cloth": 350, "wage": 25,
+        "treasury": 0, "month": 0,
+    ]),
+    "youdu": ([
+        "name": "幽都", "pop": 318, "land": 820,
+        "income": 420, "expense": 420, "army": 7, "army_k": 74,
+        "rice": 1500, "salt": 60, "cloth": 320, "wage": 40,
+        "treasury": 0, "month": 0,
+    ]),
+    "wanshang": ([
+        "name": "万商盟", "pop": 480, "land": 200,
+        "income": 960, "expense": 960, "army": 1, "army_k": 18,
+        "rice": 1200, "salt": 20, "cloth": 300, "wage": 80,
+        "treasury": 0, "month": 0,
+    ]),
+]);
+
+void ensure_books() {
+    string *ids;
+    int i;
+
+    if (!mapp(books))
+        books = ([]);
+    ids = keys(base_books);
+    for (i = 0; i < sizeof(ids); i++)
+        if (!mapp(books[ids[i]]))
+            books[ids[i]] = copy(base_books[ids[i]]);
+}
+
+// 确定性微动：种子=国家名长+月份，取 -range..+range
+int drift(string id, int month, int salt, int range) {
+    int seed;
+
+    seed = (sizeof(id) * 131 + month * 17 + salt * 41) % (range * 2 + 1);
+    return seed - range;
+}
+
+int clamp_int(int v, int lo, int hi) {
+    if (v < lo)
+        return lo;
+    if (v > hi)
+        return hi;
+    return v;
+}
+
+mapping query_book(string id) {
+    ensure_books();
+    if (!mapp(books[id]))
+        return 0;
+    return copy(books[id]);
+}
+
+// 巫师维护：账本数值恢复底账（保留月份与冲击记录）
+mapping restore_book(string id) {
+    mapping b;
+    int month;
+    int shock_count;
+    string last_shock;
+
+    ensure_books();
+    if (!mapp(base_books[id]))
+        return 0;
+    b = books[id];
+    month = mapp(b) ? (int)b["month"] : 0;
+    shock_count = mapp(b) ? (int)b["shock_count"] : 0;
+    last_shock = mapp(b) ? b["last_shock"] : 0;
+    books[id] = copy(base_books[id]);
+    books[id]["month"] = month;
+    books[id]["shock_count"] = shock_count;
+    if (last_shock)
+        books[id]["last_shock"] = last_shock;
+    // 恢复底账同时清灾后状态/流民/香火账（巫师维护口径）
+    books[id]["shock_type"] = 0;
+    books[id]["shock_level"] = 0;
+    books[id]["shock_months"] = 0;
+    books[id]["refugees"] = 0;
+    books[id]["xianghuo"] = 0;
+    save();
+    return copy(books[id]);
+}
+
+string *query_countries() {
+    ensure_books();
+    return keys(books);
+}
+
+// 结算一个游戏月，返回结算后账本副本
+mapping settle_month(string id) {
+    mapping b;
+    int m;
+
+    ensure_books();
+    if (!mapp(books[id]))
+        return 0;
+    b = books[id];
+    b["month"] = (int)b["month"] + 1;
+    m = (int)b["month"];
+
+    // 人口：月增约万分之二上下浮动（年增约千分之二三）
+    b["pop"] = (int)b["pop"] + (int)b["pop"] * 2 / 10000 + drift(id, m, 1, 1);
+    // 耕地：开荒与撂荒相抵，月动至多一万亩
+    b["land"] = (int)b["land"] + drift(id, m, 2, 1);
+    // 岁入岁出：年额口径月度重估，浮动千分之几
+    b["income"] = (int)b["income"] + drift(id, m, 3, (int)b["income"] / 200 + 1);
+    b["expense"] = (int)b["expense"] + drift(id, m, 4, (int)b["expense"] / 200 + 1);
+    // 国库：按岁入岁出差月摊
+    b["treasury"] = (int)b["treasury"] + ((int)b["income"] - (int)b["expense"]) / 12;
+    // 军额：招募与逃亡，月动至多千人（以万为单位记一位小数太碎，
+    // 以千人计存 army_k，army 为万口径展示）
+    b["army_k"] = clamp_int((b["army_k"] ? (int)b["army_k"] :
+        (int)b["army"] * 10) + drift(id, m, 5, 1), 1, 2000);
+    b["army"] = (int)b["army_k"] / 10;
+    // 物价：有界漂移，米价随粮账松紧
+    b["rice"] = clamp_int((int)b["rice"] + drift(id, m, 6, 15),
+        700, 2400);
+    b["salt"] = clamp_int((int)b["salt"] + drift(id, m, 7, 2), 30, 120);
+    b["cloth"] = clamp_int((int)b["cloth"] + drift(id, m, 8, 5),
+        200, 600);
+    b["wage"] = clamp_int((int)b["wage"] + drift(id, m, 9, 1), 15, 60);
+
+    // 隐患积攒：国库为负、米价过高、岁出超岁入各积压，
+    // 满一百爆发一等灾年（极端事件不随机突发，积攒到阈值才爆）
+    b["pressure"] = (int)b["pressure"] + ((int)b["treasury"] < 0 ? 4 : 0) + ((int)b["rice"] > 1600 ? 3 : 0) + ((int)b["expense"] > (int)b["income"] ? 2 : 0);
+    // 灾后/战后状态逐月消退，流民逐月安置返乡约六分之一
+    if ((int)b["shock_months"] > 0) {
+        b["shock_months"] = (int)b["shock_months"] - 1;
+        if ((int)b["shock_months"] <= 0) {
+            b["shock_type"] = 0;
+            b["shock_level"] = 0;
+        }
+    }
+    if ((int)b["refugees"] > 0)
+        b["refugees"] = (int)b["refugees"] * 5 / 6;
+    books[id] = b;
+    if ((int)b["pressure"] >= 100) {
+        b["pressure"] = 0;
+        books[id] = b;
+        apply_shock(id, "zainan", 1);
+        b = books[id];
+    }
+    // 灾荒深化挂接：四类征兆积攒/灾期恢复迁移随月度结算同跑
+    {
+        object zh = load_object("/adm/daemons/zaihuang_d");
+
+        if (zh)
+            zh->on_month(id);
+        b = books[id];
+    }
+    save();
+    return copy(b);
+}
+
+// 灾年/战争冲击结算：level 一至三等，落账记 last_shock/shock_count
+// 灾年：人口流亡、耕地撂荒、岁入跌、赈灾岁出涨、米价涨、工钱跌
+// 战争：军额损耗、人口伤亡流亡、军费岁出涨、国库耗、盐米涨
+mapping apply_shock(string id, string type, int level) {
+    mapping b;
+
+    ensure_books();
+    if (!mapp(books[id]) || level < 1 || level > 3)
+        return 0;
+    if (type != "zainan" && type != "zhanzheng")
+        return 0;
+    b = books[id];
+    if (type == "zainan") {
+        b["pop"] = (int)b["pop"] - (int)b["pop"] * 3 * level / 1000;
+        b["land"] = (int)b["land"] - (int)b["land"] * level / 100;
+        b["income"] = (int)b["income"] - (int)b["income"] * 8 * level / 100;
+        b["expense"] = (int)b["expense"] + (int)b["expense"] * 5 * level / 100;
+        b["treasury"] = (int)b["treasury"] - (int)b["income"] * level / 20;
+        b["rice"] = clamp_int((int)b["rice"] * (100 + 15 * level) / 100, 700, 3200);
+        b["wage"] = clamp_int((int)b["wage"] - 2 * level, 10, 90);
+    } else {
+        b["army_k"] = clamp_int(((b["army_k"] ? (int)b["army_k"] :
+            (int)b["army"] * 10) * (100 - 6 * level)) / 100, 1, 2000);
+        b["army"] = (int)b["army_k"] / 10;
+        b["pop"] = (int)b["pop"] - (int)b["pop"] * 2 * level / 1000;
+        b["expense"] = (int)b["expense"] + (int)b["expense"] * 10 * level / 100;
+        b["treasury"] = (int)b["treasury"] - (int)b["income"] * level / 10;
+        b["rice"] = clamp_int((int)b["rice"] * (100 + 10 * level) / 100, 700, 3200);
+        b["salt"] = clamp_int((int)b["salt"] * (100 + 12 * level) / 100, 15, 200);
+    }
+    b["last_shock"] = (type == "zainan" ? "灾年" : "战争") + level + "等";
+    b["shock_count"] = (int)b["shock_count"] + 1;
+    b["pressure"] = 0;
+    // 联动状态：六个月灾后/战后，流亡人口按编户千分之三/二每等记人
+    b["shock_type"] = type;
+    b["shock_level"] = level;
+    b["shock_months"] = 6;
+    b["refugees"] = (int)b["refugees"] + (int)b["pop"] * (type == "zainan" ? 30 : 20) * level;
+    books[id] = b;
+    save();
+    return copy(b);
+}
+
+void check_due() {
+    string *ids;
+    int i;
+
+    remove_call_out("check_due");
+    call_out("check_due", CHECK_INTERVAL);
+    if (!last_settle)
+        last_settle = time();
+    if (time() - last_settle < MONTH_SECONDS)
+        return;
+    last_settle = time();
+    ensure_books();
+    ids = keys(books);
+    for (i = 0; i < sizeof(ids); i++)
+        settle_month(ids[i]);
+    save();
+}
+
+void create() {
+    seteuid(getuid());
+    restore();
+    ensure_books();
+    if (!last_settle)
+        last_settle = time();
+    save();
+    call_out("check_due", CHECK_INTERVAL);
+}
+
+
+// 店铺食货灾后加价百分比：灾年每等 +15%，战争每等 +10%，
+// 非食货或无冲击为 100。dealer 按店家 country 调用。
+int price_pct(string id, int is_food) {
+    mapping b;
+
+    if (!is_food)
+        return 100;
+    b = query_book(id);
+    if (!b || (int)b["shock_months"] <= 0)
+        return 100;
+    if (b["shock_type"] == "zainan")
+        return 100 + 15 * (int)b["shock_level"];
+    if (b["shock_type"] == "zhanzheng")
+        return 100 + 10 * (int)b["shock_level"];
+    return 100;
+}
+
+int refugees_of(string id) {
+    mapping b;
+
+    b = query_book(id);
+    return b ? (int)b["refugees"] : 0;
+}
+
+// 玩家赈济安置流民：每人次耗银一文口径由指令扣钱后调用，
+// 返回实际安置人数（不超过在册流民）。
+int relieve_refugees(string id, int n) {
+    mapping b;
+    int done;
+
+    ensure_books();
+    if (!mapp(books[id]) || n < 1)
+        return 0;
+    b = books[id];
+    done = n < (int)b["refugees"] ? n : (int)b["refugees"];
+    b["refugees"] = (int)b["refugees"] - done;
+    books[id] = b;
+    save();
+    return done;
+}
+
+// 幽都香火账：玩家捐香火钱累计（文），返回累计
+int add_xianghuo(string id, int coin) {
+    mapping b;
+
+    ensure_books();
+    if (!mapp(books[id]) || coin < 1)
+        return 0;
+    b = books[id];
+    b["xianghuo"] = (int)b["xianghuo"] + coin;
+    books[id] = b;
+    save();
+    return (int)b["xianghuo"];
+}
+
+// NPC 台词联动：灾后/战后报灾情流民米价，平时报太平年景
+string shock_line(string id) {
+    mapping b;
+
+    b = query_book(id);
+    if (!b)
+        return "国账房的账我看不着，市面上的事倒都听得见。";
+    if ((int)b["shock_months"] > 0 && b["shock_type"] == "zainan")
+        return sprintf(
+            "今年是灾年%d等，田里欠收，米一石涨到%d文，城外流民约%d人"
+            "等着安置，粥棚日日排长队。手头宽裕的话，zhenji 赈济"
+            "能帮一把，官府记功德也记名声。",
+            b["shock_level"], b["rice"], b["refugees"]);
+    if ((int)b["shock_months"] > 0 && b["shock_type"] == "zhanzheng")
+        return sprintf(
+            "边上打着仗呢，战争%d等，军粮先紧着前线，米一石%d文、"
+            "盐一斤%d文，逃难来的人约%d人。zhenji 赈济安置流民，"
+            "是积德也是保地方太平。",
+            b["shock_level"], b["rice"], b["salt"], b["refugees"]);
+    if ((int)b["refugees"] > 0)
+        return sprintf(
+            "灾是过去了，流民还有约%d人没安置完，米一石%d文慢慢回落。"
+            "zhenji 赈济一把，人家记你一辈子。",
+            b["refugees"], b["rice"]);
+    return sprintf(
+        "这几年算太平，米一石%d文、盐一斤%d文，编户%d万口，"
+        "日子照常过。真遇灾年战争，米价流民都得变天。",
+        b["rice"], b["salt"], b["pop"]);
+}
+
+// 势力动态接账口：匪盗劫道/招安剿匪/城池攻占归附/自立为王
+// 都经此调整五本账单项（pop/land/income/expense 以万计，
+// army_k 以千人计，treasury/pressure 可为负或超限钳制）。
+int adjust_book(string id, string field, int delta) {
+    mapping b;
+    int v;
+
+    ensure_books();
+    if (!mapp(books[id]) || !field)
+        return 0;
+    b = books[id];
+    v = (int)b[field] + delta;
+    if (field == "pressure")
+        v = clamp_int(v, 0, 100);
+    else if (field != "treasury" && v < 0)
+        v = 0;
+    b[field] = v;
+    if (field == "army_k")
+        b["army"] = v / 10;
+    books[id] = b;
+    save();
+    return v;
+}
+
+// 新势力建国入账：自立为王时按所据城池人口岁入立新账本，
+// 物价取中原口径，之后月度结算与四国同跑。
+int add_country(string id, string name, int pop, int land,
+    int income, int expense, int army_k) {
+    ensure_books();
+    if (!id || !name || mapp(books[id]))
+        return 0;
+    books[id] = ([
+        "name": name, "pop": pop, "land": land,
+        "income": income, "expense": expense,
+        "army": army_k / 10, "army_k": army_k,
+        "rice": 1300, "salt": 55, "cloth": 320, "wage": 30,
+        "treasury": 0, "month": 0, "pressure": 0,
+    ]);
+    save();
+    return 1;
+}
+
+// 巫师维护：撤销一本账（新国灭亡/测试清理），四国底账不可删
+int remove_book(string id) {
+    ensure_books();
+    if (!mapp(books[id]) || mapp(base_books[id]))
+        return 0;
+    map_delete(books, id);
+    save();
+    return 1;
+}
+
+string book_text(string id) {
+    mapping b;
+
+    b = query_book(id);
+    if (!b)
+        return "查无此国账本。\n";
+    return sprintf(
+        "%s国账（第%d月结算）：编户%d万口，登记耕地%d万亩，"
+        "岁入%d万两、岁出%d万两，国库余%d万两，名册军%d万；"
+        "市面米一石%d文、盐一斤%d文、粗布一匹%d文、工日钱%d文。\n",
+        b["name"], b["month"], b["pop"], b["land"], b["income"],
+        b["expense"], b["treasury"], b["army"], b["rice"], b["salt"],
+        b["cloth"], b["wage"]) + (b["last_shock"] ? "上次冲击：" + b["last_shock"] +
+        "，累计" + (int)b["shock_count"] + "次；" : "") + ((int)b["shock_months"] > 0 ? "现处" +
+        (b["shock_type"] == "zainan" ? "灾后" : "战后") + "第" +
+        (7 - (int)b["shock_months"]) + "月，食货市价上浮；" : "") + "待安置流民" + (int)b["refugees"] + "人" + ((int)b["xianghuo"] > 0 ? "，香火账累计" + (int)b["xianghuo"] + "文" : "") + "；隐患压力" + (int)b["pressure"] + "/100。\n";
+}

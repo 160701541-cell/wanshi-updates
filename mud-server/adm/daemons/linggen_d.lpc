@@ -1,0 +1,113 @@
+// linggen_d.lpc 万世灵根守护：出生真随机定死隐藏，测灵根只揭示不重掷
+// 概率口径：无灵根 70%（凡人多数无灵根）；有灵根 30%，其中
+// 品阶天 2%、上品 18%、中品 40%、下品 40%（有灵根者内部口径，
+// 折算全体：天 0.6%、上品 5.4%、中品 12%、下品 12%）；
+// 属性金木水火土均等，另有 2% 变异（雷/冰/风，有灵根者内部）。
+// 出生字段 linggen/born_* 隐藏落盘，属性页不下发；测灵根揭示后
+// 才写 linggen/element、linggen/grade 与 tested_at，重复测结果一致。
+// 老号兼容：已测出灵根者以现有结果为出生定数；已出生未测者
+// 首次揭示时补掷一次定死（此后不再变）。
+
+inherit F_CLEAN_UP;
+
+mapping roll_one() {
+    string *elements = ({ "金", "木", "水", "火", "土" });
+    string *mutants = ({ "雷", "冰", "风" });
+    string grade;
+    int roll;
+
+    if (random(1000) >= 300)
+        return ([ "has": 0, "element": "", "grade": "" ]);
+    roll = random(100);
+    if (roll < 2)
+        grade = "天";
+    else if (roll < 20)
+        grade = "上品";
+    else if (roll < 60)
+        grade = "中品";
+    else
+        grade = "下品";
+    if (random(100) < 2)
+        return ([ "has": 1, "grade": grade,
+            "element": mutants[random(sizeof(mutants))]]);
+    return ([ "has": 1, "grade": grade,
+        "element": elements[random(sizeof(elements))]]);
+}
+
+// 血脉延伸（换代继承人出生定死）：父母有灵根者，子嗣五成
+// 承袭父/母属性（品阶降一档、天降上品），否则按出生真随机
+// 掷（无灵根七成口径不变）。只掷一次，结果由调用方落盘。
+mapping roll_bloodline(string parent_element, string parent_grade) {
+    string grade;
+
+    if (stringp(parent_element) && parent_element != "" &&
+        random(100) < 50) {
+        if (parent_grade == "天") grade = "上品";
+        else if (parent_grade == "上品") grade = "中品";
+        else grade = "下品";
+        return ([ "has": 1, "element": parent_element, "grade": grade,
+            "bloodline": 1 ]);
+    }
+    return roll_one() + ([ "bloodline": 0 ]);
+}
+
+// 出生定死：投胎时调用，只掷一次
+void ensure_born(object me) {
+    mapping r;
+
+    if (!objectp(me) || me->query("linggen/born_rolled"))
+        return;
+    if (me->query("linggen/element")) {
+        // 老号已测出：现有结果即出生定数，不重掷
+        me->set("linggen/born_has", 1);
+        me->set("linggen/born_element", me->query("linggen/element"));
+        me->set("linggen/born_grade", me->query("linggen/grade"));
+    } else {
+        r = roll_one();
+        me->set("linggen/born_has", r["has"]);
+        me->set("linggen/born_element", r["element"]);
+        me->set("linggen/born_grade", r["grade"]);
+    }
+    me->set("linggen/born_rolled", 1);
+    me->set("linggen/born_at", time());
+}
+
+// 测灵根揭示：不重掷，重复测返回同一结果
+mapping reveal(object me) {
+    ensure_born(me);
+    if (!me->query("linggen/tested_at")) {
+        me->set("linggen/tested_at", time());
+        if (me->query("linggen/born_has")) {
+            me->set("linggen/element", me->query("linggen/born_element"));
+            me->set("linggen/grade", me->query("linggen/born_grade"));
+        }
+        me->save();
+    }
+    return ([
+        "has": me->query("linggen/born_has") ? 1 : 0,
+        "element": me->query("linggen/born_element") || "",
+        "grade": me->query("linggen/born_grade") || "",
+    ]);
+}
+
+// 巫师验证用：抽样统计分布（不落任何玩家档）
+mapping sample(int n) {
+    mapping stat = ([ "none": 0, "天": 0, "上品": 0, "中品": 0,
+        "下品": 0, "mutant": 0 ]);
+    int i;
+
+    if (n < 1)
+        n = 1000;
+    for (i = 0; i < n; i++) {
+        mapping r = roll_one();
+        if (!r["has"])
+            stat["none"]++;
+        else {
+            stat[r["grade"]]++;
+            if (member_array(r["element"], ({ "雷", "冰", "风" })) >= 0)
+                stat["mutant"]++;
+        }
+    }
+    stat["n"] = n;
+    return stat;
+}
