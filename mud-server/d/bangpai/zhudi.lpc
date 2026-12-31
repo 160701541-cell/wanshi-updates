@@ -1,0 +1,30 @@
+// Room: /d/bangpai/zhudi.lpc 帮派驻地（每帮一间，虚拟对象）
+// 路径 /d/bangpai/zhudi/<帮主id>，入口只经 bangpai zhudi ru
+// 校验帮众身份后进入；out 回扬州客店。驻地等级记在帮派
+// 注册表，等级越高堂口越气派（描写随等级变）。
+
+inherit ROOM;
+
+object create_virtual_object(string key) {
+    if (strlen(key) < 3 || strlen(key) > 16 ||
+        !sizeof(regexp(({ key }), "^[a-z][a-z0-9_]*$")))
+        return 0;
+    return new(base_name(this_object()), key);
+}
+
+varargs void create(string owner) {
+    set("short", "帮派驻地");
+    set("long", @LONG
+一处围起来的院落，正堂挂着帮派招牌，两侧厢房供帮众
+歇脚议事，院中石锁兵器架一应俱全。这里是本帮的驻地，
+外人进不来。帮战报名、应战、参战与结算都用 bangpai
+指令（bangpai zhan / yingzhan / canzhan / jiesuan）。
+出驻地输入 out 回扬州客店。
+LONG);
+    set("exits", ([
+        "out": "/d/city/kedian",
+    ]));
+    if (stringp(owner) && owner != "")
+        set("zhudi_owner", owner);
+    setup();
+}

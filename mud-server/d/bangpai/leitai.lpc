@@ -1,0 +1,24 @@
+// Room: /d/bangpai/leitai.lpc 帮战擂台
+// 入口只经 bangpai canzhan 校验帮战进行中后进入；场内有
+// 对方守擂影子，kill yingzi 每杀一名本帮帮战积分 +10，
+// 先到 30 分的帮派由帮主 bangpai jiesuan 结算夺押注。
+// out 回扬州客店（离场不扣分）。
+
+inherit ROOM;
+
+void create() {
+    set("short", "帮战擂台");
+    set("long", @LONG
+城外空地上搭起的高台，四周插满两帮的旗号，台下
+围观的江湖人里三层外三层。台上站着对方帮派的守擂
+影子（yingzi），打倒一名，本帮记十分。先满三十分
+的一方帮主可 bangpai jiesuan 结算，夺走双方押注。
+出擂台输入 out 回扬州客店。
+LONG);
+    set("exits", ([
+        "out": "/d/city/kedian",
+    ]));
+    set("outdoors", "city");
+    setup();
+    replace_program(ROOM);
+}

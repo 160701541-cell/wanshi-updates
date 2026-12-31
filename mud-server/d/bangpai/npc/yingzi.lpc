@@ -1,0 +1,37 @@
+// NPC: /d/bangpai/npc/yingzi.lpc 帮战守擂影子
+// bangpai canzhan 进场时补足三名。死亡时按 last_damage_from
+// 给击杀者所属帮派记帮战积分 +10（经 bangpai 指令对象
+// add_war_score 落注册表）；非帮战击杀不计分。
+
+inherit NPC;
+
+void create() {
+    set_name("守擂影子", ({ "yingzi", "shoulei yingzi" }));
+    set("gender", "男性");
+    set("age", 30);
+    set("long", "对方帮派派上台守擂的影子拳师，招式狠辣，不打倒他过不了这一关。\n");
+    set("combat_exp", 100);
+    set("attitude", "friendly");
+    set("bangzhan_yingzi", 1);
+    set("max_qi", 15);
+    set("qi", 15);
+    set("eff_qi", 15);
+    set("max_jing", 30);
+    set("jing", 30);
+    set("eff_jing", 30);
+    setup();
+    carry_object("/d/items/cloth/buyi")->wear();
+}
+
+void die() {
+    object killer;
+    object cmd;
+
+    killer = query_last_damage_from();
+    if (killer && userp(killer) && stringp(killer->query("bangpai/name"))) {
+        cmd = load_object("/cmds/usr/bangpai");
+        if (cmd)
+            cmd->add_war_score(killer, 10);
+    }
+    ::die();
+}
