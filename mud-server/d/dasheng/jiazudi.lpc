@@ -1,0 +1,33 @@
+// Room: /d/dasheng/jiazudi.lpc 万世家族族地（一族一地实例）
+// 虚拟对象路径 /d/dasheng/jiazudi/<族长id_购地时刻>，key 由
+// jiazu 指令购地时写入家族注册表，同一家族恒入同一块地，
+// 不同家族互不可见、物品互不串。入口只经 jiazu zudi enter
+// 校验本族身份后进入，无野外出口直达；族内 jiazu zudi out
+// 回进入前原地，out 回扬州客店。解散家族时族地作废、
+// 地内族人送出、实例销毁，不留可进的孤儿族地。
+
+inherit ROOM;
+
+object create_virtual_object(string key) {
+    if (strlen(key) < 3 || strlen(key) > 32 ||
+        !sizeof(regexp(({ key }), "^[a-z][a-z0-9_]*$")))
+        return 0;
+    return new(base_name(this_object()), key);
+}
+
+varargs void create(string key) {
+    set("short", "家族族地");
+    set("long", @LONG
+一族落契买下的地界，夯土围墙圈起一片平地，正中立着
+祠堂，檐下挂着族谱匾，院里有石桌石凳与一口老井。
+这里只有本族族人进得来，外人不得入内。
+出族地输入 jiazu zudi out 回进入前原地，out 回扬州客店。
+LONG);
+    set("exits", ([
+        "out": "/d/city/kedian",
+    ]));
+    set("country", "dasheng");
+    if (stringp(key) && key != "")
+        set("zudi_key", key);
+    setup();
+}

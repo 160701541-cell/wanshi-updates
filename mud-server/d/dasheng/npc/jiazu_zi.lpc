@@ -1,0 +1,231 @@
+// NPC: /d/dasheng/npc/jiazu_zi.lpc 万世家族子嗣实体
+// 由 jiazu zi <子嗣名> 按家族注册表 children 登记克隆现身，
+// 名字/辈分/父母/先天骨架/性别全部读登记字段，不另编身世。
+// 同族 look 看得见辈分父母性别成长阶段与当前作息、ask 父母/
+// 家里/性别/年龄/作息答登记真值，且交谈计入后天亲近漂移
+// （回 jiazu 指令落注册表）；非本族只见路人称呼，问不出
+// 父母辈分。作息读现成时辰 NATURE_D->query_hour()：清晨
+// 起身、白天玩耍读书、午间吃饭午歇、傍晚回家、夜里睡觉；
+// 夜里睡觉时被交谈是迷迷糊糊被叫醒，只记照看不涨亲近。
+// 成长阶段按出生时刻年龄：婴孩(<3)/幼童(3-11)/少年(12-15)/
+// 成年(>=16)。现身半个时辰（1800 秒）无人照看自行散去，
+// 不留孤儿对象；家人 jiazu zi <子嗣名> song 可提前送回，
+// 解散家族一并清理。
+
+inherit NPC;
+
+#define CHILD_YEAR_SECONDS 109500
+#define CHILD_ADULT_AGE 16
+
+void create() {
+    set_name("家族子嗣", ({ "jiazu zi", "zi" }));
+    set("age", 6);
+    set("long", "一个跟着家人出来的孩子。\n");
+    set("combat_exp", 0);
+    set("attitude", "friendly");
+    set("country", "dasheng");
+    setup();
+    carry_object("/d/items/cloth/buyi")->wear();
+}
+
+// 当前年龄（游戏年）：按登记出生时刻实时折算，不吃召唤时旧值
+int age_now() {
+    int age;
+
+    if ((int)query("born") > 0)
+        age = (time() - (int)query("born")) / CHILD_YEAR_SECONDS;
+    else
+        age = (int)query("age_years");
+    if (age < 0)
+        age = 0;
+    return age;
+}
+
+// 成长阶段称谓，与 jiazu 指令 child_stage 同口径
+string stage_now() {
+    int age;
+
+    age = age_now();
+    if (age < 3)
+        return "婴孩";
+    if (age < 12)
+        return "幼童";
+    if (age < CHILD_ADULT_AGE)
+        return "少年";
+    return "成年";
+}
+
+// 游戏时辰名（子丑寅卯……），hour 为 NATURE_D->query_hour()
+string shichen_name(int hour) {
+    string *names;
+
+    names = ({ "子", "丑", "寅", "卯", "辰", "巳", "午", "未",
+        "申", "酉", "戌", "亥" });
+    return names[((hour + 1) / 2) % 12] + "时";
+}
+
+// 是否睡觉时辰：婴孩睡得早（戌时起），其余亥时至寅时
+int is_sleeping_hour(int hour) {
+    if (age_now() < 3)
+        return hour >= 20 || hour < 5;
+    return hour >= 22 || hour < 5;
+}
+
+int is_sleeping_now() {
+    return is_sleeping_hour(NATURE_D->query_hour());
+}
+
+// 当前作息在做什么，与游戏时辰对得上
+string schedule_text(int hour) {
+    string stage;
+
+    stage = stage_now();
+    if (is_sleeping_hour(hour))
+        return "夜里睡觉，睡得正沉";
+    if (hour >= 5 && hour < 7)
+        return stage == "婴孩" ? "清晨刚醒，被抱着喂奶" : "清晨起身，洗漱穿衣";
+    if (hour >= 7 && hour < 12) {
+        if (stage == "婴孩")
+            return "白天在摇篮里玩耍，咿咿呀呀";
+        if (stage == "幼童")
+            return "白天在院里玩耍，追着蝴蝶跑";
+        if (stage == "少年")
+            return "白天读书习字，跟着先生念书";
+        return "白天帮家里做事，打理家业";
+    }
+    if (hour >= 12 && hour < 14)
+        return "午间吃饭，饭后午歇";
+    if (hour >= 14 && hour < 18) {
+        if (stage == "婴孩")
+            return "下午睡醒了，在怀里玩耍";
+        if (stage == "幼童")
+            return "下午和小伙伴玩耍";
+        if (stage == "少年")
+            return "下午读书练字，也练些拳脚";
+        return "下午帮家里做事，照看族中事务";
+    }
+    if (hour >= 18 && hour < 20)
+        return "傍晚回家，和家人一起吃饭";
+    return "晚间洗漱，准备睡觉";
+}
+
+// jiazu 指令召唤时灌登记字段；重复召唤只刷新同一份，不复制
+void setup_child(mapping info) {
+    // 唯一中文名 id：多名子嗣同场时 look/ask <子嗣名> 不串人，
+    // "zi" 只作通用别名（同场多人时取其一）
+    set_name(info["child_name"], ({ "jiazu zi", "zi", info["child_name"] }));
+    set("jiazu_family", info["family"]);
+    set("jiazu_child", info["child_name"]);
+    set("father_name", info["father_name"]);
+    set("father_id", info["father"]);
+    set("mother_name", info["mother_name"]);
+    set("mother_id", info["mother"]);
+    set("generation_text", info["generation_text"]);
+    set("innate", info["innate"]);
+    set("gender", info["gender"]);
+    set("gender_title", info["gender_title"]);
+    set("born", (int)info["born"]);
+    set("custody_id", info["custody_id"]);
+    set("custody_name", info["custody_name"]);
+    set("age_years", (int)info["age_years"]);
+    set("houtian_qinjin", (int)info["houtian_qinjin"]);
+    set("houtian_kailang", (int)info["houtian_kailang"]);
+    set("houtian_label", info["houtian_label"]);
+    set("age", age_now() < 1 ? 1 : age_now());
+    // 跟着家人：客店等处清场心跳认 temp owner，不把孩子赶走
+    set_temp("owner", info["father"]);
+    set("long", "【" + info["family"] + "】" + info["generation_text"] +
+        "子嗣，父 " + info["father_name"] + "、母 " + info["mother_name"] +
+        "，先天骨架 " + info["innate"] + "，后天性子" +
+        info["houtian_label"] + "（亲近 " + (int)info["houtian_qinjin"] +
+        "、开朗 " + (int)info["houtian_kailang"] + "）。\n");
+    remove_call_out("zi_despawn");
+    call_out("zi_despawn", 1800);
+}
+
+void zi_despawn() {
+    if (environment())
+        tell_room(environment(), query("name") +
+            "被家人领了回去，身影散在人群里。\n");
+    destruct(this_object());
+}
+
+// 归属一句：离婚后归谁抚养、成年自选、或父母共同抚养
+string custody_text() {
+    if (query("custody_id") == "self")
+        return "归属自选";
+    if (stringp(query("custody_id")) && query("custody_id") != "")
+        return "归" + query("custody_name") + "抚养";
+    return "由父母共同抚养";
+}
+
+int is_parent(object viewer) {
+    return viewer && (viewer->query("id") == query("father_id") ||
+        viewer->query("id") == query("mother_id"));
+}
+
+// 同族看全貌（含性别/成长阶段/当前作息），非本族只见路人
+// 孩子（巫师除外，便于核验）
+varargs string long(int raw) {
+    object viewer;
+    int hour;
+
+    if (raw)
+        return query("long");
+    viewer = this_player();
+    hour = NATURE_D->query_hour();
+    if (viewer && !wizardp(viewer) && !is_parent(viewer) &&
+        viewer->query("jiazu/name") != query("jiazu_family"))
+        return is_sleeping_hour(hour) ? "一个跟着家人出来的孩子，靠在家人身边睡着了。\n" : "一个跟着家人出来的孩子，见生人便往家人身后躲。\n";
+    return "【" + query("jiazu_family") + "】" + query("generation_text") + "子嗣，是家里的" + query("gender_title") + "，" + stage_now() + " " + age_now() + " 岁，父 " + query("father_name") + "、母 " + query("mother_name") + "，先天骨架 " + query("innate") + "，后天性子" + query("houtian_label") + "（亲近 " + (int)query("houtian_qinjin") + "、开朗 " + (int)query("houtian_kailang") + "），" + custody_text() + "。现在是" + shichen_name(hour) + "，" + (query("gender") == "女性" ? "她" : "他") + "正" + schedule_text(hour) + "。\n";
+}
+
+// 按指定时辰回答（accept_ask 传当前时辰；巫师 eval 可传
+// 指定时辰核验作息分支，不必等夜里）
+string ask_reply(object me, string topic, int hour) {
+    object jiazu;
+    int qinjin;
+    int sleeping;
+
+    if (me->query("jiazu/name") != query("jiazu_family") &&
+        !is_parent(me))
+        return "我叫" + query("name") + "，家里人不让跟生人多说，你去问我家里人吧。";
+    sleeping = is_sleeping_hour(hour);
+    jiazu = load_object("/cmds/usr/jiazu");
+    if (jiazu) {
+        qinjin = jiazu->child_ask_drift(me, query("jiazu_family"),
+            query("jiazu_child"), sleeping);
+        if (qinjin > -100)
+            set("houtian_qinjin", qinjin);
+    }
+    if (sleeping)
+        return "（迷迷糊糊被叫醒，揉着眼睛）唔……现在是" + shichen_name(hour) + "，夜里我正睡觉呢，眼睛都睁不开，" +
+            "有事明早再说吧……";
+    if (topic == "父母" || topic == "爹娘")
+        return "我爹是" + query("father_name") + "，我娘是" + query("mother_name") + "，我在【" + query("jiazu_family") + "】族里是" + query("generation_text") + "，是他们的" + query("gender_title") + "，" + custody_text() + "。";
+    if (topic == "归属" || topic == "抚养" || topic == "探望")
+        return "我" + custody_text() + "，爹" + query("father_name") + "、娘" + query("mother_name") + "都能来看我，hunyin tanwang " + query("name") + " 就能探望。";
+    if (topic == "辈分")
+        return "我在【" + query("jiazu_family") + "】族谱上是" + query("generation_text") + "，爹" + query("father_name") + "、娘" + query("mother_name") + "的" + query("gender_title") + "。";
+    if (topic == "性别")
+        return "我是爹" + query("father_name") + "、娘" + query("mother_name") + "的" + query("gender_title") + "，族谱上记着呢。";
+    if (topic == "年龄" || topic == "成长")
+        return "我今年 " + age_now() + " 岁，是" + stage_now() + "。" + (age_now() >= CHILD_ADULT_AGE ?
+            "已经成年，可以认祖入族了。" :
+            "满十六岁成年后才能认祖入族。");
+    if (topic == "作息" || topic == "现在" || topic == "做什么")
+        return "现在是" + shichen_name(hour) + "，我正" + schedule_text(hour) + "。我平日清晨起身、白天" + (stage_now() == "少年" ? "读书习字" : "玩耍") + "、傍晚回家吃饭、夜里睡觉。";
+    if (topic == "性格")
+        return "家里人说我先天骨架是" + query("innate") + "，这些年性子" + query("houtian_label") + "（亲近 " + (int)query("houtian_qinjin") + "、开朗 " + (int)query("houtian_kailang") + "）。";
+    return "我家是【" + query("jiazu_family") + "】，爹" + query("father_name") + "、娘" + query("mother_name") + "，我是他们的" + query("gender_title") + "，在族里是" + query("generation_text") + "，今年 " + age_now() + " 岁（" + stage_now() + "），现在正" + schedule_text(hour) + "。";
+}
+
+string accept_ask(object me, string topic) {
+    if (topic != "父母" && topic != "爹娘" && topic != "家里" &&
+        topic != "辈分" && topic != "自己" && topic != "性格" &&
+        topic != "性别" && topic != "年龄" && topic != "成长" &&
+        topic != "作息" && topic != "现在" && topic != "做什么" &&
+        topic != "归属" && topic != "抚养" && topic != "探望")
+        return 0;
+    return ask_reply(me, topic, NATURE_D->query_hour());
+}

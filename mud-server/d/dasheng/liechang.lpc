@@ -1,0 +1,96 @@
+// Room: /d/dasheng/liechang.lpc 柳溪山猎场（猎户真系统：打猎/陷阱）
+inherit ROOM;
+
+void create() {
+    set("short", "柳溪山猎场");
+    set("long", @LONG
+稻田南边就是柳溪山，松林密，野兔山鸡多。猎户在林子边下套，
+老猎人常坐在这儿编套子。进山打猎(dalie)靠本事，下套(xianjing)
+靠耐心——套下好了，过一阵再来收。
+LONG);
+    set("exits", ([
+        "north": __DIR__ "tianye",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/laolieren": 1,
+    ]));
+    set("country", "dasheng");
+    set("outdoors", "dasheng");
+    setup();
+    replace_program(ROOM);
+}
+
+void init() {
+    add_action("do_dalie", "dalie");
+    add_action("do_xianjing", "xianjing");
+}
+
+int do_dalie(string arg) {
+    object me = this_player();
+    int hunt = (int)me->query_skill("hunting", 1);
+    int chance = 40 + hunt;
+    object prey;
+
+    if (me->is_fighting() || me->is_busy())
+        return notify_fail("你正忙着，腾出手来再打猎。\n");
+    if ((int)me->query("jing") < 20)
+        return notify_fail("你精气不足二十点，追不上野物。先吃点东西睡一觉再来。\n");
+    if (chance > 90)
+        chance = 90;
+
+    me->add("jing", -20);
+    me->improve_skill("hunting", 150);
+    me->add("wanshi/dalie_count", 1);
+    if (random(100) < chance) {
+        prey = new(random(2) ? "/clone/quarry/item/turou"
+            : "/clone/quarry/item/yangpi");
+        prey->move(me);
+        me->save();
+        message_vision("$N猫着腰摸进松林，一扑一按，得手了！\n", me);
+        write("你打到了一份" + prey->query("name") +
+            "，拿去市集能卖钱。狩猎现为" +
+            (int)me->query_skill("hunting", 1) + "级，耗精气二十点。\n");
+    } else {
+        me->save();
+        message_vision("$N在林子里转了半晌，野物惊得四散，空手而归。\n", me);
+        write("这回没得手，耗精气二十点。老猎人说：狩猎功夫练上去，得手就稳了。\n");
+    }
+    return 1;
+}
+
+int do_xianjing(string arg) {
+    object me = this_player();
+    int until = (int)me->query("wanshi/trap_until");
+    object prey;
+
+    if (!until) {
+        if ((int)me->query("jing") < 10)
+            return notify_fail("你精气不足十点，下套的力气都没有。\n");
+        me->add("jing", -10);
+        me->set("wanshi/trap_until", time() + 30);
+        me->save();
+        message_vision("$N在兽道旁下了一个套，撒上草叶遮好。\n", me);
+        write("套下好了，耗精气十点。过三十秒再来收套(xianjing)，猎物自己上门。\n");
+        return 1;
+    }
+    if (time() < until)
+        return notify_fail("套才下好，还要等" + (until - time()) +
+            "秒，急不得，山里的事都急不得。\n");
+
+    me->delete("wanshi/trap_until");
+    me->improve_skill("hunting", 100);
+    me->add("wanshi/trap_count", 1);
+    if (random(100) < 50 + (int)me->query_skill("hunting", 1)) {
+        prey = new("/clone/quarry/item/turou");
+        prey->move(me);
+        me->save();
+        message_vision("$N回来收套，套里正挣扎着一只野兔！\n", me);
+        write("套中了一份兔肉，拿去市集能卖钱。这是你收的第" +
+            (int)me->query("wanshi/trap_count") + "个套。\n");
+    } else {
+        me->save();
+        message_vision("$N回来收套，套子空空，猎物挣脱了。\n", me);
+        write("空套。老猎人说：套子下在兽道上才灵，再试试。\n");
+    }
+    return 1;
+}

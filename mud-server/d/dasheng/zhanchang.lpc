@@ -1,0 +1,20 @@
+// Room: /d/dasheng/zhanchang.lpc 大晟试点：边关战场
+// 入口只经 zhanchang jinru 指令校验报名后进入，无野外出口直达；
+// zhanchang jiesuan 结算或 zhanchang tuichu 放弃后回大晟边关。
+
+inherit ROOM;
+
+void create() {
+    set("short", "大晟边关战场");
+    set("long", @LONG
+边关外的盐道峡口，私盐贩子与盐枭匪兵盘踞在此劫掠盐车。
+地上散着断箭与盐包，峡口两侧插着大晟的军旗。守卒在关上
+看着，谁杀敌立功，腰牌上就记一笔战功。
+场内 kill dibing 杀敌计分，zhanchang jiesuan 结算领赏，
+zhanchang tuichu 放弃本场积分退出。
+LONG);
+    set("country", "dasheng");
+    set("outdoors", "dasheng");
+    setup();
+    replace_program(ROOM);
+}

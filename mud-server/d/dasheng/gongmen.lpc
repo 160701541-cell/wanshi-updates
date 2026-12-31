@@ -1,0 +1,18 @@
+// Room: /d/dasheng/gongmen.lpc 大晟试点
+
+inherit ROOM;
+
+void create() {
+    set("short", "宫门");
+    set("long", @LONG
+大晟宫门，朱红大门，铜钉九路。门内是皇帝理政的所在，
+供奉十八万枚灵石的账目，每年在这里核销。没有宣召，谁也进不去。
+LONG);
+    set("exits", ([
+        "south": __DIR__ "huangcheng",
+    ]));
+    set("country", "dasheng");
+    set("outdoors", "dasheng");
+    setup();
+    replace_program(ROOM);
+}

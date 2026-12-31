@@ -1,0 +1,43 @@
+// NPC: /d/dasheng/npc/langzhong.lpc 大晟试点
+inherit NPC;
+inherit F_DEALER;
+
+void create() {
+    set_name("老郎中", ({ "lang zhong" }));
+    set("gender", "男性");
+    set("age", 62);
+    set("long", "回春堂的老郎中，把脉的手稳得很。\n");
+    set("combat_exp", 500);
+    set("attitude", "friendly");
+    set("country", "dasheng");
+    set("vendor_goods", ({
+        "/clone/misc/caoyao",
+        "/clone/misc/jinchuang",
+        "/clone/misc/yangjing",
+        "/clone/misc/fashao",
+        "/clone/misc/shanghan",
+    }));
+    set("inquiry", ([
+        "看病": "寻常病我看，修士的伤去青冥宗丹房。",
+        "买卖": "柜台上都有，list 看货单，buy 买药，sell 也收。",
+        "家里": "老伴跟我过了四十年，眼睛花了，抓药还得我自己来。儿子不肯学医，跑去盐运司当差"
+        "，说那儿油水足。孙女倒机灵，认得三十几味药，我这回春堂往后怕是要传给她。",
+        "天气": "这几日湿气重，伤寒的病人一茬接一茬，退烧灵都快卖空了。天一阴，我这把老骨头也"
+        "跟着酸。药材怕潮，柜子里的陈皮得勤翻晒，霉了就是砸招牌。",
+        "旧账": "赊药的账本有三页，柳溪村的人占了一半。最久的一笔是三年前治痨病的，八百文，人"
+        "没救回来，钱我也不催了。行医的人，账本上总得有几笔烂账，心里才踏实。",
+        "药价": "药价跟着盐价走，官盐五十二文一斤，运药的脚力也贵。金创药、养精丹这些柜台上明"
+        "码标价，list 一看便知。穷人来抓药，我多半把方子里的贵药换成便宜的，疗效"
+        "差些，总比吃不起强。",
+    ]));
+    setup();
+    carry_object("/d/items/cloth/buyi")->wear();
+    add_money("coin", 100);
+}
+
+void init() {
+    add_action("do_list", "list");
+    add_action("do_buy", "buy");
+    add_action("do_sell", "sell");
+    add_action("do_value", "value");
+}

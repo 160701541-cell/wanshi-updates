@@ -1,0 +1,31 @@
+// Room: /d/dasheng/dongfu.lpc 大晟试点：青冥宗弟子洞府（个人实例）
+// 一人一间：虚拟对象路径 /d/dasheng/dongfu/<玩家id>，同一玩家
+// 恒入同一间石室，不同玩家互不可见、物品互不串。入口只经
+// dongfu ru 指令校验归属后进入，无野外出口直达；out 回前殿。
+// 府内输入 dongfu dazuo 打坐恢复。
+
+inherit ROOM;
+
+object create_virtual_object(string key) {
+    if (strlen(key) < 3 || strlen(key) > 16 ||
+        !sizeof(regexp(({ key }), "^[a-z][a-z0-9_]*$")))
+        return 0;
+    return new(base_name(this_object()), key);
+}
+
+varargs void create(string owner) {
+    set("short", "青冥宗弟子洞府");
+    set("long", @LONG
+山腹中凿出的石室，石床、石桌、蒲团一应俱全，墙上嵌着
+一盏长明灯。石室深处灵气比前殿更浓，坐在这里打坐
+（dongfu dazuo），内力与精气恢复得比山下快得多。
+出洞府输入 out 回青冥宗前殿。
+LONG);
+    set("exits", ([
+        "out": __DIR__ "qingming",
+    ]));
+    set("country", "dasheng");
+    if (stringp(owner) && owner != "")
+        set("dongfu_owner", owner);
+    setup();
+}

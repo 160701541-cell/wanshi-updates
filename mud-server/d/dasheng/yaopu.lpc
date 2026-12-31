@@ -1,0 +1,20 @@
+// Room: /d/dasheng/yaopu.lpc 大晟试点
+
+inherit ROOM;
+
+void create() {
+    set("short", "回春堂药铺");
+    set("long", @LONG
+药铺里药香浓郁，柜台后一排排药柜写满药名。掌柜的是个老郎中，
+寻常头疼脑热他看，修士的伤他摇头——那得去青冥宗的丹房。
+LONG);
+    set("exits", ([
+        "south": __DIR__ "shiji",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/langzhong": 1,
+    ]));
+    set("country", "dasheng");
+    setup();
+    replace_program(ROOM);
+}

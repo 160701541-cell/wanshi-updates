@@ -1,0 +1,20 @@
+// Room: /d/dasheng/zhuanyao.lpc 材料库窑货专属采集锚点
+
+inherit ROOM;
+
+void create() {
+    set("short", "柳溪砖窑场");
+    set("long", @LONG
+村东土坡下并排着三口砖窑，窑火昼夜不熄，青砖瓦片码得
+齐整，灰窑边堆着石灰，炭窑里闷着木炭。窑工说这儿的窑货
+（青砖、瓦片、石灰、木炭）只在此地出，输入 cailiao caiji
+青砖之类即可采集，品质看火候与运气。
+LONG);
+    set("exits", ([
+        "west": __DIR__ "tianye",
+    ]));
+    set("country", "dasheng");
+    set("outdoors", "dasheng");
+    setup();
+    replace_program(ROOM);
+}

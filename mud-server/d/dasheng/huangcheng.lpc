@@ -1,0 +1,24 @@
+// Room: /d/dasheng/huangcheng.lpc 大晟试点
+
+inherit ROOM;
+
+void create() {
+    set("short", "皇城外苑");
+    set("long", @LONG
+皇城外苑，禁军列队巡逻，甲胄鲜明。北边宫门紧闭，寻常人
+不得靠近。东边山道通向青冥宗——供奉宗门与皇城只隔一座山，
+这是大晟立国时就定下的格局。
+LONG);
+    set("exits", ([
+        "south": __DIR__ "guangchang",
+        "north": __DIR__ "gongmen",
+        "east": __DIR__ "shanmen",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/jinjun": 1,
+    ]));
+    set("country", "dasheng");
+    set("outdoors", "dasheng");
+    setup();
+    replace_program(ROOM);
+}

@@ -1,0 +1,28 @@
+// Room: /d/dasheng/junying.lpc 大晟试点：边军大营
+// 军营系统入口：募兵入伍/操练/军饷/军需/巡防/晋升/出征/退伍
+// 走 junying 指令（点选客户端「军营」菜单翻译），北营房歇息。
+
+inherit ROOM;
+
+void create() {
+    set("short", "大晟边军大营");
+    set("long", @LONG
+边关东北的边军大营，校场黄土夯得结实，枪架上长枪成排，
+军旗在风里猎猎作响。都头坐在募兵桌后查验年纪籍贯，
+账房与库房在东侧，北边是士卒营房。大晟盐课养着这支边军，
+过关的盐车、峡口的盐枭，都靠他们盯着。
+入伍 junying ruwu，操练 junying caolian，领饷 junying lingxiang，
+巡防 junying xunfang，出征 junying chuzheng，退伍 junying tuiwu。
+LONG);
+    set("exits", ([
+        "southwest": __DIR__ "guankou",
+        "north": __DIR__ "yingfang",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/dutou": 1,
+    ]));
+    set("country", "dasheng");
+    set("outdoors", "dasheng");
+    setup();
+    replace_program(ROOM);
+}

@@ -1,0 +1,34 @@
+// NPC: /d/dasheng/npc/liumin.lpc 灾荒流民（万世）
+// 灾期由 zaihuang_d 在都城锚点现身：进城乞讨、投亲，
+// 玩家 zaihuang jiuji 救济或 zaihuang songqin 送投亲后离去。
+// 只呈现流离与救济，不做极端描写。
+
+inherit NPC;
+
+void create() {
+    string *names = ({ "逃荒的汉子", "逃荒的妇人", "逃荒的老者" });
+    string name = names[random(sizeof(names))];
+
+    set_name(name, ({ "liu min", "liumin" }));
+    set("gender", name == "逃荒的妇人" ? "女性" : "男性");
+    set("age", 30 + random(30));
+    set("long", "衣衫沾着一路尘土，包袱里是全部家当。"
+        "他站在城里人来人往处，逢人便打听粥棚和亲戚的下落。\n");
+    set("combat_exp", 100);
+    set("attitude", "friendly");
+    set("zaihuang_refugee", 1);
+    set("inquiry", ([
+        "灾荒": "老家遭了灾，田里没了收成，只能出来投亲。"
+        "官府粥棚排着长队，听说常平仓要开仓放赈了。",
+        "流民": "像我这样出来的，城外还有好些人。"
+        "有口热粥、有个落脚处，就能熬过去。",
+        "投亲": "城里有个远房亲戚，早年搬来的，也不知还在不在。"
+        "谁肯送我一程打听打听，我记他一辈子好。",
+        "家里": "家里人还在老家守着破屋，等灾过去就回去。"
+        "出来一个，总比全家一起熬着强。",
+        "生计": "我会种地，也能下力气。谁家雇短工，给口饭吃就行，"
+        "工钱多少都好商量。",
+    ]));
+    setup();
+    carry_object("/d/items/cloth/buyi")->wear();
+}

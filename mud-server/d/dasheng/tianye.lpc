@@ -1,0 +1,24 @@
+// Room: /d/dasheng/tianye.lpc 大晟试点
+
+inherit ROOM;
+
+void create() {
+    set("short", "稻田");
+    set("long", @LONG
+一望无际的稻田，水车吱呀作响。大晟编户数千万，田赋与盐课
+撑起国库。田埂上有农夫歇脚，裤脚全是泥。北边是村庄，南边进柳溪山猎场，东边土坡下是砖窑场。
+LONG);
+    set("exits", ([
+        "west": __DIR__ "yidao",
+        "north": __DIR__ "cunzhuang",
+        "south": __DIR__ "liechang",
+        "east": __DIR__ "zhuanyao",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/nongfu": 1,
+    ]));
+    set("country", "dasheng");
+    set("outdoors", "dasheng");
+    setup();
+    replace_program(ROOM);
+}

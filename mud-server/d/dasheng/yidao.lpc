@@ -1,0 +1,21 @@
+// Room: /d/dasheng/yidao.lpc 大晟试点
+
+inherit ROOM;
+
+void create() {
+    set("short", "官道");
+    set("long", @LONG
+青石板官道笔直向北，两旁是成片的稻田。大晟立国二百余年，
+靠的就是这条官道把江南的粮和盐运进京城。东边岔路通向田野村庄。
+LONG);
+    set("exits", ([
+        "south": __DIR__ "guankou",
+        "north": __DIR__ "chengmen",
+        "east": __DIR__ "tianye",
+            "west": __DIR__ "yizhan",
+    ]));
+    set("country", "dasheng");
+    set("outdoors", "dasheng");
+    setup();
+    replace_program(ROOM);
+}

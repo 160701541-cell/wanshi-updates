@@ -1,0 +1,24 @@
+// Room: /d/dasheng/shanmen.lpc 大晟试点
+
+inherit ROOM;
+
+void create() {
+    set("short", "青冥山门");
+    set("long", @LONG
+青冥宗的山门，石阶没入云雾。山门前立着一块石碑，刻着
+「凡人止步，修士报名」。大晟供奉青冥宗，青冥宗护大晟国祚，
+两百多年，都是这个规矩。往上是登山道。领了守山门差事的
+本宗弟子，在此输入 shoumen 当值守门。
+LONG);
+    set("exits", ([
+        "west": __DIR__ "huangcheng",
+        "up": __DIR__ "shandao",
+    ]));
+    set("item_desc", ([
+        "bei": "石碑背面小字：炼气者可登山报名，筑基者御剑直入。",
+    ]));
+    set("country", "dasheng");
+    set("outdoors", "dasheng");
+    setup();
+    replace_program(ROOM);
+}

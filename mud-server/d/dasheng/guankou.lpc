@@ -1,0 +1,40 @@
+// Room: /d/dasheng/guankou.lpc 大晟试点
+
+inherit ROOM;
+
+void create() {
+    set("short", "大晟边关");
+    set("long", @LONG
+这里是大晟与华夏接壤的边关驿道，界碑上刻着「大晟」二字，
+盐车排成长队等着验引。官盐专营是这个国家的命脉，过关先查盐引，
+再查路引。往北进入大晟腹地，往南便是华夏扬州地界。
+LONG);
+    set("exits", ([
+        "north": __DIR__ "yidao",
+        "south": "/d/city/beimen",
+        "west": "/d/youdu/dongguan",
+        "east": "/d/wanshang/xiguan",
+        "southwest": "/d/zhenyue/beiguan",
+        "northwest": __DIR__ "shanxiaolu",
+        "northeast": __DIR__ "junying",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/guanbing": 1,
+    ]));
+    set("item_desc", ([
+        "jiebei": "界碑背面刻着大晟盐法：私盐一斤，杖六十；十斤，流三千里。",
+    ]));
+    set("country", "dasheng");
+    set("outdoors", "dasheng");
+    setup();
+}
+
+int valid_leave(object me, string dir) {
+    object d;
+    // 绕小路不经关楼（偷渡风险在小路结算），东北边军大营是国内方向，
+    // 其余出入境方向守军盘查
+    if (dir == "northwest" || dir == "northeast")
+        return 1;
+    d = load_object("/adm/daemons/hierarchy_d");
+    return d->check_pass(me, dir);
+}

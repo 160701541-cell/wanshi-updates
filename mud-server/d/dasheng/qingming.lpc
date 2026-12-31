@@ -1,0 +1,21 @@
+// Room: /d/dasheng/qingming.lpc 大晟试点
+
+inherit ROOM;
+
+void create() {
+    set("short", "青冥宗前殿");
+    set("long", @LONG
+青冥宗前殿，香烟缭绕，弟子往来皆着青衣。殿前广场刻着
+聚灵阵纹，站在这里呼吸都比山下顺畅。想拜入宗门，先过
+执事弟子的查问——灵根有无，一测便知。
+LONG);
+    set("exits", ([
+        "down": __DIR__ "shandao",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/dizi": 1,
+    ]));
+    set("country", "dasheng");
+    setup();
+    replace_program(ROOM);
+}

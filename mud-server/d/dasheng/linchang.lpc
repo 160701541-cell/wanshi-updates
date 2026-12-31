@@ -1,0 +1,21 @@
+// Room: /d/dasheng/linchang.lpc 地图场景补齐（mapfix-pilot）
+
+inherit ROOM;
+
+void create() {
+    set("short", "城郊山林");
+    set("long", @LONG
+城郊山林松柏成片，樵夫的小路在林间盘旋，砍柴声一阵阵传来。林深处有野兔窜过，猎户在树上做了记号。
+LONG);
+    set("exits", ([
+        "west": __DIR__ "heliu",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/laolieren": 1,
+    ]));
+    set("country", "dasheng");
+    set("terrain", "forest");
+    set("outdoors", "dasheng");
+    setup();
+    replace_program(ROOM);
+}

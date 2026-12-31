@@ -1,0 +1,22 @@
+// Room: /d/dasheng/heliu.lpc 地图场景补齐（mapfix-pilot）
+
+inherit ROOM;
+
+void create() {
+    set("short", "护城河石桥");
+    set("long", @LONG
+护城河绕城而过，水面映着城墙。石桥横跨河面，桥栏被行人磨得发亮，桥下有船夫撑篙摆渡，河对岸是城郊山林。
+LONG);
+    set("exits", ([
+        "west": __DIR__ "chengmen",
+        "east": __DIR__ "linchang",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/shangfan": 1,
+    ]));
+    set("country", "dasheng");
+    set("terrain", "river");
+    set("outdoors", "dasheng");
+    setup();
+    replace_program(ROOM);
+}

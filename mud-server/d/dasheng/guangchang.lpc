@@ -1,0 +1,22 @@
+// Room: /d/dasheng/guangchang.lpc 大晟试点
+
+inherit ROOM;
+
+void create() {
+    set("short", "皇城广场");
+    set("long", @LONG
+皇城前的广场，石板平整，能容上万人。每年春祭，皇帝在这里
+祭天祈谷；盐课大案发作时，这里也搭过刑台。东边府衙，西边钱庄，
+北边皇城。
+LONG);
+    set("exits", ([
+        "south": __DIR__ "dajie",
+        "north": __DIR__ "huangcheng",
+        "east": __DIR__ "yamen",
+        "west": __DIR__ "qianzhuang",
+    ]));
+    set("country", "dasheng");
+    set("outdoors", "dasheng");
+    setup();
+    replace_program(ROOM);
+}

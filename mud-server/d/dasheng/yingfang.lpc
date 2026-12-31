@@ -1,0 +1,19 @@
+// Room: /d/dasheng/yingfang.lpc 大晟试点：边军营房
+
+inherit ROOM;
+
+void create() {
+    set("short", "边军营房");
+    set("long", @LONG
+营房里一溜通铺，铺盖叠得方方正正，墙上挂着军服与水囊，
+角落里堆着修补甲胄的皮条针线。夜里鼾声此起彼伏，
+谁家寄来的信就压在枕头底下。在此 junying xiuxi 歇息，
+精气回满、气血恢复，睡醒又是操练巡防的一天。
+LONG);
+    set("exits", ([
+        "south": __DIR__ "junying",
+    ]));
+    set("country", "dasheng");
+    setup();
+    replace_program(ROOM);
+}

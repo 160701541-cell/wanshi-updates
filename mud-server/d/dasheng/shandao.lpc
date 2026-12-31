@@ -1,0 +1,56 @@
+// Room: /d/dasheng/shandao.lpc 大晟试点
+
+inherit ROOM;
+
+void create() {
+    set("short", "登山道");
+    set("long", @LONG
+石阶陡峭，两旁松柏苍翠，灵气渐浓。半山有凉亭，歇脚的
+外门弟子在亭中打坐。崖边石缝里生着几株灵草，是青冥宗
+弟子巡山采药（caiyao）的地方。越往上，凡俗的喧嚣越远。
+LONG);
+    set("exits", ([
+        "down": __DIR__ "shanmen",
+        "up": __DIR__ "qingming",
+    ]));
+    set("country", "dasheng");
+    set("outdoors", "dasheng");
+    setup();
+}
+
+void init() {
+    add_action("do_caiyao", "caiyao");
+}
+
+// 宗门差事动作：须已在前殿接差事，采到灵草置 qingming_task/state=done 并存档。
+int do_caiyao(string arg) {
+    object me;
+    string state;
+
+    me = this_player();
+    state = me->query("qingming_task/state");
+    if (state && me->query("qingming_task/type") == "shoumen") {
+        write("你接的是守山门的差事，不是巡山采药。下山到青冥山门输入 shoumen 守门，"
+            "崖边的灵草留给领采药差事的同门。\n");
+        return 1;
+    }
+    if (state == "done") {
+        write("你已经采到一株灵草了，崖边的灵草留些给后来人，回前殿交差吧。\n");
+        return 1;
+    }
+    if (state != "accepted") {
+        write("崖边灵草是青冥宗的药材，没有宗门差事在身，不好乱采。"
+            "本宗弟子先去前殿向执事弟子打听差事。\n");
+        return 1;
+    }
+    if (me->is_fighting() || me->is_busy()) {
+        write("你正忙着，腾出手来再采药。\n");
+        return 1;
+    }
+
+    me->set("qingming_task/state", "done");
+    me->save();
+    message_vision("$N蹲在崖边石缝前，小心翼翼采下一株灵草，收进怀里。\n", me);
+    write("采到灵草了。回青冥宗前殿，向执事弟子打听交差。\n");
+    return 1;
+}

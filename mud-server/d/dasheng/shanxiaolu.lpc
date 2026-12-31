@@ -1,0 +1,34 @@
+// Room: /d/dasheng/shanxiaolu.lpc 山间小路（偷渡绕关）
+inherit ROOM;
+
+void create() {
+    set("short", "山间小路");
+    set("long", @LONG
+一条贴着山壁的羊肠小道，绕开镇边关的关楼。盐枭和逃户
+都走这条路，巡哨也知道，夜里火把在暗处晃。往南摸出去
+是华夏扬州地界，往北回大晟官道，往东下山就是关口。
+LONG);
+    set("exits", ([
+        "east": __DIR__ "guankou",
+        "southeast": __DIR__ "guankou",
+        "north": __DIR__ "yidao",
+        "south": "/d/city/beimen",
+    ]));
+    set("country", "dasheng");
+    set("outdoors", "dasheng");
+    setup();
+}
+
+int valid_leave(object me, string dir) {
+    object d;
+    if (dir == "east" || wizardp(me))
+        return 1;
+    d = load_object("/adm/daemons/hierarchy_d");
+    // 战时封关小路巡哨加倍：直接拦截
+    if (d->pass_sealed_war()) {
+        write("小路上巡哨密布，战时封关，连山道都封了。"
+            "想攻关守关，去关口 zhanchang 报名。\n");
+        return 0;
+    }
+    return d->sneak_risk(me);
+}

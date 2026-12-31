@@ -1,0 +1,47 @@
+// NPC: /d/dasheng/npc/zhanggui.lpc 大晟试点
+inherit NPC;
+inherit F_BANKER;
+
+void create() {
+    set_name("钱庄掌柜", ({ "zhang gui" }));
+    set("gender", "男性");
+    set("age", 50);
+    set("long", "大通钱庄掌柜，算盘不离手。\n");
+    set("combat_exp", 1000);
+    set("attitude", "friendly");
+    set("country", "dasheng");
+    set("inquiry", ([
+        "灵石":
+        "下品灵石折银十两。银子换灵石输入 convert 10 silver to lingshi，"
+        "灵石换银子输入 convert 1 lingshi to silver。",
+        "银票": "大通银票，天下大晟境内通兑。",
+        "存取":
+        "存钱 deposit 数量 单位，取钱 withdraw 数量 单位，"
+        "查账 check，兑换 convert，转账 transfer。单位可用 coin、silver、lingshi。",
+        "家里": "大儿子在钱庄当账房，算盘打得比我还快；小儿子读书，先生说他能考个秀才。老妻管"
+        "着家里的开销，我在柜台上算天下账，回家连买菜钱都不敢多问。",
+        "天气": "雨天来兑银票的人最多，票子受潮，印鉴就看不清，假票也多是趁雨天混进来。柜台上"
+        "常备着烘票的炭盆。看这天，午后有雨，我得嘱咐伙计把门槛的挡水板支上。",
+        "旧账": "钱庄的死账有几笔，都是盐商周转不灵欠下的。大晟盐课一年五百多万两，盐商的银子"
+        "来得快去得也快。有一笔借了三百两，借主去年病故，儿子不认账，官司打到京兆府，"
+        "至今没个结果。",
+        "利息": "存钱图的是稳妥，借钱才算利息。盐商借银子周转，月息二分是行价，熟客能谈到一分"
+        "八。灵石更金贵，下品一枚折银十两，修士们存灵石，我这柜台都得另开一本账。",
+    ]));
+    setup();
+    carry_object("/d/items/cloth/buyi")->wear();
+    add_money("coin", 100);
+}
+
+void init() {
+    add_action("do_check", "check");
+    add_action("do_check", "chazhang");
+    add_action("do_convert", "convert");
+    add_action("do_convert", "duihuan");
+    add_action("do_deposit", "deposit");
+    add_action("do_deposit", "cun");
+    add_action("do_withdraw", "withdraw");
+    add_action("do_withdraw", "qu");
+    add_action("do_transfer", "transfer");
+    add_action("do_transfer", "zhuan");
+}

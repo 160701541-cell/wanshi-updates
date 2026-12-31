@@ -1,0 +1,22 @@
+// Room: /d/dasheng/dajie.lpc 大晟试点
+
+inherit ROOM;
+
+void create() {
+    set("short", "朱雀大街");
+    set("long", @LONG
+京城最宽的大街，青石铺地，两旁店铺林立。东边是客栈，西边是
+市集，往北通向皇城广场。街上行人衣着体面，偶有青冥宗的修士
+御风而过，百姓见怪不怪——供奉宗门是写进大晟律法的。
+LONG);
+    set("exits", ([
+        "south": __DIR__ "chengmen",
+        "north": __DIR__ "guangchang",
+        "east": __DIR__ "kedian",
+        "west": __DIR__ "shiji",
+    ]));
+    set("country", "dasheng");
+    set("outdoors", "dasheng");
+    setup();
+    replace_program(ROOM);
+}

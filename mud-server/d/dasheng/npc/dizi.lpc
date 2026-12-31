@@ -1,0 +1,426 @@
+// NPC: /d/dasheng/npc/dizi.lpc 大晟试点：青冥宗执事弟子（测灵根/收徒/传功）
+inherit NPC;
+inherit F_MASTER;
+
+mixed ask_linggen();
+mixed ask_baishi();
+mixed ask_task();
+mixed ask_shoumen();
+mixed ask_jiaocha();
+mixed accept_task(string type);
+string task_type_of(object me);
+string task_name_of(object me);
+string task_hint_of(object me);
+mixed ask_gongxian();
+mixed ask_jinsheng();
+mixed ask_duihuan();
+mixed ask_duihuan_lingshi();
+mixed ask_duihuan_qianneng();
+int ensure_contribution_total(object me);
+int rank_level_of(int total);
+string rank_name_of(int level);
+int rank_need_of(int level);
+
+void create() {
+    set_name("青冥宗执事弟子", ({ "di zi" }));
+    set("gender", "男性");
+    set("age", 26);
+    set("long", "青冥宗执事弟子，青衣佩剑，目光清亮。\n"
+        "山门收徒之事都归他查问：先测灵根，再谈拜师。\n");
+    set("combat_exp", 200000);
+    set("attitude", "friendly");
+    set("country", "dasheng");
+
+    set("str", 28);
+    set("int", 30);
+    set("con", 28);
+    set("dex", 28);
+    set("max_qi", 1500);
+    set("max_jing", 1000);
+    set("neili", 1500);
+    set("max_neili", 1500);
+
+    set_skill("force", 120);
+    set_skill("qingming-jue", 100);
+    set_skill("dodge", 100);
+    set_skill("sword", 100);
+    set_skill("parry", 100);
+    set_skill("unarmed", 80);
+    set_skill("literate", 80);
+
+    map_skill("force", "qingming-jue");
+
+    create_family("青冥宗", 7, "执事弟子");
+
+    set("inquiry", ([
+        "拜师": (: ask_baishi :),
+        "青冥宗": "青冥宗是大晟供奉宗门，护国祚，收弟子，炼丹炼器皆有传承。"
+        "想入门，先向我打听测灵根，测出灵根再拜师。",
+        "灵根": (: ask_linggen :),
+        "测灵根": (: ask_linggen :),
+        "引气诀": "青冥引气诀是本宗入门心法，拜师之后我自会传你，"
+        "先把基本内功练到三级。",
+        "境界": "修仙阶梯：引气、炼气一至十二层、筑基一至十二层、金丹一至十二层、元婴一至十二层。用 jingjie 看自己的境界与寿元，"
+        "筑基后可御剑（yujian 查看落点），金丹十二层后可冲元婴，"
+        "引气诀火候与潜能备齐后，用 tupo 突破下一层。",
+        "突破": "突破要引气诀火候和潜能，灵根品阶越好耗的潜能越少。"
+        "先用 jingjie 看差多少，备齐了输入 tupo。",
+        "任务": (: ask_task :),
+        "差事": (: ask_task :),
+        "守山门": (: ask_shoumen :),
+        "交差": (: ask_jiaocha :),
+        "贡献": (: ask_gongxian :),
+        "晋升": (: ask_jinsheng :),
+        "兑换": (: ask_duihuan :),
+        "兑换灵石": (: ask_duihuan_lingshi :),
+        "兑换潜能": (: ask_duihuan_qianneng :),
+        "灵石": "下品灵石是修士的硬通货，钱庄折银十两。本宗差事有两种："
+        "打听差事领巡山采药，交差得灵石一枚；打听守山门领守山门，"
+        "交差得潜能十点。两种都加贡献五点、共用冷却。得了灵石，"
+        "输入 xiling 吸收，可恢复内力与精气。",
+        "家里": "我家在山下柳溪村，爹娘种田，妹妹去年嫁了邻村。村里出过两个外门弟子，我是其中"
+        "一个。当年测出灵根，我娘把家里仅有的一只鸡杀了给我践行，如今每月我都捎些银子"
+        "下山。",
+        "天气": "山上云雾多，清早登山道滑得很，采药的弟子都得等雾散。山下下雨，山上往往只是飘"
+        "雾；山上打雷，守山门的弟子就得回廊下避着。修仙的人也怕天雷，这话不假。",
+        "论道": "根基未稳时，先把吐纳和作息练扎实，比急着求高阶术法强。修行不只看境界，做过的事也会留下牵连。你既已入门，可想过修的是力，还是心？",
+        "旧账": "入门时欠师兄一枚下品灵石，折银十两，我做了大半年差事才还清。宗门里贡献是硬通"
+        "货，欠贡献比欠灵石还难受——晋升看累计贡献，十点晋内门，三十点晋核心，八十点"
+        "晋真传，一点都含糊不得。",
+        "山下": "青冥宗是大晟供奉宗门，山下供奉、山上护国祚，规矩二百多年了。弟子下山采买，不"
+        "许仗着宗门名头压价，这是门规。我每月下山一趟，顺道回柳溪村看看爹娘，村长见了"
+        "我，总要问山上收不收他家小子。",
+    ]));
+    setup();
+    carry_object("/d/items/cloth/buyi")->wear();
+    add_money("coin", 100);
+}
+
+mixed ask_linggen() {
+    object me;
+    mapping r;
+    int already;
+
+    me = this_player();
+    me->delete_temp("pending/apprentice");
+    already = me->query("linggen/tested_at") ? 1 : 0;
+    // 灵根出生时已定死隐藏，测灵根只是揭示，测多少次结果一致
+    r = "/adm/daemons/linggen_d"->reveal(me);
+    if (!r["has"]) {
+        if (already)
+            return "上回就测过了：你没有灵根，测灵石不会看错第二次。"
+                "没有灵根引不了气，习武经商读书，照样是一世人生。";
+        message_vision("$N取出一块测灵石贴在$n掌心，石面黯然无光。
+",
+            this_object(), me);
+        return "测出来了：你没有灵根。凡人十有七八如此，引不了气入体，"
+            "入不了青冥宗。习武、经商、读书、种地，照样是一世人生，"
+            "莫要灰心。";
+    }
+    if (already)
+        return "你已经测过了：" + r["grade"] + r["element"] + "灵根，测灵石不会看错第二次。";
+    message_vision("$N取出一块测灵石贴在$n掌心，石面泛起" +
+        r["element"] + "行灵光。
+", this_object(), me);
+    return "测出来了：" + r["grade"] + r["element"] + "灵根。"
+        "这是你出生时就定下的，想入我青冥宗，就拜我为师吧。";
+}
+
+mixed ask_baishi() {
+    object me;
+
+    me = this_player();
+    if (me->query("family/family_name") == "青冥宗")
+        return "你已是本宗弟子，勤修引气诀，莫要懈怠。";
+    if (!me->query("linggen/element"))
+        return "先测灵根。向我打听测灵根，测出灵根再谈拜师。";
+    return "你身具" + me->query("linggen/grade") + me->query("linggen/element") + "灵根，可以拜师了。用 bai di zi 向我行拜师之礼。";
+}
+
+void attempt_apprentice(object ob) {
+    if (ob->query("detach/青冥宗") || ob->query("betrayer/青冥宗")) {
+        ob->delete_temp("pending/apprentice");
+        command("say 你当初离开山门时是怎么说的？青冥宗不收回头草。");
+        return;
+    }
+    if (ob->query("betrayer/times")) {
+        ob->delete_temp("pending/apprentice");
+        command("say 青冥宗不接纳叛师之徒，请回吧。");
+        return;
+    }
+    if (ob->query("family/family_name") &&
+        ob->query("family/family_name") != "青冥宗") {
+        ob->delete_temp("pending/apprentice");
+        command("say 你已经有了师门，还来青冥宗做什么？");
+        return;
+    }
+    if (!ob->query("linggen/element")) {
+        ob->delete_temp("pending/apprentice");
+        command("say 先测灵根。向我打听测灵根，测出灵根再来拜师。");
+        return;
+    }
+    command("nod");
+    command("say " + ob->query("linggen/grade") +
+        ob->query("linggen/element") +
+        "灵根，资质可教。我便收你为徒，入我青冥宗，引气修行。");
+    command("recruit " + ob->query("id"));
+    if (ob->query("family/family_name") == "青冥宗" &&
+        !ob->query("xiuxian/realm")) {
+        ob->set("xiuxian/realm", "引气");
+        ob->set("xiuxian/layer", 0);
+        ob->set("xiuxian/lifespan", 90);
+    }
+}
+
+// 宗门日常差事两种，共用在办状态与交差后九百秒冷却：
+// 巡山采药（打听差事，登山道 caiyao）交差得下品灵石一枚 +
+// 贡献五点；守山门（打听守山门，山门 shoumen 耗精气三十点）
+// 交差得潜能十点 + 贡献五点，不发灵石。状态存玩家档案
+// qingming_task/state|type|last_done|done_count，type 缺失的
+// 旧存档默认按巡山采药处理。接取/交差即存档，断线重连不丢、
+// 不复制：奖励与状态清除同一次存档落盘。
+string task_type_of(object me) {
+    if (me->query("qingming_task/type") == "shoumen")
+        return "shoumen";
+    return "caiyao";
+}
+
+string task_name_of(object me) {
+    if (task_type_of(me) == "shoumen")
+        return "守山门";
+    return "巡山采药";
+}
+
+string task_hint_of(object me) {
+    if (me->query("qingming_task/state") == "done") {
+        if (task_type_of(me) == "shoumen")
+            return "山门已经守完了，回前殿向我打听交差，潜能与贡献一并给你。";
+        return "你已经采到灵草了，还没交差：向我打听交差，灵石与贡献一并给你。";
+    }
+    if (task_type_of(me) == "shoumen")
+        return "下山到青冥山门，输入 shoumen 守一班山门（耗精气三十点），"
+            "守完再回前殿向我打听交差。";
+    return "下到登山道，输入 caiyao 采药，采到灵草再回前殿向我打听交差。";
+}
+
+mixed accept_task(string type) {
+    object me;
+    string state;
+    int wait;
+
+    me = this_player();
+    if (me->query("family/family_name") != "青冥宗")
+        return "宗门差事只派给本宗弟子。你尚未拜入青冥宗，先测灵根、再谈拜师吧。";
+
+    state = me->query("qingming_task/state");
+    if (state == "accepted" || state == "done")
+        return "你已经接了" + task_name_of(me) + "的差事，还没交差，不能再接别的："
+            +task_hint_of(me);
+
+    wait = (int)me->query("qingming_task/last_done") + 900 - time();
+    if (wait > 0)
+        return "你刚交过差事，巡山采药与守山门共用冷却。约 " + (wait / 60 + 1) + " 分钟后再来领差事吧。";
+
+    me->set("qingming_task/state", "accepted");
+    me->set("qingming_task/type", type);
+    me->set("qingming_task/accepted_at", time());
+    me->save();
+    if (type == "shoumen")
+        return "好，今日差事是守山门：下山到青冥山门，输入 shoumen 守一班山门"
+            "（耗精气三十点），回来向我打听交差，得潜能十点、宗门贡献五点，"
+            "此差不发灵石。本宗另有巡山采药差事，下次可打听差事领采药，"
+            "两种差事共用冷却。";
+    return "好，今日差事是巡山采药：下到登山道，输入 caiyao 在崖边采一株灵草，"
+        "回来向我打听交差，得下品灵石一枚、宗门贡献五点。本宗另有守山门差事，"
+        "下次可打听守山门，交差得潜能十点，两种差事共用冷却。";
+}
+
+mixed ask_task() {
+    return accept_task("caiyao");
+}
+
+mixed ask_shoumen() {
+    return accept_task("shoumen");
+}
+
+mixed ask_jiaocha() {
+    object me;
+    object ob;
+    string state;
+
+    me = this_player();
+    if (me->query("family/family_name") != "青冥宗")
+        return "你不是本宗弟子，没有差事可交。先测灵根、拜师入门再说。";
+
+    state = me->query("qingming_task/state");
+    if (!state)
+        return "你还没有接差事，无差可交。先向我打听差事或守山门，领了再去做。";
+    if (state == "accepted")
+        return "差事还没做完：" + task_hint_of(me);
+
+    if (task_type_of(me) == "shoumen") {
+        me->delete("qingming_task/state");
+        me->delete("qingming_task/type");
+        me->delete("qingming_task/accepted_at");
+        me->set("qingming_task/last_done", time());
+        me->add("qingming_task/done_count", 1);
+        ensure_contribution_total(me);
+        me->add("qingming/contribution", 5);
+        me->add("qingming/contribution_total", 5);
+        me->add("potential", 10 * (10 + (int)me->query("xiuxian/layer")) / 10);
+        me->save();
+        message_vision("$N在名册上勾了一笔，拍了拍$n的肩膀。\n", this_object(), me);
+        return "山门守得稳当。赏潜能 " + (10 * (10 + (int)me->query("xiuxian/layer")) / 10) + " 点（随境界层数放大），宗门贡献加五点，此差不发灵石。"
+            "你现有贡献 " + (int)me->query("qingming/contribution") + " 点、可用潜能 "
+            +((int)me->query("potential") - (int)me->query("learned_points")) + " 点。";
+    }
+
+    ob = new("/clone/money/lingshi");
+    ob->set_amount(1);
+    if (!ob->move(me, 1)) {
+        destruct(ob);
+        return "你身上带的东西太多了，灵石放不下。腾出地方再来交差，差事给你留着。";
+    }
+
+    me->delete("qingming_task/state");
+    me->delete("qingming_task/type");
+    me->delete("qingming_task/accepted_at");
+    me->set("qingming_task/last_done", time());
+    me->add("qingming_task/done_count", 1);
+    ensure_contribution_total(me);
+    me->add("qingming/contribution", 5);
+    me->add("qingming/contribution_total", 5);
+    me->save();
+    message_vision("$N验过灵草，递给$n一枚下品灵石。\n", this_object(), me);
+    return "灵草采得不错。赏下品灵石一枚，宗门贡献加五点，你现有贡献 " + (int)me->query("qingming/contribution") + " 点。吸收灵石输入 xiling，"
+        "可恢复内力与精气。";
+}
+
+// 宗门位阶与兑换：晋升看累计贡献（兑换扣当前贡献不降级），
+// 外门 0 / 内门 10 / 核心 30 / 真传 80；晋升每阶赏下品灵石一枚，
+// 只领一次（qingming/rank_level 记已领阶位）。兑换：当前贡献
+// 十点兑下品灵石一枚、五点兑潜能五点。旧存档无累计字段时以
+// 当前贡献回填（此前无兑换出口，当前即累计）。
+int ensure_contribution_total(object me) {
+    int total;
+
+    total = (int)me->query("qingming/contribution_total");
+    if (total < (int)me->query("qingming/contribution")) {
+        total = (int)me->query("qingming/contribution");
+        me->set("qingming/contribution_total", total);
+    }
+    return total;
+}
+
+int rank_level_of(int total) {
+    if (total >= 80) return 3;
+    if (total >= 30) return 2;
+    if (total >= 10) return 1;
+    return 0;
+}
+
+string rank_name_of(int level) {
+    if (level >= 3) return "真传弟子";
+    if (level == 2) return "核心弟子";
+    if (level == 1) return "内门弟子";
+    return "外门弟子";
+}
+
+int rank_need_of(int level) {
+    if (level >= 3) return 80;
+    if (level == 2) return 30;
+    if (level == 1) return 10;
+    return 0;
+}
+
+mixed ask_gongxian() {
+    object me;
+    int total;
+    int level;
+
+    me = this_player();
+    if (me->query("family/family_name") != "青冥宗")
+        return "宗门贡献是本宗弟子做差事攒下的，你尚未拜入青冥宗。";
+    total = ensure_contribution_total(me);
+    level = (int)me->query("qingming/rank_level");
+    if (rank_level_of(total) > level)
+        return "你现有贡献 " + (int)me->query("qingming/contribution") + " 点（累计 " + total + " 点），位阶" + rank_name_of(level) + "，已够晋升" + rank_name_of(rank_level_of(total)) + "，向我打听晋升即可。贡献也可打听兑换，换灵石或潜能。";
+    if (level >= 3)
+        return "你现有贡献 " + (int)me->query("qingming/contribution") + " 点（累计 " + total + " 点），位阶" + rank_name_of(level) + "，已是本宗最高位阶。贡献可向我打听兑换，换灵石或潜能。";
+    return "你现有贡献 " + (int)me->query("qingming/contribution") + " 点（累计 " + total + " 点），位阶" + rank_name_of(level) + "。累计贡献满 " + rank_need_of(level + 1) + " 点可晋升" + rank_name_of(level + 1) + "；贡献也可打听兑换，换灵石或潜能。";
+}
+
+mixed ask_jinsheng() {
+    object me;
+    object ob;
+    int total;
+    int level;
+    int claimed;
+
+    me = this_player();
+    if (me->query("family/family_name") != "青冥宗")
+        return "晋升是本宗弟子的事，你尚未拜入青冥宗。先测灵根、再谈拜师吧。";
+    total = ensure_contribution_total(me);
+    level = rank_level_of(total);
+    claimed = (int)me->query("qingming/rank_level");
+    if (level <= claimed) {
+        if (level >= 3)
+            return "你已是真传弟子，位阶到顶了。贡献留着向我打听兑换吧。";
+        return "你现在是" + rank_name_of(level) + "，累计贡献 " + total + " 点，满 " + rank_need_of(level + 1) + " 点才能晋升" + rank_name_of(level + 1) + "。多领差事攒贡献吧。";
+    }
+    ob = new("/clone/money/lingshi");
+    ob->set_amount(level - claimed);
+    if (!ob->move(me, 1)) {
+        destruct(ob);
+        return "你身上带的东西太多了，晋升赏的灵石放不下。腾出地方再来打听晋升，位阶给你留着。";
+    }
+    me->set("qingming/rank_level", level);
+    me->set("qingming/rank", rank_name_of(level));
+    me->save();
+    message_vision("$N在名册上勾了一笔，递给$n" + (level - claimed) + "枚下品灵石。\n", this_object(), me);
+    return "恭喜晋升" + rank_name_of(level) + "！赏下品灵石 " + (level - claimed) + " 枚。兑换贡献不降位阶，晋升只看累计贡献。";
+}
+
+mixed ask_duihuan() {
+    object me;
+
+    me = this_player();
+    if (me->query("family/family_name") != "青冥宗")
+        return "宗门兑换只对本宗弟子开放，你尚未拜入青冥宗。";
+    return "你现有贡献 " + (int)me->query("qingming/contribution") + " 点。可以兑换：向我打听兑换灵石（十点贡献换下品灵石一枚）、兑换潜能（五点贡献换潜能五点，突破要用）。兑换扣当前贡献，不影响位阶。";
+}
+
+mixed ask_duihuan_lingshi() {
+    object me;
+    object ob;
+
+    me = this_player();
+    if (me->query("family/family_name") != "青冥宗")
+        return "宗门兑换只对本宗弟子开放，你尚未拜入青冥宗。";
+    if ((int)me->query("qingming/contribution") < 10)
+        return "兑换灵石要十点贡献，你现有 " + (int)me->query("qingming/contribution") + " 点，不够。先领差事攒贡献吧。";
+    ob = new("/clone/money/lingshi");
+    ob->set_amount(1);
+    if (!ob->move(me, 1)) {
+        destruct(ob);
+        return "你身上带的东西太多了，灵石放不下。腾出地方再来兑换，贡献不扣你的。";
+    }
+    me->add("qingming/contribution", -10);
+    me->save();
+    message_vision("$N收下贡献牌记，递给$n一枚下品灵石。\n", this_object(), me);
+    return "兑换成功：扣贡献十点，得下品灵石一枚，你现有贡献 " + (int)me->query("qingming/contribution") + " 点。";
+}
+
+mixed ask_duihuan_qianneng() {
+    object me;
+
+    me = this_player();
+    if (me->query("family/family_name") != "青冥宗")
+        return "宗门兑换只对本宗弟子开放，你尚未拜入青冥宗。";
+    if ((int)me->query("qingming/contribution") < 5)
+        return "兑换潜能要五点贡献，你现有 " + (int)me->query("qingming/contribution") + " 点，不够。先领差事攒贡献吧。";
+    me->add("qingming/contribution", -5);
+    me->add("potential", 5);
+    me->save();
+    return "兑换成功：扣贡献五点，潜能加五点，你现有贡献 " + (int)me->query("qingming/contribution") + " 点、可用潜能 " + ((int)me->query("potential") - (int)me->query("learned_points")) + " 点。";
+}

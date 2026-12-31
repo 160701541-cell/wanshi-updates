@@ -1,0 +1,19 @@
+// Room: /d/dasheng/citang.lpc 大晟试点
+
+inherit ROOM;
+
+void create() {
+    set("short", "柳溪村祠堂");
+    set("long", @LONG
+祠堂里供着柳溪村历代祖先的牌位，香火不断。墙上挂着族谱，
+最末一页添了今年新生的娃娃。村里大事都在这里议，议不拢的，
+就去县衙。北边是柳溪书院，读书声隐隐传来。
+LONG);
+    set("exits", ([
+        "west": __DIR__ "cunzhuang",
+        "north": __DIR__ "shuyuan",
+    ]));
+    set("country", "dasheng");
+    setup();
+    replace_program(ROOM);
+}

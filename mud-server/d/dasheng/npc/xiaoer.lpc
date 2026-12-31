@@ -1,0 +1,44 @@
+// NPC: /d/dasheng/npc/xiaoer.lpc 大晟试点
+inherit NPC;
+inherit F_DEALER;
+
+void create() {
+    set_name("店小二", ({ "xiao er" }));
+    set("gender", "男性");
+    set("age", 24);
+    set("long", "悦来客栈的店小二，消息灵通，嘴皮子利索。\n");
+    set("combat_exp", 400);
+    set("attitude", "friendly");
+    set("country", "dasheng");
+    set("vendor_goods", ({
+        "/clone/food/baozi",
+        "/clone/food/jiudai",
+        "/clone/food/jitui",
+        "/clone/food/peanut",
+    }));
+    set("inquiry", ([
+        "京城": "京城地面，盐商最有钱，修士最不能惹。",
+        "盐价": "官盐五十二文一斤，私盐便宜，可抓住要流放。",
+        "买卖": "包子酒肉都有，list 看单子，buy 点菜。",
+        "家里": "爹娘在乡下种地，我在悦来客栈跑堂，一月六百文，加上客人赏钱，能攒下三百文。攒"
+        "够五两银子就托媒人说亲——掌柜的说我嘴皮子利索，往后能当个二掌柜。",
+        "天气": "雨天客栈最满，赶路的都进来躲雨，通铺二十文一位，挤得满满当当。晴天客人走得早"
+        "，我就清闲些。看这天色，今晚怕是要满房，我得先把热水烧上。",
+        "旧账": "上月有个客商赊了二两银子的酒钱，说盐引批下来就结，结果人没影了，掌柜的扣了我"
+        "一百文工钱。还有盐商家的少爷，常来挂账，账本上记了半页，人家家大业大，倒不怕"
+        "他赖，就是结账总得等年底。",
+        "消息": "京城地面上的消息，我这儿最灵通。听说边关盐道上盐枭闹得凶，官府贴了告示；青冥"
+        "宗又开山收徒了，测灵根的人排到山门外。盐价还是官定五十二文一斤，私盐便宜，可"
+        "抓住要流放三千里，这话我天天跟客人说。",
+    ]));
+    setup();
+    carry_object("/d/items/cloth/buyi")->wear();
+    add_money("coin", 100);
+}
+
+void init() {
+    add_action("do_list", "list");
+    add_action("do_buy", "buy");
+    add_action("do_sell", "sell");
+    add_action("do_value", "value");
+}

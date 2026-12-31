@@ -1,0 +1,42 @@
+// NPC: /d/dasheng/npc/tiejiang.lpc 大晟试点
+inherit NPC;
+inherit F_DEALER;
+
+void create() {
+    set_name("铁匠", ({ "tie jiang" }));
+    set("gender", "男性");
+    set("age", 40);
+    set("long", "打了二十年铁的铁匠，胳膊比常人大腿还粗。\n");
+    set("combat_exp", 900);
+    set("attitude", "friendly");
+    set("country", "dasheng");
+    set("vendor_goods", ({
+        "/clone/weapon/changjian",
+        "/clone/weapon/gangdao",
+        "/clone/weapon/dagger",
+        "/clone/weapon/tiegun",
+    }));
+    set("inquiry", ([
+        "兵器": "我打的刀剑够镖局用，真家伙得找炼器师。",
+        "买卖": "架子上摆着，list 看货单，buy 买，旧家伙 sell 给我也成。",
+        "家里": "婆娘在铺子后头纳鞋底，两个徒弟跟我学手艺。儿子八岁，怕烫，见了炉火就躲，我也"
+        "不逼他——打铁这行，胳膊粗是本钱，他娘说让他读书去，读出来比我强。",
+        "天气": "炉火最怕潮天，炭烧不旺，铁也打不透。雨天淬火倒是好，水凉，钢口硬，就是铺子里"
+        "烟大，熏得人直咳嗽。看这天，午后准下雨，我得把打好的刀先收进屋。",
+        "旧账": "城西镖局赊了我四两三钱的刀钱，镖头说走完这趟镖就结，都走了三趟了。还有个江湖"
+        "客，定了一把剑，交了二百文定钱，人再没露面，剑还在架子上挂着，挂了两年。",
+        "徒弟": "大徒弟跟我六年了，能独立打农具了，就是性子急，淬火总差一口气。小徒弟是柳溪村"
+        "来的，家里穷，我管他吃住，他给我拉风箱。手艺这东西，师父领进门，火候得自己悟"
+        "。",
+    ]));
+    setup();
+    carry_object("/d/items/cloth/buyi")->wear();
+    add_money("coin", 100);
+}
+
+void init() {
+    add_action("do_list", "list");
+    add_action("do_buy", "buy");
+    add_action("do_sell", "sell");
+    add_action("do_value", "value");
+}

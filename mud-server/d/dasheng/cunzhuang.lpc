@@ -1,0 +1,27 @@
+// Room: /d/dasheng/cunzhuang.lpc 大晟试点
+
+inherit ROOM;
+
+void create() {
+    set("short", "柳溪村");
+    set("long", @LONG
+大晟京畿的一个村子，几十户人家，屋顶多是青瓦。村口老槐树下
+贴着今年的田赋告示，数字比去年又涨了些，村民围着看，没人说话。
+东边是村中祠堂。
+LONG);
+    set("exits", ([
+        "south": __DIR__ "tianye",
+        "east": __DIR__ "citang",
+            "west": __DIR__ "zhenkou",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/cunzhang": 1,
+    ]));
+    set("item_desc", ([
+        "gaoshi": "告示：今岁田赋每亩加征二升，盐价官定每斤五十二文。",
+    ]));
+    set("country", "dasheng");
+    set("outdoors", "dasheng");
+    setup();
+    replace_program(ROOM);
+}

@@ -1,0 +1,21 @@
+// Room: /d/dasheng/yizhan.lpc 地图场景补齐（mapfix-pilot）
+
+inherit ROOM;
+
+void create() {
+    set("short", "京城驿站");
+    set("long", @LONG
+京城驿站车马齐备，驿卒牵马饮水，墙上贴着各站价目。南来北往的信件包裹堆在柜台后，赶路人在长凳上歇脚。
+LONG);
+    set("exits", ([
+        "east": __DIR__ "yidao",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/wenli": 1,
+    ]));
+    set("country", "dasheng");
+    set("terrain", "town");
+    set("outdoors", "dasheng");
+    setup();
+    replace_program(ROOM);
+}

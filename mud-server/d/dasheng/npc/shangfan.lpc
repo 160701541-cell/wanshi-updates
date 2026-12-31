@@ -1,0 +1,24 @@
+// NPC: /d/dasheng/npc/shangfan.lpc 京城市集行商前辈
+inherit NPC;
+
+void create() {
+    set_name("行商前辈", ({ "shang fan" }));
+    set("gender", "男性");
+    set("age", 45);
+    set("long", "挑担走过半个大晟的老行商，如今在市集有个固定摊位。\n");
+    set("combat_exp", 700);
+    set("attitude", "friendly");
+    set("country", "dasheng");
+    set_skill("mathematics", 80);
+    set("inquiry", ([
+        "买卖": "市集上粮价牌先看，糙米九百文一石。进货看年成，出货看人情，账本一天都不能落。",
+        "家里": "婆娘守着摊子，我跑外路。儿子在钱庄当学徒，算盘打得比我还快。行商之家，账清人就清。",
+        "天气": "下雨市集人少，货压一天就多一天本钱。看天吃饭的不光是农户，我们也一样。",
+        "商队": "听说了吗？青河县的商队三天没到了，盐价怕是要涨。米行伙计急得团团转，你要得闲，输入 jiushi 看看这件旧事，搭把手也好。",
+        "流言": "镇东老槐树下夜里有人看见光，也不知是真是假。漕帮丢了两船货，衙门的人在码头查了好几天。",
+        "旧账": "赊账最怕赊给熟人，要不回来还伤交情。我这摊子上，概不赊账的牌子挂了十年。",
+    ]));
+    setup();
+    carry_object("/d/items/cloth/buyi")->wear();
+    add_money("coin", 100);
+}

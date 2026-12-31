@@ -1,0 +1,23 @@
+// Room: /d/dasheng/chengmen.lpc 大晟试点
+
+inherit ROOM;
+
+void create() {
+    set("short", "京城南门");
+    set("long", @LONG
+大晟京城的南门，城楼高耸，门洞里车马如流。守门军士挨个查验
+路引，盐车走专门的盐道。城门上悬着匾额，是太祖赵昭的亲笔。
+LONG);
+    set("exits", ([
+        "south": __DIR__ "yidao",
+        "north": __DIR__ "dajie",
+            "east": __DIR__ "heliu",
+    ]));
+    set("item_desc", ([
+        "bian": "匾额上四个大字：天下粮仓。",
+    ]));
+    set("country", "dasheng");
+    set("outdoors", "dasheng");
+    setup();
+    replace_program(ROOM);
+}

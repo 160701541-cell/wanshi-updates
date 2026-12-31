@@ -1,0 +1,17 @@
+// Room: /d/dasheng/kedian2.lpc 大晟试点
+
+inherit ROOM;
+
+void create() {
+    set("short", "客栈二楼");
+    set("long", @LONG
+二楼走廊安静，客房门一扇挨一扇。窗外能看见朱雀大街的灯火，
+和远处皇城的飞檐。住在这里的，多是等着盐引批文的盐商。
+LONG);
+    set("exits", ([
+        "down": __DIR__ "kedian",
+    ]));
+    set("country", "dasheng");
+    setup();
+    replace_program(ROOM);
+}

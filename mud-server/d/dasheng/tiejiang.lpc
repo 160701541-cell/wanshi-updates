@@ -1,0 +1,73 @@
+// Room: /d/dasheng/tiejiang.lpc 大晟试点（匠人真系统：工坊订单）
+inherit ROOM;
+
+void create() {
+    set("short", "铁匠铺");
+    set("long", @LONG
+炉火熊熊，铁匠抡锤打着农具。墙上挂着几把刀剑，成色寻常，
+是给镖局和衙役打的。真要好兵器，得有青冥宗的炼器师出手。
+铺子里常有活计：接订单(dingdan)打造，交货(jiaohuo)结工钱。
+LONG);
+    set("exits", ([
+        "north": __DIR__ "shiji",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/tiejiang": 1,
+    ]));
+    set("country", "dasheng");
+    setup();
+    replace_program(ROOM);
+}
+
+void init() {
+    add_action("do_dingdan", "dingdan");
+    add_action("do_jiaohuo", "jiaohuo");
+}
+
+int do_dingdan(string arg) {
+    object me = this_player();
+    string *jobs = ({ "镰刀", "锄头", "菜刀", "铁锅", "门环" });
+    string job;
+    int pay;
+
+    if (me->query("wanshi/order"))
+        return notify_fail("你手上还有一单「" + me->query("wanshi/order") +
+            "」没交货，先打造交货(jiaohuo)再接新单。\n");
+    if ((int)me->query("jing") < 25)
+        return notify_fail("你精气不足二十五点，抡不动锤。先吃点东西睡一觉再来。\n");
+
+    job = jobs[random(sizeof(jobs))];
+    pay = 80 + random(71);
+    me->add("jing", -25);
+    me->set("wanshi/order", job);
+    me->set("wanshi/order_pay", pay);
+    me->improve_skill("craft-cognize", 150);
+    me->save();
+    message_vision("$N接了订单，在炉前抡锤打造" + job + "，火星四溅。\n", me);
+    write("你接下打造" + job + "的订单，耗精气二十五点，工钱" + pay +
+        "文。打好了就交货(jiaohuo)结钱。\n");
+    return 1;
+}
+
+int do_jiaohuo(string arg) {
+    object me = this_player();
+    string job = me->query("wanshi/order");
+    int pay = (int)me->query("wanshi/order_pay");
+    object coin;
+
+    if (!job)
+        return notify_fail("你手上没有订单，先接订单(dingdan)打造再说。\n");
+
+    coin = new("/clone/money/coin");
+    coin->set_amount(pay);
+    coin->move(me);
+    me->delete("wanshi/order");
+    me->delete("wanshi/order_pay");
+    me->add("wanshi/order_count", 1);
+    me->save();
+    message_vision("$N把打好的" + job + "交到客人手里，客人验了验，点头付钱。\n", me);
+    write("交货结工钱" + pay + "文到手。这是你交的第" +
+        (int)me->query("wanshi/order_count") + "单。手艺现为" +
+        (int)me->query_skill("craft-cognize", 1) + "级。\n");
+    return 1;
+}

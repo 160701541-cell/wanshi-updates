@@ -1,0 +1,41 @@
+// NPC: /d/dasheng/npc/dibing.lpc 大晟试点：边关战场敌兵
+// 盐枭匪兵，由 zhanchang jinru 进场时补足三名。死亡时按
+// last_damage_from 给击杀者计分：击杀者须在战场本场状态
+// （zhanchang/state = zhandou），每杀一名本场积分 +10、
+// 本场杀敌 +1，累计战功与累计杀敌同步落档；非本场击杀
+// 不计分。计分后走炎黄原 die() 尸体与奖励结算。
+
+inherit NPC;
+
+void create() {
+    set_name("盐枭匪兵", ({ "dibing", "fei bing" }));
+    set("gender", "男性");
+    set("age", 30);
+    set("long", "盘踞边关盐道的盐枭匪兵，提刀劫掠盐车，见官兵也不退。\n");
+    set("combat_exp", 500);
+    set("attitude", "friendly");
+    set("country", "dasheng");
+    set("zhanchang_dibing", 1);
+    set("max_qi", 40);
+    set("qi", 40);
+    set("eff_qi", 40);
+    set("max_jing", 40);
+    set("jing", 40);
+    set("eff_jing", 40);
+    setup();
+    carry_object("/d/items/cloth/buyi")->wear();
+}
+
+void die() {
+    object killer;
+    int score;
+
+    killer = query_last_damage_from();
+    score = (int)query("zhanchang_score");
+    if (score < 1)
+        score = 10;
+    if (objectp(killer) && userp(killer) &&
+        killer->query("zhanchang/state") == "zhandou")
+        "/cmds/usr/zhanchang"->record_kill(killer, score, query("name"));
+    ::die();
+}

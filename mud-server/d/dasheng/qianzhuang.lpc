@@ -1,0 +1,34 @@
+// Room: /d/dasheng/qianzhuang.lpc 大晟试点
+
+inherit ROOM;
+
+void create() {
+    set("short", "大通钱庄");
+    set("long", @LONG
+京城最大的钱庄，盐商的银票都在这里兑。掌柜的算盘打得飞快，
+一两银子兑一百文，童叟无欺。灵石在这里也能换，一枚下品灵石
+折银十两——那是修士的买卖，凡人只看个热闹。墙上挂着块牌子(paizi)。
+LONG);
+    set("no_fight", 1);
+    set("no_steal", 1);
+    set("no_beg", 1);
+    set("item_desc", ([
+        "paizi": "大通钱庄规矩：\n"
+        "  存钱 deposit <数量> <单位>（如 deposit 5 silver）\n"
+        "  取钱 withdraw <数量> <单位>（如 withdraw 5 silver）\n"
+        "  查账 check\n"
+        "  兑换 convert <数量> <单位> to <新单位>"
+        "（如 convert 10 silver to lingshi）\n"
+        "  转账 transfer <数量> <单位> to <某人>\n"
+        "单位可用 coin（铜钱）、silver（白银）、lingshi（下品灵石，折银十两）。\n",
+    ]));
+    set("exits", ([
+        "east": __DIR__ "guangchang",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/zhanggui": 1,
+    ]));
+    set("country", "dasheng");
+    setup();
+    replace_program(ROOM);
+}

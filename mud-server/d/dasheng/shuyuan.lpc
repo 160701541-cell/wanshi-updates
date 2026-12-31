@@ -1,0 +1,97 @@
+// Room: /d/dasheng/shuyuan.lpc 柳溪书院（读书人真系统：读书/科举）
+inherit ROOM;
+
+void create() {
+    set("short", "柳溪书院");
+    set("long", @LONG
+柳溪村北头的书院，两间青瓦房，院里一棵老槐。先生在堂上讲书，
+几个蒙童摇头晃脑地跟读。墙上贴着历年中举人的名字，墨迹有新有旧。
+在这里读书(dushu)长学问，学问够了可以下场考科举(keju)。
+LONG);
+    set("exits", ([
+        "south": __DIR__ "citang",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/xiansheng": 1,
+    ]));
+    set("country", "dasheng");
+    setup();
+    replace_program(ROOM);
+}
+
+void init() {
+    add_action("do_dushu", "dushu");
+    add_action("do_keju", "keju");
+}
+
+int do_dushu(string arg) {
+    object me = this_player();
+    int before;
+
+    if (me->is_fighting() || me->is_busy())
+        return notify_fail("你正忙着，静下心来再读书。\n");
+    if ((int)me->query("jing") < 10)
+        return notify_fail("你精气不足十点，读不进去。先吃点东西睡一觉再来。\n");
+
+    before = (int)me->query_skill("literate", 1);
+    me->add("jing", -10);
+    me->improve_skill("literate", 500 + (int)me->query("int") * 5);
+    me->add("wanshi/dushu_count", 1);
+    me->save();
+    message_vision("$N坐在书院窗下，一字一句读《论语》，先生在旁微微点头。\n", me);
+    write("读完一章，耗精气十点。读书写字现为" +
+        (int)me->query_skill("literate", 1) + "级" +
+        ((int)me->query_skill("literate", 1) > before ? "，比刚才长进了" : "") +
+        "。这是你第" + (int)me->query("wanshi/dushu_count") + "回在书院读书。\n");
+    return 1;
+}
+
+int do_keju(string arg) {
+    object me = this_player();
+    int lit = (int)me->query_skill("literate", 1);
+    int left = (int)me->query("wanshi/keju_until") - time();
+    int chance;
+    object coin;
+
+    if (lit < 25)
+        return notify_fail("先生摇头：读书写字才" + lit +
+            "级，下场也是陪跑。读到二十五级再来考科举。\n");
+    if (left > 0)
+        return notify_fail("科举不是天天开考，下一场还要等" + left + "秒。\n");
+    if ((int)me->query("jing") < 20)
+        return notify_fail("你精气不足二十点，考场上怕要睡着。养足精神再来。\n");
+
+    me->add("jing", -20);
+    me->set("wanshi/keju_until", time() + 1800);
+    me->add("wanshi/keju_count", 1);
+    chance = lit;
+    if (chance > 80)
+        chance = 80;
+    if (random(100) < chance) {
+        coin = new("/clone/money/coin");
+        coin->set_amount(500);
+        coin->move(me);
+        me->add("potential", 20);
+        if (!me->query("wanshi/keju_rank"))
+            me->set("wanshi/keju_rank", "童生");
+        else if (me->query("wanshi/keju_rank") == "童生")
+            me->set("wanshi/keju_rank", "秀才");
+        else if (me->query("wanshi/keju_rank") == "秀才" && lit >= 50)
+            me->set("wanshi/keju_rank", "举人");
+        else if (me->query("wanshi/keju_rank") == "举人" && lit >= 80)
+            me->set("wanshi/keju_rank", "进士");
+        me->save();
+        message_vision("$N在考场里奋笔疾书，放榜那日，名字赫然在榜上！\n", me);
+        write("你考中了！如今功名是" + me->query("wanshi/keju_rank") +
+            "，县里赏了五百文，潜能也长了二十点。先生说：读书人家的孩子，到底争气。" +
+            (me->query("wanshi/keju_rank") == "童生" ? "" :
+                "功名到了秀才起可授官，去府衙 guanzhi 领委任状，往后有俸禄可领。") +
+            "\n");
+    } else {
+        me->add("potential", 5);
+        me->save();
+        message_vision("$N走出考场，脸色发白——这回没考中。\n", me);
+        write("落榜了。先生拍拍你的肩：科举这条路，十个里九个是这么走过来的。潜能长了五点，回来接着读。\n");
+    }
+    return 1;
+}

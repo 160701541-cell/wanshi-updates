@@ -1,0 +1,31 @@
+// Room: /d/dasheng/jiayuan.lpc 万世家园（个人实例）
+// 一人一处：虚拟对象路径 /d/dasheng/jiayuan/<玩家id>，选址、
+// 建造、扩建、防御、落灰都记在 jiayuan 指令注册表。入口只经
+// jiayuan ru 在选址地校验归属后进入；jiayuan out 回选址地，
+// out 回扬州客店。不同玩家家园互不可见、物品不串。
+
+inherit ROOM;
+
+object create_virtual_object(string key) {
+    if (strlen(key) < 3 || strlen(key) > 16 ||
+        !sizeof(regexp(({ key }), "^[a-z][a-z0-9_]*$")))
+        return 0;
+    return new(base_name(this_object()), key);
+}
+
+varargs void create(string owner) {
+    set("short", "家园");
+    set("long", @LONG
+自己一砖一瓦盖起来的家。屋舍院落、田地工坊都是扩建
+出来的样子，墙头看得出防御工事，桌椅上落没落灰一眼
+便知。查看家园输入 jiayuan，歇息 jiayuan xiuxi，
+打扫 jiayuan dasao，出门 jiayuan out 回选址地。
+LONG);
+    set("exits", ([
+        "out": "/d/city/kedian",
+    ]));
+    set("country", "dasheng");
+    if (stringp(owner) && owner != "")
+        set("jiayuan_owner", owner);
+    setup();
+}

@@ -1,0 +1,24 @@
+// Room: /d/dasheng/kedian.lpc 大晟试点
+
+inherit ROOM;
+
+void create() {
+    set("short", "悦来客栈");
+    set("long", @LONG
+大晟京城的老字号客栈，南来北往的商客都在这里落脚。店小二
+眼观六路，消息比驿站还灵。楼上是客房，住一晚要五十文。
+LONG);
+    set("exits", ([
+        "west": __DIR__ "dajie",
+        "up": __DIR__ "kedian2",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/xiaoer": 1,
+    ]));
+    set("item_desc", ([
+        "paizi": "牌子上写着：上房一百文，通铺二十文，盐引代办，勿问。",
+    ]));
+    set("country", "dasheng");
+    setup();
+    replace_program(ROOM);
+}

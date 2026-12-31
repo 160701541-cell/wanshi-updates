@@ -1,0 +1,58 @@
+// NPC: /d/dasheng/npc/wenli.lpc 大晟试点
+inherit NPC;
+
+void create() {
+    set_name("府衙文吏", ({ "wen li" }));
+    set("gender", "男性");
+    set("age", 35);
+    set("long", "京兆府的文吏，案头卷宗堆成山，多半是盐案。\n");
+    set("combat_exp", 700);
+    set("attitude", "friendly");
+    set("country", "dasheng");
+    set("inquiry", ([
+        "盐案": "盐课一年五百多万两，窟窿年年有人填，今年轮到谁还不知道。",
+        "大晟": "大晟立国二百一十七年，靠盐和粮立着。",
+        "家里": "娘子在家抄书贴补，一月也能挣三五百文。老父是秀才，一辈子没考上举人，如今就盼"
+        "孙子争气。我这文吏的俸禄，养家糊口之外，还得供老父的药钱。",
+        "天气": "衙门的房子漏雨，卷宗最怕潮，盐案的册子都垫了木板。天一阴，墨就洇，抄错一个数"
+        "字，整页得重来。看这云，今夜怕有大雨，我得把案头的卷宗先收进柜里。",
+        "旧账": "盐课一年五百多万两，账面上的窟窿年年有人填，填的法子无非是拆东墙补西墙。我自"
+        "家也欠着房租，两个月的，房东是盐商的管家，我催案子的时候总躲着他。",
+        "官职": "科举秀才授文吏、举人授主簿、进士授县丞，官宦之家从差役做起。在府衙 guanzhi 领委任状，zhengwu 办政务、xunluo 巡逻、fenglu 领俸禄，资历够了还能升。",
+        "政务": "卷宗多半是盐案和田赋。办政务攒资历，文吏十回升主簿、三十回升县丞，俸禄也跟着涨。",
+        "俸禄": "文吏的俸禄就那么多，京城米价盐价都不便宜，官盐五十二文一斤，我家吃盐都得算计"
+        "着。大晟立国二百一十七年，靠盐和粮立着，我们这些抄账的，抄的就是这二百多年的"
+        "账。",
+    ]));
+    setup();
+    carry_object("/d/items/cloth/buyi")->wear();
+    add_money("coin", 100);
+}
+
+// 国账话题读活账：五本账每月结算，数字随账变
+string accept_ask(object me, string topic) {
+    object d;
+    mapping b;
+
+    if (topic != "国账" && topic != "岁入" && topic != "物价" &&
+        topic != "粮价" && topic != "人口")
+        return 0;
+    d = load_object("/adm/daemons/guozhang_d");
+    if (!d)
+        return "国账房今日不开门，改日再问。";
+    b = d->query_book("dasheng");
+    if (!b)
+        return "大晟的账本找不着了，这事比盐案还大。";
+    if (topic == "物价" || topic == "粮价")
+        return sprintf("市面米一石%d文、官盐一斤%d文、粗布一匹%d文、"
+            "码头工日钱%d文。这是第%d月结算的价，盐价再涨，"
+            "私盐就更凶，盐课就更收不上来。", b["rice"], b["salt"],
+            b["cloth"], b["wage"], b["month"]);
+    if (topic == "人口")
+        return sprintf("编户%d万口，登记耕地%d万亩，未入籍的山民逃户"
+            "另算。册子上的数和收赋的实数差多少，户部自己也说不清。",
+            b["pop"], b["land"]);
+    return sprintf("岁入%d万两、岁出%d万两，国库余%d万两，名册军%d万。"
+        "账面平不平看第%d月的结算，平账的法子无非拆东墙补西墙。",
+        b["income"], b["expense"], b["treasury"], b["army"], b["month"]);
+}

@@ -1,0 +1,27 @@
+// Room: /d/dasheng/shiji.lpc 大晟试点
+
+inherit ROOM;
+
+void create() {
+    set("short", "市集");
+    set("long", @LONG
+京城市集，人声鼎沸。粮价牌子挂在最显眼处：糙米一石，价随
+年成浮动，今年雨水足，价钱还算公道。北边药铺，南边铁匠铺。
+LONG);
+    set("exits", ([
+        "east": __DIR__ "dajie",
+        "north": __DIR__ "yaopu",
+        "south": __DIR__ "tiejiang",
+            "west": __DIR__ "minju",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/shangfan": 1,
+    ]));
+    set("item_desc", ([
+        "pai": "粮价牌：糙米每石九百文，官盐每斤五十二文，炊饼二文一个。",
+    ]));
+    set("country", "dasheng");
+    set("outdoors", "dasheng");
+    setup();
+    replace_program(ROOM);
+}

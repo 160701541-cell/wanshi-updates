@@ -1,0 +1,21 @@
+// Room: /d/dasheng/minju.lpc 地图场景补齐（mapfix-pilot）
+
+inherit ROOM;
+
+void create() {
+    set("short", "民居巷");
+    set("long", @LONG
+京城民居聚成的一条巷子，院墙挨着院墙，门口晾着衣裳，灶烟从各家屋顶升起。巷口有水井，邻里端着碗在井边说话。
+LONG);
+    set("exits", ([
+        "east": __DIR__ "shiji",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/cunzhang": 1,
+    ]));
+    set("country", "dasheng");
+    set("terrain", "town");
+    set("outdoors", "dasheng");
+    setup();
+    replace_program(ROOM);
+}

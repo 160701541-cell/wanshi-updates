@@ -1,0 +1,21 @@
+// Room: /d/dasheng/zhenkou.lpc 地图场景补齐（mapfix-pilot）
+
+inherit ROOM;
+
+void create() {
+    set("short", "柳溪镇口");
+    set("long", @LONG
+柳溪镇口立着石牌坊，赶集的人挑着担子进进出出。镇口老槐树下摆着茶摊，往东是柳溪村，田野的风带着稻香吹过来。
+LONG);
+    set("exits", ([
+        "east": __DIR__ "cunzhuang",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/nongfu": 1,
+    ]));
+    set("country", "dasheng");
+    set("terrain", "town");
+    set("outdoors", "dasheng");
+    setup();
+    replace_program(ROOM);
+}

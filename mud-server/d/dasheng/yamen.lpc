@@ -1,0 +1,21 @@
+// Room: /d/dasheng/yamen.lpc 大晟试点
+
+inherit ROOM;
+
+void create() {
+    set("short", "京兆府衙");
+    set("long", @LONG
+京兆府衙门，门口一对石狮子。文吏抱着卷宗进进出出，多半是
+盐案和田赋的纠纷。大晟的官不好当，盐课五百多万两的窟窿，
+年年要有人填。
+LONG);
+    set("exits", ([
+        "west": __DIR__ "guangchang",
+    ]));
+    set("objects", ([
+        __DIR__ "npc/wenli": 1,
+    ]));
+    set("country", "dasheng");
+    setup();
+    replace_program(ROOM);
+}
