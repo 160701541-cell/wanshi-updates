@@ -1,0 +1,40 @@
+// qingming-jue.lpc 青冥宗入门引气诀（万世百国试点：大晟）
+
+inherit FORCE;
+
+// 修仙功法不吃武侠实战经验上限：门槛由灵根、师门与境界（tupo）管，
+// 否则新弟子经验为零时功法被压回三级，炼气一层门槛五级永远够不着。
+string type() { return "knowledge"; }
+
+int valid_enable(string usage) { return usage == "force"; }
+
+int valid_force(string force) { return 1; }
+
+int query_neili_improve(object me) {
+    int lvl;
+
+    lvl = (int)me->query_skill("qingming-jue", 1);
+    return lvl * lvl * 15 * 12 / 100 / 200;
+}
+
+int valid_learn(object me) {
+    if (!me->query("linggen/element"))
+        return notify_fail("你尚未测过灵根，气机未明，学不了青冥引气诀。\n");
+
+    if (me->query("family/family_name") != "青冥宗")
+        return notify_fail("青冥引气诀是青冥宗入门心法，非本宗弟子不得传授。\n");
+
+    if ((int)me->query_skill("force", 1) < 3)
+        return notify_fail("你的基本内功火候还不够，先把基本内功练到三级再来。\n");
+
+    // 入门引气诀不走特殊内功十级门槛：新弟子无实战经验时基本内功上限只有三级。
+    return 1;
+}
+
+int practice_skill(object me) {
+    return notify_fail("青冥引气诀只能用学(learn)的来增加熟练度。\n");
+}
+
+string exert_function_file(string func) {
+    return "/kungfu/skill/force/" + func;
+}
