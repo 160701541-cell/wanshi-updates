@@ -1,0 +1,43 @@
+// Room: /d/shili/yingdi.lpc 大军营地（每军一间，虚拟对象）
+// 路径 /d/shili/yingdi/<军队id>，入口只经 shili ying 校验
+// 与大营同地后进入；军队拔寨后营地消失，out 回营地所在
+// 节点。寨墙等级与守方战力加成记在 shili_d。
+
+inherit ROOM;
+
+object create_virtual_object(string key) {
+    if (strlen(key) < 3 || strlen(key) > 32 ||
+        !sizeof(regexp(({ key }), "^[a-z][a-z0-9_]*$")))
+        return 0;
+    return new(base_name(this_object()), key);
+}
+
+varargs void create(string army_id) {
+    object d;
+    mapping camps;
+    mapping c;
+
+    set("short", "大军营地");
+    set("long", @LONG
+连营十里，寨墙鹿角，刁斗森严。帐中舆图摊开，斥候
+往来报信，粮车在营后卸粮。这里是大军驻扎的营地，
+寨墙越固守方越占地利；大军拔寨开拔，营地随军撤去。
+出营输入 out 回营地所在处。
+LONG);
+    set("exits", ([
+        "out": "/d/dasheng/guankou",
+    ]));
+    if (stringp(army_id) && army_id != "") {
+        set("yingdi_army", army_id);
+        d = load_object("/adm/daemons/shili_d");
+        if (d) {
+            camps = d->query_camps();
+            c = camps[army_id];
+            if (mapp(c)) {
+                set("short", c["name"]);
+                set("exits", ([ "out": c["room"] ]));
+            }
+        }
+    }
+    setup();
+}
