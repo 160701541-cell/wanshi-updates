@@ -1,0 +1,181 @@
+// lunhui.c 寿元老死与轮回结算（大晟青冥宗试点）
+// 寿元口径与 tupo 一处维护：已引气者 lifespan_of(layer)
+// （引气90、炼气十二层150、筑基一层250至十二层360、
+// 金丹一层370至十二层480、元婴一层490至十二层600，
+// 其后化神至太乙每层+10，飞升一层1210至十二层1320、
+// 真仙一层1330至十二层1440、金仙一层1450至十二层1560、
+// 太乙一层1570至十二层1680、大罗一层1690至十二层1800、
+// 准圣一层1810至十二层1920、圣人一层1930至十二层2040、
+// 天道一层2050至十二层2160、鸿蒙一层2170至十二层
+// 2280），
+// 未引气的凡人寿元八十。年龄达到寿元上限即大限已至。
+// lunhui          查看寿元/剩余/轮回次数/继承点与结算预览
+// lunhui yes      大限已至时确认轮回：继承点 += 5 + 层数*2
+//                 （元婴十二层 layer 48 时为 101 点，大罗十二
+//                 层 layer 168 时为 341 点，准圣十二层 layer
+//                 180 时为 365 点，圣人十二层 layer 192 时为
+//                 389 点，天道十二层 layer 204 时为 413 点，
+//                 鸿蒙十二层 layer 216 时为 437 点，
+//                 公式不变），
+//                 年龄回十四，境界清零（layer 0、删 realm），
+//                 宗门身份与差事清零，自创功法只留记忆（等级
+//                 回一），气血/精气上限扣回境界加成（保底一百），
+//                 内力上限回十，落点大晟客店。灵根与姓名保留
+//                 （魂穿带记忆），前世层数/年龄记入 lunhui 档案。
+// lunhui duihuan  继承点一点兑潜能十点（可重复，点数不够拦）
+// 未到大限确认轮回、战斗忙碌、继承点不足均拦截且不改档案。
+
+inherit F_CLEAN_UP;
+
+int lifespan_of_me(object me) {
+    if (!me->query("xiuxian/realm")) return 80;
+    return "/cmds/usr/tupo"->lifespan_of((int)me->query("xiuxian/layer"));
+}
+
+int gain_of(object me) {
+    return 5 + (int)me->query("xiuxian/layer") * 2;
+}
+
+int main(object me, string arg) {
+    int age;
+    int life;
+    int layer;
+    int gain;
+    int inherit_pts;
+    object room;
+
+    age = (int)me->query("age");
+    life = lifespan_of_me(me);
+    layer = (int)me->query("xiuxian/layer");
+    gain = gain_of(me);
+    inherit_pts = (int)me->query("lunhui/inherit");
+
+    if (!arg || arg == "cha" || arg == "view") {
+        write("寿元：" + age + " / " + life + " 岁");
+        if (age >= life)
+            write("，大限已至。\n");
+        else
+            write("，还剩约 " + (life - age) + " 年。\n");
+        write("轮回：" + (int)me->query("lunhui/count") +
+            " 次，继承点 " + inherit_pts + " 点");
+        if ((int)me->query("lunhui/count") > 0)
+            write("（前世最高 " + (int)me->query("lunhui/last_layer") +
+                " 层，享年 " + (int)me->query("lunhui/last_age") + " 岁）");
+        write("。\n");
+        if (age >= life)
+            write("大限已至：huandai 先看一生结算选继承人接管家业"
+                "（死了换代），放弃换代才走轮回。\n");
+        if (age >= life)
+            write("现在轮回可得继承点 " + gain + " 点（5 + 层数 " +
+                layer + " × 2），年龄回十四、境界与宗门身份清零，"
+                "灵根、姓名与自创功法记忆保留。确认请输入 lunhui yes。\n");
+        else
+            write("未到大限不能轮回；突破境界可延寿元（jingjie 查看）。"
+                "继承点一点可兑潜能十点：lunhui duihuan。\n");
+        write("六道分流眼下判：" +
+            "/adm/daemons/yincao_d"->liudao_of(me) +
+            "（按功德业障账，yincao zhang 查账）。\n");
+        return 1;
+    }
+
+    if (arg == "duihuan") {
+        if (inherit_pts < 1)
+            return notify_fail("你没有继承点可兑。轮回转世后才有继承点，"
+                "这一趟什么都没兑。\n");
+        me->add("lunhui/inherit", -1);
+        me->add("potential", 10);
+        me->save();
+        write("兑换成功：继承点 -1（剩 " +
+            (int)me->query("lunhui/inherit") + " 点），潜能 +10（现有可用 " +
+            ((int)me->query("potential") - (int)me->query("learned_points")) +
+            " 点）。\n");
+        return 1;
+    }
+
+    if (arg != "yes")
+        return notify_fail("轮回只认 lunhui 查看、lunhui yes 确认、"
+            "lunhui duihuan 兑继承点。\n");
+
+    if (age < life)
+        return notify_fail("你才 " + age + " 岁，寿元上限 " + life +
+            " 年，还剩约 " + (life - age) + " 年，未到大限不能轮回，"
+            "档案未改。\n");
+    if (me->is_fighting() || me->is_busy())
+        return notify_fail("你正忙着，脱不开身轮回，档案未改。\n");
+
+    // 六道轮回分流：按功德业障账判道，天道继承点多两成，
+    // 修罗以下福缘递薄，地狱道先受刑洗账再投胎
+    {
+        object yd;
+        string dao;
+        int fuyuan_delta;
+        yd = load_object("/adm/daemons/yincao_d");
+        dao = yd ? yd->liudao_of(me) : "人道";
+        fuyuan_delta = 0;
+        if (dao == "天道") { gain = gain * 12 / 10; fuyuan_delta = 2; } else if (dao == "修罗道") fuyuan_delta = -1;
+        else if (dao == "饿鬼道") fuyuan_delta = -2;
+        else if (dao == "畜生道" || dao == "地狱道") fuyuan_delta = -3;
+        me->set("lunhui/last_liudao", dao);
+        me->set("yincao/fuyuan", fuyuan_delta);
+        if (dao == "地狱道" && (int)me->query("yincao/yezhang") > 10)
+            me->add("yincao/yezhang", -10);
+        write("六道轮回分流：判官笔落——" + dao + "（" +
+            (yd ? yd->liudao_desc(dao) : "寻常命数") + "）。\n");
+    }
+    me->add("lunhui/inherit", gain);
+    me->add("lunhui/count", 1);
+    me->set("lunhui/last_layer", layer);
+    me->set("lunhui/last_age", age);
+    me->set("lunhui/last_at", time());
+    me->set("age", 14);
+    me->set("mud_age", 0);
+    me->set("age_modify", 0);
+    me->set("xiuxian/layer", 0);
+    me->delete("xiuxian/realm");
+    me->set("xiuxian/lifespan", 80);
+    me->delete("family");
+    me->delete("qingming");
+    me->delete("qingming_task");
+    if (me->query("zichuang/name"))
+        me->set("zichuang/level", 1);
+    me->set("max_qi", (int)me->query("max_qi") - layer * 20);
+    if ((int)me->query("max_qi") < 100) me->set("max_qi", 100);
+    me->set("max_jing", (int)me->query("max_jing") - layer * 10);
+    if ((int)me->query("max_jing") < 100) me->set("max_jing", 100);
+    me->set("eff_qi", (int)me->query("max_qi"));
+    me->set("qi", (int)me->query("max_qi"));
+    me->set("eff_jing", (int)me->query("max_jing"));
+    me->set("jing", (int)me->query("max_jing"));
+    me->set("max_neili", 10);
+    if ((int)me->query("neili") > 10) me->set("neili", 10);
+    me->save();
+
+    room = load_object("/d/dasheng/kedian");
+    if (room) me->move(room);
+
+    message_vision("$N寿元已尽，魂归轮回——再睁眼时，已是十四岁少年，"
+        "前尘只剩记忆。\n", me);
+    write("轮回结算：第 " + (int)me->query("lunhui/count") +
+        " 次轮回，前世 " + layer + " 层享年 " + age +
+        " 岁，得继承点 " + gain + " 点（现有 " +
+        (int)me->query("lunhui/inherit") +
+        " 点，lunhui duihuan 一点兑潜能十点）。年龄十四，境界清零，"
+        "灵根与姓名保留，去青冥宗重新拜师引气吧。\n");
+    return 1;
+}
+
+int help(object me) {
+    write(@HELP
+指令格式: lunhui          查看寿元、轮回次数与继承点
+          lunhui yes      大限已至时确认轮回结算
+          lunhui duihuan  继承点一点兑潜能十点
+
+凡人寿元八十，引气九十，炼气每层加五，筑基二百五十起、
+金丹三百七十起、元婴四百九十起，其后每层加十（太乙一层
+一千五百七十、十二层一千六百八十）。
+年龄达到寿元上限即大限已至，可轮回转世：得继承点
+5 + 层数×2，年龄回十四、境界宗门清零，灵根姓名与
+自创功法记忆保留。突破境界延寿，jingjie 查看寿元。
+HELP);
+    return 1;
+}

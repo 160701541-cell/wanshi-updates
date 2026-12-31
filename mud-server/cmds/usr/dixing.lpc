@@ -1,0 +1,63 @@
+// dixing.lpc 地形格真功能：地图每格可点、点必有真结算（mapfix）
+// 区域舆图地形格点选发本指令：河流游泳摆渡、城墙攀爬、
+// 山岭攀爬采药、田野采集、林地伐木、湖海捕鱼、悬崖攀爬、荒地探索。
+// 耗精气、冷却、产出真材料进包，失败有代价，不是摆设。
+inherit F_CLEAN_UP;
+
+mapping acts = ([
+    "river": ({ "过河", "yu" }), "lake": ({ "捕鱼", "yu" }),
+    "wall": ({ "攀墙", "shiliao" }), "mountain": ({ "攀山采药", "chaihu" }),
+    "cliff": ({ "攀崖", "renshen" }), "field": ({ "田间采集", "dami" }),
+    "forest": ({ "伐木", "yuanmu" }), "waste": ({ "荒地探索", "gancao" }),
+]);
+
+int main(object me, string arg) {
+    object cd;
+    object mat;
+    string verb;
+    int now;
+
+    if (!arg || !acts[arg])
+        return notify_fail("地形动作：dixing river 过河 / lake 捕鱼 / "
+            "wall 攀墙 / mountain 攀山采药 / cliff 攀崖 / "
+            "field 田间采集 / forest 伐木 / waste 荒地探索。\n");
+    verb = acts[arg][0];
+    now = time();
+    if (now - (int)me->query_temp("dixing/" + arg) < 20)
+        return notify_fail("你刚" + verb + "过，歇口气再来（二十秒冷却）。\n");
+    if ((int)me->query("jingli") < 10)
+        return notify_fail("精气不足，歇息恢复再" + verb + "。\n");
+    me->set_temp("dixing/" + arg, now);
+    me->add("jingli", -10);
+    if (arg == "river" && random(100) < 25) {
+        me->add("qi", -20);
+        write("你下水游泳过河，水流湍急呛了几口水，气血-20，"
+            "好歹摸到对岸浅滩，顺手捞起一条鱼。\n");
+    } else if (arg == "wall" && random(100) < 30) {
+        me->add("qi", -15);
+        write("你攀上城墙被巡哨喝住，慌忙跳下扭了脚，气血-15，"
+            "墙根下捡到一块石料。\n");
+    } else if (arg == "cliff" && random(100) < 35) {
+        me->add("qi", -30);
+        write("悬崖石壁松动，你滑坠数丈抓住藤蔓，气血-30，"
+            "崖缝里竟有一株人参。\n");
+    } else {
+        write("你" + verb + "一番，颇有收获。\n");
+    }
+    cd = load_object("/adm/daemons/cailiao_d");
+    mat = cd->make_mat(acts[arg][1], cd->roll_quality(), 1 + random(2));
+    if (mat) {
+        mat->move(me);
+        write("得到" + mat->short() + "，已入行囊（cailiao ku 可存仓）。\n");
+    }
+    me->add("potential", 1);
+    return 1;
+}
+
+int help(object me) {
+    write("指令格式: dixing <地形>  区域舆图地形格点选即发。\n"
+        "river 过河游泳 / lake 捕鱼 / wall 攀墙 / mountain 攀山采药 /\n"
+        "cliff 攀崖 / field 田间采集 / forest 伐木 / waste 荒地探索。\n"
+        "耗精气十点、冷却二十秒，产出真材料，失败伤气血。\n");
+    return 1;
+}

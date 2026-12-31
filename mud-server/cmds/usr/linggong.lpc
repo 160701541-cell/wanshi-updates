@@ -1,0 +1,54 @@
+// linggong.lpc 打零工：新手第一笔活路，点选客户端「打零工」直达
+// 一班耗精气二十点、工钱五十文、冷却三百秒落存档；
+// 对齐物价：包子十五文、平价草药三十文、退烧灵二百文，
+// 四班零工买一副退烧灵。战斗/忙碌/精气不足/冷却中拦截报因。
+
+inherit F_CLEAN_UP;
+
+int main(object me, string arg) {
+    string *jobs = ({
+        "替米铺扛了半晌米袋，肩膀酸得抬不起来",
+        "在客栈后院劈了一堆柴，汗透衣背",
+        "替药铺跑腿送了三趟药，鞋底磨薄一层",
+        "在市集帮人看摊子，嗓子都喊哑了",
+        "替铁匠铺拉了半晌风箱，脸烤得通红",
+    });
+    object coin;
+    int left;
+
+    if (me->is_fighting() || me->is_busy())
+        return notify_fail("你正忙着，腾出手来再打零工。\n");
+    if (environment(me) && environment(me)->query("no_fight") &&
+        base_name(environment(me)) == "/d/register/yanluodian")
+        return notify_fail("还没投胎呢，阴间没有零工可打。先选出身投胎吧。\n");
+
+    left = (int)me->query("wanshi/linggong_until") - time();
+    if (left > 0)
+        return notify_fail("刚干完一班，歇口气再来（还差" + left + "秒）。\n");
+    if ((int)me->query("jing") < 20)
+        return notify_fail("你精气不足二十点，干不动活。先吃点东西睡一觉再来。\n");
+
+    me->add("jing", -20);
+    coin = new("/clone/money/coin");
+    coin->set_amount(50);
+    coin->move(me);
+    me->set("wanshi/linggong_until", time() + 300);
+    me->add("wanshi/linggong_count", 1);
+    me->save();
+
+    message_vision("$N" + jobs[random(sizeof(jobs))] + "。\n", me);
+    write("工钱五十文到手（耗精气二十点，现有精气" + (int)me->query("jing") +
+        "点）。这是第" + (int)me->query("wanshi/linggong_count") + "班零工。\n");
+    return 1;
+}
+
+int help(object me) {
+    write(@HELP
+指令格式: linggong    打一班零工
+
+新手活路：一班耗精气二十点，工钱五十文，冷却三百秒。
+包子十五文、平价草药三十文、退烧灵二百文——四班零工
+买一副退烧灵。点选客户端在「人生/江湖」里点「打零工」。
+HELP);
+    return 1;
+}

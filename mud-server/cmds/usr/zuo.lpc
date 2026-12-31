@@ -1,0 +1,8 @@
+// zuo.lpc 自由输入：说人话做事，zuo 我想砍柴 / zuo 请他吃饭
+inherit F_CLEAN_UP;
+
+int main(object me, string arg) {
+    if (!arg || arg == "")
+        return notify_fail("想做什么？zuo 我想砍柴、zuo 请他吃饭、zuo 借点钱。\n");
+    return "/cmds/usr/ziyou"->main(me, arg);
+}

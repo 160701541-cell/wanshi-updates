@@ -1,0 +1,296 @@
+// jiushi.lpc 旧事：旧纯文字版 ink 事件种子迁入炎黄（旧码抢救第一批）
+// 来源：wan-shi-android/app/src/main/assets/ink/events.ink 六事件中四件
+// （商队迟到/坊市捡漏/邻里走水/饥荒义仓），叙事原文保留，
+// 结算接炎黄真账：MONEY_D 扣款、ziyou/rel 关系账、潜能、灵石、
+// 每事件冷却一千八百秒落存档，狂点不重复结算。脚本只叙事，引擎结算。
+// 点选客户端：在市集/村庄点「旧事」看当前可遇事件，再点选项。
+
+inherit F_CLEAN_UP;
+
+int help(object me) {
+    write(@HELP
+指令格式：jiushi            看眼前可遇的旧事
+          jiushi shangdui jie|gu|zou   商队迟到：答应打听/雇脚夫/走开
+          jiushi jianlou mai|kan|zou   坊市捡漏：买下/讨价/离开
+          jiushi zouhuo jiu|gu|kan    邻里走水：挑水救火/雇人传水/观望
+          jiushi yicang juan|li|zou   饥荒义仓：出钱买粮/帮定规矩/离开
+          jiushi xunqiu dao|ying|pao  旧怨寻仇：赔礼/硬碰硬/逃跑（须有仇人）
+          jiushi tuofu jie|dian|wan|ju 信任托付：接信物/垫盘缠/婉拒指路/拒绝（须有至交）
+
+旧纯文字版的事件种子迁入江湖：叙事是旧文，银钱关系潜能
+都落真账。在京城市集遇商队与捡漏，在柳溪村遇走水与义仓。
+HELP);
+    return 1;
+}
+
+int cooldown_left(object me, string ev) {
+    return (int)me->query("jiushi/" + ev + "_until") - time();
+}
+
+// 关系阈值事件：从 ziyou/rel 账里找最仇/最亲的人（ink 旧怨寻仇/信任托付）
+mixed *rel_extreme(object me, int want_max) {
+    mapping rels;
+    string *keys_list;
+    string best_key;
+    int best_val;
+    int i;
+
+    rels = me->query("ziyou/rel");
+    if (!mapp(rels) || !sizeof(rels))
+        return 0;
+    keys_list = keys(rels);
+    best_key = keys_list[0];
+    best_val = (int)rels[best_key];
+    for (i = 1; i < sizeof(keys_list); i++) {
+        if (want_max && (int)rels[keys_list[i]] > best_val ||
+            !want_max && (int)rels[keys_list[i]] < best_val) {
+            best_key = keys_list[i];
+            best_val = (int)rels[keys_list[i]];
+        }
+    }
+    return ({ best_key, best_val,
+        (string)me->query("ziyou/relname/" + best_key) || best_key });
+}
+
+void mark_done(object me, string ev) {
+    me->set("jiushi/" + ev + "_until", time() + 1800);
+    me->add("jiushi/" + ev + "_count", 1);
+    me->add("jiushi/total", 1);
+    me->save();
+}
+
+int main(object me, string arg) {
+    object env;
+    object stone;
+    string room;
+    string ev;
+    string choice;
+    int rel;
+
+    env = environment(me);
+    room = env ? base_name(env) : "";
+    if (me->is_fighting() || me->is_busy())
+        return notify_fail("你正忙着，腾出手来再管这些旧事。\n");
+    if (!arg || arg == "") {
+        write("眼前可遇的旧事（冷却中不列）：\n");
+        if (room == "/d/dasheng/shiji") {
+            if (cooldown_left(me, "shangdui") <= 0)
+                write("  商队迟到：米行伙计愁眉苦脸，青河县的商队三天没到了。"
+                    "输入 jiushi shangdui jie 答应打听、gu 雇脚夫、zou 走开。\n");
+            if (cooldown_left(me, "jianlou") <= 0)
+                write("  坊市捡漏：散修摊位角落压着一块灰扑扑的石头，标价二十两。"
+                    "输入 jiushi jianlou mai 买下、kan 讨价、zou 离开。\n");
+        }
+        if (room == "/d/dasheng/cunzhuang") {
+            if (cooldown_left(me, "zouhuo") <= 0)
+                write("  邻里走水：村长家灶房起了火，街坊提着水桶乱作一团。"
+                    "输入 jiushi zouhuo jiu 挑水救火、gu 雇人传水、kan 观望。\n");
+            if (cooldown_left(me, "yicang") <= 0)
+                write("  饥荒义仓：旱了一季，义仓的粮只够撑十天。"
+                    "输入 jiushi yicang juan 出钱买粮、li 帮定规矩、zou 离开。\n");
+        }
+        {
+            mixed *foe;
+            mixed *pal;
+
+            foe = rel_extreme(me, 0);
+            if (foe && foe[1] <= -20 && cooldown_left(me, "xunqiu") <= 0)
+                write("  旧怨寻仇：" + foe[2] + "堵在巷口，眼睛通红。输入 jiushi xunqiu "
+                    "dao 赔礼、ying 硬碰硬、pao 逃跑。\n");
+            pal = rel_extreme(me, 1);
+            if (pal && pal[1] >= 30 && cooldown_left(me, "tuofu") <= 0)
+                write("  信任托付：" + pal[2] + "悄悄寻你，像有要紧事。输入 jiushi tuofu "
+                    "jie 接信物、dian 垫盘缠、wan 婉拒指路、ju 拒绝。\n");
+        }
+        if (room != "/d/dasheng/shiji" && room != "/d/dasheng/cunzhuang")
+            write("  市集与柳溪村另有旧事可遇。\n");
+        write("你累计了结旧事 " + (int)me->query("jiushi/total") + " 件。\n");
+        return 1;
+    }
+    if (sscanf(arg, "%s %s", ev, choice) != 2)
+        return notify_fail("旧事要说清哪件、怎么办。输入 help jiushi 看格式。\n");
+    if (cooldown_left(me, ev) > 0)
+        return notify_fail("这件旧事刚了结不久，街坊还在议论，过阵子再说。\n");
+
+    if (ev == "shangdui") {
+        if (room != "/d/dasheng/shiji")
+            return notify_fail("商队迟到的事在京城市集，米行伙计在那儿等消息。\n");
+        rel = (int)me->query("ziyou/rel/shang_fan");
+        if (choice == "jie") {
+            write("米行的伙计愁眉苦脸：「青河县的商队三天没到了，盐和新米都断了货。」"
+                "你应了下来。伙计千恩万谢，塞给你一包干粮：「路上小心，临河那段官道"
+                "昨儿塌了半边，绕着走。」\n");
+            me->add("ziyou/rel/shang_fan", 2);
+            me->add("potential", 2);
+        } else if (choice == "gu") {
+            if (MONEY_D->player_pay(me, 50) != 1)
+                return notify_fail("雇脚夫要五十文，你钱袋不够，只好作罢。\n");
+            write("脚夫接了钱，拍着胸脯保证天黑前回来报信。伙计松了口气，连声道谢。\n");
+            me->add("ziyou/rel/shang_fan", 3);
+            me->add("potential", 2);
+        } else if (choice == "zou") {
+            write("你摆摆手走开。伙计望着你的背影，嘟囔了一句，继续对着空荡荡的官道发愁。\n");
+        } else
+            return notify_fail("商队这事只有 jie、gu、zou 三种办。\n");
+        mark_done(me, ev);
+        write("（行商前辈对你的交情现为 " + (int)me->query("ziyou/rel/shang_fan") + "。）\n");
+        return 1;
+    }
+    if (ev == "jianlou") {
+        if (room != "/d/dasheng/shiji")
+            return notify_fail("散修的摊位在京城市集，捡漏得去那儿。\n");
+        if (choice == "mai") {
+            if ((int)me->query("xiuxian/layer") < 1)
+                return notify_fail("你看了半天，只觉得是块普通的石头，二十两买块石头，"
+                    "街坊怕是要笑你。先引气入门，神识能扫出灵气再说。\n");
+            if (MONEY_D->player_pay(me, 2000) != 1)
+                return notify_fail("你神识一扫，石头里有微弱灵气波动，是块蒙尘的灵材。"
+                    "可惜钱袋不够二十两，只能眼睁睁看着机缘溜走。\n");
+            stone = new("/clone/money/lingshi");
+            stone->set_amount(2);
+            stone->move(me);
+            write("你不动声色付了二十两，把石头揣进怀里。散修头也不抬，仿佛卖掉的"
+                "真只是一块石头。回头细看，石中封着两枚下品灵石。\n");
+        } else if (choice == "kan") {
+            write("「十两。」散修终于抬起眼皮：「不卖。识货的人，不还价。」\n");
+            return 1;
+        } else if (choice == "zou") {
+            write("你转身离开，摊位角落那块石头还在那儿压着。\n");
+        } else
+            return notify_fail("捡漏只有 mai、kan、zou 三种办。\n");
+        mark_done(me, ev);
+        return 1;
+    }
+    if (ev == "zouhuo") {
+        if (room != "/d/dasheng/cunzhuang")
+            return notify_fail("走水的是柳溪村村长家灶房，得在村里。\n");
+        if (choice == "jiu") {
+            if ((int)me->query("jing") < 20)
+                return notify_fail("你精气不足，提不动水桶。先歇口气再来救火。\n");
+            me->add("jing", -20);
+            write("你一桶接一桶往火头上泼，衣裳湿透，眉毛都燎卷了。天亮时火总算"
+                "压下去，灶房烧塌了半间，正屋保住了。村长拉着你的手，半天说不出话。\n");
+            me->add("ziyou/rel/cun_zhang", 4);
+            me->add("potential", 3);
+        } else if (choice == "gu") {
+            if (MONEY_D->player_pay(me, 30) != 1)
+                return notify_fail("雇脚夫传水要三十文，你钱袋不够，只能自己提桶往前冲"
+                    "（jiushi zouhuo jiu）。\n");
+            write("三十文撒出去，脚夫们排成人墙，水桶流水价传进院里，火势很快被压住。"
+                "村长抹着汗连声道谢，说这钱他日后必还。\n");
+            me->add("ziyou/rel/cun_zhang", 5);
+            me->add("potential", 3);
+        } else if (choice == "kan") {
+            write("你退到巷口，眼看着火把灶房烧成一副空架子。村长抱着孩子站在废墟前，"
+                "望了你一眼，什么也没说，转身去扒拉还能用的家当。\n");
+            me->add("ziyou/rel/cun_zhang", -2);
+        } else
+            return notify_fail("走水只有 jiu、gu、kan 三种办。\n");
+        mark_done(me, ev);
+        write("（柳溪村村长对你的交情现为 " + (int)me->query("ziyou/rel/cun_zhang") + "。）\n");
+        return 1;
+    }
+    if (ev == "yicang") {
+        if (room != "/d/dasheng/cunzhuang")
+            return notify_fail("义仓在柳溪村，里正站在告示墙前喊话。\n");
+        if (choice == "juan") {
+            if (MONEY_D->player_pay(me, 200) != 1)
+                return notify_fail("买粮充义仓要二百文，你钱袋凑不齐。\n");
+            write("二百文换成一车粗粮，推进义仓时，排队的人群安静了一瞬，随即有人"
+                "带头朝你作揖。粮不多，撑不了几天，可人心先稳住了。饥荒的势头非一人"
+                "能逆，你能做的，是让这一村人多撑一程。\n");
+            me->add("ziyou/rel/cun_zhang", 6);
+            me->add("potential", 4);
+        } else if (choice == "li") {
+            write("你陪村长把义仓的粮一斗斗过秤，定下老弱先领、壮丁减半、每日一放的"
+                "规矩，又把账目贴在告示墙上。粮还是那些粮，抢粮的乱子却没闹起来。\n");
+            me->add("ziyou/rel/cun_zhang", 4);
+            me->add("potential", 4);
+        } else if (choice == "zou") {
+            write("你收拾行装出了村口。身后排队领粮的人群还在挪动，告示墙上的纸被风"
+                "吹得哗哗响。这一村人的饥荒，你终究没有留下来一起扛。\n");
+            me->add("ziyou/rel/cun_zhang", -2);
+        } else
+            return notify_fail("义仓只有 juan、li、zou 三种办。\n");
+        mark_done(me, ev);
+        write("（柳溪村村长对你的交情现为 " + (int)me->query("ziyou/rel/cun_zhang") + "。）\n");
+        return 1;
+    }
+    if (ev == "xunqiu") {
+        mixed *foe;
+        string foe_name;
+
+        foe = rel_extreme(me, 0);
+        if (!foe || foe[1] > -20)
+            return notify_fail("你眼下没有结下深仇的人，巷口清净得很。\n");
+        foe_name = foe[2];
+        if (choice == "dao") {
+            write(foe_name + "堵在巷口，眼睛通红：「旧账，今天该算算了。」你把话说软，"
+                "又认了错。他攥着家伙的手慢慢松了：「……算你还有点良心。这账，往后再说。」\n");
+            me->add("ziyou/rel/" + foe[0], 15);
+        } else if (choice == "ying") {
+            if ((int)me->query("qi") < 30)
+                return notify_fail("你气血不足，硬碰硬怕是要吃大亏，先赔礼或避一避。\n");
+            me->add("qi", -20);
+            write("话不投机，当场动起手来。巷子里鸡飞狗跳，惊动了半条街的人。"
+                "你挂了点彩，总算把人逼退，可这梁子结得更深了。\n");
+            me->add("ziyou/rel/" + foe[0], -10);
+            me->add("potential", 3);
+        } else if (choice == "pao") {
+            write("你撒腿就跑，身后骂声追了半条街。跑得了和尚跑不了庙，这笔账，迟早还要算。\n");
+            me->add("ziyou/rel/" + foe[0], -5);
+        } else
+            return notify_fail("寻仇只有 dao、ying、pao 三种办。\n");
+        mark_done(me, ev);
+        write("（" + foe_name + "对你的交情现为 " +
+            (int)me->query("ziyou/rel/" + foe[0]) + "。）\n");
+        return 1;
+    }
+    if (ev == "tuofu") {
+        mixed *pal;
+        string pal_name;
+        object letter;
+
+        pal = rel_extreme(me, 1);
+        if (!pal || pal[1] < 30)
+            return notify_fail("还没有谁与你亲近到托付身家性命的地步。先去结交些至交。\n");
+        pal_name = pal[2];
+        if (choice == "jie" || choice == "dian") {
+            if (choice == "dian" && MONEY_D->player_pay(me, 100) != 1)
+                return notify_fail("垫盘缠要一百文，你钱袋不凑手。只接信物用 jie。\n");
+            letter = new("/clone/misc/letter");
+            letter->set_name("封了火漆的信", ({ "letter", "xin" }));
+            letter->set("long", pal_name + "托付给你的信和旧印，除非他亲自来取，绝不假手他人。\n");
+            letter->move(me);
+            if (choice == "dian") {
+                write("入夜后" + pal_name + "悄悄上门，摸出一封封了火漆的信和一枚旧印："
+                    "「镇上我信得过的，只有你。」你接过信物，又推过去一百文：「路上用，"
+                    "到了地头给我捎个信。」他眼圈一红：「这份情，我记一辈子。」\n");
+                me->add("ziyou/rel/" + pal[0], 8);
+            } else {
+                write("入夜后" + pal_name + "悄悄上门，摸出一封封了火漆的信和一枚旧印："
+                    "「这东西放我这儿不稳妥。镇上我信得过的，只有你。」你把信物收进贴身处，"
+                    "答应除非他亲自来取，绝不假手他人。他长出一口气。\n");
+                me->add("ziyou/rel/" + pal[0], 5);
+            }
+            me->add("potential", 2);
+        } else if (choice == "wan") {
+            if (pal[1] < 40)
+                return notify_fail(pal_name + "与你的交情还不够深，婉拒的话说不出口，"
+                    "要么接下（jie），要么直说（ju）。\n");
+            write("你没有接，却陪他把镇上几处稳妥地方一一盘算，末了指了条明路。"
+                +pal_name + "虽有些失望，还是拱手道谢：「你肯替我想这一层，也够了。」\n");
+            me->add("ziyou/rel/" + pal[0], 1);
+        } else if (choice == "ju") {
+            write("你把信物推回去，话说得干脆。" + pal_name + "怔了半晌，默默收起东西，"
+                "起身时腰背都佝偻了几分。有些门关上了，就再难打开。\n");
+            me->add("ziyou/rel/" + pal[0], -15);
+        } else
+            return notify_fail("托付只有 jie、dian、wan、ju 四种办。\n");
+        mark_done(me, ev);
+        write("（" + pal_name + "对你的交情现为 " +
+            (int)me->query("ziyou/rel/" + pal[0]) + "。）\n");
+        return 1;
+    }
+    return notify_fail("没有这件旧事。输入 jiushi 看眼前可遇的。\n");
+}

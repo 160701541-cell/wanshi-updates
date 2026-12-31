@@ -1,0 +1,93 @@
+// huandai.lpc 死了换代：死亡结算选继承人接管（CK3/太吾传人式）
+// huandai            一生结算页：死因享年家产对账可选继承人
+// huandai jie <序号> 点选继承人接管（成年子嗣优先、未成年摄政、
+//                    配偶、族中晚辈），同一世界同一日期继续
+// huandai fangqi     放弃换代/无后走阴曹轮回随机投胎
+// huandai zupu       祠堂牌位先人名单
+// huandai jibai <名> 祭拜先人（一日一次功德+1）
+// 死亡定死不可撤销：寿终自动挂账，战死/意外 die() 挂账，
+// 不可还阳。家产全继承，修为不全继承，详见 huandai_d。
+
+inherit F_CLEAN_UP;
+
+#define HUANDAI_D "/adm/daemons/huandai_d"
+
+int main(object me, string arg) {
+    string *args;
+    string result;
+
+    HUANDAI_D->settle_regent(me);
+    if (!arg || arg == "cha" || arg == "view") {
+        if (!HUANDAI_D->is_pending(me)) {
+            write("你还活着（" + (int)me->query("age") + " 岁，寿元 " +
+                HUANDAI_D->lifespan_of_me(me) + " 年），已换代 " +
+                (int)me->query("huandai/generation_count") + " 次" +
+                (me->query("huandai/regent_name") ? "，现由" +
+                    me->query("huandai/regent_name") +
+                    "摄政，满十八亲政" : "") +
+                "。寿终或战死后在此结算选继承人接管家业，"
+                "无后或放弃走阴曹轮回。\n");
+            write(HUANDAI_D->ancestors_text(me));
+            return 1;
+        }
+        write(HUANDAI_D->preview(me));
+        return 1;
+    }
+    args = explode(arg, " ");
+    if (args[0] == "jie") {
+        if (sizeof(args) < 2)
+            return notify_fail("接管格式：huandai jie <序号或继承人名>"
+                "（huandai 先看可选名单）。\n");
+        result = HUANDAI_D->do_inherit(me, args[1]);
+        if (result[0] == '!')
+            return notify_fail(result[1..] + "\n");
+        message_vision("$N办完丧事，继承人接管家业，"
+            "这一家又在江湖上立住了。\n", me);
+        write(result + "\n");
+        return 1;
+    }
+    if (args[0] == "fangqi" || args[0] == "lunhui") {
+        result = HUANDAI_D->do_abandon(me);
+        if (result[0] == '!')
+            return notify_fail(result[1..] + "\n");
+        write(result + "\n");
+        return 1;
+    }
+    if (args[0] == "zupu") {
+        write(HUANDAI_D->ancestors_text(me));
+        return 1;
+    }
+    if (args[0] == "jibai") {
+        if (sizeof(args) < 2)
+            return notify_fail("祭拜格式：huandai jibai <先人名>"
+                "（huandai zupu 看牌位）。\n");
+        result = HUANDAI_D->do_jibai(me, args[1]);
+        if (result[0] == '!')
+            return notify_fail(result[1..] + "\n");
+        write(result + "\n");
+        return 1;
+    }
+    return notify_fail("换代指令：huandai 结算页、huandai jie <序号> "
+        "继承人接管、huandai fangqi 放弃走轮回、huandai zupu "
+        "祠堂牌位、huandai jibai <先人名> 祭拜。\n");
+}
+
+int help(object me) {
+    write(@HELP
+指令格式: huandai            死亡结算页（一生对账与可选继承人）
+          huandai jie <序号> 继承人接管家业
+          huandai fangqi     放弃换代走阴曹轮回
+          huandai zupu       祠堂牌位先人名单
+          huandai jibai <名> 祭拜先人
+
+寿终或战死后这一世定死不可撤销、不可还阳。点选继承人
+（成年子嗣优先，未成年子嗣由配偶或族长摄政，其次配偶、
+族中晚辈）接管：家产家园店铺族产官职军衔声望债务仇家
+全继承，同一世界同一日期继续；境界清零，功法只留家传
+三门降级，灵根按血脉延伸，先人入祠堂牌位可祭拜。
+无继承人或放弃才走阴曹轮回随机投胎，继承点保留。
+修士活千年可看着家族换代，子孙也可认祖自立。
+点选客户端在「人生·死了换代」里点。
+HELP);
+    return 1;
+}

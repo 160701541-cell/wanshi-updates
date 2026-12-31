@@ -1,0 +1,121 @@
+// yujian.lpc 御剑：万世修仙筑基特征（大晟青冥宗试点）
+// 筑基一层（xiuxian/layer >= 13）及以上可御剑到已知落点，
+// 复用炎黄现成 move 移动与玩家存档，不另写移动引擎。
+// 落点（大晟内真实房间）：shanmen 青冥山门 /d/dasheng/shanmen、
+// jingcheng 京城皇城广场 /d/dasheng/guangchang、bianguan
+// 大晟边关 /d/dasheng/guankou。中文别名山门/京城/边关同义。
+// 数值照单：耗当前内力三十点，冷却一百二十秒，存
+// xiuxian/last_yujian 落玩家档案，重连后仍拦；成功后
+// start_busy(2)。未筑基、落点不明、已在落点、冷却中、
+// 战斗忙碌、内力不足均拦截，拦截时不扣内力、不移动。
+
+inherit F_CLEAN_UP;
+
+string dest_path(string arg) {
+    if (arg == "shanmen" || arg == "山门") return "/d/dasheng/shanmen";
+    if (arg == "jingcheng" || arg == "京城") return "/d/dasheng/guangchang";
+    if (arg == "bianguan" || arg == "边关") return "/d/dasheng/guankou";
+    return 0;
+}
+
+string dest_name(string arg) {
+    if (arg == "shanmen" || arg == "山门") return "青冥山门";
+    if (arg == "jingcheng" || arg == "京城") return "皇城广场";
+    if (arg == "bianguan" || arg == "边关") return "大晟边关";
+    return 0;
+}
+
+int main(object me, string arg) {
+    object room;
+    int layer;
+    int wait;
+    int neili_before;
+    string path;
+    string name;
+
+    layer = (int)me->query("xiuxian/layer");
+    wait = 120 - (time() - (int)me->query("xiuxian/last_yujian"));
+
+    if (!arg || arg == "cha" || arg == "view") {
+        if (layer < 13) {
+            write("御剑是筑基修士的本事，你尚未筑基，剑光载不动你。"
+                "炼气十二层后备齐引气诀六十五级与潜能，tupo 冲"
+                "筑基一层再来。\n");
+            return 1;
+        }
+        write("御剑落点：yujian shanmen 青冥山门、yujian jingcheng "
+            "京城皇城广场、yujian bianguan 大晟边关。耗内力"
+            "三十点，冷却一百二十秒" +
+            (wait > 0 && (int)me->query("xiuxian/last_yujian") ?
+                "（还需等约 " + wait + " 秒）" : "（现在可用）") +
+            "，你现有内力 " + (int)me->query("neili") + " 点。\n");
+        return 1;
+    }
+
+    if (layer < 13)
+        return notify_fail("你尚未筑基，御不了剑。炼气十二层后"
+            "tupo 冲筑基一层，剑光才载得动你；这一趟没有出发，"
+            "不扣内力。\n");
+
+    path = dest_path(arg);
+    name = dest_name(arg);
+    if (!path)
+        return notify_fail("御剑只认已知落点：yujian shanmen 青冥"
+            "山门、yujian jingcheng 京城、yujian bianguan 边关。"
+            "这一趟没有出发，不扣内力。\n");
+
+    if (environment(me) && base_name(environment(me)) == path)
+        return notify_fail("你已经在" + name + "了，不必御剑，"
+            "不扣内力。\n");
+
+    if ((int)me->query("xiuxian/last_yujian") && wait > 0)
+        return notify_fail("剑光余势未散，还需等约 " + wait +
+            " 秒再御剑（冷却一百二十秒）。这一趟没有出发，"
+            "不扣内力。\n");
+
+    if (me->is_fighting() || me->is_busy())
+        return notify_fail("你正忙着，脱不开身御剑。这一趟没有"
+            "出发，不扣内力。\n");
+
+    if ((int)me->query("neili") < 30)
+        return notify_fail("你内力不足：御剑需内力三十点，你现有 " +
+            (int)me->query("neili") + " 点。这一趟没有出发，"
+            "不扣内力。先恢复内力（xiling 吸收灵石或洞府打坐）"
+            "再御剑。\n");
+
+    room = load_object(path);
+    if (!room)
+        return notify_fail("剑光一黯，落点一时寻不着，稍后再试。"
+            "这一趟没有出发，不扣内力。\n");
+
+    neili_before = (int)me->query("neili");
+    message_vision("$N足尖一点，剑光暴涨，整个人化作一道流光"
+        "冲天而去。\n", me);
+    if (!me->move(room))
+        return notify_fail("剑光在半空一滞，你又落回原地。"
+            "这一趟没有出发，不扣内力。\n");
+    me->add("neili", -30);
+    me->set("xiuxian/last_yujian", time());
+    me->add("xiuxian/yujian_count", 1);
+    me->save();
+    me->start_busy(2);
+    message_vision("一道剑光自天际落下，$N收剑落地。\n", me);
+    write("你御剑抵达" + name + "：耗内力三十点（" + neili_before +
+        " → " + (int)me->query("neili") + "），冷却一百二十秒。\n");
+    me->command("look");
+    return 1;
+}
+
+int help(object me) {
+    write(@HELP
+指令格式: yujian            查看御剑落点、耗内力与冷却
+          yujian shanmen    御剑去青冥山门
+          yujian jingcheng  御剑去京城皇城广场
+          yujian bianguan   御剑去大晟边关
+
+筑基一层及以上可御剑，耗当前内力三十点，冷却一百二十秒。
+未筑基、落点不明、已在落点、冷却中、战斗忙碌、内力不足
+时拦截，不扣内力、不移动。
+HELP);
+    return 1;
+}

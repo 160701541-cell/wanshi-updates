@@ -1,0 +1,1142 @@
+// cailiao.lpc 万世材料库：目录/采集/仓库堆叠/买卖/配方制造
+// cailiao [分类]        材料目录（本地价随五本账物价）
+// cailiao cha <id>      查一种材料产地与本地价
+// cailiao caiji [id]    在产地地形采集（耗精气，品质掷骰）
+//   末尾加 ku 采集直入仓（cailiao caiji [id] ku）：只在采集地
+//   同时满足存仓口径时放行（家园内/选址地/市集店铺工坊，
+//   复用 store_place 同一判定），不占负重、超容整批拒不耗
+//   精气不记冷却；纯野外产地不放行——远程随身仓库与存取
+//   地点绑定冲突，采满带回市集存仓，或把家园选址在产地边
+// cailiao cun           身上材料全存入仓库堆叠（旧一钮全存）
+// cailiao cun <id> <品质0-3> <数|all> 只存该种该档（不够报差额
+//   不串档不串种，超容整批拒）；不写档按常品：
+//   cailiao cun <id> <数|all>（cailiao10 逐种选择）
+// cailiao ku            看仓库
+// cailiao qu <id> <品质0-3> <数|all> 从仓库取指定档（不够报差额不串档）
+// cailiao qu <id> <数|all>         不指定档按常品取（旧快捷兼容）
+// cailiao mai <id> <品质0-3> <数> 买指定档（不写档按常品：
+//   cailiao mai <id> <数>）；单价=本地价（已含品质倍率
+//   70/100/180/350%），买得材料带档落身上，存仓 cailiao cun；
+//   末尾加 ku 直接入仓（cailiao mai <id> [品质0-3] <数> ku，
+//   cailiao11）：不占负重、验仓库容量超容整批拒不扣银、
+//   扣银落仓原子，地点与落身上同一 store_place 口径
+// cailiao shou <id> <品质0-3> <数|all> 卖指定档（仓库+身上，
+//   先仓后身，只动该档不够报差额）；总价=本地价*数*6/10
+// cailiao shou <id>     旧兼容：卖掉身上该材料全部档（六成）
+// 买卖/制造地点与存取同一口径：家园内/选址地/市集店铺工坊，
+// 野外拦截指路不耗料不产出（制造 cailiao7 接工坊/家园）
+// cailiao peifang       配方表（建造/锻造/炼丹/烹饪/裁缝）
+// cailiao zhizao <配方> [品质0-3] 制造：不指定低品质先耗，
+//   指定则只耗该档；产物档次按投入品质加权定档（70/100/180/350%）；
+//   末尾加 ku 材料产物（木梁/墙体/铁锭）直接入仓不占负重
+//   （cailiao11 同类补齐，净容量=已用-仓内耗料+产物，超容
+//   整批拒不耗料；非材料产物加 ku 拒，材料未耗）
+// cailiao kuorong       扩容仓库（基础五百件，一级加五百件；
+//   与存取买卖制造同一地点口径，野外拦截不扣银 cailiao9）
+// 容量接家园实体：基础500+花银扩容级*500+家园加成
+//   （房屋每级+100件、仓房每级+500件，jiayuan jian 仓房）；
+//   存取须在家园内/选址地/市集店铺工坊，查看随时。
+
+inherit F_CLEAN_UP;
+
+object daemon() { return load_object("/adm/daemons/cailiao_d"); }
+
+mapping store_of(object me) {
+    // 老存档无档键按常品归一（cailiao_d normalize_store）
+    return daemon()->normalize_store(me);
+}
+
+int bag_count(object me, string id) {
+    object *inv;
+    int i;
+    int n;
+    inv = all_inventory(me);
+    n = 0;
+    for (i = 0; i < sizeof(inv); i++)
+        if (inv[i]->query("cailiao/id") == id)
+            n += (int)inv[i]->query_amount();
+    return n;
+}
+
+int store_count(object me, string id) {
+    mapping s;
+    string *ks;
+    int i;
+    int n;
+    s = store_of(me);
+    ks = keys(s);
+    n = 0;
+    for (i = 0; i < sizeof(ks); i++)
+        if (strsrch(ks[i], id + "|") == 0)
+            n += (int)s[ks[i]];
+    return n;
+}
+
+int store_total(object me) {
+    mapping s;
+    string *ks;
+    int i;
+    int n;
+    s = store_of(me);
+    ks = keys(s);
+    n = 0;
+    for (i = 0; i < sizeof(ks); i++)
+        n += (int)s[ks[i]];
+    return n;
+}
+
+// 指定品质档的可用量（仓库+身上），want_q<0 为全部
+int count_q(object me, string id, int want_q) {
+    mapping s;
+    object *inv;
+    int i;
+    int n;
+    if (want_q < 0)
+        return store_count(me, id) + bag_count(me, id);
+    s = store_of(me);
+    n = (int)s[id + "|" + want_q];
+    inv = all_inventory(me);
+    for (i = 0; i < sizeof(inv); i++)
+        if (inv[i]->query("cailiao/id") == id &&
+            (int)inv[i]->query("cailiao/quality") == want_q)
+            n += (int)inv[i]->query_amount();
+    return n;
+}
+
+// 扣材料：先仓库后身上；want_q<0 低品质先扣，否则只扣该档。
+// 返回投入品质倍率加权和（每份计 70/100/180/350），供产物定档。
+// 调用前须验够。
+int consume(object me, string id, int need, int want_q) {
+    object d;
+    mapping s;
+    object *inv;
+    int q;
+    int i;
+    int take;
+    int pct_sum;
+
+    d = daemon();
+    pct_sum = 0;
+    s = store_of(me);
+    for (q = 0; q < 4 && need > 0; q++) {
+        string key;
+        if (want_q >= 0 && q != want_q) continue;
+        key = id + "|" + q;
+        take = (int)s[key];
+        if (take > need) take = need;
+        if (take > 0) {
+            s[key] = (int)s[key] - take;
+            if ((int)s[key] <= 0) map_delete(s, key);
+            need -= take;
+            pct_sum += take * d->quality_pct_of(q);
+        }
+    }
+    me->set("cailiao/store", s);
+    inv = all_inventory(me);
+    for (q = 0; q < 4 && need > 0; q++) {
+        if (want_q >= 0 && q != want_q) continue;
+        for (i = 0; i < sizeof(inv) && need > 0; i++) {
+            if (inv[i]->query("cailiao/id") != id) continue;
+            if ((int)inv[i]->query("cailiao/quality") != q) continue;
+            take = (int)inv[i]->query_amount();
+            if (take > need) take = need;
+            inv[i]->add_amount(-take);
+            need -= take;
+            pct_sum += take * d->quality_pct_of(q);
+        }
+    }
+    return pct_sum;
+}
+
+int do_list(object me, string cat) {
+    object d;
+    string *ids;
+    string country;
+    int i;
+    string out;
+
+    d = daemon();
+    country = d->country_of(environment(me));
+    ids = sort_array(d->query_ids(), 1);
+    if (cat == "") {
+        mapping counts;
+        counts = ([]);
+        for (i = 0; i < sizeof(ids); i++)
+            counts[d->query_mat(ids[i])[1]] = (int)counts[d->query_mat(ids[i])[1]] + 1;
+        write("【材料库】本地价随五本账物价（" + country + "），" +
+            "品质粗/常/精/极价倍率70/100/180/350%\n" +
+            "建材 " + (int)counts["建材"] + " 种（cailiao 建材）\n" +
+            "矿石 " + (int)counts["矿石"] + " 种（cailiao 矿石）\n" +
+            "药材 " + (int)counts["药材"] + " 种（cailiao 药材）\n" +
+            "食材 " + (int)counts["食材"] + " 种（cailiao 食材）\n" +
+            "布料皮革 " + (int)counts["布料皮革"] +
+            " 种（cailiao 布料皮革）\n" +
+            "组件 " + (int)counts["组件"] + " 种（cailiao 组件）\n" +
+            "采集 cailiao caiji，仓库 cailiao ku，配方 cailiao peifang\n");
+        return 1;
+    }
+    out = "【材料库·" + cat + "】本地价随五本账物价（" + country + "）\n";
+    for (i = 0; i < sizeof(ids); i++) {
+        mixed *m;
+        m = d->query_mat(ids[i]);
+        if (cat != "" && m[1] != cat) continue;
+        out += sprintf("%-10s %-8s [%s] 常品%d文/%s 产地:%s\n",
+            ids[i], m[0], m[1], d->local_price(ids[i], country, 1),
+            m[2], m[4]);
+    }
+    out += "采集 cailiao caiji，仓库 cailiao ku，配方 cailiao peifang\n";
+    write(out);
+    return 1;
+}
+
+// 采集直入仓地点口径：采集地须同时是存仓地（store_place
+// 家园内/选址地/市集店铺工坊）才放行，与买入/制造直入仓
+// 同一口径。市集类材料（猪肉/食用油/麻布/棉布/丝绸）产地
+// 本就在市集店铺、家园选址在产地边（稻田/山林边）时采集地
+// 即选址地，这两类真能直入仓；纯野外产地（深山/矿山/猎场）
+// 不放行，否则等于远程随身仓库、与存取地点绑定冲突，
+// 拦截指路带回存仓或选址安家。超容整批拒在结算前：先掷
+// 份数品质（未结算不耗精气不记冷却），放不下整批不采。
+int do_caiji(object me, string arg) {
+    object d;
+    object room;
+    string *can;
+    string *parts;
+    string id;
+    int quality;
+    int n;
+    int to_ku;
+    int used;
+    int cap;
+    mapping s;
+    string key;
+    object ob;
+
+    d = daemon();
+    room = environment(me);
+    can = d->gatherable(room);
+    to_ku = 0;
+    id = "";
+    if (arg != "") {
+        parts = explode(arg, " ");
+        if (parts[sizeof(parts) - 1] == "ku") {
+            to_ku = 1;
+            parts = parts[0..<2];
+        }
+        if (sizeof(parts) > 1)
+            return notify_fail("格式：cailiao caiji [材料id] [ku]"
+                "（末尾加 ku 采集直入仓，须采集地同时是家园内/"
+                "选址地/市集店铺工坊；多写的参数不认，什么都"
+                "没采）。\n");
+        if (sizeof(parts) == 1)
+            id = parts[0];
+    }
+    if (id == "") {
+        if (!sizeof(can))
+            return notify_fail("这儿没什么可采集的材料。去山林、矿山、"
+                "田野、河边、窑场、猎场看看。\n");
+        id = can[0];
+    } else {
+        if (!d->query_mat(id))
+            return notify_fail("材料库里没有这种材料。cailiao 看目录。\n");
+        if (member_array(id, can) < 0)
+            return notify_fail("这儿采不到" + d->query_mat(id)[0] +
+                (d->is_exclusive(id) ?
+                    "，这是专属产地材料，须去" + d->anchor_hint(id) +
+                    "采集" :
+                    "，产地在" + d->query_mat(id)[4]) +
+                "。此地可采：" +
+                (sizeof(can) ? implode(can, "、") : "无") + "\n");
+    }
+    if (to_ku && d->store_place(me) == "")
+        return notify_fail("这儿采得的材料直入不了仓：直入仓须采集地"
+            "同时是存仓地（自家家园内、家园选址地或市集店铺"
+            "工坊），野外产地没有仓储行市，什么都没采、不耗"
+            "精气。" + d->store_hint(me) +
+            "。不带 ku 采集落身上，带回去再存；或把家园选址"
+            "在产地边，站在选址地采集就能直入仓。\n");
+    if (time() - (int)me->query_temp("cailiao/caiji_at") < 20)
+        return notify_fail("刚采过一轮，歇口气再采（冷却二十秒）。\n");
+    if ((int)me->query("jing") < 10)
+        return notify_fail("精气不足十点，采不动了，先歇歇。\n");
+    quality = d->roll_quality();
+    n = 1 + random(3);
+    if (to_ku) {
+        used = store_total(me);
+        cap = d->store_cap(me);
+        if (used + n > cap)
+            return notify_fail("仓库放不下了：已用 " + used + "/" +
+                cap + " 件（" + d->cap_text(me) + "），这批" +
+                d->quality_name(quality) + d->query_mat(id)[0] +
+                " x" + n + " 直入仓还差 " + (used + n - cap) +
+                " 件容量，整批未采、不耗精气、不记冷却、一份未"
+                "入仓。先取出些用掉卖掉，或 cailiao kuorong "
+                "花银扩容、jiayuan jian 仓房扩家园仓房；也可以"
+                "不带 ku 采集落身上。\n");
+        me->set_temp("cailiao/caiji_at", time());
+        me->receive_damage("jing", 10);
+        s = store_of(me);
+        key = id + "|" + quality;
+        s[key] = (int)s[key] + n;
+        me->set("cailiao/store", s);
+        me->save();
+        message_vision("$N在附近搜寻采集，采得" + chinese_number(n) +
+            d->query_mat(id)[2] + d->quality_name(quality) +
+            d->query_mat(id)[0] + "，直接入仓。\n", me);
+        write("采集成功：" + d->quality_name(quality) +
+            d->query_mat(id)[0] + " x" + n + "，本地价约" +
+            d->local_price(id, d->country_of(room), quality) + "文/" +
+            d->query_mat(id)[2] + "。已直接入仓（" +
+            d->store_place(me) + "，仓库已用 " + (used + n) + "/" +
+            cap + " 件，该档仓内 " + (int)s[key] +
+            " 份），不占行囊负重。看仓库：cailiao ku\n");
+        return 1;
+    }
+    me->set_temp("cailiao/caiji_at", time());
+    me->receive_damage("jing", 10);
+    ob = d->make_mat(id, quality, n);
+    if (!ob || !ob->move(me)) {
+        if (ob) destruct(ob);
+        return notify_fail("采到了却拿不动，清理行囊再来。\n");
+    }
+    message_vision("$N在附近搜寻采集，采得" + chinese_number(n) +
+        d->query_mat(id)[2] + d->quality_name(quality) +
+        d->query_mat(id)[0] + "。\n", me);
+    write("采集成功：" + d->quality_name(quality) + d->query_mat(id)[0] +
+        " x" + n + "，本地价约" +
+        d->local_price(id, d->country_of(room), quality) + "文/" +
+        d->query_mat(id)[2] + "。存仓库：cailiao cun\n");
+    return 1;
+}
+
+int do_cun(object me, string arg) {
+    object d;
+    mapping s;
+    object *inv;
+    int i;
+    int kinds;
+    int total;
+    int used;
+    int cap;
+    string *parts;
+    string id;
+    string n_str;
+    int q;
+    int n;
+    int have;
+    int want_all;
+    string key;
+    int left;
+
+    d = daemon();
+    s = store_of(me);
+    inv = all_inventory(me);
+    if (arg != "") {
+        // 逐种逐档存入（cailiao10）：只动该种该档，不够报只有/
+        // 还差，不串档不串种；坏参全拒不扣不丢；地点与全存同一
+        // store_place 判定，野外拦截在扣减前；超容整批拒不部分存。
+        parts = explode(arg, " ");
+        if (sizeof(parts) < 2 || sizeof(parts) > 3)
+            return notify_fail("格式：cailiao cun <材料id> <品质0-3> "
+                "<数量|all>（只存该档）；不写品质档按常品："
+                "cailiao cun <材料id> <数量|all>；全部存入："
+                "cailiao cun。一份未存。\n");
+        id = parts[0];
+        if (!d->query_mat(id))
+            return notify_fail("材料库里没有这种材料。cailiao 看目录。"
+                "一份未存。\n");
+        q = 1;
+        if (sizeof(parts) == 3) {
+            q = to_int(parts[1]);
+            if (q < 0 || q > 3 || parts[1] != q + "")
+                return notify_fail("品质档写 0-3（粗/常/精/极），或不写"
+                    "品质档按常品存。一份未存。\n");
+            n_str = parts[2];
+        } else {
+            n_str = parts[1];
+        }
+        want_all = n_str == "all";
+        n = to_int(n_str);
+        if (!want_all && (n_str != n + "" || n < 1))
+            return notify_fail("数量写正整数，或 all 全部存入该档；"
+                "零份、负数存不了。一份未存。\n");
+        if (d->store_place(me) == "")
+            return notify_fail("这儿没仓储，一份未存。" +
+                d->store_hint(me) + "。\n");
+        have = 0;
+        for (i = 0; i < sizeof(inv); i++)
+            if (inv[i]->query("cailiao/id") == id &&
+                (int)inv[i]->query("cailiao/quality") == q)
+                have += (int)inv[i]->query_amount();
+        if (have < 1)
+            return notify_fail("你身上没有" + d->quality_name(q) +
+                d->query_mat(id)[0] + "（该档 0 份），只存指定档、"
+                "不串其他品质档，一份未存。\n");
+        if (want_all)
+            n = have;
+        if (n > have)
+            return notify_fail("你身上" + d->quality_name(q) +
+                d->query_mat(id)[0] + "只有 " + have + " 份，你要存 " +
+                n + " 份，还差 " + (n - have) +
+                " 份；只存该档、不串其他品质档，一份未存。\n");
+        used = store_total(me);
+        cap = d->store_cap(me);
+        if (used + n > cap)
+            return notify_fail("仓库放不下了：已用 " + used + "/" + cap +
+                " 件（" + d->cap_text(me) + "），这批" +
+                d->quality_name(q) + d->query_mat(id)[0] + " " + n +
+                " 件存进去超容，整批未存、材料还在你身上没丢。先取出些"
+                "用掉或卖掉，或 cailiao kuorong 花银扩容、jiayuan jian "
+                "仓房扩家园仓房。\n");
+        left = n;
+        for (i = 0; i < sizeof(inv) && left > 0; i++) {
+            int take;
+            if (inv[i]->query("cailiao/id") != id) continue;
+            if ((int)inv[i]->query("cailiao/quality") != q) continue;
+            take = (int)inv[i]->query_amount();
+            if (take > left) take = left;
+            inv[i]->add_amount(-take);
+            left -= take;
+        }
+        key = id + "|" + q;
+        s[key] = (int)s[key] + n;
+        me->set("cailiao/store", s);
+        me->save();
+        write("已存入" + d->quality_name(q) + d->query_mat(id)[0] +
+            " x" + n + "（" + d->store_place(me) + "存入，身上该档还剩 " +
+            (have - n) + " 份，仓库已用 " + (used + n) + "/" + cap +
+            " 件）。看仓库：cailiao ku\n");
+        return 1;
+    }
+    kinds = 0;
+    total = 0;
+    for (i = 0; i < sizeof(inv); i++) {
+        if (!inv[i]->query("cailiao/id")) continue;
+        total += (int)inv[i]->query_amount();
+        kinds++;
+    }
+    if (!total)
+        return notify_fail("你身上没有材料库登记的材料。\n");
+    if (d->store_place(me) == "")
+        return notify_fail("这儿没仓储，" + d->store_hint(me) + "。\n");
+    used = store_total(me);
+    cap = d->store_cap(me);
+    if (used + total > cap)
+        return notify_fail("仓库放不下了：已用 " + used + "/" + cap +
+            " 件（" + d->cap_text(me) + "），这批 " + total +
+            " 件存进去超容，整批未存、材料还在你身上没丢。先取出些"
+            "用掉或卖掉，或 cailiao kuorong 花银扩容、jiayuan jian "
+            "仓房扩家园仓房。\n");
+    for (i = 0; i < sizeof(inv); i++) {
+        string mid;
+        string mkey;
+        mid = inv[i]->query("cailiao/id");
+        if (!mid) continue;
+        mkey = mid + "|" + (int)inv[i]->query("cailiao/quality");
+        s[mkey] = (int)s[mkey] + (int)inv[i]->query_amount();
+        destruct(inv[i]);
+    }
+    me->set("cailiao/store", s);
+    me->save();
+    write("已存入仓库（" + d->store_place(me) + "）：" + kinds +
+        " 堆共 " + total + " 份材料，按品质分开堆叠。仓库已用 " +
+        (used + total) + "/" + cap + " 件。看仓库：cailiao ku\n");
+    return 1;
+}
+
+int do_kuorong(object me) {
+    object d;
+    int level;
+    int cost;
+
+    d = daemon();
+    // 扩容地点绑定（cailiao9）：与存取/买卖/制造同一口径，
+    // 野外拦截在扣银之前，不扣银、不涨级、文案指路。
+    if (d->kuorong_place(me) == "")
+        return notify_fail("这儿没仓储行市，扩容未成、一文未扣。" +
+            d->kuorong_hint(me) + "。\n");
+    level = (int)me->query("cailiao/ku_level");
+    cost = (level + 1) * 2000;
+    if (MONEY_D->player_pay(me, cost) != 1)
+        return notify_fail("扩容需 " + cost + " 文（当前" +
+            d->cap_text(me) + "，花银扩一级加五百件；盖仓房也能扩，"
+            "jiayuan jian 仓房每级加五百件），钱不够。\n");
+    me->set("cailiao/ku_level", level + 1);
+    me->save();
+    write("仓库扩容成功（" + d->kuorong_place(me) + "）：花 " + cost + " 文，" + d->cap_text(me) +
+        "（已用 " + store_total(me) + " 件）。\n");
+    return 1;
+}
+
+int do_ku(object me) {
+    object d;
+    mapping s;
+    string *ks;
+    int i;
+    string out;
+
+    d = daemon();
+    s = store_of(me);
+    ks = sort_array(keys(s), 1);
+    if (!sizeof(ks)) {
+        write("仓库空空如也（已用 0/" + d->store_cap(me) + " 件，" +
+            d->cap_text(me) + "）。采集 cailiao caiji 后到家园或市集"
+            "cailiao cun 存入。\n");
+        return 1;
+    }
+    out = "【材料仓库】已用 " + store_total(me) + "/" + d->store_cap(me) + " 件" + (store_total(me) > d->store_cap(me) ?
+        "（存量超容，老料不清除，只拦新增存入，取出照常）" : "") + "\n" + d->cap_text(me) + "\n" + (d->store_place(me) != "" ?
+        "此地可存取材料（" + d->store_place(me) + "）。\n" :
+        "此地不能存取：" + d->store_hint(me) + "。\n");
+    for (i = 0; i < sizeof(ks); i++) {
+        string *parts;
+        mixed *m;
+        parts = explode(ks[i], "|");
+        m = d->query_mat(parts[0]);
+        if (!m) continue;
+        out += sprintf("%s%s x%d（%s）\n", d->quality_name(to_int(parts[1])),
+            m[0], (int)s[ks[i]], parts[0]);
+    }
+    write(out);
+    return 1;
+}
+
+int do_qu(object me, string arg) {
+    object d;
+    string *parts;
+    string id;
+    string n_str;
+    mapping s;
+    string key;
+    int q;
+    int n;
+    int have;
+    int want_all;
+    object ob;
+
+    d = daemon();
+    parts = explode(arg, " ");
+    if (sizeof(parts) < 2 || sizeof(parts) > 3)
+        return notify_fail("格式：cailiao qu <材料id> <品质0-3> "
+            "<数量|all>（不写品质档按常品：cailiao qu <材料id> "
+            "<数量|all>）\n");
+    id = parts[0];
+    if (!d->query_mat(id))
+        return notify_fail("材料库里没有这种材料。cailiao 看目录。\n");
+    q = 1;
+    if (sizeof(parts) == 3) {
+        q = to_int(parts[1]);
+        if (q < 0 || q > 3 || parts[1] != q + "")
+            return notify_fail("品质档写 0-3（粗/常/精/极），或不写"
+                "品质档按常品取。\n");
+        n_str = parts[2];
+    } else {
+        n_str = parts[1];
+    }
+    want_all = n_str == "all";
+    n = to_int(n_str);
+    if (!want_all && (n_str != n + "" || n < 1))
+        return notify_fail("数量写正整数，或 all 全部取走该档；"
+            "零份、负数取不了。\n");
+    if (d->store_place(me) == "")
+        return notify_fail("这儿没仓储，一份未取。" + d->store_hint(me) +
+            "。\n");
+    s = store_of(me);
+    key = id + "|" + q;
+    have = (int)s[key];
+    if (have < 1)
+        return notify_fail((store_total(me) < 1 ?
+            "仓库空空如也，" : "仓库里") + "没有" +
+            d->quality_name(q) + d->query_mat(id)[0] +
+            "（该档 0 份），只取指定档、不串其他品质档，一份未取。"
+            "cailiao ku 查看各档存量。\n");
+    if (want_all)
+        n = have;
+    if (n > have)
+        return notify_fail("仓库里" + d->quality_name(q) +
+            d->query_mat(id)[0] + "只有 " + have + " 份，你要取 " +
+            n + " 份，还差 " + (n - have) +
+            " 份；只取该档、不串其他品质档，一份未取。"
+            "cailiao ku 查看各档存量。\n");
+    ob = d->make_mat(id, q, n);
+    if (!ob || !ob->move(me)) {
+        if (ob) destruct(ob);
+        return notify_fail("取出来却拿不动，仓库未扣。清理行囊再来。\n");
+    }
+    s[key] = have - n;
+    if ((int)s[key] <= 0) map_delete(s, key);
+    me->set("cailiao/store", s);
+    me->save();
+    write("已取出" + d->quality_name(q) + d->query_mat(id)[0] +
+        " x" + n + "（" + d->store_place(me) + "取货，仓库该档还剩 " +
+        (have - n) + " 份）。\n");
+    return 1;
+}
+
+int at_market(object me) {
+    return daemon()->at_market(me);
+}
+
+// 买卖地点与存取同一口径（cailiao5）：家园内/选址地/市集
+// 店铺工坊可买卖，野外拦截指路，不扣钱不丢料。
+// 买入直入仓（cailiao11）：末尾加 ku 直接进仓库不占负重，
+// 验仓库容量超容整批拒（报还差多少容量/已用上限）不扣银
+// 不部分入仓；扣银与落仓原子（先全校验后扣银，落仓为
+// mapping 写入不会半途失败）；落身上旧路径行为不变。
+int do_mai(object me, string arg) {
+    object d;
+    string *parts;
+    string id;
+    string n_str;
+    int q;
+    int n;
+    int unit;
+    int price;
+    int to_ku;
+    int used;
+    int cap;
+    mapping s;
+    string key;
+    object ob;
+
+    d = daemon();
+    parts = explode(arg, " ");
+    to_ku = 0;
+    if (sizeof(parts) > 1 && parts[sizeof(parts) - 1] == "ku") {
+        to_ku = 1;
+        parts = parts[0..<2];
+    }
+    if (sizeof(parts) < 2 || sizeof(parts) > 3)
+        return notify_fail("格式：cailiao mai <材料id> <品质0-3> "
+            "<数量>（不写品质档按常品：cailiao mai <材料id> "
+            "<数量>；末尾加 ku 直接入仓不占负重：cailiao mai "
+            "<材料id> [品质0-3] <数量> ku）。一文未扣。\n");
+    id = parts[0];
+    if (!d->query_mat(id))
+        return notify_fail("材料库里没有这种材料。cailiao 看目录。\n");
+    q = 1;
+    if (sizeof(parts) == 3) {
+        q = to_int(parts[1]);
+        if (q < 0 || q > 3 || parts[1] != q + "")
+            return notify_fail("品质档写 0-3（粗/常/精/极），或不写"
+                "品质档按常品买。一文未扣。\n");
+        n_str = parts[2];
+    } else {
+        n_str = parts[1];
+    }
+    n = to_int(n_str);
+    if (n_str != n + "" || n < 1 || n > 100)
+        return notify_fail("一次买一到一百份，数量写正整数；"
+            "零份、负数买不了，一文未扣。\n");
+    if (d->store_place(me) == "")
+        return notify_fail("这儿没材料行市，一文未扣。" +
+            d->store_hint(me) + "。\n");
+    unit = d->local_price(id, d->country_of(environment(me)), q);
+    price = unit * n;
+    if (to_ku) {
+        used = store_total(me);
+        cap = d->store_cap(me);
+        if (used + n > cap)
+            return notify_fail("仓库放不下了：已用 " + used + "/" +
+                cap + " 件（" + d->cap_text(me) + "），这批" +
+                d->quality_name(q) + d->query_mat(id)[0] + " x" + n +
+                " 直接入仓还差 " + (used + n - cap) +
+                " 件容量，整批未买、一文未扣、一份未入仓。少买些，"
+                "或先取出些用掉卖掉，或 cailiao kuorong 花银扩容、"
+                "jiayuan jian 仓房扩家园仓房；也可以不带 ku "
+                "买到身上。\n");
+    } else if ((int)me->query_encumbrance() + n * 100 >
+        (int)me->query_max_encumbrance())
+        return notify_fail("行囊负重装不下这批" + d->quality_name(q) +
+            d->query_mat(id)[0] + " x" + n +
+            "，整批未买、一文未扣。清理行囊或少买些再来；"
+            "末尾加 ku 可直接入仓不占负重。\n");
+    if (MONEY_D->player_pay(me, price) != 1)
+        return notify_fail("钱不够：" + d->quality_name(q) +
+            d->query_mat(id)[0] + "单价 " + unit + " 文 x" + n +
+            " 需 " + price + " 文，一文未扣、料未给。\n");
+    if (to_ku) {
+        s = store_of(me);
+        key = id + "|" + q;
+        s[key] = (int)s[key] + n;
+        me->set("cailiao/store", s);
+        me->save();
+        write("买得" + d->quality_name(q) + d->query_mat(id)[0] +
+            " x" + n + "，单价 " + unit + " 文，花 " + price +
+            " 文（" + d->store_place(me) +
+            "行市，本地价随五本账物价、品质倍率" +
+            d->quality_pct_of(q) + "%）。已直接入仓（仓库已用 " +
+            (used + n) + "/" + cap + " 件，该档仓内 " +
+            (int)s[key] + " 份），不占行囊负重。看仓库："
+            "cailiao ku\n");
+        return 1;
+    }
+    ob = d->make_mat(id, q, n);
+    if (!ob || !ob->move(me)) {
+        if (ob) destruct(ob);
+        MONEY_D->pay_player(me, price);
+        return notify_fail("买了却拿不动，整批已退款。清理行囊再来。\n");
+    }
+    me->save();
+    write("买得" + d->quality_name(q) + d->query_mat(id)[0] + " x" + n +
+        "，单价 " + unit + " 文，花 " + price + " 文（" +
+        d->store_place(me) + "行市，本地价随五本账物价、品质倍率" +
+        d->quality_pct_of(q) + "%）。材料在身上，存仓库：cailiao cun\n");
+    return 1;
+}
+
+int do_shou(object me, string arg) {
+    object d;
+    string *parts;
+    string id;
+    object *inv;
+    int i;
+    int gain;
+    int sold;
+
+    d = daemon();
+    parts = explode(arg, " ");
+    if (sizeof(parts) != 1 && sizeof(parts) != 3)
+        return notify_fail("格式：cailiao shou <材料id> <品质0-3> "
+            "<数量|all>（只卖该档）；或 cailiao shou <材料id> "
+            "卖掉身上全部档\n");
+    id = parts[0];
+    if (!d->query_mat(id))
+        return notify_fail("材料库里没有这种材料。cailiao 看目录。\n");
+    if (sizeof(parts) == 3) {
+        // 指定档：仓库+身上先仓后身（与制造消耗同口径），
+        // 只动该档；不够报只有/还差，一份未卖。
+        int q;
+        int n;
+        int have;
+        int unit;
+
+        q = to_int(parts[1]);
+        if (q < 0 || q > 3 || parts[1] != q + "")
+            return notify_fail("品质档写 0-3（粗/常/精/极）；"
+                "不写档卖身上全部用 cailiao shou <材料id>。"
+                "一份未卖。\n");
+        have = count_q(me, id, q);
+        if (parts[2] == "all") {
+            n = have;
+            if (n < 1)
+                return notify_fail("你仓库和身上都没有" +
+                    d->quality_name(q) + d->query_mat(id)[0] +
+                    "（该档 0 份），只卖指定档、不串其他品质档，"
+                    "一份未卖。cailiao ku 查看各档存量。\n");
+        } else {
+            n = to_int(parts[2]);
+            if (parts[2] != n + "" || n < 1)
+                return notify_fail("数量写正整数，或 all 全部卖掉"
+                    "该档；零份、负数卖不了，一份未卖。\n");
+            if (n > have)
+                return notify_fail(d->quality_name(q) +
+                    d->query_mat(id)[0] + "仓库+身上只有 " + have +
+                    " 份，你要卖 " + n + " 份，还差 " + (n - have) +
+                    " 份；只卖该档、不串其他品质档，一份未卖。"
+                    "cailiao ku 查看各档存量。\n");
+        }
+        if (d->store_place(me) == "")
+            return notify_fail("这儿没材料行市，一份未卖。" +
+                d->store_hint(me) + "。\n");
+        unit = d->local_price(id, d->country_of(environment(me)), q);
+        gain = unit * n * 6 / 10;
+        consume(me, id, n, q);
+        if (gain > 0)
+            MONEY_D->pay_player(me, gain);
+        me->save();
+        write("卖出" + d->quality_name(q) + d->query_mat(id)[0] +
+            " x" + n + "，得 " + gain + " 文（" + d->store_place(me) +
+            "行市，本地价 " + unit + " 文/份的六成，品质倍率" +
+            d->quality_pct_of(q) + "%；该档还剩 " + (have - n) +
+            " 份）。\n");
+        return 1;
+    }
+    // 旧兼容：不指定档卖掉身上该材料全部档，仓库不动。
+    if (d->store_place(me) == "")
+        return notify_fail("这儿没材料行市，一份未卖。" +
+            d->store_hint(me) + "。\n");
+    inv = all_inventory(me);
+    gain = 0;
+    sold = 0;
+    for (i = 0; i < sizeof(inv); i++) {
+        if (inv[i]->query("cailiao/id") != id) continue;
+        gain += d->local_price(id, d->country_of(environment(me)),
+            (int)inv[i]->query("cailiao/quality")) * (int)inv[i]->query_amount() * 6 / 10;
+        sold += (int)inv[i]->query_amount();
+        destruct(inv[i]);
+    }
+    if (!sold)
+        return notify_fail("你身上没有这种材料（仓库里的可 cailiao "
+            "shou <材料id> <品质0-3> <数量|all> 指定档卖，或先 "
+            "cailiao qu 取出）。\n");
+    if (gain > 0)
+        MONEY_D->pay_player(me, gain);
+    me->save();
+    write("卖出" + d->query_mat(id)[0] + " x" + sold + "，得 " +
+        gain + " 文（本地价六成，身上全部档）。\n");
+    return 1;
+}
+
+int do_peifang(object me) {
+    object d;
+    string *ids;
+    int i;
+    string out;
+
+    d = daemon();
+    ids = sort_array(d->query_recipe_ids(), 1);
+    out = "【配方表】消耗仓库+身上材料，低品质先耗；zhizao <配方> [品质0-3] 只耗该档，产物档次随投入品质（粗/常/精/极=70/100/180/350%）\n";
+    out += d->craft_place(me) != "" ? "制造地点：须在家园内/选址地/市集店铺工坊，此地（" + d->craft_place(me) + "）可以制造。\n" : "制造地点：须在家园内/选址地/市集店铺工坊，此地不能制造。" + d->craft_hint(me) + "。\n";
+    for (i = 0; i < sizeof(ids); i++) {
+        mixed *r;
+        string *need_ids;
+        int j;
+        string needs;
+        r = d->query_recipe(ids[i]);
+        need_ids = keys(r[2]);
+        needs = "";
+        for (j = 0; j < sizeof(need_ids); j++)
+            needs += d->query_mat(need_ids[j])[0] + "x" + (int)r[2][need_ids[j]] + " ";
+        out += sprintf("%-10s %s [%s] 需:%s-> %s x%d\n",
+            ids[i], r[0], r[1], needs, r[0], (int)r[4]);
+    }
+    out += "制造：cailiao zhizao <配方id> [品质0-3]（木梁/墙体/铁锭"
+        "末尾加 ku 材料产物直接入仓不占负重）\n";
+    write(out);
+    return 1;
+}
+
+// 产物定档：投入品质倍率加权平均落最近档（70/100/180/350）
+int product_quality(int pct_sum, int units) {
+    int avg;
+    if (units < 1) return 1;
+    avg = pct_sum / units;
+    if (avg < 85) return 0;
+    if (avg < 140) return 1;
+    if (avg < 265) return 2;
+    return 3;
+}
+
+// 给非材料产物打品质标记并按 70/100/180/350% 缩放关键数值
+// （实现下沉 cailiao_d apply_product_quality，产物 autoload
+// 恢复共用同一套定档数值，cailiao7）
+void apply_quality(object ob, string recipe_id, int q) {
+    daemon()->apply_product_quality(ob, recipe_id, q);
+}
+
+// 模拟 consume 的投入品质加权和（先仓库低档先、后身上低档
+// 先，与 consume 同序），不真扣料。供产物先落身再耗料：
+// 负重满/无处安放时整批拒绝、材料不白耗（cailiao7）。
+int pct_preview(object me, string id, int need, int want_q) {
+    object d;
+    mapping s;
+    int q;
+    int take;
+    int pct_sum;
+
+    d = daemon();
+    s = store_of(me);
+    pct_sum = 0;
+    for (q = 0; q < 4 && need > 0; q++) {
+        if (want_q >= 0 && q != want_q) continue;
+        take = (int)s[id + "|" + q];
+        if (take > need) take = need;
+        if (take > 0) {
+            need -= take;
+            pct_sum += take * d->quality_pct_of(q);
+        }
+    }
+    for (q = 0; q < 4 && need > 0; q++) {
+        int bag_q;
+        if (want_q >= 0 && q != want_q) continue;
+        bag_q = count_q(me, id, q) - (int)s[id + "|" + q];
+        take = bag_q;
+        if (take > need) take = need;
+        if (take > 0) {
+            need -= take;
+            pct_sum += take * d->quality_pct_of(q);
+        }
+    }
+    return pct_sum;
+}
+
+int do_zhizao(object me, string arg) {
+    object d;
+    mixed *r;
+    string *need_ids;
+    string *parts;
+    string recipe_id;
+    int want_q;
+    int i;
+    int pct_sum;
+    int units;
+    int pq;
+    int to_ku;
+    int used;
+    int cap;
+    int store_freed;
+    int in_store;
+    int qq;
+    mapping s;
+    string key;
+    object ob;
+    object *made;
+
+    d = daemon();
+    parts = explode(arg, " ");
+    to_ku = 0;
+    if (sizeof(parts) > 1 && parts[sizeof(parts) - 1] == "ku") {
+        to_ku = 1;
+        parts = parts[0..<2];
+    }
+    recipe_id = sizeof(parts) ? parts[0] : "";
+    want_q = -1;
+    if (sizeof(parts) > 2)
+        return notify_fail("格式：cailiao zhizao <配方> [品质0-3] "
+            "[ku]，多写的参数不认，材料未耗。\n");
+    if (sizeof(parts) > 1) {
+        want_q = to_int(parts[1]);
+        if (want_q < 0 || want_q > 3 || parts[1] != want_q + "")
+            return notify_fail("品质档写 0-3（粗/常/精/极），或不写"
+                "则低品质先耗。材料未耗。\n");
+    }
+    r = d->query_recipe(recipe_id);
+    if (!r)
+        return notify_fail("没有这个配方。cailiao peifang 看配方表。"
+            "材料未耗。\n");
+    // 制造产物直入仓（cailiao11 同类补齐）：只有材料产物
+    // （木梁/墙体/铁锭）能进材料仓库，非材料产物加 ku 整批
+    // 拒、材料未耗；净容量在耗料前验（见下）。
+    if (to_ku && strsrch(r[3], "mat:") != 0)
+        return notify_fail(r[0] + "不是材料库登记的材料，进不了"
+            "材料仓库，制造未成、材料未耗。不带 ku 制造落身上。\n");
+    // 制造地点接工坊/家园（cailiao7）：与存取买卖同一口径，
+    // 野外拦截在耗料之前，不耗料不产出、文案指路。
+    if (d->craft_place(me) == "")
+        return notify_fail("这儿没工坊炉灶，制造未成、材料未耗。" +
+            d->craft_hint(me) + "。\n");
+    if (me->is_fighting() || me->is_busy())
+        return notify_fail("你正忙着，静下心来再制造。\n");
+    need_ids = keys(r[2]);
+    for (i = 0; i < sizeof(need_ids); i++) {
+        int have;
+        have = count_q(me, need_ids[i], want_q);
+        if (have < (int)r[2][need_ids[i]])
+            return notify_fail("材料不够：" +
+                (want_q >= 0 ? d->quality_name(want_q) : "") +
+                d->query_mat(need_ids[i])[0] +
+                " 需 " + (int)r[2][need_ids[i]] + "，仓库+身上共 " +
+                have + "。\n");
+    }
+    if (to_ku) {
+        // 净容量：耗料先扣仓库（consume 先仓后身），仓内耗掉
+        // 的件数腾出位置，产物再入仓；净超容整批拒不耗料。
+        s = store_of(me);
+        store_freed = 0;
+        for (i = 0; i < sizeof(need_ids); i++) {
+            in_store = 0;
+            for (qq = 0; qq < 4; qq++) {
+                if (want_q >= 0 && qq != want_q) continue;
+                in_store += (int)s[need_ids[i] + "|" + qq];
+            }
+            if (in_store > (int)r[2][need_ids[i]])
+                in_store = (int)r[2][need_ids[i]];
+            store_freed += in_store;
+        }
+        used = store_total(me);
+        cap = d->store_cap(me);
+        if (used - store_freed + (int)r[4] > cap)
+            return notify_fail("仓库放不下了：已用 " + used + "/" +
+                cap + " 件（" + d->cap_text(me) + "），本次仓内耗料"
+                "腾出 " + store_freed + " 件、产物 " + r[0] + " x" +
+                (int)r[4] + " 入仓还差 " +
+                (used - store_freed + (int)r[4] - cap) +
+                " 件容量，制造未成、材料未耗。先取出些用掉卖掉，"
+                "或 cailiao kuorong 花银扩容、jiayuan jian 仓房；"
+                "也可以不带 ku 制造落身上。\n");
+    }
+    // 先模拟定档、产物先落身，落不了整批拒绝不耗料；
+    // 落稳后再真扣料（consume 与模拟同序，定档一致）。
+    // 直入仓则不落身：校验全过后耗料、产物写仓库 mapping。
+    pct_sum = 0;
+    units = 0;
+    for (i = 0; i < sizeof(need_ids); i++) {
+        pct_sum += pct_preview(me, need_ids[i], (int)r[2][need_ids[i]],
+            want_q);
+        units += (int)r[2][need_ids[i]];
+    }
+    pq = product_quality(pct_sum, units);
+    if (to_ku) {
+        for (i = 0; i < sizeof(need_ids); i++)
+            consume(me, need_ids[i], (int)r[2][need_ids[i]], want_q);
+        s = store_of(me);
+        key = r[3][4..] + "|" + pq;
+        s[key] = (int)s[key] + (int)r[4];
+        me->set("cailiao/store", s);
+        me->add("cailiao/zhizao_count", 1);
+        me->save();
+        message_vision("$N按配方【" + r[1] + "】制成" +
+            d->quality_name(pq) + r[0] + "。\n", me);
+        write("制造成功：" + d->quality_name(pq) + r[0] + " x" +
+            (int)r[4] + "，已直接入仓（仓库已用 " +
+            (used - store_freed + (int)r[4]) + "/" + cap +
+            " 件，该档仓内 " + (int)s[key] +
+            " 份），不占行囊负重（" + d->craft_place(me) +
+            "制造，投入品质定档 " + d->quality_pct_of(pq) +
+            "%，累计制造 " + (int)me->query("cailiao/zhizao_count") +
+            " 次）。看仓库：cailiao ku\n");
+        return 1;
+    }
+    made = ({});
+    if (strsrch(r[3], "mat:") == 0) {
+        ob = d->make_mat(r[3][4..], pq, (int)r[4]);
+        if (ob) made += ({ ob });
+    } else {
+        for (i = 0; i < (int)r[4]; i++) {
+            ob = new(r[3]);
+            if (ob) {
+                apply_quality(ob, recipe_id, pq);
+                made += ({ ob });
+            }
+        }
+    }
+    if (sizeof(made) < (strsrch(r[3], "mat:") == 0 ? 1 : (int)r[4])) {
+        for (i = 0; i < sizeof(made); i++) destruct(made[i]);
+        return notify_fail("制造未成，材料未耗。清理行囊再来。\n");
+    }
+    for (i = 0; i < sizeof(made); i++) {
+        if (!made[i]->move(me)) {
+            int j;
+            for (j = 0; j < sizeof(made); j++)
+                if (made[j]) destruct(made[j]);
+            return notify_fail("行囊装不下产物，制造未成、材料未耗。"
+                "清理行囊再来。\n");
+        }
+    }
+    for (i = 0; i < sizeof(need_ids); i++)
+        consume(me, need_ids[i], (int)r[2][need_ids[i]], want_q);
+    me->add("cailiao/zhizao_count", 1);
+    me->save();
+    message_vision("$N按配方【" + r[1] + "】制成" +
+        d->quality_name(pq) + r[0] + "。\n", me);
+    write("制造成功：" + d->quality_name(pq) + r[0] + " x" +
+        (int)r[4] + "（" + d->craft_place(me) + "制造，投入品质定档 " +
+        d->quality_pct_of(pq) +
+        "%，累计制造 " + (int)me->query("cailiao/zhizao_count") +
+        " 次）\n");
+    return 1;
+}
+
+int main(object me, string arg) {
+    string act;
+    string rest;
+
+    if (!arg) arg = "";
+    if (sscanf(arg, "%s %s", act, rest) != 2) {
+        act = arg;
+        rest = "";
+    }
+    switch (act) {
+        case "":
+        case "list":
+            return do_list(me, rest);
+        case "建材":
+        case "矿石":
+        case "药材":
+        case "食材":
+        case "布料皮革":
+        case "组件":
+            return do_list(me, act);
+        case "cha":
+            if (!daemon()->query_mat(rest))
+                return notify_fail("材料库里没有这种材料。cailiao 看目录。\n");
+            {
+                mixed *m;
+                string country;
+                m = daemon()->query_mat(rest);
+                country = daemon()->country_of(environment(me));
+                write(m[0] + " [" + m[1] + "] 产地：" + m[4] +
+                    "，本地买价粗/常/精/极：" +
+                    daemon()->local_price(rest, country, 0) + "/" +
+                    daemon()->local_price(rest, country, 1) + "/" +
+                    daemon()->local_price(rest, country, 2) + "/" +
+                    daemon()->local_price(rest, country, 3) + " 文/" +
+                    m[2] + "，卖价为本地价六成（指定档买卖："
+                    "cailiao mai/shou <材料> <品质0-3> <数量>）\n");
+            }
+            return 1;
+        case "caiji":
+            return do_caiji(me, rest);
+        case "cun":
+            return do_cun(me, rest);
+        case "ku":
+            return do_ku(me);
+        case "kuorong":
+            return do_kuorong(me);
+        case "qu":
+            return do_qu(me, rest);
+        case "mai":
+            return do_mai(me, rest);
+        case "shou":
+            return do_shou(me, rest);
+        case "peifang":
+            return do_peifang(me);
+        case "zhizao":
+            return do_zhizao(me, rest);
+        default:
+            return notify_fail("材料库：cailiao [分类] / cha / caiji / cun / " +
+                "ku / kuorong / qu / mai / shou / peifang / zhizao\n");
+    }
+}
+
+int help(object me) {
+    write(@HELP
+指令格式: cailiao [分类|子指令]
+
+材料库统一登记建材、矿石、药材、食材、布料皮革与
+建造组件，本地价随五本账物价浮动，品质分粗、常、
+精、极四档。cailiao 看目录，cailiao caiji 在产地
+地形采集（末尾加 ku 采集直入仓：cailiao caiji [材料] ku，
+须采集地同时是家园内、选址地或市集店铺工坊——市集类
+材料产地本就在市集、家园选址在产地边都能直入仓，
+纯野外产地不放行，采落身上带回存；直入仓不占负重，
+仓库超容整批拒、不耗精气不记冷却），cailiao cun
+全部存入仓库按品质堆叠，
+cailiao cun <材料> <品质0-3> <数量|all> 只存该种该档
+（不够报差额不串档不串种，超容整批拒；不写品质档按
+常品存），cailiao ku 看仓库，cailiao qu <材料> <品质0-3> <数量|all>
+取指定品质档（该档不够报差额、不串其他档；不写品质
+档按常品取），mai 买 shou 卖可指定品质档
+（cailiao mai <材料> <品质0-3> <数量>，不写档按常品买，
+买得材料落身上；末尾加 ku 直接入仓不占负重：
+cailiao mai <材料> [品质0-3] <数量> ku，仓库超容整批
+拒绝、一文不扣，行囊负重满也能直入仓；
+cailiao shou <材料> <品质0-3> <数量|all> 只卖该档，仓库
+加身上先仓后身，不够报差额不串档；不写档 shou <材料>
+卖掉身上全部档。买价为本地价、卖价为本地价六成，品质
+倍率粗常精极 70/100/180/350%，买卖须在家园内、选址地
+或市集店铺工坊），cailiao peifang 看配方（建造/锻造/炼丹/烹饪/
+裁缝），cailiao zhizao 按配方消耗材料制造，可加品质
+档 0-3 只耗该档材料，产物档次与数值随投入品质走，
+木梁/墙体/铁锭末尾加 ku 材料产物直接入仓不占负重
+（净容量超容整批拒、材料不耗；钢刀丹药包子布袍
+不是材料、进不了材料仓库）；
+制造与存取买卖同一地点口径，须在自家家园内、家园
+选址地或市集店铺工坊，野外制造被拦、材料不耗，
+拦截文案会指明去哪能造。
+仓库容量接家园实体：基础五百件 + 花银扩容每级五百
+件（cailiao kuorong）+ 家园加成（房屋每级一百件、
+仓房每级五百件，jiayuan jian 仓房），扩容与存取买卖
+制造同一地点口径，须在自家家园内、家园选址地或市集
+店铺工坊，野外扩容被拦、一文不扣，拦截文案指明去哪
+能扩。cailiao ku 看
+已用/上限与容量拆分；超容存入整批被拒不丢料，家园
+降级后存量超容不清仓、只拦新增。存取材料须在自家
+家园内、家园选址地或市集店铺工坊，野外只能查看仓
+库，材料带在身上不会丢。青砖瓦片石灰
+木炭须去柳溪村东砖窑场采集，食盐须去海盐田、临澜
+海盐场或送灯盐场采集。
+HELP);
+    return 1;
+}

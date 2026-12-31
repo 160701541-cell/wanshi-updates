@@ -1,0 +1,26 @@
+// qingu.lpc 亲故：出身定的第一个认识的人
+// 投胎时按出身落亲故（农户村长/读书人先生/猎户老猎人等），
+// qingu 查看亲故是谁、在哪、交情几分；去亲故处 ask 他打听家里。
+
+inherit F_CLEAN_UP;
+
+int main(object me, string arg) {
+    if (!me->query("wanshi/kin"))
+        return notify_fail("你还没投胎，没有亲故。走完阴曹四站投胎，命运定下人家才有亲故。\n");
+    write("你的亲故是" + me->query("wanshi/kin") + "，常在" +
+        me->query("wanshi/kin_room") + "。交情" +
+        (int)me->query("wanshi/kin_affinity") +
+        "分——这一世第一个认识的人，遇事可以去找他，"
+        "用 ask " + me->query("wanshi/kin_id") + " about 家里 打听。\n");
+    return 1;
+}
+
+int help(object me) {
+    write(@HELP
+指令格式: qingu    查看你的亲故
+
+命运定的家庭决定亲故：农户的亲故是村长，读书人的是书院先生，
+猎户的是老猎人，匠人的是铁匠。点选客户端在「人生」里点「亲故」。
+HELP);
+    return 1;
+}

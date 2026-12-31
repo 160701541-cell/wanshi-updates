@@ -1,0 +1,58 @@
+// guanzhi.lpc 官职：科举功名（秀才起）与官宦出身接官职俸禄
+// 秀才授文吏、举人授主簿、进士授县丞；官宦之家出身可从差役做起。
+// 政务/巡逻攒资历也可升迁。guanzhi 查看或领授，fenglu 领俸禄。
+
+inherit F_CLEAN_UP;
+
+int main(object me, string arg) {
+    string rank = me->query("wanshi/guanzhi");
+    string keju = me->query("wanshi/keju_rank");
+    string target = "";
+
+    if (keju == "进士")
+        target = "县丞";
+    else if (keju == "举人")
+        target = "主簿";
+    else if (keju == "秀才")
+        target = "文吏";
+    else if (me->query("wanshi/identity") == "official")
+        target = "差役";
+
+    if (!rank && target == "")
+        return notify_fail("你还没功名在身。科举考中秀才起可授官，"
+            "官宦之家出身可从差役做起。先去书院读书下场吧。\n");
+    if (!rank || (target != "" && target != rank &&
+        ((target == "主簿" && rank == "文吏") ||
+            (target == "县丞" && (rank == "文吏" || rank == "主簿"))))) {
+        me->set("wanshi/guanzhi", target);
+        me->save();
+        message_vision("$N在府衙领了委任状，腰牌一挂，算是吃上皇粮了。\n", me);
+        write("府衙授你为「" + target + "」" +
+            (keju ? "（凭" + keju + "功名）" : "（凭官宦家世）") +
+            "。zhengwu 办政务、xunluo 巡逻治安、fenglu 按月领俸禄。\n");
+        return 1;
+    }
+    mapping jur = load_object("/adm/daemons/hierarchy_d")->jurisdiction_of(me);
+    write("管辖范围：" + (jur ? jur["scope"] + "（" + jur["level"] + "级）" : "无") +
+        "。政务须在管辖地界府衙办，巡逻须在管辖镇县，出了管辖地界不算功劳。\n");
+    write("你现任「" + rank + "」" +
+        (keju ? "，功名" + keju : "") +
+        "。办过政务" + (int)me->query("wanshi/zhengwu_count") +
+        "回、巡逻" + (int)me->query("wanshi/xunluo_count") +
+        "回，治安功劳" + (int)me->query("wanshi/zhian") +
+        "。文吏办政务十回升主簿、三十回升县丞；差役巡逻十回升捕头。\n");
+    return 1;
+}
+
+int help(object me) {
+    write(@HELP
+指令格式: guanzhi    查看官职 / 领授官职
+          zhengwu    在府衙办政务
+          xunluo     巡逻治安
+          fenglu     领取俸禄
+
+科举秀才授文吏、举人授主簿、进士授县丞；官宦之家从差役做起。
+点选客户端在「政务俸禄」里点。
+HELP);
+    return 1;
+}

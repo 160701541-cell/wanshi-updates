@@ -1,0 +1,739 @@
+// junying.lpc 军营：万世四国军营（大晟边军/幽都夜巡军/
+// 万商盟巡市队/镇岳山军）
+// 募兵入伍、军衔晋升（士卒至将军八档）、操练、军饷、营房、
+// 军需、巡防、出征战场、退伍；伍长以上带兵编制（定额随军衔，
+// 领兵补满、士气、伤亡），军令任务（巡边/护粮/剿匪接令交令），
+// 伤亡抚恤（阵亡部属家属抚恤银+本人重伤抚恤）。状态存玩家档
+// junying/*，重连持久。一人同时只在一国军籍，退伍后可投他国。
+// 出征真接边关战场，战功一比一折功劳（score_mark 对账），
+// 部属伤亡按战功折算记抚恤账。
+
+inherit F_CLEAN_UP;
+
+#define FIELD "/d/dasheng/zhanchang"
+#define PAY_COOLDOWN 7200
+#define TRAIN_COOLDOWN 300
+#define PATROL_COOLDOWN 900
+#define SUPPLY_COOLDOWN 3600
+#define REST_COOLDOWN 900
+#define LINGBING_COOLDOWN 3600
+
+int *rank_pay = ({ 120, 180, 260, 400, 700, 1200, 2000, 3500 });
+int *rank_need = ({ 0, 30, 80, 180, 400, 800, 1500, 3000 });
+int *troop_cap = ({ 0, 5, 10, 50, 200, 500, 1000, 3000 });
+string *order_names = ({ "巡边", "护粮", "剿匪" });
+int *order_gonglao = ({ 5, 8, 12 });
+int *order_silver = ({ 50, 100, 150 });
+
+mapping country_cfg(string id) {
+    if (id == "youdu")
+        return ([
+            "name": "幽都", "army": "幽都夜巡军",
+            "camp": "/d/youdu/junying",
+            "barracks": "/d/youdu/yingfang",
+            "patrol": ({ "/d/youdu/junying", "/d/youdu/chengmen",
+                "/d/youdu/yexun" }),
+            "weapon": "/clone/weapon/gangdao", "weapon_id": "dao",
+            "weapon_name": "钢刀", "skill": "blade",
+            "skill_name": "刀法", "faction": "youdu", "pay_pct": 110,
+            "ranks": ({ "夜巡卒", "更长", "什长", "队正", "都头",
+                "牙将", "偏将军", "将军" }),
+            "order_rooms": ({ "/d/youdu/chengmen", "/d/youdu/hedi",
+                "/d/youdu/hetan" }),
+            "camp_hint": "幽都夜巡司向东是夜巡军大营",
+        ]);
+    if (id == "wanshang")
+        return ([
+            "name": "万商盟", "army": "万商盟巡市队",
+            "camp": "/d/wanshang/junying",
+            "barracks": "/d/wanshang/yingfang",
+            "patrol": ({ "/d/wanshang/junying", "/d/wanshang/jishi",
+                "/d/wanshang/matou" }),
+            "weapon": "/clone/weapon/tiegun", "weapon_id": "tiegun",
+            "weapon_name": "铁棍", "skill": "club",
+            "skill_name": "棍法", "faction": "dasheng", "pay_pct": 150,
+            "ranks": ({ "巡市队员", "班头", "什长", "队正", "总队正",
+                "牙将", "偏将军", "将军" }),
+            "order_rooms": ({ "/d/wanshang/matou", "/d/wanshang/pingcang",
+                "/d/wanshang/xiguan" }),
+            "camp_hint": "万商盟巡市队营房向北是巡市队大营",
+        ]);
+    if (id == "zhenyue")
+        return ([
+            "name": "镇岳", "army": "镇岳山军",
+            "camp": "/d/zhenyue/junying",
+            "barracks": "/d/zhenyue/yingfang",
+            "patrol": ({ "/d/zhenyue/junying", "/d/zhenyue/beiguan",
+                "/d/zhenyue/shandao" }),
+            "weapon": "/clone/weapon/changjian", "weapon_id": "jian",
+            "weapon_name": "长剑", "skill": "sword",
+            "skill_name": "剑法", "faction": "dasheng", "pay_pct": 90,
+            "ranks": ({ "山军士卒", "伍长", "什长", "队正", "校尉",
+                "牙将", "偏将军", "将军" }),
+            "order_rooms": ({ "/d/zhenyue/beiguan", "/d/zhenyue/kuangdong",
+                "/d/zhenyue/yaogu" }),
+            "camp_hint": "镇岳北关向东是山军大营",
+        ]);
+    return ([
+        "name": "大晟", "army": "大晟边军",
+        "camp": "/d/dasheng/junying",
+        "barracks": "/d/dasheng/yingfang",
+        "patrol": ({ "/d/dasheng/junying", "/d/dasheng/guankou" }),
+        "weapon": "/clone/weapon/changqiang",
+        "weapon_id": "changqiang", "weapon_name": "长枪",
+        "skill": "spear", "skill_name": "枪法",
+        "faction": "dasheng", "pay_pct": 100,
+        "ranks": ({ "士卒", "伍长", "什长", "队正", "校尉",
+            "牙将", "偏将军", "将军" }),
+        "order_rooms": ({ "/d/dasheng/guankou", "/d/dasheng/shandao",
+            "/d/dasheng/shanxiaolu" }),
+        "camp_hint": "大晟边关向东北是边军大营",
+    ]);
+}
+
+string *country_ids = ({ "dasheng", "youdu", "wanshang", "zhenyue" });
+
+int at_room(object me, string room) {
+    object env;
+
+    env = environment(me);
+    return env && base_name(env) == room;
+}
+
+string rank_name(mapping cfg, int rank) {
+    if (rank < 1 || rank > 8)
+        return "无军籍";
+    return cfg["ranks"][rank - 1];
+}
+
+int pay_of(mapping cfg, int rank) {
+    return rank_pay[rank - 1] * (int)cfg["pay_pct"] / 100;
+}
+
+// 战场战功折功劳：只折新增部分，mark 落档防重复折；
+// 带兵出征的部属伤亡按战功折算，记入抚恤账。
+int sync_score(object me) {
+    int total;
+    int mark;
+    int gain;
+    int troops;
+    int dead;
+
+    total = (int)me->query("zhanchang/total_score");
+    mark = (int)me->query("junying/score_mark");
+    if (total <= mark)
+        return 0;
+    gain = total - mark;
+    me->set("junying/score_mark", total);
+    me->add("junying/gonglao", gain);
+    troops = (int)me->query("junying/troops");
+    if (troops > 0) {
+        dead = gain / 10 + 1;
+        if (dead > troops)
+            dead = troops;
+        me->add("junying/troops", -dead);
+        me->add("junying/casualties", dead);
+        me->add("junying/morale", -5);
+        if ((int)me->query("junying/morale") < 10)
+            me->set("junying/morale", 10);
+    }
+    me->save();
+    return gain;
+}
+
+int show(object me) {
+    int rank;
+    int gain;
+    int left;
+    mapping cfg;
+    string order;
+
+    rank = (int)me->query("junying/rank");
+    if (!rank) {
+        write("你没有军籍。四国都有军营：大晟边关东北边军大营、"
+            "幽都夜巡司东夜巡军大营、万商盟巡市队营房北巡市队大营、"
+            "镇岳北关东山军大营。十四至五十岁可到营中 junying ruwu "
+            "入伍：发兵器军服口粮，月饷按军衔，操练巡防出征接军令"
+            "攒功劳，功劳够了逐级晋升，校尉往上是牙将、偏将军、"
+            "将军，伍长以上带兵有编制。\n");
+        if ((int)me->query("junying/retired_gonglao"))
+            write("你退伍时功劳 " +
+                (int)me->query("junying/retired_gonglao") +
+                " 点，老兵再入伍从士卒做起，可投他国。\n");
+        return 1;
+    }
+    cfg = country_cfg((string)me->query("junying/country"));
+    gain = sync_score(me);
+    if (gain)
+        write("出征战功折功劳 +" + gain + " 点，已记入军籍。\n");
+    left = (int)me->query("junying/pay_until") - time();
+    write("军籍：" + cfg["army"] + "「" + rank_name(cfg, rank) +
+        "」，功劳 " + (int)me->query("junying/gonglao") + " 点" +
+        (rank < 8 ? "（晋" + cfg["ranks"][rank] + "需 " +
+            rank_need[rank] + " 点" +
+            (rank == 5 ? "且完成军令三道" : "") + "）" :
+            "（已至将军）") +
+        "，操练 " + (int)me->query("junying/train_count") +
+        " 回、巡防 " + (int)me->query("junying/patrol_count") +
+        " 回、出征 " + (int)me->query("junying/campaign_count") +
+        " 回、军令 " + (int)me->query("junying/order_count") +
+        " 道。月饷 " + pay_of(cfg, rank) + " 文" +
+        (left > 0 ? "，下一份约 " + left + " 秒后可领" : "，现在可领") +
+        "。\n");
+    if (rank >= 2)
+        write("编制：定额 " + troop_cap[rank - 1] + " 人，实领 " +
+            (int)me->query("junying/troops") + " 人，士气 " +
+            (int)me->query("junying/morale") +
+            "。junying bianzhi 看编制，营中 junying lingbing 补兵。\n");
+    if ((int)me->query("junying/casualties") > 0)
+        write("抚恤账：阵亡部属 " +
+            (int)me->query("junying/casualties") +
+            " 人待抚恤，营中 junying fuxu 领抚恤银送家属。\n");
+    order = (string)me->query("junying/order_name");
+    if (order)
+        write("在身军令：「" + order + "」，赴 " +
+            (string)me->query("junying/order_room_name") +
+            " 办妥后 junying jiaoling 交令（限 " +
+            ((int)me->query("junying/order_deadline") - time()) +
+            " 秒内）。\n");
+    write("营中可：junying caolian 操练、junying lingxiang 领军饷、"
+        "junying junxu 领军需、junying xunfang 巡防、"
+        "junying junling 接军令、junying lingbing 领兵补编制、"
+        "junying fuxu 领抚恤、junying chuzheng 出征战场、"
+        "junying jinsheng 晋升、junying tuiwu 退伍；"
+        "营房 junying xiuxi 歇息。\n");
+    return 1;
+}
+
+int main(object me, string arg) {
+    int rank;
+    int left;
+    int amount;
+    int i;
+    int type;
+    object ob;
+    object room;
+    object *obs;
+    int alive;
+    mapping cfg;
+    string cid;
+
+    if (!arg || arg == "cha" || arg == "view")
+        return show(me);
+
+    rank = (int)me->query("junying/rank");
+
+    if (arg == "ruwu") {
+        if (rank) {
+            cfg = country_cfg((string)me->query("junying/country"));
+            return notify_fail("你已是" + cfg["army"] + "「" +
+                rank_name(cfg, rank) +
+                "」，一人同时只在一国军籍，不能重复入伍。"
+                "想投他国先退伍销籍。\n");
+        }
+        cid = "";
+        foreach (string id in country_ids) {
+            if (at_room(me, (string)country_cfg(id)["camp"]))
+                cid = id;
+        }
+        if (cid == "")
+            return notify_fail("募兵在各国军营：大晟边关东北、幽都夜巡司东、"
+                "万商盟巡市队营房北、镇岳北关东，到营中 junying ruwu。\n");
+        cfg = country_cfg(cid);
+        if ((int)me->query("age") < 14 || (int)me->query("age") > 50)
+            return notify_fail("军官上下打量你：募兵只要十四至五十岁的，"
+                "你这年纪（" + (int)me->query("age") + " 岁）不合营规。\n");
+        if (me->is_fighting() || me->is_busy())
+            return notify_fail("你正忙着，先腾出手来再谈入伍。\n");
+        me->set("junying/country", cid);
+        me->set("junying/rank", 1);
+        me->set("junying/gonglao", 0);
+        me->set("junying/troops", 0);
+        me->set("junying/morale", 80);
+        me->set("junying/casualties", 0);
+        me->delete("junying/order_name");
+        // 新入伍军籍清旧冷却：退伍投他国不带上一国的饷期操练期
+        me->delete("junying/pay_until");
+        me->delete("junying/train_until");
+        me->delete("junying/patrol_until");
+        me->delete("junying/supply_until");
+        me->delete("junying/rest_until");
+        me->delete("junying/lingbing_until");
+        me->delete("junying/fuxu_until");
+        me->set("junying/joined_at", time());
+        me->set("junying/score_mark",
+            (int)me->query("zhanchang/total_score"));
+        me->set("title", cfg["army"] + "·" + rank_name(cfg, 1));
+        ob = new((string)cfg["weapon"]);
+        ob->move(me);
+        ob = new("/clone/cloth/cloth");
+        ob->move(me);
+        for (i = 0; i < 2; i++) {
+            ob = new("/clone/food/baozi");
+            ob->move(me);
+        }
+        me->save();
+        message_vision("$N在军官处按了手印，领了" + cfg["weapon_name"] +
+            "军服口粮，入了" + cfg["army"] + "军籍。\n", me);
+        write("入伍成功：" + cfg["army"] + "「" + rank_name(cfg, 1) +
+            "」，月饷 " + pay_of(cfg, 1) + " 文。军需已发：" +
+            cfg["weapon_name"] + "一件、军服一件、口粮包子两个。"
+            "junying caolian 操练、junying xunfang 巡防、"
+            "junying junling 接军令、junying chuzheng 出征攒功劳，"
+            "三十点晋" + cfg["ranks"][1] + "带兵。\n");
+        return 1;
+    }
+
+    if (!rank)
+        return notify_fail("你没有军籍。先到任一国军营 junying ruwu 入伍，"
+            "再谈操练军饷出征。\n");
+    cfg = country_cfg((string)me->query("junying/country"));
+
+    if (arg == "bianzhi") {
+        if (rank < 2)
+            return notify_fail("你还是" + rank_name(cfg, rank) +
+                "，手下没兵。功劳三十点晋" + cfg["ranks"][1] +
+                "，才有编制带兵。\n");
+        write("编制：" + cfg["army"] + "「" + rank_name(cfg, rank) +
+            "」定额 " + troop_cap[rank - 1] + " 人，实领 " +
+            (int)me->query("junying/troops") + " 人，士气 " +
+            (int)me->query("junying/morale") + "，阵亡待抚恤 " +
+            (int)me->query("junying/casualties") +
+            " 人。营中 junying lingbing 补满编制；"
+            "带兵出征战功照折，部属伤亡记抚恤账。\n");
+        return 1;
+    }
+
+    if (arg == "lingbing") {
+        if (rank < 2)
+            return notify_fail("士卒手下没兵，晋" + cfg["ranks"][1] +
+                "再来领兵。\n");
+        if (!at_room(me, (string)cfg["camp"]))
+            return notify_fail("领兵须回本国大营：" + cfg["camp_hint"] +
+                "，营中 junying lingbing。\n");
+        if ((int)me->query("junying/troops") >= troop_cap[rank - 1])
+            return notify_fail("编制已满：定额 " + troop_cap[rank - 1] +
+                " 人实领 " + (int)me->query("junying/troops") +
+                " 人。晋升军衔才能扩编。\n");
+        left = (int)me->query("junying/lingbing_until") - time();
+        if (left > 0)
+            return notify_fail("新兵还在路上，约 " + left + " 秒后再补。\n");
+        amount = troop_cap[rank - 1] - (int)me->query("junying/troops");
+        me->set("junying/troops", troop_cap[rank - 1]);
+        me->set("junying/morale", 80);
+        me->set("junying/lingbing_until", time() + LINGBING_COOLDOWN);
+        me->save();
+        message_vision("$N在校场点兵，新卒列队报到，编制补满。\n", me);
+        write("领兵补编：新到 " + amount + " 人，编制实领 " +
+            troop_cap[rank - 1] + " 人（定额 " + troop_cap[rank - 1] +
+            "），士气八十。带兵出征、接军令，伤亡记抚恤账。\n");
+        return 1;
+    }
+
+    if (arg == "junling") {
+        if (!at_room(me, (string)cfg["camp"]))
+            return notify_fail("军令在营中接：" + cfg["camp_hint"] +
+                "，营中 junying junling。\n");
+        if ((string)me->query("junying/order_name")) {
+            if (time() > (int)me->query("junying/order_deadline")) {
+                me->delete("junying/order_name");
+                me->add("junying/gonglao", -3);
+                if ((int)me->query("junying/gonglao") < 0)
+                    me->set("junying/gonglao", 0);
+                me->save();
+                write("上一道军令逾期未交，功劳扣三点，军令作废。\n");
+            } else
+                return notify_fail("你身上已有军令「" +
+                    (string)me->query("junying/order_name") + "」，赴 " +
+                    (string)me->query("junying/order_room_name") +
+                    " 办妥 junying jiaoling 交令，再接新令。\n");
+        }
+        if (me->is_fighting() || me->is_busy())
+            return notify_fail("你正忙着，先腾出手来再接军令。\n");
+        type = (int)me->query("junying/order_count") % 3;
+        room = load_object(cfg["order_rooms"][type]);
+        me->set("junying/order_type", type);
+        me->set("junying/order_name", order_names[type]);
+        me->set("junying/order_room", cfg["order_rooms"][type]);
+        me->set("junying/order_room_name", room->query("short"));
+        me->set("junying/order_deadline", time() + 3600);
+        if (type == 2) {
+            ob = new("/d/dasheng/npc/dibing");
+            ob->set_temp("junying_order_owner", me->query("id"));
+            ob->move(room);
+        }
+        me->save();
+        message_vision("$N在军官处领了军令，抱拳领命。\n", me);
+        write("军令已接：「" + order_names[type] + "」赴" +
+            room->query("short") +
+            (type == 2 ? "剿灭盘踞的匪兵（kill dibing）" :
+                type == 1 ? "护送粮车抵达" : "巡查边地") +
+            "，办妥后在当地 junying jiaoling 交令。"
+            "限一时辰，交令功劳 +" + order_gonglao[type] + "、赏钱 " +
+            order_silver[type] + " 文；逾期扣功劳三点。\n");
+        return 1;
+    }
+
+    if (arg == "jiaoling") {
+        if (!(string)me->query("junying/order_name"))
+            return notify_fail("你身上没有军令。营中 junying junling 接令。\n");
+        if (time() > (int)me->query("junying/order_deadline")) {
+            me->delete("junying/order_name");
+            me->add("junying/gonglao", -3);
+            if ((int)me->query("junying/gonglao") < 0)
+                me->set("junying/gonglao", 0);
+            me->save();
+            return notify_fail("军令已逾期，功劳扣三点，作废。"
+                "回营重新 junying junling 接令。\n");
+        }
+        if (!at_room(me, (string)me->query("junying/order_room")))
+            return notify_fail("军令「" +
+                (string)me->query("junying/order_name") + "」须赴" +
+                (string)me->query("junying/order_room_name") +
+                "办妥，在当地 junying jiaoling。\n");
+        type = (int)me->query("junying/order_type");
+        if (type == 2) {
+            alive = 0;
+            obs = all_inventory(environment(me));
+            foreach (ob in obs)
+                if (ob->query_temp("junying_order_owner") == me->query("id")
+                    && living(ob))
+                    alive++;
+            if (alive)
+                return notify_fail("匪兵还在，kill dibing 剿灭了再交令。\n");
+        }
+        amount = 0;
+        if (type == 2 && (int)me->query("junying/troops") > 0) {
+            amount = 1 + random(3);
+            if (amount > (int)me->query("junying/troops"))
+                amount = (int)me->query("junying/troops");
+            me->add("junying/troops", -amount);
+            me->add("junying/casualties", amount);
+        }
+        me->delete("junying/order_name");
+        me->add("junying/order_count", 1);
+        me->add("junying/gonglao", order_gonglao[type]);
+        me->add("junying/morale", 5);
+        if ((int)me->query("junying/morale") > 100)
+            me->set("junying/morale", 100);
+        ob = new("/clone/money/coin");
+        ob->set_amount(order_silver[type]);
+        ob->move(me);
+        me->save();
+        message_vision("$N交令复命，军官验看无误，记功发赏。\n", me);
+        write("交令成功：「" + order_names[type] + "」功劳 +" +
+            order_gonglao[type] + "（现有 " +
+            (int)me->query("junying/gonglao") + " 点），赏钱 " +
+            order_silver[type] + " 文，已完成军令 " +
+            (int)me->query("junying/order_count") + " 道" +
+            (amount ? "；部属阵亡 " + amount +
+                " 人记抚恤账，营中 junying fuxu 领抚恤" : "") + "。\n");
+        return 1;
+    }
+
+    if (arg == "fuxu") {
+        if (!at_room(me, (string)cfg["camp"]))
+            return notify_fail("抚恤在营中账房领：" + cfg["camp_hint"] +
+                "，营中 junying fuxu。\n");
+        amount = (int)me->query("junying/casualties") * 80;
+        i = 0;
+        if ((int)me->query("qi") * 2 < (int)me->query("max_qi") &&
+            time() > (int)me->query("junying/fuxu_until")) {
+            i = 300;
+            me->set("junying/fuxu_until", time() + PAY_COOLDOWN);
+        }
+        if (!amount && !i)
+            return notify_fail("抚恤账上无待领：部属阵亡每人八十文送家属，"
+                "本人重伤（气血过半损耗）抚恤三百文，"
+                "你眼下都不占。\n");
+        me->add("junying/fuxu_total", amount + i);
+        me->set("junying/casualties", 0);
+        ob = new("/clone/money/coin");
+        ob->set_amount(amount + i);
+        ob->move(me);
+        me->save();
+        message_vision("$N在账房领了抚恤银，登记造册。\n", me);
+        write("抚恤已领：共 " + (amount + i) + " 文" +
+            (amount ? "（阵亡部属家属抚恤 " + amount + " 文，"
+                "按册送到各家）" : "") +
+            (i ? "（本人重伤抚恤三百文）" : "") +
+            "。累计抚恤 " + (int)me->query("junying/fuxu_total") +
+            " 文。死者已矣，活人把日子过下去。\n");
+        return 1;
+    }
+
+    if (arg == "caolian") {
+        if (!at_room(me, (string)cfg["camp"]))
+            return notify_fail("操练须在本国军营校场：" + cfg["camp_hint"] +
+                "，营中 junying caolian。\n");
+        left = (int)me->query("junying/train_until") - time();
+        if (left > 0)
+            return notify_fail("刚操练完，喘口气再练，约 " + left + " 秒后。\n");
+        if ((int)me->query("jing") < 20)
+            return notify_fail("你精气不足二十点，兵器都端不稳。"
+                "先吃口粮歇息再操练。\n");
+        if (me->is_fighting() || me->is_busy())
+            return notify_fail("你正忙着，先腾出手来再操练。\n");
+        me->add("jing", -20);
+        me->set("junying/train_until", time() + TRAIN_COOLDOWN);
+        me->add("junying/train_count", 1);
+        me->add("junying/gonglao", 2);
+        amount = ((int)me->query_skill(
+            (string)cfg["skill"],
+            1
+        ) + 1) * ((int)me->query_skill((string)cfg["skill"], 1) + 1) / 10 + 10;
+        me->improve_skill((string)cfg["skill"], amount);
+        me->save();
+        message_vision("$N在校场跟着老卒走" + cfg["weapon_name"] +
+            "，一趟下来汗透军服。\n", me);
+        write("操练一回：耗精气二十点，功劳 +2（现有 " +
+            (int)me->query("junying/gonglao") + " 点），" +
+            cfg["skill_name"] + "有所进益（现有 " +
+            (int)me->query_skill((string)cfg["skill"], 1) + " 级）。\n");
+        return 1;
+    }
+
+    if (arg == "lingxiang") {
+        if (!at_room(me, (string)cfg["camp"]))
+            return notify_fail("军饷在营中账房领：" + cfg["camp_hint"] +
+                "，营中 junying lingxiang。\n");
+        left = (int)me->query("junying/pay_until") - time();
+        if (left > 0)
+            return notify_fail("本月军饷已领过，下一份还要等约 " + left +
+                " 秒。\n");
+        amount = pay_of(cfg, rank);
+        me->set("junying/pay_until", time() + PAY_COOLDOWN);
+        me->add("junying/pay_count", 1);
+        ob = new("/clone/money/coin");
+        ob->set_amount(amount);
+        ob->move(me);
+        me->save();
+        message_vision("$N在账房按了手印，领了本月军饷。\n", me);
+        write("「" + rank_name(cfg, rank) + "」军饷 " + amount +
+            " 文已领。当兵吃粮，操练巡防军令别落下。\n");
+        return 1;
+    }
+
+    if (arg == "junxu") {
+        if (!at_room(me, (string)cfg["camp"]))
+            return notify_fail("军需在营中库房领：" + cfg["camp_hint"] +
+                "，营中 junying junxu。\n");
+        left = (int)me->query("junying/supply_until") - time();
+        if (left > 0)
+            return notify_fail("本轮军需已领过，库房约 " + left +
+                " 秒后再开。\n");
+        me->set("junying/supply_until", time() + SUPPLY_COOLDOWN);
+        for (i = 0; i < 2; i++) {
+            ob = new("/clone/food/baozi");
+            ob->move(me);
+        }
+        if (!present((string)cfg["weapon_id"], me)) {
+            ob = new((string)cfg["weapon"]);
+            ob->move(me);
+            write("库房见你" + cfg["weapon_name"] + "不在身，补发一件。\n");
+        }
+        me->save();
+        message_vision("$N在库房领了军需口粮。\n", me);
+        write("军需已领：口粮包子两个。行军打仗，口粮就是命。\n");
+        return 1;
+    }
+
+    if (arg == "xunfang") {
+        if (member_array(base_name(environment(me)),
+            cfg["patrol"]) < 0)
+            return notify_fail("巡防在本国营地一带：回" + cfg["army"] +
+                "大营或巡防地再 junying xunfang。\n");
+        left = (int)me->query("junying/patrol_until") - time();
+        if (left > 0)
+            return notify_fail("刚巡完一趟，约 " + left + " 秒后再巡。\n");
+        if ((int)me->query("jing") < 25)
+            return notify_fail("你精气不足二十五点，巡不动这一趟。"
+                "先歇息再来。\n");
+        if (me->is_fighting() || me->is_busy())
+            return notify_fail("你正忙着，先腾出手来再巡防。\n");
+        me->add("jing", -25);
+        me->set("junying/patrol_until", time() + PATROL_COOLDOWN);
+        me->add("junying/patrol_count", 1);
+        me->add("junying/gonglao", 3);
+        ob = new("/clone/money/coin");
+        ob->set_amount(30);
+        ob->move(me);
+        me->save();
+        message_vision("$N提" + cfg["weapon_name"] +
+            "沿巡防道走了一趟，天黑前回营交令。\n", me);
+        write("巡防一趟：耗精气二十五点，功劳 +3（现有 " +
+            (int)me->query("junying/gonglao") +
+            " 点），巡防赏钱三十文。\n");
+        return 1;
+    }
+
+    if (arg == "xiuxi") {
+        if (!at_room(me, (string)cfg["barracks"]))
+            return notify_fail("歇息须回营房：大营旁营房里 junying xiuxi。\n");
+        left = (int)me->query("junying/rest_until") - time();
+        if (left > 0)
+            return notify_fail("刚歇过，约 " + left + " 秒后再歇。\n");
+        if (me->is_fighting() || me->is_busy())
+            return notify_fail("你正忙着，歇不下来。\n");
+        me->set("junying/rest_until", time() + REST_COOLDOWN);
+        me->set("jing", (int)me->query("max_jing"));
+        amount = (int)me->query("max_qi") / 4;
+        if ((int)me->query("qi") + amount > (int)me->query("max_qi"))
+            me->set("qi", (int)me->query("max_qi"));
+        else
+            me->add("qi", amount);
+        me->save();
+        message_vision("$N在营房通铺上倒头睡了一觉，鼾声震得梁上落灰。\n", me);
+        write("营房歇息：精气回满（" + (int)me->query("jing") +
+            " 点），气血恢复至 " + (int)me->query("qi") + " 点。\n");
+        return 1;
+    }
+
+    if (arg == "jinsheng") {
+        if (!at_room(me, (string)cfg["camp"]))
+            return notify_fail("晋升须在营中军官处：" + cfg["camp_hint"] +
+                "，营中 junying jinsheng。\n");
+        sync_score(me);
+        if (rank >= 8)
+            return notify_fail("你已是将军，再往上是大将军与封侯，"
+                "得朝廷下旨、天下扬名，营里升不了。\n");
+        if ((int)me->query("junying/gonglao") < rank_need[rank])
+            return notify_fail("功劳不够：晋" + cfg["ranks"][rank] + "需 " +
+                rank_need[rank] + " 点，你现有 " +
+                (int)me->query("junying/gonglao") +
+                " 点。操练巡防军令出征攒够再来。\n");
+        if (rank == 5 && (int)me->query("junying/order_count") < 3)
+            return notify_fail("校尉晋牙将是将军位，须先完成军令三道"
+                "证明能带兵办事，你已完成 " +
+                (int)me->query("junying/order_count") +
+                " 道。营中 junying junling 接令。\n");
+        rank++;
+        me->set("junying/rank", rank);
+        me->set("title", cfg["army"] + "·" + rank_name(cfg, rank));
+        me->save();
+        message_vision("$N在军官处领了新腰牌，军衔晋为「" +
+            rank_name(cfg, rank) + "」。\n", me);
+        write("晋升成功：" + cfg["army"] + "「" + rank_name(cfg, rank) +
+            "」，月饷涨到 " + pay_of(cfg, rank) + " 文，编制扩至 " +
+            troop_cap[rank - 1] + " 人" +
+            (rank < 8 ? "，晋" + cfg["ranks"][rank] + "需功劳 " +
+                rank_need[rank] + " 点" : "") + "。\n");
+        return 1;
+    }
+
+    if (arg == "chuzheng") {
+        if (!at_room(me, (string)cfg["camp"]))
+            return notify_fail("出征在营中点卯：" + cfg["camp_hint"] +
+                "，营中 junying chuzheng。\n");
+        if (me->query("zhanchang/state"))
+            return notify_fail("你已在边关战场名册上，先打完这一场"
+                "（zhanchang 查看）再出征。\n");
+        left = 600 - (time() - (int)me->query("zhanchang/last_settle"));
+        if ((int)me->query("zhanchang/last_settle") && left > 0)
+            return notify_fail("上一场刚结算，军官让你歇口气，约 " + left +
+                " 秒后再出征。\n");
+        if (me->is_fighting() || me->is_busy())
+            return notify_fail("你正忙着，先腾出手来再点卯出征。\n");
+        me->set("zhanchang/state", "zhandou");
+        me->set("zhanchang/kills", 0);
+        me->set("zhanchang/score", 0);
+        me->set("zhanchang/assists", 0);
+        me->set("zhanchang/wave", 1);
+        me->delete("zhanchang/wave_cleared");
+        me->set("zhanchang/faction", (string)cfg["faction"]);
+        me->add("junying/campaign_count", 1);
+        me->save();
+        room = load_object(FIELD);
+        alive = 0;
+        obs = all_inventory(room);
+        foreach (ob in obs)
+            if (ob->query("zhanchang_dibing") && living(ob))
+                alive++;
+        if (!alive)
+            "/cmds/usr/zhanchang"->spawn_wave(room, 1);
+        message_vision("$N在校场点卯领令" +
+            ((int)me->query("junying/troops") > 0 ?
+                "，率部属 " + (int)me->query("junying/troops") + " 人" :
+                "") + "，随队开赴边关战场。\n", me);
+        me->move(room);
+        write("出征边关战场：kill dibing 杀敌计分，战功回营折功劳" +
+            ((int)me->query("junying/troops") > 0 ?
+                "，部属伤亡记抚恤账" : "") +
+            "；zhanchang yingzhan 迎下一波，zhanchang jiesuan 结算，"
+            "zhanchang tuichu 放弃退出。刀枪无眼，量力而行。\n");
+        return 1;
+    }
+
+    if (arg == "tuiwu") {
+        if (!at_room(me, (string)cfg["camp"]))
+            return notify_fail("退伍须在营中军官处销籍：" + cfg["camp_hint"] +
+                "，营中 junying tuiwu。\n");
+        if (me->query("zhanchang/state"))
+            return notify_fail("你还在战场名册上，打完这一场再谈退伍。\n");
+        if ((string)me->query("junying/order_name"))
+            return notify_fail("你身上还有军令「" +
+                (string)me->query("junying/order_name") +
+                "」，交令或逾期作废后再谈退伍。\n");
+        sync_score(me);
+        amount = rank * 200 + (int)me->query("junying/gonglao") * 2;
+        if (amount > 20000)
+            amount = 20000;
+        me->set("junying/retired_gonglao",
+            (int)me->query("junying/gonglao"));
+        me->set("junying/retired_rank", rank);
+        me->set("junying/retired_country",
+            (string)me->query("junying/country"));
+        me->delete("junying/rank");
+        me->delete("junying/country");
+        me->set("junying/troops", 0);
+        if (strsrch(me->query("title") || "", (string)cfg["army"]) == 0)
+            me->delete("title");
+        ob = new("/clone/money/coin");
+        ob->set_amount(amount);
+        ob->move(me);
+        me->save();
+        message_vision("$N在军官处销了军籍，领了退伍银，"
+            "回望校场，抱拳一礼。\n", me);
+        write("退伍销籍：「" + rank_name(cfg, rank) + "」功劳 " +
+            (int)me->query("junying/retired_gonglao") +
+            " 点记入老兵册，退伍银 " + amount +
+            " 文已领，部属编制交还营中。往后种地经商习武修仙，随你；"
+            "想回来老兵再入伍从士卒做起，也可投他国军营。\n");
+        return 1;
+    }
+
+    return notify_fail("军营指令：junying 查看军籍、junying ruwu 入伍、"
+        "junying caolian 操练、junying lingxiang 领军饷、"
+        "junying junxu 领军需、junying xunfang 巡防、"
+        "junying junling 接军令、junying jiaoling 交令、"
+        "junying bianzhi 看编制、junying lingbing 领兵、"
+        "junying fuxu 领抚恤、junying xiuxi 营房歇息、"
+        "junying jinsheng 晋升、junying chuzheng 出征、"
+        "junying tuiwu 退伍。\n");
+}
+
+int help(object me) {
+    write(@HELP
+指令格式: junying            查看军籍/功劳/编制/军令/抚恤账
+          junying ruwu       在任一国军营入伍（十四至五十岁）
+          junying caolian    校场操练（耗精气二十，功劳+2，长本国兵器法）
+          junying lingxiang  领军饷（按军衔与本国饷例）
+          junying junxu      领军需口粮（兵器不在身补发）
+          junying xunfang    本国巡防（耗精气二十五，功劳+3）
+          junying junling    营中接军令（巡边/护粮/剿匪，限一时辰）
+          junying jiaoling   赴军令地办妥后交令（功劳+赏钱）
+          junying bianzhi    看带兵编制（伍长以上，定额随军衔）
+          junying lingbing   营中领兵补满编制
+          junying fuxu       营中领抚恤（阵亡部属家属+本人重伤）
+          junying xiuxi      营房歇息（精气回满，气血恢复）
+          junying jinsheng   晋军衔（士卒至将军八档，牙将须军令三道）
+          junying chuzheng   点卯出征边关战场（战功折功劳，伤亡记抚恤）
+          junying tuiwu      退伍销籍领退伍银（之后可投他国）
+
+四国军营：大晟边关东北边军大营、幽都夜巡司东夜巡军大营、
+万商盟巡市队营房北巡市队大营、镇岳北关东山军大营。
+一人同时只在一国军籍。点选客户端在「军营」菜单里点，
+不用打指令。
+HELP);
+    return 1;
+}

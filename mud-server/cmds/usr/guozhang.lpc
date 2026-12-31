@@ -1,0 +1,53 @@
+// guozhang.lpc 查国家五本账（人口/耕地/岁入岁出/军额/物价）
+// 账本每月结算一次随时间微动，话题里的数字与此同源。
+
+inherit F_CLEAN_UP;
+
+int main(object me, string arg) {
+    object d;
+    string *ids;
+    int i;
+
+    d = load_object("/adm/daemons/guozhang_d");
+    if (!d)
+        return notify_fail("国账房今日不开门。\n");
+    if (arg && sizeof(arg) > 6 && arg[0..5] == "shock ") {
+        string cid, type;
+        int level;
+        if (!wizardp(me))
+            return notify_fail("国账冲击结算只有巫师能触发。\n");
+        if (sscanf(arg, "shock %s %s %d", cid, type, level) != 3)
+            return notify_fail("格式: guozhang shock <国家id> <zainan|zhanzheng> <1-3>\n");
+        if (!d->apply_shock(cid, type, level))
+            return notify_fail("冲击结算失败：国家或类型或等级不对。\n");
+        write(d->book_text(cid));
+        return 1;
+    }
+    if (arg && arg != "") {
+        if (arg == "大晟")
+            arg = "dasheng";
+        if (arg == "镇岳")
+            arg = "zhenyue";
+        if (arg == "幽都")
+            arg = "youdu";
+        if (arg == "万商盟")
+            arg = "wanshang";
+        write(d->book_text(arg));
+        return 1;
+    }
+    ids = d->query_countries();
+    for (i = 0; i < sizeof(ids); i++)
+        write(d->book_text(ids[i]));
+    return 1;
+}
+
+int help(object me) {
+    write(@HELP
+指令格式: guozhang [大晟|镇岳|幽都|万商盟]
+
+查看国家五本账：编户人口、登记耕地、岁入岁出与国库、
+名册军额、市面物价（米/盐/布/工钱）。账本按月结算，
+数字随年月微动，人物口中的国事数字与此同源。
+HELP);
+    return 1;
+}

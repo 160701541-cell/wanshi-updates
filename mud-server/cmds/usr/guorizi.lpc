@@ -1,0 +1,480 @@
+// guorizi.lpc 过日子：个人时间轨快进（万世双轨时钟个人轨）
+// 单机默认模式：快进全世界同步结算（鬼谷八荒月结式）——
+// 国家五本账逐月结算（人口耕地岁入岁出国库军额物价隐患）、
+// 灾荒征兆恢复随月结同跑、市场库存回归、大军行军一轮、
+// 两万 NPC 年龄偏移、家人子嗣孕期一起推进，不与世界脱节。
+// 联机模式（wanshi/mode=lianji）预留口径：个人不能跳世界
+// 时间，改离线闭关托管，回来按真实流逝天数结算事件摘要。
+// 个人轨：修炼/读书/营生/闭关/赶路/养伤/平常过日子按天数
+// 推进个人年龄与寿元消耗（mud_age 加天数*300，与心跳
+// update_age、biguan 同口径，年龄=14+age_modify+mud_age/109500）。
+// 14 岁到 18 岁走世界时钟要约 122 小时，过日子一年一跳
+// 即可长大，但日子真算进寿元：凡人寿元八十，过一年少一年，
+// 超过剩余寿元拦截，大限已至去 lunhui。
+// 个人相关计时同步对齐不重复结算：孕期/产后冷却/随从
+// paid_until/子嗣 born 同步回拨天数*300 秒，原系统照旧
+// 结算（欠饷忠诚、临盆、子嗣成长阶段），本指令不另记账。
+// 防刷：每日生活费真扣银钱（营生有收入但有风险事件），
+// 饱食口渴清零须重新吃喝，健康事件概率扣气血精气，
+// 潜能收益低于同等在线苦练口径（每五天一点封顶），
+// 季/年两档须点两次确认（防误点老一年）。
+
+inherit F_CLEAN_UP;
+
+#define DAY_SECONDS 300
+#define YEAR_DAYS 365
+
+string event_summary(object me, string mode, int days, int seed);
+
+int lifespan_of_me(object me) {
+    if (!me->query("xiuxian/realm")) return 80;
+    return "/cmds/usr/tupo"->lifespan_of((int)me->query("xiuxian/layer"));
+}
+
+int lived_days(object me) {
+    return 14 * YEAR_DAYS + (int)me->query("age_modify") * YEAR_DAYS + (int)me->query("mud_age") / DAY_SECONDS;
+}
+
+int remain_days(object me) {
+    return lifespan_of_me(me) * YEAR_DAYS - lived_days(me);
+}
+
+string mode_name(string mode) {
+    if (mode == "xiulian") return "修炼";
+    if (mode == "dushu") return "读书";
+    if (mode == "yingsheng") return "营生";
+    if (mode == "biguan") return "闭关";
+    if (mode == "ganlu") return "赶路";
+    if (mode == "yangshang") return "养伤";
+    return "过日子";
+}
+
+// 每日生活费（文）：吃喝住行真花钱，养伤含药钱，闭关辟谷省
+int daily_cost(string mode) {
+    if (mode == "biguan") return 3;
+    if (mode == "xiulian") return 6;
+    if (mode == "shenghuo") return 10;
+    if (mode == "dushu") return 12;
+    if (mode == "yingsheng") return 10;
+    if (mode == "ganlu") return 14;
+    if (mode == "yangshang") return 20;
+    return 10;
+}
+
+int span_days(string s) {
+    int n;
+    if (s == "xun") return 10;
+    if (s == "yue") return 30;
+    if (s == "ji") return 90;
+    if (s == "nian") return 365;
+    if (sscanf(s, "%d", n) == 1 && n >= 1 && n <= 365) return n;
+    return 0;
+}
+
+int is_mode(string s) {
+    return s == "shenghuo" || s == "xiulian" || s == "dushu" || s == "yingsheng" || s == "biguan" || s == "ganlu" || s == "yangshang";
+}
+
+// 个人计时同步回拨：同一批字段原系统结算，不重复记账
+string shift_personal_timers(object me, int days) {
+    int sec;
+    string msg;
+    mapping r;
+    string *keys;
+    string key;
+    mapping rec;
+    object jiazu;
+    int kids;
+
+    sec = days * DAY_SECONDS;
+    msg = "";
+    if ((int)me->query("hunyin/pregnant_since") > 0) {
+        me->add("hunyin/pregnant_since", -sec);
+        msg += "孕期同步推进了 " + days + " 天（临盆日子照旧结算）。\n";
+    }
+    if ((int)me->query("hunyin/npc_pregnant_since") > 0) {
+        me->add("hunyin/npc_pregnant_since", -sec);
+        msg += "妻子孕期同步推进了 " + days + " 天。\n";
+    }
+    if ((int)me->query("hunyin/last_birth_at") > 0)
+        me->add("hunyin/last_birth_at", -sec);
+    r = me->query("zhaomu/retainers");
+    if (mapp(r) && sizeof(r)) {
+        keys = keys(r);
+        foreach (key in keys) {
+            rec = r[key];
+            if (mapp(rec) && (int)rec["paid_until"] > 0 &&
+                (int)rec["loyalty"] > 0) {
+                rec["paid_until"] = (int)rec["paid_until"] - sec;
+                r[key] = rec;
+            }
+        }
+        me->set("zhaomu/retainers", r);
+        msg += "随从工钱到期日同步推进，欠饷按原规矩结算。\n";
+    }
+    if (stringp(me->query("jiazu/name"))) {
+        jiazu = load_object("/cmds/usr/jiazu");
+        if (jiazu) {
+            kids = jiazu->shift_children_born(me->query("jiazu/name"), sec);
+            if (kids > 0)
+                msg += "族中 " + kids + " 名子嗣同步长大了 " + days + " 天。\n";
+        }
+    }
+    return msg;
+}
+
+int is_lianji(object me) {
+    return me->query("wanshi/mode") == "lianji";
+}
+
+// 单机全世界同步：不足一月的天数攒余数，满三十天结一月。
+// 五本账 settle_month 内含灾荒 on_month 与物价漂移。
+string advance_world(object me, int days) {
+    object gz;
+    object sc;
+    object dj;
+    object npc2w;
+    string *ids;
+    string id;
+    int months;
+    int i;
+    mapping before;
+    mapping after;
+    string msg;
+
+    months = ((int)me->query("guorizi/world_remainder") + days) / 30;
+    me->set("guorizi/world_remainder",
+        ((int)me->query("guorizi/world_remainder") + days) % 30);
+    npc2w = load_object("/adm/daemons/npc2w_d");
+    if (npc2w)
+        npc2w->advance_world_days(days);
+    if (months <= 0)
+        return "世界同步：两万乡邻与家人同过 " + days + " 天（不足一月，国家月结攒到满月再结）。\n";
+    gz = load_object("/adm/daemons/guozhang_d");
+    sc = load_object("/adm/daemons/shichang_d");
+    dj = load_object("/adm/daemons/dajun_d");
+    before = gz ? gz->query_book("dasheng") : 0;
+    ids = gz ? gz->query_countries() : ({});
+    for (i = 0; i < months; i++) {
+        foreach (id in ids)
+            gz->settle_month(id);
+        if (sc)
+            sc->market_tick();
+        if (dj)
+            dj->tick();
+    }
+    after = gz ? gz->query_book("dasheng") : 0;
+    msg = "世界同步：全天下同过 " + months + " 个月——" + sizeof(ids) + " 国五本账逐月结算（人口耕地岁入岁出国库"
+        "军额物价隐患）、灾荒征兆恢复随月结、市场库存回归、"
+        "大军行军 " + months + " 轮、两万乡邻同老 " + days + " 天";
+    if (mapp(before) && mapp(after))
+        msg += "；大晟账本第 " + (int)before["month"] + " 月结到第 " + (int)after["month"] + " 月，米价 " + (int)before["rice"] + "→" + (int)after["rice"] + " 文，编户 " + (int)before["pop"] + "→" + (int)after["pop"] + " 万";
+    msg += "。\n";
+    return msg;
+}
+
+// 联机托管结算：按真实流逝的游戏天数补个人轨与收益，
+// 不跳世界时间。返回摘要，无托管或未满一天返回空串。
+string settle_tuoguan(object me) {
+    int started;
+    int elapsed;
+    int days;
+    string mode;
+    int gain;
+    int income;
+    int cost;
+    object coin;
+    string msg;
+
+    started = (int)me->query("guorizi/tuoguan_at");
+    if (!started)
+        return "";
+    elapsed = (time() - started) / DAY_SECONDS;
+    days = elapsed;
+    if (days > (int)me->query("guorizi/tuoguan_days"))
+        days = (int)me->query("guorizi/tuoguan_days");
+    if (days < 1)
+        return "离线托管中：已流逝不足一个游戏日，回来再看摘要。\n";
+    mode = (string)me->query("guorizi/tuoguan_mode");
+    if (!is_mode(mode))
+        mode = "biguan";
+    cost = days * daily_cost(mode);
+    gain = 0;
+    income = 0;
+    if (mode == "xiulian" || mode == "biguan") {
+        gain = days / 5;
+        if (me->query("xiuxian/realm"))
+            gain = gain * (10 + (int)me->query("xiuxian/layer")) / 10;
+    } else if (mode == "dushu")
+        gain = days / 10;
+    else if (mode == "yingsheng")
+        income = days * 18;
+    if (MONEY_D->player_pay(me, cost) != 1) {
+        cost = 0;
+        gain = gain / 2;
+        income = income / 2;
+    }
+    me->add("mud_age", days * DAY_SECONDS);
+    me->set("age", 14 + (int)me->query("age_modify") +
+        (int)me->query("mud_age") / 109500);
+    if (gain > 0) me->add("potential", gain);
+    if (income > 0) {
+        coin = new("/clone/money/coin");
+        coin->set_amount(income);
+        coin->move(me);
+    }
+    me->delete("guorizi/tuoguan_at");
+    me->delete("guorizi/tuoguan_mode");
+    me->delete("guorizi/tuoguan_days");
+    me->save();
+    msg = "离线托管摘要：" + mode_name(mode) + " " + days + " 天（世界时间真实流逝，你没有跳过任何一天），年龄 " + (int)me->query("age") + " 岁，生活费 " + cost + " 文" + (income > 0 ? "，营生收入 " + income + " 文" : "") + (gain > 0 ? "，潜能 +" + gain : "") + "。\n";
+    msg += event_summary(me, mode, days, days);
+    return msg;
+}
+
+// 期间事件摘要：家人/物价/灾荒/关系/身体，读真账不编数
+string event_summary(object me, string mode, int days, int seed) {
+    string msg;
+    object gz;
+    mapping book;
+    object zh;
+    string st;
+
+    msg = "——这 " + days + " 天里——\n";
+    if (me->query("couple/name"))
+        msg += "家人：" + me->query("couple/name") + "来过信，家里一切照旧，惦记你早些回去。\n";
+    else if (me->query("jiazu/name"))
+        msg += "家人：族里捎来口信，族中大小事都还安稳。\n";
+    else
+        msg += "家人：没有家书，日子是自己一个人过的。\n";
+    gz = load_object("/adm/daemons/guozhang_d");
+    if (gz) {
+        book = gz->query_book("dasheng");
+        if (mapp(book))
+            msg += "物价：大晟米价现 " + (int)book["rice"] + " 文一石。\n";
+    }
+    zh = load_object("/adm/daemons/zaihuang_d");
+    if (zh) {
+        st = zh->status_text("dasheng");
+        if (stringp(st) && st != "")
+            msg += "灾荒：" + st + "\n";
+        else
+            msg += "灾荒：大晟暂无灾情。\n";
+    }
+    if (seed % 3 == 0)
+        msg += "关系：旧相识路过，坐下喝了杯茶，交情没生分。\n";
+    else if (seed % 3 == 1)
+        msg += "关系：邻里间有些口角，日子久了也就淡了。\n";
+    else
+        msg += "关系：没什么大事，人情往来照旧。\n";
+    if (mode == "yangshang")
+        msg += "身体：伤养得差不多了，气血精气回满。\n";
+    else if (mode == "biguan" || mode == "xiulian")
+        msg += "身体：静修日久，精气充盈，只是鬓边添了风霜。\n";
+    else if (days >= 90)
+        msg += "身体：这一程日子不短，人明显老了些。\n";
+    else
+        msg += "身体：吃睡照常，没病没灾。\n";
+    return msg;
+}
+
+int main(object me, string arg) {
+    string mode;
+    string span;
+    string *parts;
+    int days;
+    int cost;
+    int gain;
+    int income;
+    int age;
+    int seed;
+    int sick;
+    object coin;
+    string timer_msg;
+    string arrears_msg;
+    object zd;
+
+    if (!arg || arg == "cha" || arg == "view") {
+        write("个人时间轨：年龄 " + (int)me->query("age") + " 岁（本岁第 " +
+            ((int)me->query("mud_age") % 109500) / DAY_SECONDS +
+            " 天），寿元上限 " + lifespan_of_me(me) + " 年，还剩约 " +
+            (remain_days(me) > 0 ? remain_days(me) : 0) + " 天。\n");
+        if (is_lianji(me)) {
+            string tg = settle_tuoguan(me);
+            if (tg != "") write(tg);
+            write("联机模式：个人不能跳世界时间，过日子改离线"
+                "闭关托管，回来按真实流逝天数结算摘要。\n");
+        } else
+            write("单机模式：过日子全世界同步结算，国家月结、"
+                "灾荒、物价、大军、两万乡邻、家人子嗣一起推进。\n");
+        write("过日子档位：guorizi <旬xun/月yue/季ji/年nian>，或带"
+            "营生方式 guorizi xiulian|dushu|yingsheng|biguan|ganlu|"
+            "yangshang <档>。日子真算进寿元，每日生活费真扣钱，"
+            "季/年须点两次确认。已过日子 " +
+            (int)me->query("guorizi/count") + " 次、合计 " +
+            (int)me->query("guorizi/total_days") + " 天。\n");
+        if (!me->query("xiuxian/realm"))
+            write("你是凡人，寿元八十：过一年就老一岁、少一年，"
+                "想清楚再点。修仙者寿元长，闭关快进修为。\n");
+        return 1;
+    }
+
+    parts = explode(arg, " ");
+    mode = "shenghuo";
+    span = parts[0];
+    if (sizeof(parts) >= 2 && is_mode(parts[0])) {
+        mode = parts[0];
+        span = parts[1];
+    }
+    days = span_days(span);
+    if (!days)
+        return notify_fail("档位须是 xun 旬（十天）/yue 月（三十天）/"
+            "ji 季（九十天）/nian 年（三百六十五天）或 1-365 的"
+            "天数。档案未改。\n");
+    if (me->is_fighting() || me->is_busy())
+        return notify_fail("你正忙着，腾出手来再过日子。档案未改。\n");
+    if ((mode == "biguan" || mode == "xiulian") &&
+        !me->query("xiuxian/realm") && mode == "biguan")
+        return notify_fail("你尚未引气入体，闭关也只是枯坐。凡人"
+            "过日子用 guorizi nian，修炼习武用 xiulian。档案未改。\n");
+    if (remain_days(me) <= 0)
+        return notify_fail("大限已至，不能再过日子。输入 lunhui "
+            "查看轮回结算。档案未改。\n");
+    if (days > remain_days(me))
+        return notify_fail("你寿元只剩约 " + remain_days(me) + " 天，过 " +
+            days + " 天会直接过到大限之后，拦下。可过不超过剩余"
+            "天数，或先突破延寿。档案未改。\n");
+
+    if (is_lianji(me)) {
+        me->set("guorizi/tuoguan_mode", mode);
+        me->set("guorizi/tuoguan_days", days);
+        me->set("guorizi/tuoguan_at", time());
+        me->save();
+        write("联机模式不能跳世界时间：已设离线托管——" +
+            mode_name(mode) + " " + days + " 天。下线期间世界照走，"
+            "回来输入 guorizi 看托管摘要，按真实流逝天数结算"
+            "年龄寿元与收益。档案已记托管计划。\n");
+        return 1;
+    }
+
+    // 季/年或吃掉大半剩余寿元：点两次确认，防误点老一年
+    if (days >= 90 || days * 2 > remain_days(me)) {
+        if (me->query_temp("guorizi/pending") != mode + ":" + days ||
+            time() - (int)me->query_temp("guorizi/pending_at") > 120) {
+            me->set_temp("guorizi/pending", mode + ":" + days);
+            me->set_temp("guorizi/pending_at", time());
+            write("警告：这一跳是 " + days + " 天" +
+                (me->query("xiuxian/realm") ? "" :
+                    "，凡人寿元八十，过完你就老 " +
+                    (days / YEAR_DAYS >= 1 ? "一岁" : "一季") +
+                    "、寿元少 " + days + " 天") +
+                "，生活费约 " + days * daily_cost(mode) +
+                " 文，寿元还剩约 " + remain_days(me) +
+                " 天。再点一次同样的按钮确认，档案尚未改。\n");
+            return 1;
+        }
+        me->delete_temp("guorizi/pending");
+    }
+
+    cost = days * daily_cost(mode);
+    if (MONEY_D->player_pay(me, cost) != 1)
+        return notify_fail("这 " + days + " 天生活费要 " + cost +
+            " 文，你身上钱不够。先营生赚钱，或过短些的日子。"
+            "档案未改。\n");
+
+    // 收益口径低于在线苦练：潜能每五天一点封顶
+    gain = 0;
+    income = 0;
+    if (mode == "xiulian" || mode == "biguan") {
+        gain = days / 5;
+        if (me->query("xiuxian/realm"))
+            gain = gain * (10 + (int)me->query("xiuxian/layer")) / 10;
+        if (mode == "biguan") gain = gain * 3 / 2;
+    } else if (mode == "dushu") {
+        gain = days / 10;
+    } else if (mode == "yingsheng") {
+        income = days * 18;
+    }
+
+    timer_msg = shift_personal_timers(me, days);
+    timer_msg += advance_world(me, days);
+    me->add("mud_age", days * DAY_SECONDS);
+    age = 14 + (int)me->query("age_modify") + (int)me->query("mud_age") / 109500;
+    me->set("age", age);
+    if (gain > 0) me->add("potential", gain);
+    if (income > 0) {
+        coin = new("/clone/money/coin");
+        coin->set_amount(income);
+        coin->move(me);
+    }
+    // 饱食口渴清零：日子过完得重新吃喝，不能无代价刷
+    me->set("food", 0);
+    me->set("water", 0);
+    seed = (int)me->query("guorizi/count") * 7 + days;
+    sick = 0;
+    if (mode == "yangshang") {
+        me->set("qi", (int)me->query("eff_qi"));
+        me->set("jing", (int)me->query("eff_jing"));
+    } else if (mode == "biguan" || mode == "xiulian") {
+        me->set("jing", (int)me->query("eff_jing"));
+    } else if (days >= 30 && seed % 4 == 0) {
+        // 健康事件：长日子里病一场，扣气血精气
+        sick = 1;
+        me->add("qi", -((int)me->query("eff_qi") / 5));
+        if ((int)me->query("qi") < 1) me->set("qi", 1);
+        me->add("jing", -((int)me->query("eff_jing") / 4));
+        if ((int)me->query("jing") < 1) me->set("jing", 1);
+    }
+    me->add("guorizi/count", 1);
+    me->add("guorizi/total_days", days);
+    me->set("guorizi/last_at", time());
+    me->save();
+
+    message_vision("$N" + mode_name(mode) + "了 " + days +
+        " 天，再露面时已是另一番光景。\n", me);
+    write(mode_name(mode) + " " + days + " 天过去：年龄 " + age +
+        " 岁（本岁第 " + ((int)me->query("mud_age") % 109500) / DAY_SECONDS +
+        " 天），生活费 " + cost + " 文" +
+        (income > 0 ? "，营生收入 " + income + " 文" : "") +
+        (gain > 0 ? "，潜能 +" + gain : "") +
+        "，寿元还剩约 " + remain_days(me) + " 天。肚子空了，"
+        "先吃点东西喝点水。\n");
+    if (sick)
+        write("这段日子里病了一场，气血精气都亏了些，养养再说。\n");
+    write(event_summary(me, mode, days, seed));
+    if (timer_msg != "") write(timer_msg);
+    // 欠饷照原系统结算（paid_until 已同步回拨，不重复扣）
+    zd = load_object("/adm/daemons/zhaomu_d");
+    if (zd) {
+        arrears_msg = zd->check_arrears(me);
+        if (stringp(arrears_msg) && arrears_msg != "") {
+            write(arrears_msg);
+            me->save();
+        }
+    }
+    if (remain_days(me) <= 0)
+        write("大限已至：输入 lunhui 查看轮回结算。\n");
+    else if (remain_days(me) <= YEAR_DAYS)
+        write("寿元将尽，只剩约 " + remain_days(me) +
+            " 天，尽快突破延寿，或输入 lunhui 看轮回结算。\n");
+    return 1;
+}
+
+int help(object me) {
+    write(@HELP
+指令格式: guorizi                    查看年龄寿元与过日子说明
+          guorizi xun|yue|ji|nian    过一旬/一月/一季/一年
+          guorizi <方式> <档>        按方式过日子
+
+方式: shenghuo 平常过日子 / xiulian 修炼习武 / dushu 读书 /
+      yingsheng 营生赚钱 / biguan 闭关（须引气）/ ganlu 赶路 /
+      yangshang 养伤回气血精气。
+单机模式过日子全世界同步结算：国家五本账逐月结、灾荒
+征兆恢复、物价、市场、大军、两万乡邻年龄、家人子嗣孕期
+一起推进，日子真算进年龄寿元，凡人过一年老一岁。每日
+生活费真扣钱，饱食口渴清零，长日子可能病一场；季/年点
+两次确认。联机模式个人不能跳世界时间，改离线闭关托管，
+回来 guorizi 看摘要。点选客户端「人生」里点「过日子」。
+HELP);
+    return 1;
+}

@@ -1,0 +1,66 @@
+// ailiao.lpc 与乡邻自由攀谈：话经 ai 服务表达层生成，引擎账本是真相源。
+// 用法 ailiao <乡邻编号> <想说的话>。乡邻须在场（renhai lai 或进房
+// 自动现身）。情境把注册表事实（姓名/营生/家乡/性子/家人真名）一并
+// 交给表达层，模型只在框架内说话，不改世界状态；ai 服务无模型密钥
+// 时由其本地规则兜底组句，服务未启动时如实提示稍后再聊。
+
+#define NPC2W_D "/adm/daemons/npc2w_d"
+
+// 本地规则兜底：ai 服务不可达或无模型密钥时，按注册表事实组句，
+// 与 ai 服务侧 local_rule_reply 同口径。ai 通路恢复后自动优先走 ai，
+// 本兜底只在 send_chat_request 同步失败时出声，不冒充模型表达。
+string local_reply(mapping rec, string msg) {
+    if (strsrch(msg, "家里") >= 0 || strsrch(msg, "家人") >= 0 ||
+        strsrch(msg, "父母") >= 0 || strsrch(msg, "孩子") >= 0 ||
+        strsrch(msg, "妻子") >= 0 || strsrch(msg, "丈夫") >= 0)
+        return NPC2W_D->query_family_summary(rec["id"]);
+    if (strsrch(msg, "营生") >= 0 || strsrch(msg, "生计") >= 0 ||
+        strsrch(msg, "做什么") >= 0)
+        return "俺做" + rec["job"] + "的营生，混口饭吃，日子紧巴也得往前过。";
+    if (strsrch(msg, "家乡") >= 0 || strsrch(msg, "老家") >= 0 ||
+        strsrch(msg, "哪里人") >= 0)
+        return "俺老家在" + rec["country"] + rec["hometown"] + "，离乡讨生活也有些年头了。";
+    if (strsrch(msg, "天气") >= 0 || strsrch(msg, "天时") >= 0)
+        return "天时这事靠天吃饭的都得看，晴雨顺不顺，直接挂着一年的收成。";
+    if (strsrch(msg, "消息") >= 0 || strsrch(msg, "近来") >= 0)
+        return "近来" + rec["country"] + "地界还算太平，邻里间也就是些家长里短。";
+    return "俺叫" + rec["name"] + "，" + rec["age"] + "岁，做" + rec["job"] + "营生的，性子" + rec["temper"] + "。你问的这事，俺知道的不多，知道的都跟你说了。";
+}
+
+int main(object me, string arg) {
+    object npc;
+    object ob;
+    mapping rec;
+    string id;
+    string msg;
+    string context;
+
+    if (!arg || sscanf(arg, "%s %s", id, msg) != 2)
+        return notify_fail("用法：ailiao <乡邻编号> <想说的话>，编号见 look。\n");
+    foreach (ob in all_inventory(environment(me)))
+        if (ob->query("npc2w_id") == id)
+            npc = ob;
+    if (!objectp(npc))
+        return notify_fail("这位乡邻不在场，先 renhai lai 招呼乡邻现身再聊。\n");
+    rec = NPC2W_D->query_record(id);
+    if (!mapp(rec))
+        return notify_fail("登记册上没有这个编号的乡邻。\n");
+    context = "姓名:" + rec["name"] + ";年龄:" + rec["age"] + "岁;营生:" + rec["job"] + ";家乡:" + rec["country"] + rec["hometown"] + ";性子:" + rec["temper"] + ";家人:" + NPC2W_D->query_family_summary(id) + ";搭话次数:" + rec["talk_count"];
+    message_vision("$N对" + rec["name"] + "说道：" + msg + "\n", me);
+    NPC2W_D->note_talk(id, me->query("id"), "攀谈");
+    if (AI_NPC_D->send_chat_request("wanshi xianglin", me->query("id"),
+        me->query("name"), msg, context, npc, 1) != "处理中...")
+        write(rec["name"] + "说：" + local_reply(rec, msg) + "\n");
+    return 1;
+}
+
+int help(object me) {
+    write(@HELP
+指令格式: ailiao <乡邻编号> <想说的话>
+
+与在场的登记乡邻自由攀谈，想问什么说什么，乡邻会按自己的
+身世营生与家人情况答话。乡邻不在场时先 renhai lai 招呼现身，
+或走进大晟、幽都地界的登记处，乡邻会自动现身。
+HELP);
+    return 1;
+}

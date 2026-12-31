@@ -1,0 +1,61 @@
+// lilian.lpc 江湖历练：武人行走江湖攒声望
+// 门派子弟/有师门/拳脚入门者可在大晟地界历练（护镖/调解/助剿），
+// 耗精气二十、冷却十分钟，得声望、潜能与盘缠；声望分五档。
+
+inherit F_CLEAN_UP;
+
+int main(object me, string arg) {
+    int left = (int)me->query("wanshi/lilian_until") - time();
+    int gain, coin_amt, roll;
+    string event;
+    object coin;
+
+    if (me->query("wanshi/identity") != "wu" &&
+        !me->query("family/family_name") &&
+        (int)me->query_skill("unarmed", 1) < 10)
+        return notify_fail("你还没入江湖的门。拜个师门、把拳脚练到十级，"
+            "或者生在江湖门派人家，才谈得上历练。\n");
+    if (left > 0)
+        return notify_fail("刚历练回来，歇一歇再走江湖。还要等" + left + "秒。\n");
+    if ((int)me->query("jing") < 20)
+        return notify_fail("你精气不足二十点，江湖路远，先吃饱睡足。\n");
+
+    me->add("jing", -20);
+    me->set("wanshi/lilian_until", time() + 600);
+    me->add("wanshi/lilian_count", 1);
+    roll = random(3);
+    if (roll == 0)
+        event = "替镖局押了一趟短镖，路上遇见两个剪径的，你亮了招式，"
+            "对方掂量掂量，拱手让了道";
+    else if (roll == 1)
+        event = "在茶棚里调解了一场江湖口角，两边都卖你面子，"
+            "茶钱有人抢着付了";
+    else
+        event = "帮官差在城外堵了一伙偷盐的，你守住路口，"
+            "人赃并获，围观的百姓直叫好";
+    gain = 3 + random(4);
+    coin_amt = 100 + random(101);
+    me->add("wanshi/shengwang", gain);
+    me->add("potential", 8 * (10 + (int)me->query("xiuxian/layer")) / 10);
+    coin = new("/clone/money/coin");
+    coin->set_amount(coin_amt);
+    coin->move(me);
+    me->save();
+    message_vision("$N在江湖上走了一遭，回来时衣衫带尘，眼里有光。\n", me);
+    write("这一趟历练：" + event + "。江湖声望 +" + gain +
+        "（现共" + (int)me->query("wanshi/shengwang") + "），潜能 +" + (8 * (10 + (int)me->query("xiuxian/layer")) / 10) + "，得盘缠" +
+        coin_amt + "文。这是你第" + (int)me->query("wanshi/lilian_count") +
+        "回历练，shengwang 可看你在江湖上的名头。\n");
+    return 1;
+}
+
+int help(object me) {
+    write(@HELP
+指令格式: lilian    江湖历练
+          shengwang 查看江湖声望
+
+江湖武人行走江湖：护镖、调解、助剿，攒声望、潜能与盘缠。
+耗精气二十点，冷却十分钟。点选客户端在「江湖历练」里点。
+HELP);
+    return 1;
+}

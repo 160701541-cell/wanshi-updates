@@ -1,0 +1,1872 @@
+// jiazu.lpc 家族：万世玩家自创家族口
+// 建族：炼气一层以上（xiuxian/layer >= 1）可 jiazu jian <族名>
+//       立族，族名二至六个汉字、全服不重名，一人只能属一族，
+//       立族者为族长。注册表存 /data/jiazu，成员名单随注册表落盘。
+// 邀人：族长 jiazu yao <玩家id> 邀在线玩家，对方 jiazu ru 应邀入族，
+//       邀请五分钟内有效。族人 jiazu tui 退族；族长不能退族，
+//       须 jiazu jiesan 解散（注册表删除，族人下次查看时自动清档）。
+// 族产：族人 jiazu juan <两数> 捐银入族库，玩家银两真扣、族库真增，
+//       累计捐银记在名下（退族已捐留在族库不退，记名保留）；
+//       族长 jiazu qu <两数> 从族库取银，不超族库余额；
+//       解散时族库余额全数退还族长。
+// 辈分：立族者为一代，邀入者辈分是邀请者辈分加一，落玩家存档与
+//       注册表；查看时成员按辈分排序显示，退族清辈分。
+//       旧档无辈分字段时默认一代。
+// 族地：族长 jiazu zudi buy 耗族库二百两购置一族一地（虚拟对象
+//       /d/dasheng/jiazudi/<族长id_购地时刻>，key 落注册表），
+//       族员 jiazu zudi enter 入本族族地、族内 jiazu zudi out
+//       回进入前原地，非本族不得入他族族地；两族族地互不可见、
+//       物品不串。解散时族地作废、购地银不退，地内族人送出、
+//       实例销毁；退族时身在族地者先送出。
+// 血脉：现成婚配走 engage/divorce（玩家档 couple/id、couple/name），
+//       现成无生子机制，故子嗣登记接在本指令：族员 jiazu zisun
+//       <子嗣名> 发起，须配偶在线、同族且双方 couple 互指，配偶
+//       jiazu zisun yes 确认后才落族谱（父母以婚配为准，不可自认、
+//       辈分不可自报）。子嗣辈分=父母辈分高者加一（突破邀人二代
+//       封顶），先天性格骨架按父母 character 延伸落档（先天固定，
+//       后天漂移未做），出生时刻落注册表 children。子嗣年龄按
+//       世界时钟折算（现实五分钟=游戏一天，一年 109500 秒），
+//       满十六岁可由无族玩家 jiazu renzu <族名> <子嗣名> 认祖，
+//       族长 jiazu renzu yes <玩家id> 确认后入族继承子嗣辈分。
+//       每名子嗣可由父母之一 jiazu fuyang <子嗣名> 从族库领一次
+//       抚养费十两（真扣族库真发身上，狂点只发一次）。
+//       解散时子嗣记录随族谱一并注销，已领抚养费不追回。
+// 子嗣实体：父母或族长 jiazu zi <子嗣名> 领孩子现身为真 NPC
+//       （有族地现身族地、无族地现身领孩子者所在房），同族
+//       look 见辈分父母、ask 父母/家里答登记真名真辈分，非本族
+//       只见路人称呼；重复领只刷新同一份不复制，jiazu zi
+//       <子嗣名> song 送回清理，解散/认祖一并清理，已认祖为
+//       玩家的子嗣不再现身 NPC。后天性格随经历漂移（先天骨架
+//       固定不变）：同族交谈 ask 亲近+1（同人十秒内只计一次）、
+//       jiazu zi <子嗣名> kua 夸奖亲近+3 开朗+5、xun 训斥
+//       亲近-3 开朗-4（夸/训同人一分钟内只结算一次，狂点不叠），
+//       亲近/开朗各钳制 -10..10，落注册表 children 重连保留。
+// 子嗣成长：登记时性别可选（jiazu zisun <名> 男/女，未选随机
+//       定死落盘；旧档无性别按名字与出生时刻确定默认），族谱与
+//       子嗣 NPC 称谓一致（儿子/女儿）。年龄按出生时刻推进，
+//       成长阶段婴孩(<3)/幼童(3-11)/少年(12-15)/成年(>=16，
+//       满十六认祖不变)。作息在子嗣 NPC 按现成时辰
+//       NATURE_D->query_hour() 显示。挨饿冷落：距上次照看
+//       （登记/交谈/夸训/领孩子/领抚养费）每满七个游戏日
+//       （现实 2100 秒）亲近 -1，查看/交谈/夸训/领孩子时
+//       懒结算落盘、不重复扣，钳制 -10..10，先天不变；
+//       父母交谈/夸奖按原口径回升。
+// 查看：jiazu 看本族族长、成员辈分、族库与各人累计捐银，
+//       jiazu list 看全服家族（成员按辈分显示）。
+
+inherit F_CLEAN_UP;
+inherit F_SAVE;
+
+#define ZUDI_PRICE 200
+#define ZUDI_ROOM "/d/dasheng/jiazudi"
+#define ZUDI_FALLBACK "/d/city/kedian"
+#define FUYANG_AMOUNT 10
+#define CHILD_YEAR_SECONDS 109500
+#define CHILD_ADULT_AGE 16
+#define CHILD_NPC "/d/dasheng/npc/jiazu_zi"
+#define HOUTIAN_MIN -10
+#define HOUTIAN_MAX 10
+// 挨饿冷落结算周期：七个游戏日（游戏一天=现实300秒）
+#define NEGLECT_PERIOD_SECONDS 2100
+
+mapping families;
+mapping child_npcs;
+
+void create() {
+    seteuid(getuid());
+    restore();
+    if (!mapp(families))
+        families = ([]);
+    if (!mapp(child_npcs))
+        child_npcs = ([]);
+}
+
+public string query_save_file() { return DATA_DIR "jiazu"; }
+
+// 辈分显示：一代、二代……十代以上用数字
+string gen_text(int gen) {
+    string *nums;
+
+    nums = ({ "一", "二", "三", "四", "五", "六", "七", "八", "九", "十" });
+    if (gen >= 1 && gen <= sizeof(nums))
+        return nums[gen - 1] + "代";
+    if (gen < 1)
+        return "一代";
+    return gen + "代";
+}
+
+int child_age(mapping child);
+int member_gen(mapping fam, string id);
+
+// 旧档子嗣无性别字段时的确定默认：按名字字节与出生时刻定死，
+// 同一旧档每次查看结果一致，不报错、不随机漂移
+string child_gender_default(mapping child) {
+    string cname;
+    int sum;
+    int i;
+
+    cname = stringp(child["name"]) ? child["name"] : "";
+    sum = (int)child["born"];
+    for (i = 0; i < strlen(cname); i++)
+        sum += cname[i];
+    return sum % 2 ? "男性" : "女性";
+}
+
+// 子嗣性别（男性/女性，与玩家 gender 字段同口径）
+string child_gender(mapping child) {
+    if (child["gender"] == "男性" || child["gender"] == "女性")
+        return child["gender"];
+    return child_gender_default(child);
+}
+
+// 子嗣性别称谓：儿子/女儿，族谱与 NPC 显示一致
+string child_gender_title(mapping child) {
+    return child_gender(child) == "女性" ? "女儿" : "儿子";
+}
+
+// 成长阶段称谓：婴孩/幼童/少年/成年（成年与认祖门槛同为十六岁）
+string child_stage(mapping child) {
+    int age;
+
+    age = child_age(child);
+    if (age < 3)
+        return "婴孩";
+    if (age < 12)
+        return "幼童";
+    if (age < CHILD_ADULT_AGE)
+        return "少年";
+    return "成年";
+}
+
+// 旧注册表没有族产/辈分字段时补空表，不崩；子嗣旧档补性别
+// 确定默认与照看时刻（缺照看时刻从此刻起算，不追溯扣亲近）
+void ensure_maps(mapping fam) {
+    string cname;
+    mapping child;
+
+    if (!mapp(fam["donated"]))
+        fam["donated"] = ([]);
+    if (!mapp(fam["generations"]))
+        fam["generations"] = ([]);
+    if (!mapp(fam["children"]))
+        fam["children"] = ([]);
+    foreach (cname in keys(fam["children"])) {
+        child = fam["children"][cname];
+        if (mapp(child) && !mapp(child["houtian_cd"]))
+            child["houtian_cd"] = ([]);
+        if (mapp(child) && child["gender"] != "男性" &&
+            child["gender"] != "女性")
+            child["gender"] = child_gender_default(child);
+        if (mapp(child) && (int)child["last_care_time"] <= 0)
+            child["last_care_time"] = time();
+    }
+}
+
+// 后天性子档位：亲近/开朗各 -10..10，先天骨架不随漂移改
+string houtian_label(mapping child) {
+    int score;
+
+    score = (int)child["houtian_qinjin"] + (int)child["houtian_kailang"];
+    if (score >= 12)
+        return "热络开朗";
+    if (score >= 5)
+        return "渐渐开朗";
+    if (score <= -12)
+        return "阴郁怕生";
+    if (score <= -5)
+        return "拘谨怕生";
+    return "平和安稳";
+}
+
+int houtian_clamp(int value) {
+    if (value < HOUTIAN_MIN)
+        return HOUTIAN_MIN;
+    if (value > HOUTIAN_MAX)
+        return HOUTIAN_MAX;
+    return value;
+}
+
+// 灌给子嗣 NPC 的登记字段（全读 children，不编身世）
+mapping child_info(string fam_name, mapping child) {
+    return ([
+        "family": fam_name,
+        "child_name": child["name"],
+        "father": child["father"],
+        "father_name": child["father_name"],
+        "mother": child["mother"],
+        "mother_name": child["mother_name"],
+        "generation_text": gen_text((int)child["generation"]),
+        "innate": child["innate"],
+        "age_years": child_age(child),
+        "houtian_qinjin": (int)child["houtian_qinjin"],
+        "houtian_kailang": (int)child["houtian_kailang"],
+        "houtian_label": houtian_label(child),
+        "gender": child_gender(child),
+        "gender_title": child_gender_title(child),
+        "stage": child_stage(child),
+        "born": (int)child["born"],
+        "custody_id": child["custody_id"],
+        "custody_name": child["custody_name"],
+    ]);
+}
+
+// 在场子嗣 NPC：先查登记表，表丢了（热加载）再扫提示房间认回
+object find_child_npc(string fam_name, string child_name, object room_hint) {
+    string key;
+    object npc;
+    object ob;
+
+    if (!mapp(child_npcs))
+        child_npcs = ([]);
+    key = fam_name + "/" + child_name;
+    npc = child_npcs[key];
+    if (objectp(npc) && environment(npc))
+        return npc;
+    if (objectp(npc))
+        map_delete(child_npcs, key);
+    if (room_hint)
+        foreach (ob in all_inventory(room_hint))
+            if (!userp(ob) && ob->query("jiazu_family") == fam_name &&
+                ob->query("jiazu_child") == child_name) {
+                child_npcs[key] = ob;
+                return ob;
+            }
+    return 0;
+}
+
+// 送回清理在场子嗣 NPC，不留孤儿对象；清到返回 1
+int dismiss_child_npc(string fam_name, string child_name, object room_hint) {
+    object npc;
+
+    npc = find_child_npc(fam_name, child_name, room_hint);
+    if (!npc)
+        return 0;
+    map_delete(child_npcs, fam_name + "/" + child_name);
+    destruct(npc);
+    return 1;
+}
+
+// 后天漂移落档：钳制、记经历次数与最近一事、刷新在场 NPC
+void drift_child(string fam_name, mapping child, int dq, int dk,
+    string event) {
+    object npc;
+
+    child["houtian_qinjin"] = houtian_clamp(
+        (int)child["houtian_qinjin"] + dq);
+    child["houtian_kailang"] = houtian_clamp(
+        (int)child["houtian_kailang"] + dk);
+    child["houtian_events"] = (int)child["houtian_events"] + 1;
+    child["houtian_last"] = event;
+    child["houtian_time"] = time();
+    save();
+    npc = find_child_npc(fam_name, child["name"], 0);
+    if (npc)
+        npc->setup_child(child_info(fam_name, child));
+}
+
+// 挨饿冷落懒结算：距上次照看每满七个游戏日亲近 -1（先天
+// 不变、钳制 -10..10），照看时刻按整周期推进，重复查看/
+// 交谈不重复扣同一段冷落。返回本次结算的周期数。
+int settle_neglect(string fam_name, mapping child) {
+    int base;
+    int periods;
+
+    if (stringp(child["claimed_by"]) && child["claimed_by"] != "")
+        return 0;
+    base = (int)child["last_care_time"];
+    if (base <= 0) {
+        child["last_care_time"] = time();
+        return 0;
+    }
+    periods = (time() - base) / NEGLECT_PERIOD_SECONDS;
+    if (periods < 1)
+        return 0;
+    child["last_care_time"] = base + periods * NEGLECT_PERIOD_SECONDS;
+    drift_child(fam_name, child, -periods, 0,
+        "挨饿冷落无人照看" + periods * 7 + "个游戏日");
+    return periods;
+}
+
+// 一族子嗣挨饿冷落一并结算（查看族谱前调用）
+void settle_family_neglect(string fam_name, mapping fam) {
+    string cname;
+
+    if (!mapp(fam["children"]))
+        return;
+    foreach (cname in keys(fam["children"]))
+        if (mapp(fam["children"][cname]))
+            settle_neglect(fam_name, fam["children"][cname]);
+}
+
+// 子嗣 NPC 被同族 ask 时回调：交谈亲近+1，同人十秒内只计一次；
+// 夜里睡觉时被叫醒只记照看、不涨亲近。交谈前先结算挨饿冷落，
+// 父母交谈的 +1 即在冷落扣减后回升（不重复扣）。
+// 返回漂移后亲近值；登记不存在/非本族返回 -100。
+public varargs int child_ask_drift(object me, string fam_name,
+    string child_name, int sleeping) {
+    mapping child;
+    string cd_key;
+
+    if (!mapp(families) || !mapp(families[fam_name]))
+        return -100;
+    ensure_maps(families[fam_name]);
+    child = families[fam_name]["children"][child_name];
+    if (!mapp(child) || me->query("jiazu/name") != fam_name)
+        return -100;
+    settle_neglect(fam_name, child);
+    if (sleeping) {
+        child["last_care_time"] = time();
+        save();
+        return (int)child["houtian_qinjin"];
+    }
+    cd_key = "ask:" + me->query("id");
+    if (time() - (int)child["houtian_cd"][cd_key] < 10 &&
+        (int)child["houtian_cd"][cd_key] > 0)
+        return (int)child["houtian_qinjin"];
+    child["houtian_cd"][cd_key] = time();
+    child["last_care_time"] = time();
+    drift_child(fam_name, child, 1, 0, me->query("name") + "陪孩子说话");
+    return (int)child["houtian_qinjin"];
+}
+
+// 怀孕产子登记（hunyin 指令调用）：父母至少一方是本族族人
+// （另一方可以是 NPC 配偶或已离族的原配偶），落族谱口径与
+// jiazu zisun 一致。成功返回空串，失败返回拦截原因。
+public string register_birth(string fam_name, string father_id,
+    string father_name, string father_char, string mother_id,
+    string mother_name, string mother_char, string child_name,
+    string gender_word) {
+    mapping fam;
+    string innate;
+    string key;
+    int gen;
+
+    if (!mapp(families) || !mapp(families[fam_name]))
+        return "【" + fam_name + "】已经不在了，孩子无处登记。";
+    fam = families[fam_name];
+    ensure_maps(fam);
+    if (strlen(child_name) < 2 || strlen(child_name) > 4)
+        return "子嗣名须二至四个汉字。";
+    if (!fam["members"][father_id] && !fam["members"][mother_id])
+        return "父母都不是【" + fam_name + "】族人，孩子落不了本族族谱。";
+    if (mapp(fam["children"][child_name]))
+        return "族谱上已有子嗣「" + child_name + "」，换个名字再登记。";
+    foreach (key in keys(fam["members"]))
+        if (fam["members"][key] == child_name)
+            return "「" + child_name + "」已是本族族人，不可再登记为子嗣。";
+    if (!stringp(father_char) || father_char == "")
+        father_char = "未定";
+    if (!stringp(mother_char) || mother_char == "")
+        mother_char = "未定";
+    if (father_char == mother_char)
+        innate = father_char;
+    else
+        innate = "父" + father_char + "、母" + mother_char;
+    gen = 1;
+    if (fam["members"][father_id])
+        gen = member_gen(fam, father_id);
+    if (fam["members"][mother_id] &&
+        member_gen(fam, mother_id) > gen)
+        gen = member_gen(fam, mother_id);
+    gen += 1;
+    if (gender_word != "男性" && gender_word != "女性")
+        gender_word = random(2) ? "男性" : "女性";
+    fam["children"][child_name] = ([
+        "name": child_name,
+        "father": father_id,
+        "father_name": father_name,
+        "mother": mother_id,
+        "mother_name": mother_name,
+        "generation": gen,
+        "innate": innate,
+        "innate_father": father_char,
+        "innate_mother": mother_char,
+        "born": time(),
+        "gender": gender_word,
+        "last_care_time": time(),
+        "fuyang": 0,
+        "claimed_by": "",
+        "custody_id": "",
+        "custody_name": "",
+        "houtian_qinjin": 0,
+        "houtian_kailang": 0,
+        "houtian_events": 0,
+        "houtian_last": "",
+        "houtian_cd": ([]),
+    ]);
+    save();
+    return "";
+}
+
+// 两位父母共同的子嗣名单（id2 为空则查 id1 的全部子嗣），
+// 供 hunyin 查归属/探望/抚养费，字段全读注册表
+public mixed *children_of(string id1, string id2) {
+    mixed *out;
+    string fam_name;
+    string cname;
+    mapping child;
+
+    out = ({});
+    if (!mapp(families))
+        return out;
+    foreach (fam_name in keys(families)) {
+        ensure_maps(families[fam_name]);
+        foreach (cname in keys(families[fam_name]["children"])) {
+            child = families[fam_name]["children"][cname];
+            if (!mapp(child))
+                continue;
+            if (id2 != "" &&
+                !((child["father"] == id1 && child["mother"] == id2) ||
+                    (child["father"] == id2 && child["mother"] == id1)))
+                continue;
+            if (id2 == "" && child["father"] != id1 &&
+                child["mother"] != id1)
+                continue;
+            out += ({ ([
+                "family": fam_name,
+                "name": cname,
+                "father": child["father"],
+                "father_name": child["father_name"],
+                "mother": child["mother"],
+                "mother_name": child["mother_name"],
+                "age": child_age(child),
+                "stage": child_stage(child),
+                "gender_title": child_gender_title(child),
+                "generation_text": gen_text((int)child["generation"]),
+                "claimed_by": child["claimed_by"],
+                "custody_id": child["custody_id"],
+                "custody_name": child["custody_name"],
+                "fuyang": (int)child["fuyang"],
+            ]) });
+        }
+    }
+    return out;
+}
+
+// 换代继承接口（huandai 调用）：家族概览，字段全读注册表
+public mapping family_info(string fam_name) {
+    mapping fam;
+
+    if (!mapp(families) || !mapp(families[fam_name]))
+        return 0;
+    fam = families[fam_name];
+    ensure_maps(fam);
+    return ([
+        "name": fam_name,
+        "leader": fam["leader"],
+        "leader_name": fam["leader_name"],
+        "members": copy(fam["members"]),
+        "generations": copy(fam["generations"]),
+        "treasury": (int)fam["treasury"],
+        "ancestors": pointerp(fam["ancestors"]) ?
+        copy(fam["ancestors"]) : ({}),
+    ]);
+}
+
+// 子嗣详情（huandai 选继承人用）：年龄性别先天后天全读注册表
+public mapping child_detail(string fam_name, string child_name) {
+    mapping child;
+
+    if (!mapp(families) || !mapp(families[fam_name]))
+        return 0;
+    ensure_maps(families[fam_name]);
+    child = families[fam_name]["children"][child_name];
+    if (!mapp(child))
+        return 0;
+    return ([
+        "family": fam_name,
+        "name": child_name,
+        "age": child_age(child),
+        "gender": child_gender(child),
+        "gender_title": child_gender_title(child),
+        "generation": (int)child["generation"],
+        "innate": child["innate"],
+        "houtian_label": houtian_label(child),
+        "father": child["father"],
+        "father_name": child["father_name"],
+        "mother": child["mother"],
+        "mother_name": child["mother_name"],
+        "claimed_by": child["claimed_by"],
+    ]);
+}
+
+// 全族子嗣名单（huandai 找族中晚辈用），字段同 child_detail
+public mixed *family_children(string fam_name) {
+    mixed *out;
+    string cname;
+
+    out = ({});
+    if (!mapp(families) || !mapp(families[fam_name]))
+        return out;
+    ensure_maps(families[fam_name]);
+    foreach (cname in keys(families[fam_name]["children"]))
+        out += ({ child_detail(fam_name, cname) });
+    return out;
+}
+
+// 继承人接管落档（huandai 调用）：子嗣 claimed_by 记接管账号，
+// 成员名换继承人名、辈分记子嗣辈分；先人若是族长，族长之位
+// 由继承人接（leader 账号不变、leader_name 换继承人名）。
+// child_name 为空表示配偶/族中晚辈接管，只换成员名与族长名。
+public int heir_takeover(string fam_name, string child_name,
+    string by_id, string heir_name, int heir_gen) {
+    mapping fam;
+    mapping child;
+
+    if (!mapp(families) || !mapp(families[fam_name]))
+        return 0;
+    fam = families[fam_name];
+    ensure_maps(fam);
+    if (child_name != "") {
+        child = fam["children"][child_name];
+        if (!mapp(child))
+            return 0;
+        child["claimed_by"] = by_id;
+        child["claimed_at"] = time();
+        dismiss_child_npc(fam_name, child_name, 0);
+    }
+    if (fam["members"][by_id])
+        fam["members"][by_id] = heir_name;
+    if (heir_gen > 0)
+        fam["generations"][by_id] = heir_gen;
+    if (fam["leader"] == by_id)
+        fam["leader_name"] = heir_name;
+    save();
+    return 1;
+}
+
+// 先人入族谱祠堂（huandai 调用）：牌位记录落注册表 ancestors
+public int add_ancestor(string fam_name, mapping record) {
+    mapping fam;
+
+    if (!mapp(families) || !mapp(families[fam_name]))
+        return 0;
+    fam = families[fam_name];
+    ensure_maps(fam);
+    if (!pointerp(fam["ancestors"]))
+        fam["ancestors"] = ({});
+    fam["ancestors"] += ({ record });
+    save();
+    return 1;
+}
+
+// 子嗣归属落档（离婚协商/调解判定时调用）：custody_id 为
+// 抚养方 id（成年子嗣记 "self" 自选），support 为非抚养方
+// 应付抚养费两数（与族库抚养费同口径，每名十两）
+public int set_child_custody(string fam_name, string child_name,
+    string custody_id, string custody_name, int support) {
+    mapping child;
+    object npc;
+
+    if (!mapp(families) || !mapp(families[fam_name]))
+        return 0;
+    ensure_maps(families[fam_name]);
+    child = families[fam_name]["children"][child_name];
+    if (!mapp(child))
+        return 0;
+    child["custody_id"] = custody_id;
+    child["custody_name"] = custody_name;
+    child["custody_at"] = time();
+    child["custody_support"] = support;
+    save();
+    npc = find_child_npc(fam_name, child_name, 0);
+    if (npc)
+        npc->setup_child(child_info(fam_name, child));
+    return 1;
+}
+
+// 个人时间轨快进（guorizi 调用）：族中子嗣出生时刻同步
+// 回拨秒数，成长阶段照旧按 born 结算，不重复记账。
+// 返回同步的子嗣数。
+public int shift_children_born(string fam_name, int sec) {
+    mapping fam;
+    string cname;
+    mapping child;
+    int n;
+
+    if (!mapp(families) || !mapp(families[fam_name]) || sec <= 0)
+        return 0;
+    fam = families[fam_name];
+    ensure_maps(fam);
+    n = 0;
+    foreach (cname in keys(fam["children"])) {
+        child = fam["children"][cname];
+        if (mapp(child) && (int)child["born"] > 0) {
+            child["born"] = (int)child["born"] - sec;
+            fam["children"][cname] = child;
+            n++;
+        }
+    }
+    if (n > 0)
+        save();
+    return n;
+}
+
+// 离婚后领族库抚养费（hunyin 调用）：抚养方父母可领，哪怕
+// 已离族；非抚养方不可领。返回 ok/msg/amount。
+public mapping claim_child_fuyang(object me, string child_name) {
+    string fam_name;
+    mapping fam;
+    mapping child;
+    int before;
+
+    if (mapp(families))
+        foreach (fam_name in keys(families)) {
+            ensure_maps(families[fam_name]);
+            child = families[fam_name]["children"][child_name];
+            if (!mapp(child))
+                continue;
+            if (me->query("id") != child["father"] &&
+                me->query("id") != child["mother"])
+                continue;
+            fam = families[fam_name];
+            if (stringp(child["custody_id"]) &&
+                child["custody_id"] != "" &&
+                child["custody_id"] != "self" &&
+                child["custody_id"] != me->query("id"))
+                return ([ "ok": 0, "msg": "「" + child_name + "」归" +
+                    child["custody_name"] + "抚养，族库抚养费由抚养方领取。" ]);
+            if ((int)child["fuyang"])
+                return ([ "ok": 0, "msg": "「" + child_name +
+                    "」的抚养费已经领过了，每名子嗣只领一次。" ]);
+            before = (int)fam["treasury"];
+            if (before < FUYANG_AMOUNT)
+                return ([ "ok": 0, "msg": "【" + fam_name + "】族库只有 " +
+                    before + " 两，抚养费要 " + FUYANG_AMOUNT +
+                    " 两，还差 " + (FUYANG_AMOUNT - before) + " 两。" ]);
+            settle_neglect(fam_name, child);
+            fam["treasury"] = before - FUYANG_AMOUNT;
+            child["last_care_time"] = time();
+            child["fuyang"] = 1;
+            child["fuyang_by"] = me->query("id");
+            child["fuyang_time"] = time();
+            save();
+            MONEY_D->pay_player(me, FUYANG_AMOUNT * 100);
+            me->save();
+            return ([ "ok": 1, "amount": FUYANG_AMOUNT,
+                "msg": "你从【" + fam_name + "】族库领到「" + child_name +
+                "」的抚养费 " + FUYANG_AMOUNT + " 两，族库 " + before +
+                " 两 -> " + (before - FUYANG_AMOUNT) + " 两。" ]);
+        }
+    return ([ "ok": 0, "msg": "族谱上没有你的子嗣「" + child_name + "」。" ]);
+}
+
+// 父母探望/照看子嗣（hunyin 调用）：离婚后非抚养方也能探望，
+// 哪怕已离族；孩子以唯一中文名 id 现身，不串人。探望亲近
+// +1，同人十分钟内只结算一次。返回 ok/msg。
+public mapping visit_child(object me, string child_name) {
+    string fam_name;
+    mapping child;
+    object npc;
+    string cd_key;
+    int visiting;
+
+    if (mapp(families))
+        foreach (fam_name in keys(families)) {
+            ensure_maps(families[fam_name]);
+            child = families[fam_name]["children"][child_name];
+            if (!mapp(child))
+                continue;
+            if (me->query("id") != child["father"] &&
+                me->query("id") != child["mother"])
+                continue;
+            if (stringp(child["claimed_by"]) && child["claimed_by"] != "")
+                return ([ "ok": 0, "msg": "「" + child_name +
+                    "」已经认祖入族成为玩家(" + child["claimed_by"] +
+                    ")，要见他直接找本人。" ]);
+            if (!environment(me))
+                return ([ "ok": 0, "msg": "你不在任何地方，孩子无处现身。" ]);
+            settle_neglect(fam_name, child);
+            visiting = stringp(child["custody_id"]) && child["custody_id"] != "" && child["custody_id"] != "self" && child["custody_id"] != me->query("id");
+            child["last_care_time"] = time();
+            save();
+            npc = find_child_npc(fam_name, child_name, environment(me));
+            if (npc) {
+                npc->setup_child(child_info(fam_name, child));
+                if (environment(npc) != environment(me))
+                    npc->move(environment(me));
+            } else {
+                npc = clone_object(CHILD_NPC);
+                if (!npc)
+                    return ([ "ok": 0, "msg": "孩子一时领不来，稍后再试。" ]);
+                npc->setup_child(child_info(fam_name, child));
+                if (!npc->move(environment(me))) {
+                    destruct(npc);
+                    return ([ "ok": 0, "msg": "孩子一时领不来，稍后再试。" ]);
+                }
+                if (!mapp(child_npcs))
+                    child_npcs = ([]);
+                child_npcs[fam_name + "/" + child_name] = npc;
+            }
+            if (visiting) {
+                cd_key = "tanwang:" + me->query("id");
+                if ((int)child["houtian_cd"][cd_key] <= 0 ||
+                    time() - (int)child["houtian_cd"][cd_key] >= 600) {
+                    child["houtian_cd"][cd_key] = time();
+                    drift_child(fam_name, child, 1, 0,
+                        me->query("name") + "探望孩子");
+                }
+                return ([ "ok": 1, "msg": "你探望了「" + child_name +
+                    "」：孩子归" + child["custody_name"] + "抚养，见了你" +
+                    "还是亲。look " + child_name + " 看孩子、ask " +
+                    child_name + " about 家里 跟他说话。" ]);
+            }
+            return ([ "ok": 1, "msg": "「" + child_name +
+                "」来到你跟前（" + child_stage(child) + " " +
+                child_age(child) + " 岁，父 " + child["father_name"] +
+                "、母 " + child["mother_name"] + "）。look " + child_name +
+                " 看孩子、ask " + child_name + " about 家里 跟他说话。" ]);
+        }
+    return ([ "ok": 0, "msg": "族谱上没有你的子嗣「" + child_name + "」。" ]);
+}
+
+// 子嗣年龄（游戏年，世界时钟现实五分钟=游戏一天折算）
+int child_age(mapping child) {
+    int age;
+
+    age = (time() - (int)child["born"]) / CHILD_YEAR_SECONDS;
+    if (age < 0)
+        age = 0;
+    return age;
+}
+
+// 子嗣一行：名字（三代，父 X 母 Y，先天……，幼年/成年/已入族）
+string child_text(mapping child) {
+    string status;
+    string custody;
+
+    if (stringp(child["claimed_by"]) && child["claimed_by"] != "")
+        status = "已认祖入族(" + child["claimed_by"] + ")";
+    else if (child_age(child) >= CHILD_ADULT_AGE)
+        status = "已成年 " + child_age(child) + " 岁，可认祖入族";
+    else
+        status = child_stage(child) + " " + child_age(child) + " 岁";
+    custody = "";
+    if (child["custody_id"] == "self")
+        custody = "，成年自选归属";
+    else if (stringp(child["custody_id"]) && child["custody_id"] != "")
+        custody = "，归" + child["custody_name"] + "抚养";
+    return child["name"] + "(" + gen_text((int)child["generation"]) + "，" + child_gender_title(child) + "，父 " + child["father_name"] + "(" + child["father"] + ") 母 " + child["mother_name"] + "(" + child["mother"] + ")，先天骨架 " + child["innate"] + "，后天" + houtian_label(child) + "（亲近 " + (int)child["houtian_qinjin"] + "、开朗 " + (int)child["houtian_kailang"] + "），" + status + custody + "，抚养费" + ((int)child["fuyang"] ? "已领" : "未领") + ") ";
+}
+
+// 子嗣名单按辈分从小到大（同辈保持注册表顺序），无子嗣返回空串
+string children_line(mapping fam) {
+    string *names;
+    string name;
+    string line;
+    int gen;
+    int max_gen;
+
+    if (!mapp(fam["children"]) || !sizeof(fam["children"]))
+        return "";
+    names = keys(fam["children"]);
+    max_gen = 1;
+    foreach (name in names)
+        if ((int)fam["children"][name]["generation"] > max_gen)
+            max_gen = (int)fam["children"][name]["generation"];
+    line = "";
+    for (gen = 1; gen <= max_gen; gen++)
+        foreach (name in names)
+            if ((int)fam["children"][name]["generation"] == gen)
+                line += child_text(fam["children"][name]);
+    return line;
+}
+
+// 成员辈分；注册表无记录（旧档）默认一代
+int member_gen(mapping fam, string id) {
+    int gen;
+
+    if (mapp(fam["generations"]))
+        gen = (int)fam["generations"][id];
+    if (gen < 1)
+        gen = 1;
+    return gen;
+}
+
+// 成员 id 按辈分从小到大排序（同辈保持注册表顺序）
+string *sorted_ids(mapping fam) {
+    string *ids;
+    string *out;
+    string id;
+    int gen;
+    int max_gen;
+
+    ids = keys(fam["members"]);
+    max_gen = 1;
+    foreach (id in ids)
+        if (member_gen(fam, id) > max_gen)
+            max_gen = member_gen(fam, id);
+    out = ({});
+    for (gen = 1; gen <= max_gen; gen++)
+        foreach (id in ids)
+            if (member_gen(fam, id) == gen)
+                out += ({ id });
+    return out;
+}
+
+// 成员名单一行：名字(id，二代，累计捐银 X 两)
+string members_line(mapping fam) {
+    mapping members;
+    mapping donated;
+    string *ids;
+    string id;
+    string line;
+
+    members = fam["members"];
+    donated = fam["donated"];
+    ids = sorted_ids(fam);
+    line = "";
+    foreach (id in ids)
+        line += members[id] + "(" + id + "，" + gen_text(member_gen(
+            fam,
+            id
+        )) + "，累计捐银 " + (mapp(donated) ? (int)donated[id] : 0) + " 两) ";
+    return line;
+}
+
+// 清掉玩家家族旧档（族已解散或退族时用），辈分与累计捐银一并清
+void clear_player(object me) {
+    me->delete("jiazu/name");
+    me->delete("jiazu/role");
+    me->delete("jiazu/joined");
+    me->delete("jiazu/donated");
+    me->delete("jiazu/generation");
+    me->delete("jiazu/innate");
+    me->delete("jiazu/father");
+    me->delete("jiazu/mother");
+    me->delete("jiazu/gender");
+    me->save();
+}
+
+// 本族注册表条目；注册表已无此族（已解散）时清掉玩家旧档并返回 0
+mapping my_family(object me) {
+    string name;
+
+    name = me->query("jiazu/name");
+    if (!stringp(name) || name == "")
+        return 0;
+    if (!mapp(families) || !mapp(families[name])) {
+        clear_player(me);
+        return 0;
+    }
+    ensure_maps(families[name]);
+    return families[name];
+}
+
+// 本族族地 key；未购置返回 0
+string zudi_key_of(mapping fam) {
+    if (fam && stringp(fam["zudi_key"]) && fam["zudi_key"] != "")
+        return fam["zudi_key"];
+    return 0;
+}
+
+// 玩家当前是否身在某块族地实例里
+int in_zudi(object me) {
+    object env;
+
+    env = environment(me);
+    return env && strsrch(base_name(env), ZUDI_ROOM "/") == 0;
+}
+
+// 把玩家从族地送回进入前原地，无原地记录则回扬州客店
+void leave_zudi(object me) {
+    object env;
+    object dest;
+    string origin;
+
+    env = environment(me);
+    origin = me->query_temp("jiazu_zudi_origin");
+    me->delete_temp("jiazu_zudi_origin");
+    if (stringp(origin) && origin != "" && env && origin != base_name(env))
+        dest = load_object(origin);
+    if (!dest)
+        dest = load_object(ZUDI_FALLBACK);
+    if (dest)
+        me->move(dest);
+}
+
+// 解散时作废族地：地内族人全数送出，实例销毁，不留孤儿可进
+void abolish_zudi(string key) {
+    object room;
+    object *obs;
+    object ob;
+
+    if (!stringp(key) || key == "")
+        return;
+    room = find_object(ZUDI_ROOM "/" + key);
+    if (!room)
+        return;
+    obs = all_inventory(room);
+    foreach (ob in obs)
+        if (userp(ob)) {
+            tell_object(ob, "家族已解散，族地作废，你被送出族地。\n");
+            leave_zudi(ob);
+        }
+    destruct(room);
+}
+
+int show_mine(object me) {
+    mapping fam;
+    int own_gen;
+
+    fam = my_family(me);
+    if (!fam) {
+        write("你还没有家族。炼气一层以上可输入 jiazu jian <族名> "
+            "立族（族名二至六个汉字），或等族长邀你后输入 jiazu ru 入族。\n");
+        return 1;
+    }
+    settle_family_neglect(me->query("jiazu/name"), fam);
+    own_gen = (int)me->query("jiazu/generation");
+    if (own_gen < 1)
+        own_gen = member_gen(fam, me->query("id"));
+    write("【" + me->query("jiazu/name") + "】族长：" + fam["leader_name"] +
+        "(" + fam["leader"] + ")，成员共 " + sizeof(fam["members"]) +
+        " 人（按辈分）：" + members_line(fam) + "\n");
+    write("族库余额 " + (int)fam["treasury"] + " 两。你在族中是" +
+        me->query("jiazu/role") + "、" + gen_text(own_gen) + "，累计捐银 " +
+        (int)me->query("jiazu/donated") + " 两。\n");
+    if ((int)me->query("hunyin/pregnant_since") > 0)
+        write("你正怀着孩子（已 " +
+            (time() - (int)me->query("hunyin/pregnant_since")) / 300 +
+            " 个游戏日，孕期二百七十个游戏日），hunyin 看孕期与临盆。\n");
+    else if ((int)me->query("hunyin/npc_pregnant_since") > 0)
+        write("你的妻子正怀着孩子（已 " +
+            (time() - (int)me->query("hunyin/npc_pregnant_since")) / 300 +
+            " 个游戏日，孕期二百七十个游戏日），hunyin 看孕期与临盆。\n");
+    if (children_line(fam) != "")
+        write("族谱子嗣（按辈分）：" + children_line(fam) + "\n");
+    else
+        write("族谱尚无子嗣：已婚配的族员可 jiazu zisun <子嗣名> "
+            "登记子嗣，配偶同族在线确认后落族谱。\n");
+    if (zudi_key_of(fam))
+        write("本族已有族地：族员 jiazu zudi enter 入地，"
+            "族内 jiazu zudi out 回进入前原地，非本族不得入内。\n");
+    else
+        write("本族尚未购置族地：族长可 jiazu zudi buy 耗族库 " +
+            ZUDI_PRICE + " 两购置一族一地（解散时族地作废、购地银不退）。\n");
+    write("族人可 jiazu juan <两数> 捐银入族库、jiazu zisun <子嗣名> "
+        "登记子嗣（配偶确认）、jiazu fuyang <子嗣名> 父母领族库抚养费 "
+        +FUYANG_AMOUNT + " 两、jiazu tui 退族；"
+        "族长可 jiazu yao <玩家id> 邀人、jiazu qu <两数> 从族库取银、"
+        "jiazu jiesan 解散（解散时族库余额全数退还族长，族地作废不退购地银）。\n");
+    return 1;
+}
+
+int show_list(object me) {
+    string *names;
+    string name;
+
+    if (!mapp(families) || !sizeof(families)) {
+        write("天下还没有玩家立的家族。炼气一层以上可 jiazu jian <族名> 立族。\n");
+        return 1;
+    }
+    write("天下家族共 " + sizeof(families) + " 个：\n");
+    names = keys(families);
+    foreach (name in names) {
+        ensure_maps(families[name]);
+        settle_family_neglect(name, families[name]);
+        write("  【" + name + "】族长 " + families[name]["leader_name"] +
+            "，成员 " + sizeof(families[name]["members"]) + " 人，族库 " +
+            (int)families[name]["treasury"] + " 两，" +
+            (zudi_key_of(families[name]) ? "有族地" : "无族地") + "\n");
+        write("    成员（按辈分）：" + members_line(families[name]) + "\n");
+        if (children_line(families[name]) != "")
+            write("    子嗣（按辈分）：" + children_line(families[name]) + "\n");
+    }
+    return 1;
+}
+
+int main(object me, string arg) {
+    string *args;
+    string name;
+    string key;
+    object ob;
+    object room;
+    object spouse;
+    mapping fam;
+    mapping child;
+    string child_name;
+    string spouse_id;
+    string father_id;
+    string mother_id;
+    string father_name;
+    string mother_name;
+    string father_char;
+    string mother_char;
+    string innate;
+    int amount;
+    int before;
+    int gen;
+    int child_count;
+    object npc;
+    string zi_action;
+    string cd_key;
+    int q_before;
+    int k_before;
+    string child_gender_word;
+
+    if (!arg || arg == "cha" || arg == "view")
+        return show_mine(me);
+    if (arg == "list")
+        return show_list(me);
+
+    args = explode(arg, " ");
+
+    if (args[0] == "jian") {
+        if (sizeof(args) < 2)
+            return notify_fail("立族格式：jiazu jian <族名>（二至六个汉字）。\n");
+        name = args[1];
+        if (my_family(me))
+            return notify_fail("你已是【" + me->query("jiazu/name") +
+                "】的" + me->query("jiazu/role") + "，一人只能属一族。\n");
+        if ((int)me->query("xiuxian/layer") < 1)
+            return notify_fail("立族须有炼气一层以上修为镇得住族运，"
+                "先拜师练功、tupo 入炼气再来。\n");
+        if (strlen(name) < 2 || strlen(name) > 6)
+            return notify_fail("族名须二至六个汉字。\n");
+        if (mapp(families[name]))
+            return notify_fail("【" + name + "】已经有人立了，换一个族名。\n");
+        families[name] = ([
+            "leader": me->query("id"),
+            "leader_name": me->query("name"),
+            "founded": time(),
+            "treasury": 0,
+            "members": ([ me->query("id"): me->query("name") ]),
+            "donated": ([ me->query("id"): 0 ]),
+            "generations": ([ me->query("id"): 1 ]),
+        ]);
+        save();
+        me->set("jiazu/name", name);
+        me->set("jiazu/role", "族长");
+        me->set("jiazu/joined", time());
+        me->set("jiazu/donated", 0);
+        me->set("jiazu/generation", 1);
+        me->save();
+        message_vision("$N在族谱上写下【" + name + "】二字，一族自此立起。\n", me);
+        write("立族成功：你是【" + name + "】族长、一代，族库余额 0 两。"
+            "jiazu yao <玩家id> 可邀在线玩家入族，jiazu juan <两数> 可捐银入族库。\n");
+        return 1;
+    }
+
+    if (args[0] == "yao") {
+        fam = my_family(me);
+        if (!fam)
+            return notify_fail("你还没有家族，无族可邀。\n");
+        if (me->query("jiazu/role") != "族长")
+            return notify_fail("只有族长能邀人入族。\n");
+        if (sizeof(args) < 2)
+            return notify_fail("邀人格式：jiazu yao <玩家id>。\n");
+        ob = find_player(args[1]);
+        if (!ob)
+            return notify_fail("这个人不在江湖上（不在线），邀不到。\n");
+        if (ob == me)
+            return notify_fail("你已在本族，不必邀自己。\n");
+        if (stringp(ob->query("jiazu/name")) && mapp(families[ob->query("jiazu/name")]))
+            return notify_fail(ob->query("name") + "已是【" +
+                ob->query("jiazu/name") + "】的人，一人只能属一族。\n");
+        gen = (int)me->query("jiazu/generation");
+        if (gen < 1)
+            gen = member_gen(fam, me->query("id"));
+        ob->set_temp("jiazu_invite", me->query("jiazu/name"));
+        ob->set_temp("jiazu_invite_time", time());
+        ob->set_temp("jiazu_invite_gen", gen + 1);
+        tell_object(ob, me->query("name") + "邀你加入【" + me->query("jiazu/name") +
+            "】，入族后为" + gen_text(gen + 1) +
+            "，五分钟内输入 jiazu ru 应邀入族。\n");
+        write("已向" + ob->query("name") + "发出入族邀请，对方入族后为" +
+            gen_text(gen + 1) + "，输入 jiazu ru 即可入族。\n");
+        return 1;
+    }
+
+    if (arg == "ru") {
+        if (my_family(me))
+            return notify_fail("你已是【" + me->query("jiazu/name") +
+                "】的" + me->query("jiazu/role") + "，一人只能属一族。\n");
+        name = me->query_temp("jiazu_invite");
+        if (!stringp(name) || !mapp(families[name]))
+            return notify_fail("没有待你应答的入族邀请。\n");
+        if (time() - (int)me->query_temp("jiazu_invite_time") > 300)
+            return notify_fail("这份入族邀请已经过期，请族长重新邀你。\n");
+        ensure_maps(families[name]);
+        gen = (int)me->query_temp("jiazu_invite_gen");
+        if (gen < 1)
+            gen = member_gen(families[name], families[name]["leader"]) + 1;
+        families[name]["members"][me->query("id")] = me->query("name");
+        families[name]["generations"][me->query("id")] = gen;
+        if (!intp(families[name]["donated"][me->query("id")]))
+            families[name]["donated"][me->query("id")] = 0;
+        save();
+        me->set("jiazu/name", name);
+        me->set("jiazu/role", "族人");
+        me->set("jiazu/joined", time());
+        me->set("jiazu/generation", gen);
+        me->set("jiazu/donated", (int)families[name]["donated"][me->query("id")]);
+        me->delete_temp("jiazu_invite");
+        me->delete_temp("jiazu_invite_time");
+        me->delete_temp("jiazu_invite_gen");
+        me->save();
+        message_vision("$N在族谱上添了自己的名字，正式成为【" + name + "】族人。\n", me);
+        write("入族成功：你已是【" + name + "】族人、" + gen_text(gen) +
+            "，jiazu 查看本族，jiazu juan <两数> 可捐银入族库。\n");
+        return 1;
+    }
+
+    if (args[0] == "juan") {
+        fam = my_family(me);
+        if (!fam)
+            return notify_fail("你还没有家族，无族可捐。先入族再捐银。\n");
+        if (sizeof(args) < 2)
+            return notify_fail("捐银格式：jiazu juan <两数>（正整数两）。\n");
+        amount = MONEY_D->parse_trade_amount(args[1], 100000);
+        if (amount < 1)
+            return notify_fail("捐银两数须是正整数，零、负数与非数字都不收。\n");
+        if (MONEY_D->player_pay(me, amount * 100) != 1)
+            return notify_fail("你身上银两不足 " + amount + " 两，捐不出这么多。\n");
+        name = me->query("jiazu/name");
+        before = (int)families[name]["treasury"];
+        families[name]["treasury"] = before + amount;
+        families[name]["donated"][me->query("id")] = (int)families[name]["donated"][me->query("id")] + amount;
+        save();
+        me->set("jiazu/donated", (int)families[name]["donated"][me->query("id")]);
+        me->save();
+        message_vision("$N捐银 " + amount + " 两入【" + name + "】族库。\n", me);
+        write("捐银成功：你捐出 " + amount + " 两，族库 " + before + " 两 -> " +
+            (before + amount) + " 两，你累计捐银 " +
+            (int)me->query("jiazu/donated") + " 两。\n");
+        return 1;
+    }
+
+    if (args[0] == "qu") {
+        fam = my_family(me);
+        if (!fam)
+            return notify_fail("你还没有家族，无族库可取。\n");
+        if (me->query("jiazu/role") != "族长")
+            return notify_fail("只有族长能从族库取银，族人捐银用 jiazu juan <两数>。\n");
+        if (sizeof(args) < 2)
+            return notify_fail("取银格式：jiazu qu <两数>（正整数两）。\n");
+        amount = MONEY_D->parse_trade_amount(args[1], 100000);
+        if (amount < 1)
+            return notify_fail("取银两数须是正整数，零、负数与非数字都不取。\n");
+        if (amount > 10 && (int)me->query("age") < 18 &&
+            me->query("huandai/regent_name"))
+            return notify_fail("你未成年接管家业，由" +
+                me->query("huandai/regent_name") +
+                "摄政，族库取银一次不得超过十两，满十八岁亲政后不限。\n");
+        name = me->query("jiazu/name");
+        before = (int)families[name]["treasury"];
+        if (amount > before)
+            return notify_fail("族库只有 " + before + " 两，取不出 " + amount + " 两。\n");
+        families[name]["treasury"] = before - amount;
+        save();
+        MONEY_D->pay_player(me, amount * 100);
+        me->save();
+        message_vision("$N从【" + name + "】族库取出 " + amount + " 两。\n", me);
+        write("取银成功：你取出 " + amount + " 两，族库 " + before + " 两 -> " +
+            (before - amount) + " 两。\n");
+        return 1;
+    }
+
+    if (args[0] == "zudi") {
+        if (sizeof(args) < 2 || args[1] == "cha" || args[1] == "view") {
+            fam = my_family(me);
+            if (!fam)
+                return notify_fail("你还没有家族，无族地可看。"
+                    "炼气一层以上可 jiazu jian <族名> 立族。\n");
+            if (zudi_key_of(fam))
+                write("【" + me->query("jiazu/name") + "】已有族地，"
+                    "族员 jiazu zudi enter 入地，族内 jiazu zudi out "
+                    "回进入前原地。\n");
+            else
+                write("【" + me->query("jiazu/name") + "】尚未购置族地，"
+                    "族长可 jiazu zudi buy 耗族库 " + ZUDI_PRICE +
+                    " 两购置（解散时族地作废、购地银不退）。\n");
+            return 1;
+        }
+        if (args[1] == "buy" || args[1] == "mai") {
+            fam = my_family(me);
+            if (!fam)
+                return notify_fail("你还没有家族，无族可购地。"
+                    "先立族或入族，再由族长购置族地。\n");
+            if (me->query("jiazu/role") != "族长")
+                return notify_fail("只有族长能用族库购置族地，"
+                    "族人捐银入族库用 jiazu juan <两数>。\n");
+            name = me->query("jiazu/name");
+            if (zudi_key_of(fam))
+                return notify_fail("【" + name + "】已有族地，不必重复购置，"
+                    "族员 jiazu zudi enter 即可入地。\n");
+            before = (int)fam["treasury"];
+            if (before < ZUDI_PRICE)
+                return notify_fail("族库只有 " + before + " 两，购置族地要 " +
+                    ZUDI_PRICE + " 两，还差 " + (ZUDI_PRICE - before) +
+                    " 两，族人可 jiazu juan <两数> 捐银凑齐。\n");
+            fam["treasury"] = before - ZUDI_PRICE;
+            fam["zudi_key"] = me->query("id") + "_" + time();
+            fam["zudi_bought"] = time();
+            fam["zudi_price"] = ZUDI_PRICE;
+            fam["zudi_buyer"] = me->query("id");
+            save();
+            message_vision("$N在地契上按下族印，【" + name +
+                "】自此有了自己的族地。\n", me);
+            write("购置族地成功：耗族库 " + ZUDI_PRICE + " 两，族库 " +
+                before + " 两 -> " + (before - ZUDI_PRICE) + " 两。【" +
+                name + "】族地已落契，族员 jiazu zudi enter 入地，"
+                "非本族不得入内；解散家族时族地作废、购地银不退。\n");
+            return 1;
+        }
+        if (args[1] == "enter" || args[1] == "ru") {
+            fam = my_family(me);
+            if (sizeof(args) >= 3 &&
+                (!fam || args[2] != me->query("jiazu/name"))) {
+                if (mapp(families[args[2]]))
+                    return notify_fail("你不是【" + args[2] +
+                        "】族人，非本族不得入其族地。\n");
+                return notify_fail("天下没有【" + args[2] + "】这个家族。\n");
+            }
+            if (!fam)
+                return notify_fail("你还没有家族，无族地可入。"
+                    "先立族或入族，本族购置族地后族员才能入地。\n");
+            name = me->query("jiazu/name");
+            key = zudi_key_of(fam);
+            if (!key)
+                return notify_fail("【" + name + "】尚未购置族地，"
+                    "族长可用 jiazu zudi buy 耗族库 " + ZUDI_PRICE +
+                    " 两购置。\n");
+            if (in_zudi(me)) {
+                if (base_name(environment(me)) == ZUDI_ROOM "/" + key)
+                    return notify_fail("你已经在【" + name + "】族地里了。\n");
+                return notify_fail("你正身处他族族地，先 jiazu zudi out "
+                    "出去再回本族族地。\n");
+            }
+            if (me->is_fighting() || me->is_busy())
+                return notify_fail("你正忙着，脱身了再回族地。\n");
+            room = load_object(ZUDI_ROOM "/" + key);
+            if (!room)
+                return notify_fail("族地大门一时打不开，稍后再试。\n");
+            room->set("zudi_family", name);
+            room->set("zudi_key", key);
+            room->set("short", "【" + name + "】族地");
+            if (environment(me))
+                me->set_temp("jiazu_zudi_origin", base_name(environment(me)));
+            if (!me->move(room)) {
+                me->delete_temp("jiazu_zudi_origin");
+                return notify_fail("族地大门一时打不开，稍后再试。\n");
+            }
+            message_vision("$N推开族地大门，走了进去。\n", me);
+            write("你已进入【" + name + "】族地。出地输入 jiazu zudi out "
+                "回进入前原地。\n");
+            return 1;
+        }
+        if (args[1] == "out" || args[1] == "chu") {
+            if (!in_zudi(me))
+                return notify_fail("你不在族地里，无地可出。\n");
+            leave_zudi(me);
+            message_vision("$N走出族地大门。\n", me);
+            write("你已离开族地，回到进入前原地（无原地记录则回扬州客店）。\n");
+            return 1;
+        }
+        return notify_fail("族地指令：jiazu zudi 查看、jiazu zudi buy "
+            "族长耗族库 " + ZUDI_PRICE + " 两购置、jiazu zudi enter "
+            "族员入地、jiazu zudi out 出地回原地。\n");
+    }
+
+
+    if (args[0] == "zisun") {
+        if (sizeof(args) < 2)
+            return notify_fail("登记子嗣格式：jiazu zisun <子嗣名>"
+                "（二至四个汉字），配偶同族在线输入 jiazu zisun yes 确认。\n");
+        if (args[1] == "yes" || args[1] == "no") {
+            name = me->query_temp("jiazu_zisun_family");
+            child_name = me->query_temp("jiazu_zisun_name");
+            spouse_id = me->query_temp("jiazu_zisun_from");
+            child_gender_word = me->query_temp("jiazu_zisun_gender");
+            if (!stringp(name) || !stringp(child_name) || !stringp(spouse_id))
+                return notify_fail("没有待你确认的子嗣登记。\n");
+            if (time() - (int)me->query_temp("jiazu_zisun_time") > 300) {
+                me->delete_temp("jiazu_zisun_family");
+                me->delete_temp("jiazu_zisun_name");
+                me->delete_temp("jiazu_zisun_from");
+                me->delete_temp("jiazu_zisun_time");
+                me->delete_temp("jiazu_zisun_gender");
+                return notify_fail("这份子嗣登记确认已经过期，请配偶重新登记。\n");
+            }
+            me->delete_temp("jiazu_zisun_family");
+            me->delete_temp("jiazu_zisun_name");
+            me->delete_temp("jiazu_zisun_from");
+            me->delete_temp("jiazu_zisun_time");
+            me->delete_temp("jiazu_zisun_gender");
+            if (args[1] == "no") {
+                spouse = find_player(spouse_id);
+                if (spouse)
+                    tell_object(spouse, me->query("name") +
+                        "没有确认子嗣「" + child_name + "」的登记。\n");
+                write("你没有确认子嗣「" + child_name + "」的登记，族谱未添名。\n");
+                return 1;
+            }
+            if (!mapp(families[name]))
+                return notify_fail("【" + name + "】已经不在了，子嗣无处登记。\n");
+            ensure_maps(families[name]);
+            spouse = find_player(spouse_id);
+            if (!spouse)
+                return notify_fail("发起登记的配偶不在江湖上，稍后再登记。\n");
+            if (me->query("couple/id") != spouse_id ||
+                spouse->query("couple/id") != me->query("id"))
+                return notify_fail("你们已不是互认的婚配，子嗣登记作罢。\n");
+            if (!families[name]["members"][me->query("id")] ||
+                !families[name]["members"][spouse_id])
+                return notify_fail("父母须同属【" + name + "】，子嗣才能落本族族谱。\n");
+            if (mapp(families[name]["children"][child_name]))
+                return notify_fail("族谱上已有子嗣「" + child_name +
+                    "」，不可重复登记。\n");
+            if (me->query("gender") == "女性") {
+                mother_id = me->query("id");
+                mother_name = me->query("name");
+                father_id = spouse_id;
+                father_name = spouse->query("name");
+                mother_char = me->query("character");
+                father_char = spouse->query("character");
+            } else {
+                father_id = me->query("id");
+                father_name = me->query("name");
+                mother_id = spouse_id;
+                mother_name = spouse->query("name");
+                father_char = me->query("character");
+                mother_char = spouse->query("character");
+            }
+            if (!stringp(father_char) || father_char == "")
+                father_char = "未定";
+            if (!stringp(mother_char) || mother_char == "")
+                mother_char = "未定";
+            if (father_char == mother_char)
+                innate = father_char;
+            else
+                innate = "父" + father_char + "、母" + mother_char;
+            gen = member_gen(families[name], father_id);
+            if (member_gen(families[name], mother_id) > gen)
+                gen = member_gen(families[name], mother_id);
+            gen += 1;
+            if (child_gender_word != "男性" &&
+                child_gender_word != "女性")
+                child_gender_word = random(2) ? "男性" : "女性";
+            families[name]["children"][child_name] = ([
+                "name": child_name,
+                "father": father_id,
+                "father_name": father_name,
+                "mother": mother_id,
+                "mother_name": mother_name,
+                "generation": gen,
+                "innate": innate,
+                "innate_father": father_char,
+                "innate_mother": mother_char,
+                "born": time(),
+                "gender": child_gender_word,
+                "last_care_time": time(),
+                "fuyang": 0,
+                "claimed_by": "",
+                "houtian_qinjin": 0,
+                "houtian_kailang": 0,
+                "houtian_events": 0,
+                "houtian_last": "",
+                "houtian_cd": ([]),
+            ]);
+            save();
+            message_vision("$N与配偶在【" + name + "】族谱上添下子嗣「" +
+                child_name + "」的名字。\n", me);
+            write("子嗣登记成功：「" + child_name + "」已落【" + name +
+                "】族谱，为" + gen_text(gen) + "的" +
+                (child_gender_word == "女性" ? "女儿" : "儿子") +
+                "，父 " + father_name +
+                "、母 " + mother_name + "，先天骨架 " + innate +
+                "。父母之一可 jiazu fuyang " + child_name +
+                " 从族库领抚养费 " + FUYANG_AMOUNT + " 两（只领一次）；"
+                "子嗣满 " + CHILD_ADULT_AGE + " 岁后可认祖入族继承辈分。\n");
+            tell_object(spouse, "子嗣「" + child_name + "」已落【" + name +
+                "】族谱，为" + gen_text(gen) + "的" +
+                (child_gender_word == "女性" ? "女儿" : "儿子") + "。\n");
+            return 1;
+        }
+        if (sizeof(args) > 3)
+            return notify_fail("子嗣的父母以婚配为准、辈分由族谱推算，"
+                "不可自认父母或自报辈分。格式：jiazu zisun <子嗣名> "
+                "[男/女]（性别可选，未选登记时随机定死）。\n");
+        child_gender_word = "";
+        if (sizeof(args) == 3) {
+            if (args[2] == "男" || args[2] == "儿子" || args[2] == "男孩")
+                child_gender_word = "男性";
+            else if (args[2] == "女" || args[2] == "女儿" ||
+                args[2] == "女孩")
+                child_gender_word = "女性";
+            else
+                return notify_fail("子嗣性别只能选男或女：jiazu zisun <子嗣名> "
+                    "[男/女]，不写则登记时随机定死。\n");
+        }
+        fam = my_family(me);
+        if (!fam)
+            return notify_fail("你还没有家族，子嗣无族谱可落。"
+                "先立族或入族，再登记子嗣。\n");
+        child_name = args[1];
+        if (strlen(child_name) < 2 || strlen(child_name) > 4)
+            return notify_fail("子嗣名须二至四个汉字。\n");
+        spouse_id = me->query("couple/id");
+        if (!stringp(spouse_id) || spouse_id == "")
+            return notify_fail("你还没有婚配，无配偶可登记子嗣。"
+                "先 engage 求婚成婚，再来登记。\n");
+        if (spouse_id == me->query("id"))
+            return notify_fail("婚配记录有误，不能以自己为配偶登记子嗣。\n");
+        spouse = find_player(spouse_id);
+        if (!spouse)
+            return notify_fail("你的配偶不在江湖上（不在线），"
+                "登记子嗣须配偶在线确认。\n");
+        if (spouse->query("couple/id") != me->query("id"))
+            return notify_fail(spouse->query("name") +
+                "与你不是互认的婚配，不能登记子嗣。\n");
+        name = me->query("jiazu/name");
+        if (!fam["members"][spouse_id])
+            return notify_fail("你的配偶不是【" + name +
+                "】族人，子嗣须父母同族才能落本族族谱。\n");
+        if (mapp(fam["children"][child_name]))
+            return notify_fail("族谱上已有子嗣「" + child_name +
+                "」，不可重复登记。\n");
+        foreach (key in keys(fam["members"]))
+            if (fam["members"][key] == child_name)
+                return notify_fail("「" + child_name +
+                    "」已是本族族人，不可再登记为子嗣。\n");
+        if (stringp(spouse->query_temp("jiazu_zisun_name")))
+            return notify_fail("已有一份子嗣登记等配偶确认，"
+                "确认或拒绝后再登记下一名。\n");
+        spouse->set_temp("jiazu_zisun_family", name);
+        spouse->set_temp("jiazu_zisun_name", child_name);
+        spouse->set_temp("jiazu_zisun_from", me->query("id"));
+        spouse->set_temp("jiazu_zisun_time", time());
+        spouse->set_temp("jiazu_zisun_gender", child_gender_word);
+        tell_object(spouse, me->query("name") + "要把子嗣「" + child_name +
+            "」登记进【" + name + "】族谱，你是孩子的" +
+            (me->query("gender") == "女性" ? "父亲" : "母亲") +
+            (child_gender_word == "" ? "，性别未选、登记时随机定死" :
+                "，是你们的" +
+                (child_gender_word == "女性" ? "女儿" : "儿子")) +
+            "。确认输入 jiazu zisun yes，不认输入 jiazu zisun no。\n");
+        write("已请配偶确认子嗣「" + child_name + "」的登记" +
+            (child_gender_word == "" ? "（性别未选，登记时随机定死）" :
+                "（" + (child_gender_word == "女性" ? "女儿" : "儿子") +
+                "）") +
+            "，对方输入 jiazu zisun yes 后才落族谱。\n");
+        return 1;
+    }
+
+    if (args[0] == "fuyang") {
+        fam = my_family(me);
+        if (!fam)
+            return notify_fail("你还没有家族，无族库可领抚养费。\n");
+        if (sizeof(args) < 2)
+            return notify_fail("领抚养费格式：jiazu fuyang <子嗣名>"
+                "（父母之一从族库领 " + FUYANG_AMOUNT + " 两，只领一次）。\n");
+        child_name = args[1];
+        child = fam["children"][child_name];
+        if (!mapp(child))
+            return notify_fail("【" + me->query("jiazu/name") +
+                "】族谱上没有子嗣「" + child_name + "」。\n");
+        if (me->query("id") != child["father"] &&
+            me->query("id") != child["mother"])
+            return notify_fail("只有「" + child_name +
+                "」的父母能领这份抚养费，你不是孩子的父母。\n");
+        if ((int)child["fuyang"])
+            return notify_fail("「" + child_name +
+                "」的抚养费已经领过了，每名子嗣只领一次。\n");
+        name = me->query("jiazu/name");
+        before = (int)fam["treasury"];
+        if (before < FUYANG_AMOUNT)
+            return notify_fail("族库只有 " + before + " 两，抚养费要 " +
+                FUYANG_AMOUNT + " 两，还差 " + (FUYANG_AMOUNT - before) +
+                " 两，族人可 jiazu juan <两数> 捐银凑齐。\n");
+        settle_neglect(name, child);
+        fam["treasury"] = before - FUYANG_AMOUNT;
+        child["last_care_time"] = time();
+        child["fuyang"] = 1;
+        child["fuyang_by"] = me->query("id");
+        child["fuyang_time"] = time();
+        save();
+        MONEY_D->pay_player(me, FUYANG_AMOUNT * 100);
+        me->save();
+        message_vision("$N从【" + name + "】族库领了子嗣「" + child_name +
+            "」的抚养费 " + FUYANG_AMOUNT + " 两。\n", me);
+        write("抚养费已领：你领到 " + FUYANG_AMOUNT + " 两，族库 " + before +
+            " 两 -> " + (before - FUYANG_AMOUNT) + " 两，「" + child_name +
+            "」的抚养费记为已领，不可再领。\n");
+        return 1;
+    }
+
+    if (args[0] == "renzu") {
+        if (sizeof(args) >= 2 && args[1] == "yes") {
+            fam = my_family(me);
+            if (!fam)
+                return notify_fail("你还没有家族，无族可认祖。\n");
+            if (me->query("jiazu/role") != "族长")
+                return notify_fail("只有族长能确认子嗣认祖入族。\n");
+            if (sizeof(args) < 3)
+                return notify_fail("确认认祖格式：jiazu renzu yes <玩家id>。\n");
+            if (me->query_temp("jiazu_renzu_from") != args[2])
+                return notify_fail("没有待你确认的认祖请求（或请求者不符）。\n");
+            if (time() - (int)me->query_temp("jiazu_renzu_time") > 300) {
+                me->delete_temp("jiazu_renzu_from");
+                me->delete_temp("jiazu_renzu_family");
+                me->delete_temp("jiazu_renzu_child");
+                me->delete_temp("jiazu_renzu_time");
+                return notify_fail("这份认祖请求已经过期，请对方重新认祖。\n");
+            }
+            name = me->query_temp("jiazu_renzu_family");
+            child_name = me->query_temp("jiazu_renzu_child");
+            me->delete_temp("jiazu_renzu_from");
+            me->delete_temp("jiazu_renzu_family");
+            me->delete_temp("jiazu_renzu_child");
+            me->delete_temp("jiazu_renzu_time");
+            if (name != me->query("jiazu/name") || !mapp(families[name]))
+                return notify_fail("认祖的家族与本族不符，认祖作罢。\n");
+            ensure_maps(families[name]);
+            child = families[name]["children"][child_name];
+            if (!mapp(child))
+                return notify_fail("族谱上已没有子嗣「" + child_name + "」。\n");
+            if (stringp(child["claimed_by"]) && child["claimed_by"] != "")
+                return notify_fail("「" + child_name + "」已经认祖入族，不可重复认祖。\n");
+            if (child_age(child) < CHILD_ADULT_AGE)
+                return notify_fail("「" + child_name + "」才 " + child_age(child) +
+                    " 岁，未满 " + CHILD_ADULT_AGE + " 岁，不能认祖入族。\n");
+            ob = find_player(args[2]);
+            if (!ob)
+                return notify_fail("认祖的玩家不在江湖上，稍后再确认。\n");
+            if (stringp(ob->query("jiazu/name")) &&
+                mapp(families[ob->query("jiazu/name")]))
+                return notify_fail(ob->query("name") + "已有家族，一人只能属一族。\n");
+            gen = (int)child["generation"];
+            if (gen < 1)
+                gen = 1;
+            families[name]["members"][ob->query("id")] = ob->query("name");
+            families[name]["generations"][ob->query("id")] = gen;
+            if (!intp(families[name]["donated"][ob->query("id")]))
+                families[name]["donated"][ob->query("id")] = 0;
+            child["claimed_by"] = ob->query("id");
+            save();
+            dismiss_child_npc(name, child_name, environment(me));
+            ob->set("jiazu/name", name);
+            ob->set("jiazu/role", "族人");
+            ob->set("jiazu/joined", time());
+            ob->set("jiazu/generation", gen);
+            ob->set("jiazu/donated",
+                (int)families[name]["donated"][ob->query("id")]);
+            ob->set("jiazu/innate", child["innate"]);
+            ob->set("jiazu/gender", child_gender(child));
+            ob->set("jiazu/father", child["father"]);
+            ob->set("jiazu/mother", child["mother"]);
+            if (child["innate_father"] == child["innate_mother"] &&
+                child["innate"] != "未定")
+                ob->set("character", child["innate"]);
+            ob->save();
+            message_vision("$N确认子嗣「" + child_name + "」认祖归宗，"
+                "正式成为【" + name + "】族人。\n", me);
+            write("认祖成功：" + ob->query("name") + "以子嗣「" + child_name +
+                "」身份入【" + name + "】，继承" + gen_text(gen) +
+                "辈分，先天骨架 " + child["innate"] + "。\n");
+            tell_object(ob, "族长已确认你认祖入【" + name + "】，你是" +
+                gen_text(gen) + "，先天骨架 " + child["innate"] +
+                "，jiazu 查看本族族谱。\n");
+            return 1;
+        }
+        if (sizeof(args) < 3)
+            return notify_fail("认祖格式：jiazu renzu <族名> <子嗣名>"
+                "（子嗣满 " + CHILD_ADULT_AGE + " 岁、无族玩家可认祖，"
+                "族长确认后入族继承辈分）。\n");
+        if (my_family(me))
+            return notify_fail("你已是【" + me->query("jiazu/name") +
+                "】的人，一人只能属一族，不能再认祖。\n");
+        name = args[1];
+        child_name = args[2];
+        if (!mapp(families[name]))
+            return notify_fail("天下没有【" + name + "】这个家族。\n");
+        ensure_maps(families[name]);
+        child = families[name]["children"][child_name];
+        if (!mapp(child))
+            return notify_fail("【" + name + "】族谱上没有子嗣「" +
+                child_name + "」，无从认祖。\n");
+        if (stringp(child["claimed_by"]) && child["claimed_by"] != "")
+            return notify_fail("「" + child_name + "」已经认祖入族，不可重复认祖。\n");
+        if (child_age(child) < CHILD_ADULT_AGE)
+            return notify_fail("「" + child_name + "」才 " + child_age(child) +
+                " 岁，未满 " + CHILD_ADULT_AGE + " 岁，还不能认祖入族。\n");
+        ob = find_player(families[name]["leader"]);
+        if (!ob)
+            return notify_fail("【" + name + "】族长不在江湖上（不在线），"
+                "认祖须族长在线确认。\n");
+        if (stringp(ob->query_temp("jiazu_renzu_from")))
+            return notify_fail("已有一份认祖请求等族长确认，稍后再来。\n");
+        ob->set_temp("jiazu_renzu_from", me->query("id"));
+        ob->set_temp("jiazu_renzu_family", name);
+        ob->set_temp("jiazu_renzu_child", child_name);
+        ob->set_temp("jiazu_renzu_time", time());
+        tell_object(ob, me->query("name") + "(" + me->query("id") +
+            ")要以子嗣「" + child_name + "」身份认祖入【" + name + "】（" +
+            gen_text((int)child["generation"]) + "），确认输入 jiazu renzu yes " +
+            me->query("id") + "。\n");
+        write("已向【" + name + "】族长发出认祖请求，族长输入 "
+            "jiazu renzu yes " + me->query("id") + " 确认后你入族继承" +
+            gen_text((int)child["generation"]) + "辈分。\n");
+        return 1;
+    }
+
+    if (args[0] == "zi") {
+        fam = my_family(me);
+        if (!fam)
+            return notify_fail("你还没有家族，族谱上没有子嗣可领。"
+                "先立族或入族、登记子嗣后，父母或族长可 jiazu zi "
+                "<子嗣名> 领孩子现身。\n");
+        if (sizeof(args) < 2)
+            return notify_fail("领子嗣格式：jiazu zi <子嗣名> 领孩子现身"
+                "（有族地现身族地、无族地现身你所在房），"
+                "jiazu zi <子嗣名> kua 夸奖、xun 训斥、song 送回。\n");
+        name = me->query("jiazu/name");
+        child_name = args[1];
+        child = fam["children"][child_name];
+        if (!mapp(child))
+            return notify_fail("【" + name + "】族谱上没有子嗣「" +
+                child_name + "」，未登记的孩子领不来。"
+                "已婚配族员可 jiazu zisun <子嗣名> 登记。\n");
+        zi_action = sizeof(args) >= 3 ? args[2] : "";
+        if (zi_action == "song" || zi_action == "hui") {
+            if (me->query("id") != child["father"] &&
+                me->query("id") != child["mother"] &&
+                me->query("jiazu/role") != "族长")
+                return notify_fail("只有「" + child_name +
+                    "」的父母或族长能把孩子送回。\n");
+            if (!dismiss_child_npc(name, child_name, environment(me)))
+                return notify_fail("「" + child_name +
+                    "」本就不在场，无须送回。\n");
+            message_vision("$N把「" + child_name + "」领了回去。\n", me);
+            write("已把「" + child_name + "」送回，孩子不在场了，"
+                "后天性子记在族谱上（亲近 " +
+                (int)child["houtian_qinjin"] + "、开朗 " +
+                (int)child["houtian_kailang"] + "），下次领来还是这个性子。\n");
+            return 1;
+        }
+        if (stringp(child["claimed_by"]) && child["claimed_by"] != "")
+            return notify_fail("「" + child_name + "」已经认祖入族成为玩家(" +
+                child["claimed_by"] + ")，不再以子嗣身份现身，"
+                "要见他直接找本人。\n");
+        settle_neglect(name, child);
+        if (zi_action == "kua" || zi_action == "xun") {
+            npc = find_child_npc(name, child_name, environment(me));
+            if (!npc || environment(npc) != environment(me))
+                return notify_fail("「" + child_name +
+                    "」不在你跟前，先由父母或族长 jiazu zi " + child_name +
+                    " 把孩子领来，再当面夸训。\n");
+            cd_key = zi_action + ":" + me->query("id");
+            if ((int)child["houtian_cd"][cd_key] > 0 &&
+                time() - (int)child["houtian_cd"][cd_key] < 60)
+                return notify_fail("你刚" +
+                    (zi_action == "kua" ? "夸" : "训") + "过「" + child_name +
+                    "」不久，孩子还没缓过劲——同人一分钟内只结算一次，"
+                    "狂点不叠，稍后再来。\n");
+            child["houtian_cd"][cd_key] = time();
+            child["last_care_time"] = time();
+            q_before = (int)child["houtian_qinjin"];
+            k_before = (int)child["houtian_kailang"];
+            if (zi_action == "kua") {
+                drift_child(name, child, 3, 5,
+                    me->query("name") + "夸奖孩子");
+                message_vision("$N蹲下来夸了「" + child_name +
+                    "」几句，孩子眼睛亮了起来。\n", me);
+                write("夸奖落进孩子性子：亲近 " + q_before + " -> " +
+                    (int)child["houtian_qinjin"] + "、开朗 " + k_before +
+                    " -> " + (int)child["houtian_kailang"] + "（各钳制 " +
+                    HOUTIAN_MIN + ".." + HOUTIAN_MAX + "，后天" +
+                    houtian_label(child) + "，先天骨架 " + child["innate"] +
+                    " 不变）。\n");
+            } else {
+                drift_child(name, child, -3, -4,
+                    me->query("name") + "训斥孩子");
+                message_vision("$N板起脸训了「" + child_name +
+                    "」几句，孩子低下头不敢吭声。\n", me);
+                write("训斥落进孩子性子：亲近 " + q_before + " -> " +
+                    (int)child["houtian_qinjin"] + "、开朗 " + k_before +
+                    " -> " + (int)child["houtian_kailang"] + "（各钳制 " +
+                    HOUTIAN_MIN + ".." + HOUTIAN_MAX + "，后天" +
+                    houtian_label(child) + "，先天骨架 " + child["innate"] +
+                    " 不变）。\n");
+            }
+            return 1;
+        }
+        if (zi_action != "")
+            return notify_fail("子嗣指令：jiazu zi <子嗣名> 领孩子现身、"
+                "jiazu zi <子嗣名> kua 夸奖、xun 训斥、song 送回。\n");
+        if (me->query("id") != child["father"] &&
+            me->query("id") != child["mother"] &&
+            me->query("jiazu/role") != "族长")
+            return notify_fail("只有「" + child_name +
+                "」的父母或族长能领孩子现身，你是族人，"
+                "等孩子到场后可 ask 他说话、jiazu zi " + child_name +
+                " kua 夸他。\n");
+        child["last_care_time"] = time();
+        save();
+        key = zudi_key_of(fam);
+        if (key) {
+            room = load_object(ZUDI_ROOM "/" + key);
+            if (!room)
+                return notify_fail("族地大门一时打不开，孩子领不进来，稍后再试。\n");
+            room->set("zudi_family", name);
+            room->set("zudi_key", key);
+            room->set("short", "【" + name + "】族地");
+        } else {
+            room = environment(me);
+            if (!room)
+                return notify_fail("你不在任何地方，孩子无处现身。\n");
+        }
+        npc = find_child_npc(name, child_name, environment(me));
+        if (npc) {
+            npc->setup_child(child_info(name, child));
+            if (environment(npc) != room)
+                npc->move(room);
+            write("「" + child_name + "」已经在场了（" +
+                (environment(npc)->query("short") ?
+                    environment(npc)->query("short") : "附近") +
+                "），不会再多出一份。ask zi about 父母 可跟孩子说话，"
+                "jiazu zi " + child_name + " song 可把孩子送回。\n");
+            return 1;
+        }
+        npc = clone_object(CHILD_NPC);
+        if (!npc)
+            return notify_fail("孩子一时领不来，稍后再试。\n");
+        npc->setup_child(child_info(name, child));
+        if (!npc->move(room)) {
+            destruct(npc);
+            return notify_fail("孩子一时领不来，稍后再试。\n");
+        }
+        if (!mapp(child_npcs))
+            child_npcs = ([]);
+        child_npcs[name + "/" + child_name] = npc;
+        message_vision("$N把「" + child_name + "」领了出来。\n", me);
+        write("「" + child_name + "」现身了：" +
+            (key ? "孩子在【" + name + "】族地里，族员 jiazu zudi enter "
+                "入地可见，非本族进不来。" :
+                "本族尚无族地，孩子就在你所在房里跟着家人。") +
+            (child_gender(child) == "女性" ? "她" : "他") + "是" +
+            gen_text((int)child["generation"]) + "的" +
+            child_gender_title(child) + "，" + child_stage(child) +
+            " " + child_age(child) + " 岁，父 " +
+            child["father_name"] + "、母 " + child["mother_name"] +
+            "，后天" + houtian_label(child) + "（亲近 " +
+            (int)child["houtian_qinjin"] + "、开朗 " +
+            (int)child["houtian_kailang"] + "）。同族可 look zi、"
+            "ask zi about 父母/家里跟他说话（交谈养亲近），"
+            "jiazu zi " + child_name + " kua 夸奖、xun 训斥、song 送回；"
+            "半个时辰无人照看孩子自行回去。\n");
+        return 1;
+    }
+
+    if (arg == "tui") {
+        fam = my_family(me);
+        if (!fam)
+            return notify_fail("你还没有家族，无族可退。\n");
+        if (me->query("jiazu/role") == "族长")
+            return notify_fail("族长不能退族，要散族请输入 jiazu jiesan 解散。\n");
+        name = me->query("jiazu/name");
+        map_delete(families[name]["members"], me->query("id"));
+        map_delete(families[name]["generations"], me->query("id"));
+        save();
+        clear_player(me);
+        if (in_zudi(me))
+            leave_zudi(me);
+        write("你已退出【" + name + "】，辈分已清，已捐银两留在族库不退，"
+            "从此又是无族之人。族谱上的子嗣记录仍留在本族。\n");
+        return 1;
+    }
+
+    if (arg == "jiesan") {
+        fam = my_family(me);
+        if (!fam)
+            return notify_fail("你还没有家族，无族可散。\n");
+        if (me->query("jiazu/role") != "族长")
+            return notify_fail("只有族长能解散家族，族人退族用 jiazu tui。\n");
+        if ((int)me->query("age") < 18 && me->query("huandai/regent_name"))
+            return notify_fail("你未成年接管家业，由" +
+                me->query("huandai/regent_name") +
+                "摄政，摄政期间不得解散家族，满十八岁亲政后再议。\n");
+        name = me->query("jiazu/name");
+        amount = (int)families[name]["treasury"];
+        child_count = mapp(families[name]["children"]) ? sizeof(families[name]["children"]) : 0;
+        key = zudi_key_of(families[name]);
+        if (mapp(families[name]["children"]))
+            foreach (child_name in keys(families[name]["children"]))
+                dismiss_child_npc(name, child_name,
+                    key ? find_object(ZUDI_ROOM "/" + key) : environment(me));
+        map_delete(families, name);
+        save();
+        clear_player(me);
+        if (amount > 0)
+            MONEY_D->pay_player(me, amount * 100);
+        if (key)
+            abolish_zudi(key);
+        message_vision("$N合上族谱，【" + name + "】自此散去。\n", me);
+        write("【" + name + "】已解散，族库余额 " + amount +
+            " 两已全数退还族长，族人下次查看家族时自动清档。\n");
+        if (key)
+            write("本族族地已作废，购地 " + ZUDI_PRICE +
+                " 两不退，地内族人已送出，族地不可再入。\n");
+        if (child_count > 0)
+            write("族谱子嗣记录共 " + child_count +
+                " 名随家族解散一并注销，已领抚养费不追回，"
+                "已认祖入族者下次查看家族时自动清档。\n");
+        return 1;
+    }
+
+    return notify_fail("家族指令：jiazu 查看本族、jiazu list 天下家族、"
+        "jiazu jian <族名> 立族、jiazu yao <玩家id> 邀人、jiazu ru 入族、"
+        "jiazu juan <两数> 捐银入族库、jiazu qu <两数> 族长从族库取银、"
+        "jiazu zudi buy 族长耗族库二百两购置族地、jiazu zudi enter 族员入地、"
+        "jiazu zudi out 出地回原地、jiazu zisun <子嗣名> 登记子嗣（配偶确认）、"
+        "jiazu fuyang <子嗣名> 父母领抚养费、jiazu zi <子嗣名> "
+        "父母或族长领孩子现身（kua 夸奖/xun 训斥/song 送回）、"
+        "jiazu renzu <族名> <子嗣名> "
+        "成年子嗣认祖入族、jiazu tui 退族、"
+        "jiazu jiesan 解散（族库退还族长，族地作废不退购地银）。\n");
+}
+
+int help(object me) {
+    write(@HELP
+指令格式: jiazu             查看本族族长、成员辈分、族库与各人累计捐银
+          jiazu list        查看天下家族（成员按辈分显示）
+          jiazu jian <族名> 立族（炼气一层以上，族名二至六个汉字，不重名）
+          jiazu yao <id>    族长邀在线玩家入族
+          jiazu ru          应邀入族（邀请五分钟内有效）
+          jiazu juan <两数> 捐银入族库（累计捐银记在名下）
+          jiazu qu <两数>   族长从族库取银（不超族库余额）
+          jiazu zudi        查看本族族地
+          jiazu zudi buy    族长耗族库二百两购置族地（一族一地）
+          jiazu zudi enter  族员进入本族族地（非本族不得入内）
+          jiazu zudi out    出族地回进入前原地
+          jiazu zisun <名> [男/女]
+                            登记子嗣（性别可选，未选随机定死；
+                            配偶同族在线 jiazu zisun yes 确认）
+          jiazu fuyang <名> 父母之一从族库领抚养费十两（只领一次）
+          jiazu zi <名>     父母或族长领子嗣现身（有族地在族地，
+                            无族地在领孩子者所在房；重复领不复制）
+          jiazu zi <名> kua 当面夸奖（亲近+3 开朗+5）
+          jiazu zi <名> xun 当面训斥（亲近-3 开朗-4）
+          jiazu zi <名> song 父母或族长把孩子送回
+          jiazu renzu <族名> <子嗣名>
+                            成年子嗣认祖（族长 jiazu renzu yes <id> 确认）
+          jiazu tui         族人退族（已捐银两留在族库不退，辈分清除）
+          jiazu jiesan      族长解散家族（族库余额全数退还族长，
+                            族地作废、购地二百两不退，地内族人送出）
+
+一人只能属一族。立族者为一代，邀入者辈分是邀请者辈分加一；
+子嗣辈分是父母辈分高者加一，先天骨架按父母性格延伸，满十六岁
+可认祖入族继承辈分。子嗣可领来现身跟家人说话，按时辰作息（清晨起身、白天玩耍
+读书、傍晚回家、夜里睡觉，夜里叫醒迷迷糊糊不涨亲近），
+成长分婴孩/幼童/少年/成年。后天性子随交谈、夸奖、训斥漂移
+（亲近/开朗各 -10..10），先天骨架不变；长时间无人领、无人
+交谈，挨饿冷落每七个游戏日亲近 -1，父母交谈夸奖可回升。
+已认祖为玩家的子嗣不再现身。怀孕产子、协商离婚与子嗣归属
+走 hunyin（help hunyin），产子自动落本族族谱，离婚后归属
+写在族谱子嗣行里，探望与领抚养费也可走 hunyin tanwang/fuyang。
+族地只有本族族人进得来，两族族地互不可见、物品互不串。
+家族与门派、帮派互不影响，可同时身在宗门与家族。
+HELP);
+    return 1;
+}

@@ -1,0 +1,287 @@
+// zaihuang.lpc 灾荒（万世）：旱水蝗疫四类灾荒的玩家入口
+// zaihuang 查本地灾情征兆常平仓；灾期可施粥、捐粮、雇流民、
+// 救济在场流民、送投亲、请官府开仓、举报截留；囤粮可在
+// 平时买入、灾时平价售出积德或抬价发灾难财记业障扣声望。
+// 巫师：zaihuang omen/trigger/tick/reset 构造与清理。
+
+inherit F_CLEAN_UP;
+
+int help(object me) {
+    write(@HELP
+指令格式：zaihuang [动作]
+
+  zaihuang              查本地灾情、征兆、米价、常平仓
+  zaihuang shizhou      出银二钱施粥，安置二百流民（灾期）
+  zaihuang juanliang    出银五钱买粮十石捐入常平仓
+  zaihuang gu           雇十名流民做工，付工钱得收成（灾期）
+  zaihuang jiuji        给在场流民二十文盘缠救济（灾期）
+  zaihuang songqin      送在场流民去投亲（灾期）
+  zaihuang kaicang      请官府开常平仓放赈（灾期）
+  zaihuang jubao        举报赈粮截留，追回入仓
+  zaihuang tun          按市价买入一百斤粮囤积
+  zaihuang mai          按市价平价售出囤粮
+  zaihuang taijia       灾期抬价五成售出囤粮（记业障扣声望）
+
+旱灾、水灾、蝗灾、疫病征兆先积攒才爆发，粮价流民都随
+灾情变。赈济救人记功德涨声望，囤粮抬价发灾难财记业障。
+HELP);
+    return 1;
+}
+
+string country_of(object me) {
+    object env = environment(me);
+
+    return env ? env->query("country") : 0;
+}
+
+int cooldown(object me, string key, int secs, string what) {
+    int wait = (int)me->query("zaihuang/" + key) + secs - time();
+
+    if (wait > 0) {
+        write(what + "刚办过一轮，约 " + (wait / 60 + 1) +
+            " 分钟后再来。\n");
+        return 1;
+    }
+    return 0;
+}
+
+object find_refugee(object me) {
+    object *inv = all_inventory(environment(me));
+    int i;
+
+    for (i = 0; i < sizeof(inv); i++)
+        if (inv[i]->query("zaihuang_refugee"))
+            return inv[i];
+    return 0;
+}
+
+int main(object me, string arg) {
+    object d;
+    object gz;
+    object refugee;
+    mapping s;
+    mapping b;
+    mapping r;
+    string country;
+    string *parts;
+    int rice;
+    int cost;
+    int gain;
+    int done;
+
+    country = country_of(me);
+    if (!country)
+        return notify_fail("这里不是百国地界，灾荒册上查不到。\n");
+    d = load_object("/adm/daemons/zaihuang_d");
+    gz = load_object("/adm/daemons/guozhang_d");
+    if (!d || !gz)
+        return notify_fail("灾荒册今日对不上，改日再来。\n");
+    s = d->state_of(country);
+    b = gz->query_book(country);
+    if (!s || !b)
+        return notify_fail("本地不在灾荒册上。\n");
+    rice = (int)b["rice"];
+
+    if (!arg || arg == "") {
+        write(d->status_text(country));
+        write("你囤粮 " + (int)me->query("zaihuang/tunliang") +
+            " 斤，累计施粥救济 " + (int)me->query("zaihuang/helped") +
+            " 人次。灾期可用 shizhou 施粥、gu 雇流民、jiuji 救济、"
+            "songqin 送投亲、kaicang 请开仓。\n");
+        return 1;
+    }
+    parts = explode(arg, " ");
+
+    // 巫师构造口
+    if (parts[0] == "omen" || parts[0] == "trigger" ||
+        parts[0] == "tick" || parts[0] == "reset") {
+        if (!wizardp(me))
+            return notify_fail("这不是寻常百姓能办的事。\n");
+        if (parts[0] == "omen" && sizeof(parts) >= 3) {
+            write("征兆已设：" + parts[1] + "=" +
+                d->set_omen(country, parts[1], to_int(parts[2])) + "\n");
+            return 1;
+        }
+        if (parts[0] == "trigger" && sizeof(parts) >= 3) {
+            r = d->trigger(country, parts[1], to_int(parts[2]));
+            write(r ? "灾荒已爆发：" + d->type_name(parts[1]) +
+                parts[2] + "等。\n" : "爆发失败（已有灾或参数不对）。\n");
+            return 1;
+        }
+        if (parts[0] == "tick") {
+            write("月度推进完成" +
+                (d->on_month(country) != "" ? "，征兆满格爆发灾荒" : "") +
+                "。\n");
+            return 1;
+        }
+        d->reset_country(country);
+        write("本地灾荒状态已清。\n");
+        return 1;
+    }
+
+    if (parts[0] == "shizhou") {
+        if (s["active"] == "" && (int)b["refugees"] < 1)
+            return notify_fail("本地眼下无灾无流民，用不着施粥。\n");
+        if (cooldown(me, "shizhou", 300, "粥棚"))
+            return 1;
+        if (MONEY_D->player_pay(me, 200) != 1)
+            return notify_fail("施粥一轮要银二钱，你身上钱不够。\n");
+        done = gz->relieve_refugees(country, 200);
+        me->set("zaihuang/shizhou", time());
+        me->add("zaihuang/helped", done);
+        me->add("wanshi/shengwang", 2);
+        me->add("potential", 3);
+        "/adm/daemons/yincao_d"->record(me, "gongde", 4, "灾期施粥");
+        me->save();
+        message_vision("$N在粥棚前出银施粥，流民排队领粥。\n", me);
+        write("你出银二钱施粥，安置流民 " + done + " 人，声望 +2，"
+            "本地还剩待安置流民 " + gz->refugees_of(country) + " 人。\n");
+        return 1;
+    }
+
+    if (parts[0] == "juanliang") {
+        if (cooldown(me, "juanliang", 300, "捐粮"))
+            return 1;
+        if (MONEY_D->player_pay(me, 500) != 1)
+            return notify_fail("捐粮一轮要银五钱，你身上钱不够。\n");
+        me->set("zaihuang/juanliang", time());
+        gain = d->add_granary(country, 10);
+        me->add("wanshi/shengwang", 1);
+        "/adm/daemons/yincao_d"->record(me, "gongde", 2, "捐粮入常平仓");
+        me->save();
+        write("你出银五钱买粮十石捐入常平仓，仓储现 " + gain +
+            " 石，声望 +1。\n");
+        return 1;
+    }
+
+    if (parts[0] == "gu") {
+        if ((int)b["refugees"] < 10)
+            return notify_fail("本地没有流民可雇。\n");
+        if (cooldown(me, "gu", 300, "雇流民"))
+            return 1;
+        if (MONEY_D->player_pay(me, 100) != 1)
+            return notify_fail("雇十名流民做工要工钱一钱，你身上钱不够。\n");
+        done = gz->relieve_refugees(country, 10);
+        me->set("zaihuang/gu", time());
+        me->add("zaihuang/helped", done);
+        me->add("potential", 2);
+        MONEY_D->pay_player(me, 130);
+        "/adm/daemons/yincao_d"->record(me, "gongde", 2, "雇流民做工");
+        me->save();
+        write("你雇了 " + done + " 名流民挑水修渠，付工钱一钱，"
+            "活计做完得收成一百三十文，他们有了落脚生计。\n");
+        return 1;
+    }
+
+    if (parts[0] == "jiuji" || parts[0] == "songqin") {
+        refugee = find_refugee(me);
+        if (!refugee)
+            return notify_fail("这里没有在场流民。灾期去都城城门广场看看。\n");
+        if (cooldown(me, parts[0], 60, "救济"))
+            return 1;
+        if (parts[0] == "jiuji") {
+            if (MONEY_D->player_pay(me, 20) != 1)
+                return notify_fail("救济盘缠要二十文，你身上钱不够。\n");
+            gain = 1;
+        } else {
+            gain = 2;
+        }
+        me->set("zaihuang/" + parts[0], time());
+        done = gz->relieve_refugees(country, 10);
+        me->add("zaihuang/helped", done);
+        me->add("wanshi/shengwang", gain);
+        "/adm/daemons/yincao_d"->record(me, "gongde", gain + 1,
+            parts[0] == "jiuji" ? "救济流民" : "送流民投亲");
+        me->save();
+        message_vision(parts[0] == "jiuji" ?
+            "$N给" + refugee->query("name") + "二十文盘缠，对方千恩万谢。\n" :
+            "$N陪" + refugee->query("name") + "打听亲戚下落，送他投亲去了。\n",
+            me);
+        write("声望 +" + gain + "，本地待安置流民减少 " + done + " 人。\n");
+        destruct(refugee);
+        d->summon_refugees(country);
+        return 1;
+    }
+
+    if (parts[0] == "kaicang") {
+        if (s["active"] == "")
+            return notify_fail("本地无灾，常平仓不开仓。\n");
+        r = d->kaicang(country);
+        if (!r)
+            return notify_fail("开仓放赈办不下来。\n");
+        if (r["wait"])
+            return notify_fail("官府刚开过仓，约 " +
+                ((int)r["wait"] / 60 + 1) + " 分钟后再请。\n");
+        if (r["empty"])
+            return notify_fail("常平仓储粮见底，开不了仓。捐粮入仓能帮上忙。\n");
+        write("官府开常平仓放赈：出仓 " + r["release"] + " 石，"
+            "实赈到流民手里约 " + r["real"] + " 石，安置流民 " +
+            r["relieved"] + " 人，仓储还剩 " + r["granary"] + " 石。\n");
+        if ((int)r["stolen"] > 0)
+            write("你留意到出仓数与实赈数对不上，坊间说胥吏截留了约 " +
+                r["stolen"] + " 石，可 zaihuang jubao 举报。\n");
+        return 1;
+    }
+
+    if (parts[0] == "jubao") {
+        if (cooldown(me, "jubao", 600, "举报"))
+            return 1;
+        r = d->jubao(country);
+        if (!r)
+            return notify_fail("眼下没有截留账可举报。\n");
+        me->set("zaihuang/jubao", time());
+        me->add("wanshi/shengwang", 3);
+        "/adm/daemons/yincao_d"->record(me, "gongde", 3, "举报赈粮截留");
+        me->save();
+        write("你向府衙举报赈粮截留，追回 " + r["back"] +
+            " 石粮回常平仓，胥吏截留比例被压到 " + r["corrupt"] +
+            "%，声望 +3。\n");
+        return 1;
+    }
+
+    if (parts[0] == "tun") {
+        cost = rice;
+        if (MONEY_D->player_pay(me, cost) != 1)
+            return notify_fail("按市价买一百斤粮要 " + cost +
+                " 文，你身上钱不够。\n");
+        me->add("zaihuang/tunliang", 100);
+        me->save();
+        write("你按米价一石 " + rice + " 文买入一百斤粮囤积，"
+            "现囤粮 " + (int)me->query("zaihuang/tunliang") + " 斤。\n");
+        return 1;
+    }
+
+    if (parts[0] == "mai" || parts[0] == "taijia") {
+        if ((int)me->query("zaihuang/tunliang") < 100)
+            return notify_fail("你囤粮不足一百斤，先 zaihuang tun 买入。\n");
+        if (parts[0] == "taijia" && s["active"] == "")
+            return notify_fail("本地无灾，抬价也无人买账。\n");
+        gain = parts[0] == "taijia" ? rice * 3 / 2 : rice;
+        me->add("zaihuang/tunliang", -100);
+        MONEY_D->pay_player(me, gain);
+        if (parts[0] == "taijia") {
+            me->add("wanshi/shengwang", -3);
+            if ((int)me->query("wanshi/shengwang") < 0)
+                me->set("wanshi/shengwang", 0);
+            gz->adjust_book(country, "pressure", 2);
+            "/adm/daemons/yincao_d"->record(me, "yezhang", 5,
+                "灾期囤粮抬价");
+            write("你趁灾抬价五成卖出一百斤粮，得 " + gain +
+                " 文。买粮的人骂骂咧咧，名声臭了，声望 -3。\n");
+        } else {
+            if (s["active"] != "") {
+                me->add("wanshi/shengwang", 2);
+                "/adm/daemons/yincao_d"->record(me, "gongde", 2,
+                    "灾期平价售粮");
+                write("你灾期平价卖出一百斤粮，得 " + gain +
+                    " 文，街坊记你的好，声望 +2。\n");
+            } else {
+                write("你按市价卖出一百斤粮，得 " + gain + " 文。\n");
+            }
+        }
+        me->save();
+        return 1;
+    }
+
+    return notify_fail("灾荒动作不对，help zaihuang 看用法。\n");
+}

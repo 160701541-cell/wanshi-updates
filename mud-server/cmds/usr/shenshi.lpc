@@ -1,0 +1,38 @@
+// shenshi.lpc 出生身世：投胎命运随机家庭定死后随时可查
+// 出身选不了（2026-12-31 用户拍板）：shenshi 只查看，不选不重掷。
+// 阎罗殿内同名房间动作优先，阳间走本指令看出生家庭。
+
+inherit F_CLEAN_UP;
+
+int main(object me, string arg) {
+    mapping fate;
+
+    fate = me->query("wanshi/fate");
+    if (mapp(fate) && fate["rolled"]) {
+        write("你的命运已经定死，不重掷：\n" +
+            "/adm/daemons/tootai_d"->birth_text(fate) + "\n");
+        return 1;
+    }
+    if (me->query("born")) {
+        write("你这一世的出身：" + (me->query("wanshi/origin") || "平民百姓") +
+            "（老角色出身照旧，不受命运投胎改动影响）。\n");
+        return 1;
+    }
+    write("你还没投胎。出身选不了：走完阴曹四站到阎罗殿洗先天"
+        "属性，点投胎那一刻命运按功德业障随机定国家、家境、"
+        "父母兄弟，定死不重掷。输入 yincao 看走到哪一步。\n");
+    return 1;
+}
+
+int help(object me) {
+    write(@HELP
+指令格式: shenshi    查看出生身世（命运定的家庭）
+
+投胎不再选出身。生在哪个国家州县村镇、家境贫寒小康
+富贵还是权贵、父母兄弟是谁，点投胎那一刻按生死簿
+功德业障加权随机定死，断线不重掷；功德厚好家境概率
+高些，业障重苦出身概率高些，继承点只能小幅挪概率。
+shenshi 随时看出生家庭，qingu 查亲故。
+HELP);
+    return 1;
+}

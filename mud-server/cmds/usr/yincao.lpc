@@ -1,0 +1,276 @@
+// yincao.lpc 阴曹地府开局流程（万世）
+// 新魂开局不在阳间：鬼门关报到 -> 奈何桥喝孟婆汤 ->
+// 判官殿查生死簿 -> 阎罗殿洗先天属性/投胎（出身命运随机）。
+// 步数落存档 yincao/step（0未报到 1已报到 2已喝汤
+// 3已查簿 4已投胎），断线重连按步续走，跳步与重复
+// 结算均拦截；前世与因果在报到时一次定死，不重掷。
+// yincao          查看走到哪一步、下一步做什么
+// yincao bao      鬼门关向牛头报到（定前世与因果账）
+// yincao tang     奈何桥喝孟婆汤（忘前尘，留因果）
+// yincao chabu    判官殿查生死簿（功德业障判福缘）
+
+inherit F_CLEAN_UP;
+
+string *past_jobs = ({
+    "种了大半辈子田", "在码头扛了半生包", "开了间小茶摊",
+    "走街串巷行医", "在衙门当了多年书吏", "打了半辈子铁",
+    "教了几十年蒙学", "跑了半生镖", "在山里打猎为生",
+    "守了半辈子灯塔", "织了半生布", "行船跑了半生河道",
+});
+
+string *past_deaths = ({
+    "寿终正寝，走得安稳", "一场急病，没熬过冬天",
+    "救落水孩童时脱了力", "山洪夜里护着粮仓没走",
+    "积劳成疾，倒在田埂上", "战乱里替家人挡了一刀",
+    "瘟疫时挨家送药，染上了", "年老失足，跌下石阶",
+});
+
+string *past_goods = ({
+    "灾年把自家口粮分给了邻里", "替孤寡老人送终安葬",
+    "修过村口那座桥", "收留过逃荒的母子",
+    "拾金不昧，登门送还", "义诊多年不收穷人诊金",
+    "替人作保担了债，没跑", "雪夜救过冻僵的赶路人",
+});
+
+string *past_regrets = ({
+    "欠兄弟一笔钱，拖到死也没还清", "年轻时说过一句伤人的话，再没机会赔罪",
+    "答应母亲的事，终究没做到", "贪过一回小便宜，夜里常想起",
+    "与挚友闹翻，老死不相往来", "误了女儿的婚事，悔了半生",
+    "见死未救，躲开了", "把祖产败了一半，无颜见列祖",
+});
+
+string room_of(object me) {
+    object env = environment(me);
+    return env ? base_name(env) : "";
+}
+
+int step_of(object me) {
+    if (me->query("born"))
+        return 4;
+    // 老未投胎号已选过出身的，不打回重走阴曹
+    if (me->query("wanshi/origin") && (int)me->query("yincao/step") < 3)
+        return 3;
+    return (int)me->query("yincao/step");
+}
+
+string next_hint(int step) {
+    switch (step) {
+        case 0:
+            return "你在鬼门关外。点「向牛头报到」（yincao bao），"
+                "报上名来，阴差才好引你入关。";
+        case 1:
+            return "你已入鬼门关。往北（north）上奈何桥，"
+                "点「喝孟婆汤」（yincao tang）。";
+        case 2:
+            return "孟婆汤已下肚。往北（north）进判官殿，"
+                "点「查生死簿」（yincao chabu）。";
+        case 3:
+            return "生死簿已查。往北（north）进阎罗殿，洗先天"
+                "属性，再点投胎——生在什么人家由命运随机定。";
+        default:
+            return "你已投胎在阳间，阴曹这一趟走完了。";
+    }
+}
+
+void ensure_past(object me) {
+    int gongde;
+    int yezhang;
+
+    if (me->query("yincao/past_life"))
+        return;
+    me->set("yincao/past_life",
+        "前世" + past_jobs[random(sizeof(past_jobs))] + "，" +
+        past_deaths[random(sizeof(past_deaths))] + "。");
+    me->set("yincao/past_good", past_goods[random(sizeof(past_goods))]);
+    me->set("yincao/past_regret",
+        past_regrets[random(sizeof(past_regrets))]);
+    // 因果账：善恶各有底数，轮回过的人前世修为也记一笔
+    gongde = 3 + random(8) + (int)me->query("lunhui/count") * 2;
+    yezhang = 3 + random(8);
+    if ((int)me->query("shen") > 0)
+        gongde += 2;
+    if ((int)me->query("shen") < 0)
+        yezhang += 2;
+    me->set("yincao/gongde", gongde);
+    me->set("yincao/yezhang", yezhang);
+}
+
+int do_bao(object me) {
+    if (step_of(me) >= 1)
+        return notify_fail("牛头翻了翻名册：你早报过到了，名册上有你，"
+            "不用再报。\n" + next_hint(step_of(me)) + "\n");
+    if (room_of(me) != "/d/register/yincao/guimenguan")
+        return notify_fail("报到须在鬼门关向牛头报。你不在鬼门关，"
+            "阴差找不到你。\n" + next_hint(step_of(me)) + "\n");
+    ensure_past(me);
+    me->set("yincao/step", 1);
+    me->save();
+    message_vision("牛头提起朱笔，在名册上勾了$N的名字，"
+        "马面侧身让开一条道。\n", me);
+    write("牛头瓮声道：" + me->query("name") + "，到了。生前种种，"
+        "判官殿自有账本；我只管引路。\n");
+    write("你隐约想起：" + me->query("yincao/past_life") + "\n");
+    write(next_hint(1) + "\n");
+    return 1;
+}
+
+int do_tang(object me) {
+    int step = step_of(me);
+
+    if (step >= 2)
+        return notify_fail("孟婆摆摆手：汤你已经喝过了，再喝也忘不掉"
+            "因果，孩子，上路吧。\n" + next_hint(step) + "\n");
+    if (step < 1)
+        return notify_fail("孟婆抬眼：没在鬼门关报到的魂，汤不给你。"
+            "先回去报到。\n" + next_hint(step) + "\n");
+    if (room_of(me) != "/d/register/yincao/naiheqiao")
+        return notify_fail("孟婆汤只在奈何桥头喝。你不在桥头，"
+            "闻不着汤味。\n" + next_hint(step) + "\n");
+    write("孟婆舀起一碗汤，热气里浮着你前世的影子——" +
+        me->query("yincao/past_good") + "；也浮着一桩憾事——" +
+        me->query("yincao/past_regret") + "。\n");
+    write("孟婆轻声道：喝了吧。名字、面孔、恩怨，都留在桥这边；"
+        "功德业障是因果，汤洗不掉，判官簿上记着呢。\n");
+    message_vision("$N接过孟婆汤，一饮而尽。前尘如潮退去，"
+        "只剩心口一点说不清的牵挂。\n", me);
+    me->set("yincao/step", 2);
+    me->save();
+    write(next_hint(2) + "\n");
+    return 1;
+}
+
+int do_chabu(object me) {
+    int step = step_of(me);
+    int gongde;
+    int yezhang;
+    int diff;
+    int fuyuan;
+    string verdict;
+
+    if (step >= 3)
+        return notify_fail("崔判官合上生死簿：你的账已经查过了，"
+            "判词落定，不再翻。\n" + next_hint(step) + "\n");
+    if (step < 2)
+        return notify_fail("崔判官头也不抬：没喝孟婆汤的魂不查簿。"
+            "先过奈何桥。\n" + next_hint(step) + "\n");
+    if (room_of(me) != "/d/register/yincao/panguandian")
+        return notify_fail("生死簿在判官殿。你不在殿上，"
+            "判官笔落不到你的名字上。\n" +
+            next_hint(step) + "\n");
+    ensure_past(me);
+    gongde = (int)me->query("yincao/gongde");
+    yezhang = (int)me->query("yincao/yezhang");
+    diff = gongde - yezhang;
+    if (diff >= 5) {
+        verdict = "积善之家，必有余庆。这一世福缘深厚，"
+            "洗先天属性时福缘有加成。";
+        fuyuan = 3;
+    } else if (diff >= 2) {
+        verdict = "善多于过，福缘不薄。洗先天属性时福缘有加成。";
+        fuyuan = 2;
+    } else if (diff >= -1) {
+        verdict = "功过相抵，寻常命数。这一世是好是歹，看你自己走。";
+        fuyuan = 0;
+    } else if (diff >= -4) {
+        verdict = "业障略重，福缘要薄一些。这一世多行善事，"
+            "把账慢慢还上。";
+        fuyuan = -1;
+    } else {
+        verdict = "业障深重，这一世开局多坎坷。滥杀无辜只会让账"
+            "越记越厚，突破时绝慧难进，切记。";
+        fuyuan = -2;
+    }
+    me->set("yincao/fuyuan", fuyuan);
+    me->set("yincao/verdict", verdict);
+    me->set("yincao/step", 3);
+    "/adm/daemons/yincao_d"->ensure_past_debt(me);
+    me->save();
+    message_vision("崔判官翻开生死簿，判官笔在$N的名字上停了停。\n", me);
+    write("生死簿上写着：" + me->query("yincao/past_life") + "\n");
+    write("功德一栏：" + me->query("yincao/past_good") +
+        "，记功德 " + gongde + " 分。\n");
+    write("业障一栏：" + me->query("yincao/past_regret") +
+        "，记业障 " + yezhang + " 分。\n");
+    if ((int)me->query("lunhui/count") > 0)
+        write("簿边另有小字：此魂已轮回 " +
+            (int)me->query("lunhui/count") + " 次，前世最高 " +
+            (int)me->query("lunhui/last_layer") + " 层，享年 " +
+            (int)me->query("lunhui/last_age") + " 岁，记忆未散。\n");
+    write("崔判官判道：" + verdict + "\n");
+    write("/adm/daemons/yincao_d"->past_hint(me) + "\n");
+    write(next_hint(3) + "\n");
+    return 1;
+}
+
+int main(object me, string arg) {
+    int step = step_of(me);
+
+    if (!arg || arg == "cha" || arg == "view") {
+        if (step >= 4)
+            write(next_hint(4) + "\n");
+        else
+            write("阴曹地府开局：第 " + (step + 1) + " 站（共四站，"
+                "鬼门关、奈何桥、判官殿、阎罗殿）。\n" +
+                next_hint(step) + "\n");
+        if (me->query("yincao/verdict"))
+            write("生死簿判词：" + me->query("yincao/verdict") + "\n");
+        return 1;
+    }
+    if (arg == "zhang" || arg == "zhangben" || arg == "gongde") {
+        write("/adm/daemons/yincao_d"->ledger_view(me)); return 1;
+    }
+    if (arg == "liudao") {
+        write("六道分流眼下判：" +
+            "/adm/daemons/yincao_d"->liudao_of(me) + "（" +
+            "/adm/daemons/yincao_d"->liudao_desc(
+                "/adm/daemons/yincao_d"->liudao_of(me)) +
+            "）。轮回结算时按此分流，yincao zhang 查账。\n");
+        return 1;
+    }
+    if (arg == "shouxing" || arg == "diyu")
+        return "/adm/daemons/yincao_d"->suffer_hell(me);
+    if (arg == "huanzhang" || arg == "liaojie")
+        return "/adm/daemons/yincao_d"->settle_past(me);
+    if (step >= 4)
+        return notify_fail("你已投胎在阳间，阴曹的手续办完了。"
+            "查因果账 yincao zhang、看六道 yincao liudao、"
+            "了结前世旧账 yincao huanzhang。\n");
+    if (arg == "bao" || arg == "baodao")
+        return do_bao(me);
+    if (arg == "tang" || arg == "hetang")
+        return do_tang(me);
+    if (arg == "chabu" || arg == "shengsibo")
+        return do_chabu(me);
+    return notify_fail("阴曹只认 yincao 查看进度、yincao bao 报到、"
+        "yincao tang 喝孟婆汤、yincao chabu 查生死簿、"
+        "yincao zhang 查因果账、yincao liudao 看六道、"
+        "yincao shouxing 地狱受刑、yincao huanzhang 了结前世旧账。\n" +
+        next_hint(step) + "\n");
+}
+
+int help(object me) {
+    write(@HELP
+指令格式: yincao          查看阴曹开局走到哪一步
+          yincao bao      鬼门关向牛头报到
+          yincao tang     奈何桥喝孟婆汤
+          yincao chabu    判官殿查生死簿
+          yincao zhang    查功德业障因果账（投胎后持续记账）
+          yincao liudao   看六道轮回分流判向
+          yincao shouxing 十八层地狱受刑洗业障
+          yincao huanzhang 当面了结前世旧账
+
+新魂开局在阴曹地府：鬼门关报到定前世与因果账，过奈何桥
+喝孟婆汤忘前尘（功德业障洗不掉），判官殿查生死簿判福缘，
+最后进阎罗殿洗先天属性、投胎转世——出身选不了，
+生在哪个国家哪户人家、家境贫寒还是权贵、父母是谁，点投胎
+那一刻按功德业障加权随机定死，断线不重掷；功德厚好家境
+概率高些，业障重苦出身概率高些，继承点只能小幅挪概率。点选客户端每站
+都有按钮，不用打指令；断线重连按步续走，不用重来。
+投胎后行善作恶持续记账：赈济、请客、送礼、还钱、除恶记
+功德，滥杀无辜、偷窃记业障。业障压功德五十以上绝慧无法
+突破，可行善或去十八层地狱受刑洗账。轮回时按账分六道：
+天道、人道、修罗道、饿鬼道、畜生道、地狱道。前世旧账牵
+着一位阳间故人后人，问他前世可相认，当面了结。
+HELP);
+    return 1;
+}

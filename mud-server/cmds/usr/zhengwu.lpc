@@ -1,0 +1,48 @@
+// zhengwu.lpc 政务：有官职者在府衙办卷宗，攒资历升迁
+inherit F_CLEAN_UP;
+
+int main(object me, string arg) {
+    string rank = me->query("wanshi/guanzhi");
+    int left = (int)me->query("wanshi/zhengwu_until") - time();
+    int count;
+
+    object hd = load_object("/adm/daemons/hierarchy_d");
+    if (!rank)
+        return notify_fail("你没官职在身，府衙的卷宗轮不到你办。"
+            "先 guanzhi 看看能不能领授。\n");
+    if (!hd->in_jurisdiction(me, environment(me)) ||
+        base_name(environment(me)) != "/d/dasheng/yamen")
+        return notify_fail("政务卷宗在京兆府衙办，你的管辖是" +
+            hd->jurisdiction_of(me)["scope"] + "，不在府衙办不了。quyu 看层级。\n");
+    if (left > 0)
+        return notify_fail("卷宗刚办完一摞，歇口气。还要等" + left + "秒。\n");
+    if ((int)me->query("jing") < 15)
+        return notify_fail("你精气不足十五点，看卷宗都重影。养足精神再来。\n");
+
+    me->add("jing", -15);
+    me->set("wanshi/zhengwu_until", time() + 600);
+    me->add("wanshi/zhengwu_count", 1);
+    me->add("potential", 5);
+    count = (int)me->query("wanshi/zhengwu_count");
+    if (rank == "文吏" && count >= 10) {
+        me->set("wanshi/guanzhi", "主簿");
+        rank = "主簿";
+        write("上峰看你政务勤勉，升你为「主簿」！\n");
+    } else if (rank == "主簿" && count >= 30) {
+        me->set("wanshi/guanzhi", "县丞");
+        rank = "县丞";
+        write("上峰看你政务勤勉，升你为「县丞」！\n");
+    }
+    me->save();
+    message_vision("$N在府衙埋头办卷宗，盐案田赋一笔笔理清。\n", me);
+    write("办完一摞卷宗，耗精气十五点，潜能 +5。现任「" + rank +
+        "」，累计办政务" + count + "回。fenglu 可领俸禄。\n");
+    return 1;
+}
+
+int help(object me) {
+    write(@HELP
+指令格式: zhengwu    办政务（须有官职，耗精气十五，冷却十分钟）
+HELP);
+    return 1;
+}

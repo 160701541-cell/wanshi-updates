@@ -1,0 +1,905 @@
+// zuixing.lpc 购买与罪行自由度（万世）：买卖是正道，作恶有代价
+// 购买：zuixing mai <人> <货> 向人买物品/服务/情报，可讨价、赊账、
+//       买店铺地契（接 shichang 开店 / jiayuan 家园入口）
+// 罪行：lesuo 勒索 / jie 劫掠（人/商队/店铺）/ tou 偷盗（钱/物）/
+//       bang 绑架索赎。全部接因果账：业障（yincao_d）、声望、
+//       通缉悬赏（wanted 点，够高挂 killer 通缉状态）、关系仇恨、
+//       受害者家人势力报复。明确不做性侵玩法。
+// 销赃 xiaozang、自首 touan 交罚金清通缉、查账 zuixing。
+
+inherit F_CLEAN_UP;
+
+string key_of(object npc) {
+    return replace_string((string)npc->query("id"), " ", "_");
+}
+
+int rel_of(object me, object npc) {
+    return (int)me->query("ziyou/rel/" + key_of(npc));
+}
+
+void add_rel(object me, object npc, int delta) {
+    int v;
+    v = rel_of(me, npc) + delta;
+    if (v > 100)
+        v = 100;
+    if (v < -100)
+        v = -100;
+    me->set("ziyou/rel/" + key_of(npc), v);
+    me->set("ziyou/relname/" + key_of(npc), npc->name());
+}
+
+void note_mem(object me, object npc, string event) {
+    me->set("ziyou/mem/" + key_of(npc), event);
+    me->set("ziyou/mem_at/" + key_of(npc), time());
+}
+
+// 实力口径：阅历 + 内力 + 境界层
+int power_of(object ob) {
+    return (int)ob->query("combat_exp") / 10 + (int)ob->query("max_neili") + (int)ob->query("xiuxian/layer") * 200 + 20;
+}
+
+// 背景：官身/宗门/商贾之家，勒索绑架更难、后果更重
+int backing_of(object npc) {
+    string id;
+    id = (string)npc->query("id");
+    if (npc->query("family/family_name"))
+        return 3;
+    if (id == "guan bing" || id == "jin jun" || id == "du tou" ||
+        id == "wen li" || id == "cun zhang")
+        return 3;
+    if (id == "zhang gui" || id == "shang fan")
+        return 2;
+    return 1;
+}
+
+int witness_count(object me, object victim) {
+    object *obs;
+    object ob;
+    int n;
+    obs = all_inventory(environment(me));
+    n = 0;
+    foreach (ob in obs) {
+        if (ob == me || ob == victim || !ob->is_character() ||
+            !living(ob))
+            continue;
+        n++;
+    }
+    return n;
+}
+
+// 因果结算：业障、声望、通缉、报复账一并落
+void punish(object me, object npc, int yezhang, int wanted,
+    int rel_delta, string reason) {
+    "/adm/daemons/yincao_d"->record(me, "yezhang", yezhang, reason);
+    me->add("wanshi/shengwang", -yezhang);
+    if ((int)me->query("wanshi/shengwang") < 0)
+        me->set("wanshi/shengwang", 0);
+    me->add("zuixing/wanted", wanted);
+    me->add("zuixing/crimes", 1);
+    me->add("zuixing/revenge", 1);
+    if (npc) {
+        add_rel(me, npc, rel_delta);
+        note_mem(me, npc, reason);
+    }
+    if ((int)me->query("zuixing/wanted") >= 10 &&
+        !me->query_condition("killer")) {
+        me->apply_condition("killer", 600);
+        tell_object(me, "官府贴出你的通缉画像，悬赏" +
+            (int)me->query("zuixing/wanted") * 100 +
+            "文——捕快见你便拿，zuixing touan 可自首交罚金。\n");
+    } else if (wanted > 0) {
+        tell_object(me, "（通缉点 +" + wanted + "，现共" +
+            (int)me->query("zuixing/wanted") + "，悬赏" +
+            (int)me->query("zuixing/wanted") * 100 + "文，zuixing 可查。）\n");
+    }
+    me->save();
+}
+
+// 家人势力报复：仇账攒够，行走江湖会被人堵
+void maybe_revenge(object me) {
+    int revenge;
+    revenge = (int)me->query("zuixing/revenge");
+    if (revenge < 3)
+        return;
+    if (time() - (int)me->query("zuixing/revenge_at") < 600)
+        return;
+    me->set("zuixing/revenge_at", time());
+    me->add("zuixing/revenge", -2);
+    if ((int)me->query("qi") > 60)
+        me->add("qi", -40);
+    message_vision("几个汉子从巷口堵住$N：就是你欺负我们家人？" +
+        "一顿拳脚把$N打得鼻青脸肿，撂下话：这笔账没完！\n", me);
+    me->save();
+}
+
+object find_npc(object me, string id) {
+    object ob;
+    if (!id || id == "")
+        return 0;
+    ob = present(id, environment(me));
+    if (!ob || ob == me || !ob->is_character() || userp(ob) ||
+        !living(ob))
+        return 0;
+    return ob;
+}
+
+// 解析「<人> [余下]」，人物编号常带空格，多词优先
+object parse_npc(object me, string rest, string *extra_out) {
+    object npc;
+    string *parts;
+    string who;
+    string extra;
+    extra_out[0] = "";
+    if (!rest || rest == "")
+        return 0;
+    npc = find_npc(me, rest);
+    if (npc)
+        return npc;
+    parts = explode(rest, " ");
+    if (sizeof(parts) >= 3) {
+        npc = find_npc(me, parts[0] + " " + parts[1] + " " + parts[2]);
+        if (npc) {
+            extra_out[0] = implode(parts[3..], " ");
+            return npc;
+        }
+    }
+    if (sizeof(parts) >= 2) {
+        npc = find_npc(me, parts[0] + " " + parts[1]);
+        if (npc) {
+            extra_out[0] = implode(parts[2..], " ");
+            return npc;
+        }
+    }
+    if (sscanf(rest, "%s %s", who, extra) == 2) {
+        npc = find_npc(me, who);
+        if (npc) {
+            extra_out[0] = extra;
+            return npc;
+        }
+    }
+    return 0;
+}
+
+object make_wu(string name, string id, int value, int stolen) {
+    object ob;
+    ob = new("/clone/misc/ziyou_wu");
+    ob->setup_as(name, id, value);
+    if (stolen)
+        ob->set("zuixing/stolen", 1);
+    return ob;
+}
+
+// ---------- 购买 ----------
+mapping goods_catalog() {
+    return ([
+        "ganliang": ([ "name": "一包干粮", "price": 30 ]),
+        "jiucai": ([ "name": "一桌酒菜", "price": 100 ]),
+        "caoyao": ([ "name": "一包草药", "price": 80 ]),
+        "bu": ([ "name": "一匹粗布", "price": 150 ]),
+        "gongju": ([ "name": "一套工具", "price": 200 ]),
+        "qingbao": ([ "name": "一条情报", "price": 200 ]),
+        "fuwu": ([ "name": "跑腿引路", "price": 50 ]),
+        "dianpu": ([ "name": "店铺地契", "price": 50000 ]),
+        "diqi": ([ "name": "宅基地契", "price": 30000 ]),
+    ]);
+}
+
+int do_mai(object me, string rest) {
+    object npc;
+    string *extra;
+    string goods;
+    mapping cat;
+    mapping item;
+    int price;
+    extra = ({ "" });
+    npc = parse_npc(me, rest, extra);
+    if (!npc)
+        return notify_fail("向谁买？zuixing mai <人物> <货>，货有" +
+            "ganliang 干粮/jiucai 酒菜/caoyao 草药/bu 布/gongju 工具/" +
+            "qingbao 情报/fuwu 服务/dianpu 店铺地契/diqi 宅基地契。\n");
+    goods = extra[0];
+    cat = goods_catalog();
+    if (!cat[goods])
+        return notify_fail(npc->name() + "摇头：我这儿没这样货。" +
+            "可买 ganliang/jiucai/caoyao/bu/gongju/qingbao/fuwu/" +
+            "dianpu/diqi。\n");
+    item = cat[goods];
+    price = item["price"];
+    if ((goods == "dianpu" || goods == "diqi") &&
+        backing_of(npc) < 2)
+        return notify_fail(npc->name() +
+            "摆手：地契这等大事，我做不了主，去找掌柜、行商前辈谈。\n");
+    if (rel_of(me, npc) <= -20)
+        return notify_fail(npc->name() + "冷着脸：不卖给你，滚。\n");
+    // 熟人价
+    if (rel_of(me, npc) >= 30)
+        price = price * 9 / 10;
+    me->set_temp("zuixing/offer_npc", npc->query("id"));
+    me->set_temp("zuixing/offer_goods", goods);
+    me->set_temp("zuixing/offer_price", price);
+    me->set_temp("zuixing/offer_round", 0);
+    message_vision("$N问" + npc->name() + "买" + item["name"] +
+        "，对方开价" + price + "文。zuixing taojia 讨价、" +
+        "zuixing chengjiao 成交付钱、zuixing shezhang 赊账先拿货。\n", me);
+    return 1;
+}
+
+int do_taojia(object me) {
+    object npc;
+    int price;
+    int round;
+    npc = find_npc(me, me->query_temp("zuixing/offer_npc"));
+    if (!npc)
+        return notify_fail("没正在谈的买卖，先 zuixing mai <人物> <货>。\n");
+    price = (int)me->query_temp("zuixing/offer_price");
+    round = (int)me->query_temp("zuixing/offer_round") + 1;
+    me->set_temp("zuixing/offer_round", round);
+    if (random(100) < 65 - round * 15 + rel_of(me, npc) / 5) {
+        price = price * 85 / 100;
+        if (price < 5)
+            price = 5;
+        me->set_temp("zuixing/offer_price", price);
+        message_vision("$N磨了半天嘴皮，" + npc->name() +
+            "松口：那就" + price + "文，不能再少了。\n", me);
+    } else if (random(100) < 40) {
+        me->delete_temp("zuixing/offer_npc");
+        add_rel(me, npc, -2);
+        message_vision(npc->name() + "不耐烦地摆手：爱买不买，" +
+            "这买卖不做了。\n", me);
+    } else {
+        message_vision(npc->name() + "咬死" + price +
+            "文：一文不少，讨价也没用。\n", me);
+    }
+    return 1;
+}
+
+int deliver_goods(object me, object npc, string goods, int price,
+    int on_credit) {
+    object ob;
+    mapping item;
+    item = goods_catalog()[goods];
+    if (goods == "qingbao") {
+        string tip;
+        if ((int)me->query("zuixing/wanted") > 0)
+            tip = "官府悬赏你的赏格是" + (int)me->query("zuixing/wanted") * 100 + "文，捕快在各县衙口都贴了画像，自首交罚金能销。";
+        else if (rel_of(me, npc) >= 15)
+            tip = npc->name() + "压低声音：市集盐价要涨，商队迟到三天了，" +
+                "囤盐的都发了；还有，黑风寨最近劫道勤，出门绕着走。";
+        else
+            tip = npc->name() + "说：最近江湖不太平，匪盗劫道、商队迟到，" +
+                "出门多带盘缠少露财。";
+        tell_object(me, "情报到手：" + tip + "\n");
+    } else if (goods == "fuwu") {
+        me->add("jing", 30);
+        me->add("food", 40);
+        message_vision(npc->name() + "替$N跑腿引路、备了吃食，" +
+            "$N歇过气来，精神好了不少。\n", me);
+    } else if (goods == "jiucai") {
+        me->add("food", 100);
+        me->add("water", 100);
+        message_vision("$N与" + npc->name() +
+            "对坐吃了一桌酒菜，酒足饭饱。\n", me);
+    } else {
+        ob = make_wu(item["name"], goods, price, 0);
+        ob->move(me);
+        message_vision(npc->name() + "把" + item["name"] +
+            "交到$N手里。\n", me);
+        if (goods == "dianpu") {
+            me->set("zuixing/deed_shop", 1);
+            tell_object(me, "店铺地契到手：shichang 开店 可租铺经营，" +
+                "地契在手租金从优（以市场行情为准）。\n");
+        }
+        if (goods == "diqi") {
+            me->set("zuixing/deed_land", 1);
+            tell_object(me, "宅基地契到手：jiayuan xuanzhi 选址建家园" +
+                "时可凭契落户。\n");
+        }
+    }
+    add_rel(me, npc, on_credit ? 1 : 3);
+    note_mem(me, npc, on_credit ? "赊账买货" : "买货成交");
+    me->add("zuixing/bought", 1);
+    me->delete_temp("zuixing/offer_npc");
+    me->save();
+    return 1;
+}
+
+int do_chengjiao(object me) {
+    object npc;
+    string goods;
+    int price;
+    npc = find_npc(me, me->query_temp("zuixing/offer_npc"));
+    if (!npc)
+        return notify_fail("没正在谈的买卖，先 zuixing mai <人物> <货>。\n");
+    goods = me->query_temp("zuixing/offer_goods");
+    price = (int)me->query_temp("zuixing/offer_price");
+    if (MONEY_D->player_pay(me, price) != 1)
+        return notify_fail("你身上钱不够付" + price +
+            "文。可以讨价，或交情够时 zuixing shezhang 赊账。\n");
+    message_vision("$N付了" + price + "文，买卖成交。\n", me);
+    return deliver_goods(me, npc, goods, price, 0);
+}
+
+int do_shezhang(object me) {
+    object npc;
+    string goods;
+    int price;
+    string key;
+    npc = find_npc(me, me->query_temp("zuixing/offer_npc"));
+    if (!npc)
+        return notify_fail("没正在谈的买卖，先 zuixing mai <人物> <货>。\n");
+    goods = me->query_temp("zuixing/offer_goods");
+    price = (int)me->query_temp("zuixing/offer_price");
+    key = key_of(npc);
+    if (goods == "dianpu" || goods == "diqi")
+        return notify_fail(npc->name() +
+            "摇头：地契不赊，一手交钱一手交契。\n");
+    if ((int)me->query("zuixing/debt/" + key) > 0)
+        return notify_fail(npc->name() +
+            "摇头：上回赊的还没还，概不续赊。先 zuixing huanzhang。\n");
+    if (rel_of(me, npc) < 10 && price > 200)
+        return notify_fail(npc->name() +
+            "上下打量你：交情没到，赊不了这么大的账。" +
+            "先请客攀谈熟络，或付现钱。\n");
+    me->set("zuixing/debt/" + key, price * 11 / 10);
+    me->set("zuixing/debt_name/" + key, npc->name());
+    me->set("zuixing/debt_at/" + key, time());
+    message_vision(npc->name() + "在账本上记下$N赊欠" +
+        (price * 11 / 10) + "文（含一成赊账息），货先拿走：" +
+        "记得 zuixing huanzhang 还账，拖久了伤交情、坏名声。\n", me);
+    return deliver_goods(me, npc, goods, price, 1);
+}
+
+int do_huanzhang(object me, string rest) {
+    object npc;
+    string *extra;
+    string key;
+    int debt;
+    extra = ({ "" });
+    npc = parse_npc(me, rest, extra);
+    if (!npc)
+        return notify_fail("还谁的账？zuixing huanzhang <人物>\n");
+    key = key_of(npc);
+    debt = (int)me->query("zuixing/debt/" + key);
+    if (debt <= 0)
+        return notify_fail("你不欠" + npc->name() + "赊账。\n");
+    if (MONEY_D->player_pay(me, debt) != 1)
+        return notify_fail("你身上钱不够还这笔" + debt + "文的账。\n");
+    me->delete("zuixing/debt/" + key);
+    add_rel(me, npc, 5);
+    note_mem(me, npc, "还赊账");
+    "/adm/daemons/yincao_d"->record(me, "gongde", 2, "还赊账守信");
+    message_vision("$N把欠" + npc->name() + "的赊账连息还清了，" +
+        "对方在账本上划掉这一笔，笑脸相迎。\n", me);
+    me->save();
+    return 1;
+}
+
+// ---------- 罪行 ----------
+int check_victim(object me, object npc, string act) {
+    if ((int)npc->query("age") > 0 && (int)npc->query("age") < 16)
+        return notify_fail("对孩子下手，江湖人人得而诛之——这事做不得。\n");
+    if (time() - (int)npc->query_temp("zuixing/victim_at") < 300)
+        return notify_fail(npc->name() +
+            "刚遭过难，戒备正严，换个目标或等风头过去。\n");
+    if ((int)me->query("jing") < 10)
+        return notify_fail("你累得提不起劲，先歇歇再说。\n");
+    me->add("jing", -10);
+    return 0;
+}
+
+int do_lesuo(object me, string rest) {
+    object npc;
+    string *extra;
+    int chance;
+    int wit;
+    int got;
+    extra = ({ "" });
+    npc = parse_npc(me, rest, extra);
+    if (!npc)
+        return notify_fail("勒索谁？zuixing lesuo <人物>（作恶记业障、" +
+            "涨通缉、结仇家报复）\n");
+    if (check_victim(me, npc, "lesuo"))
+        return 1;
+    wit = witness_count(me, npc);
+    chance = 45 + (power_of(me) - power_of(npc)) / 5 - backing_of(npc) * 8 - wit * 5;
+    if (chance < 5)
+        chance = 5;
+    if (chance > 90)
+        chance = 90;
+    npc->set_temp("zuixing/victim_at", time());
+    if (random(100) < chance) {
+        got = 50 + random(200) * backing_of(npc);
+        MONEY_D->pay_player(me, got);
+        message_vision("$N把" + npc->name() +
+            "堵在墙角低声威胁，对方哆哆嗦嗦掏出" + got +
+            "文钱求饶。\n", me);
+        punish(me, npc, 4, wit > 0 ? 3 : 1, -30,
+            "勒索" + npc->name());
+    } else {
+        message_vision(npc->name() + "梗着脖子喊起来：来人啊，" +
+            "有人勒索！$N只得悻悻退开。\n", me);
+        if ((int)me->query("qi") > 50)
+            me->add("qi", -25);
+        punish(me, npc, 3, 4, -20, "勒索" + npc->name() + "未遂喊官");
+    }
+    return 1;
+}
+
+int do_jie(object me, string rest) {
+    object npc;
+    string *extra;
+    object ob;
+    int chance;
+    int wit;
+    int got;
+    string roomfile;
+    extra = ({ "" });
+    roomfile = base_name(environment(me));
+    if (rest == "shangdui" || rest == "商队") {
+        npc = find_npc(me, "shang fan");
+        if (!npc && strsrch(roomfile, "yidao") < 0 &&
+            strsrch(roomfile, "guankou") < 0 &&
+            strsrch(roomfile, "shiji") < 0)
+            return notify_fail("这儿没商队可劫。去市集、驿道、关口" +
+                "等商队路过处。\n");
+        if ((int)me->query("jing") < 15)
+            return notify_fail("你累得提不起刀，先歇歇。\n");
+        me->add("jing", -15);
+        wit = witness_count(me, npc);
+        chance = 55 + power_of(me) / 10 - wit * 5;
+        if (chance > 90)
+            chance = 90;
+        if (random(100) < chance) {
+            got = 300 + random(700);
+            MONEY_D->pay_player(me, got);
+            ob = make_wu("一包劫来的货物", "zanghuo", 400, 1);
+            ob->move(me);
+            message_vision("$N拦路劫下商队，抢得" + got +
+                "文钱和一包货物，商队伙计四散逃命。\n", me);
+            punish(me, npc, 6, 6, -40, "劫掠商队");
+        } else {
+            message_vision("商队护卫抽刀迎上，$N寡不敌众，挨了几下" +
+                "仓皇逃走，官府很快贴出通缉。\n", me);
+            if ((int)me->query("qi") > 80)
+                me->add("qi", -50);
+            punish(me, npc, 5, 8, -30, "劫商队未遂");
+        }
+        return 1;
+    }
+    if (rest == "dianpu" || rest == "店铺") {
+        npc = find_npc(me, "zhang gui");
+        if (!npc)
+            npc = find_npc(me, "xiao er");
+        if (!npc)
+            return notify_fail("这儿没店铺可劫，去有掌柜小二的店里。\n");
+        if (check_victim(me, npc, "jie"))
+            return 1;
+        wit = witness_count(me, npc);
+        chance = 40 + (power_of(me) - power_of(npc)) / 5 - wit * 6;
+        if (chance < 5)
+            chance = 5;
+        if (chance > 85)
+            chance = 85;
+        npc->set_temp("zuixing/victim_at", time());
+        if (random(100) < chance) {
+            got = 500 + random(1500);
+            MONEY_D->pay_player(me, got);
+            message_vision("$N闯进店里逼开" + npc->name() +
+                "，抢走柜上" + got + "文钱扬长而去。\n", me);
+            punish(me, npc, 7, 10, -50, "劫掠店铺");
+        } else {
+            message_vision(npc->name() + "敲响铜锣喊抓贼，街坊围上来" +
+                "把$N一顿好打，扭送官府的路上$N挣脱逃了。\n", me);
+            if ((int)me->query("qi") > 80)
+                me->add("qi", -60);
+            punish(me, npc, 6, 12, -40, "劫店铺未遂");
+        }
+        return 1;
+    }
+    npc = parse_npc(me, rest, extra);
+    if (!npc)
+        return notify_fail("劫谁？zuixing jie <人物>，或 jie shangdui " +
+            "劫商队、jie dianpu 劫店铺（重罪：业障、通缉、报复）。\n");
+    if (check_victim(me, npc, "jie"))
+        return 1;
+    wit = witness_count(me, npc);
+    chance = 50 + (power_of(me) - power_of(npc)) / 5 - backing_of(npc) * 6 - wit * 5;
+    if (chance < 5)
+        chance = 5;
+    if (chance > 90)
+        chance = 90;
+    npc->set_temp("zuixing/victim_at", time());
+    if (random(100) < chance) {
+        got = 100 + random(400) * backing_of(npc);
+        MONEY_D->pay_player(me, got);
+        ob = make_wu("劫来的包袱", "zanghuo", 200, 1);
+        ob->move(me);
+        message_vision("$N拦住" + npc->name() + "明抢，夺走" + got +
+            "文钱和一个包袱。\n", me);
+        punish(me, npc, 5, wit > 0 ? 5 : 2, -40, "劫掠" + npc->name());
+    } else {
+        message_vision(npc->name() + "拼死反抗大喊救命，$N抢夺不成" +
+            "反挨了几下，落荒而逃。\n", me);
+        if ((int)me->query("qi") > 60)
+            me->add("qi", -40);
+        punish(me, npc, 4, 6, -30, "劫掠" + npc->name() + "未遂");
+    }
+    return 1;
+}
+
+// 失主事后发现：延迟结算，通缉与仇恨照样落账
+void discover_theft(object me, string npc_name, string npc_id) {
+    if (!objectp(me) || !userp(me))
+        return;
+    tell_object(me, npc_name +
+        "回家一摸钱袋发现少了钱，报了官——官府按目击者描述" +
+        "记下了你的相貌。\n");
+    me->add("zuixing/wanted", 2);
+    me->add("zuixing/revenge", 1);
+    if ((int)me->query("zuixing/wanted") >= 10 &&
+        !me->query_condition("killer"))
+        me->apply_condition("killer", 600);
+    me->save();
+}
+
+int do_tou(object me, string rest) {
+    object npc;
+    string *extra;
+    object *inv;
+    object ob;
+    int chance;
+    int wit;
+    int got;
+    extra = ({ "" });
+    npc = parse_npc(me, rest, extra);
+    if (!npc)
+        return notify_fail("偷谁？zuixing tou <人物> [物品]（被目击、" +
+            "失主发现都会涨通缉记业障）\n");
+    if ((int)me->query("jing") < 5)
+        return notify_fail("你累得手都抬不起来，先歇歇。\n");
+    me->add("jing", -5);
+    wit = witness_count(me, npc);
+    chance = 40 + (int)me->query("dex") - power_of(npc) / 10 - wit * 6;
+    if (chance < 5)
+        chance = 5;
+    if (chance > 90)
+        chance = 90;
+    if (random(100) >= chance) {
+        message_vision("$N的手刚探过去就被" + npc->name() +
+            "一把攥住：好你个贼！街坊都围了过来。\n", me);
+        if (MONEY_D->player_pay(me, 100) == 1)
+            tell_object(me, "你赔了一两银子才脱身。\n");
+        else if ((int)me->query("qi") > 40) {
+            me->add("qi", -30);
+            tell_object(me, "你挨了一顿揍才挣脱。\n");
+        }
+        punish(me, npc, 3, 4, -25, "偷窃" + npc->name() + "被抓");
+        return 1;
+    }
+    // 得手：偷指定物或摸钱
+    ob = 0;
+    if (extra[0] != "") {
+        inv = all_inventory(npc);
+        foreach (object x in inv) {
+            if (!x->query("equipped") && !x->query("money_id") &&
+                (x->query("id") == extra[0] ||
+                    strsrch(x->name(), extra[0]) >= 0))
+                ob = x;
+        }
+    }
+    if (ob) {
+        ob->move(me);
+        ob->set("zuixing/stolen", 1);
+        message_vision("$N手指一勾，神不知鬼不觉摸走了" +
+            npc->name() + "的" + ob->name() + "。\n", me);
+    } else {
+        got = 20 + random(180) * backing_of(npc);
+        MONEY_D->pay_player(me, got);
+        message_vision("$N手指一勾，摸走了" + npc->name() +
+            "钱袋里的" + got + "文钱。\n", me);
+    }
+    "/adm/daemons/yincao_d"->record(me, "yezhang", 2,
+        "偷窃" + npc->name());
+    me->add("wanshi/shengwang", -1);
+    if ((int)me->query("wanshi/shengwang") < 0)
+        me->set("wanshi/shengwang", 0);
+    add_rel(me, npc, -10);
+    note_mem(me, npc, "偷窃");
+    me->add("zuixing/crimes", 1);
+    if (wit > 0 && random(100) < 30 + wit * 15) {
+        tell_object(me, "有人看见了你的小动作，悄悄去报了官。\n");
+        me->add("zuixing/wanted", 3);
+        me->add("zuixing/revenge", 1);
+    }
+    call_out("discover_theft", 15, me, npc->name(),
+        (string)npc->query("id"));
+    me->save();
+    return 1;
+}
+
+int do_xiaozang(object me, string rest) {
+    object ob;
+    object fence;
+    int value;
+    int got;
+    if (!rest || rest == "")
+        return notify_fail("销什么赃？zuixing xiaozang <赃物>（须在" +
+            "市集或行商跟前，赃物只值四成）\n");
+    ob = present(rest, me);
+    if (!ob || !ob->query("zuixing/stolen"))
+        return notify_fail("你身上没这样赃物，寻常货物走摆摊或店铺卖。\n");
+    fence = find_npc(me, "shang fan");
+    if (!fence && strsrch(base_name(environment(me)), "shiji") < 0)
+        return notify_fail("这儿没人敢收赃，去市集找行商前辈。\n");
+    value = (int)ob->query("value");
+    if (value < 10)
+        value = 10;
+    got = value * 40 / 100;
+    message_vision("$N把" + ob->name() + "压低价出手，收赃的" +
+        "只给" + got + "文——赃物就是这个价。\n", me);
+    destruct(ob);
+    MONEY_D->pay_player(me, got);
+    "/adm/daemons/yincao_d"->record(me, "yezhang", 1, "销赃");
+    me->save();
+    return 1;
+}
+
+// ---------- 绑架 ----------
+int do_bang(object me, string rest) {
+    object npc;
+    string *extra;
+    int chance;
+    int wit;
+    extra = ({ "" });
+    if (me->query("zuixing/kidnap_id"))
+        return notify_fail("你手里已经绑着" +
+            me->query("zuixing/kidnap_name") +
+            "了，先处置（suoyao 索赎/shifang 释放）再说。\n");
+    npc = parse_npc(me, rest, extra);
+    if (!npc)
+        return notify_fail("绑谁？zuixing bang <人物>（重罪：业障、" +
+            "通缉、家人报官营救、撕票更重）\n");
+    if (check_victim(me, npc, "bang"))
+        return 1;
+    wit = witness_count(me, npc);
+    chance = 40 + (power_of(me) - power_of(npc)) / 5 - backing_of(npc) * 8 - wit * 6;
+    if (chance < 5)
+        chance = 5;
+    if (chance > 85)
+        chance = 85;
+    npc->set_temp("zuixing/victim_at", time());
+    if (random(100) >= chance) {
+        message_vision(npc->name() + "拼命挣扎大喊救命，$N绑人不成" +
+            "反被围观者追打，狼狈逃走，官府随即通缉。\n", me);
+        if ((int)me->query("qi") > 60)
+            me->add("qi", -40);
+        punish(me, npc, 6, 10, -40, "绑架" + npc->name() + "未遂");
+        return 1;
+    }
+    me->set("zuixing/kidnap_id", npc->query("id"));
+    me->set("zuixing/kidnap_name", npc->name());
+    me->set("zuixing/kidnap_ransom", 500 * backing_of(npc) +
+        random(500));
+    me->set("zuixing/kidnap_state", "随行");
+    me->set("zuixing/kidnap_at", time());
+    npc->set_leader(me);
+    npc->set_temp("zuixing/kidnapped_by", me->query("id"));
+    message_vision("$N制住" + npc->name() +
+        "捆了个结实，押着跟在身后。人质在手：" +
+        "zuixing suoyao 向家人索赎、zuixing guanya 关押看守、" +
+        "zuixing shifang 释放。\n", me);
+    punish(me, npc, 8, 10, -60, "绑架" + npc->name());
+    return 1;
+}
+
+object kidnap_victim(object me) {
+    object npc;
+    if (!me->query("zuixing/kidnap_id"))
+        return 0;
+    npc = find_npc(me, me->query("zuixing/kidnap_id"));
+    return npc;
+}
+
+void clear_kidnap(object me, object npc) {
+    me->delete("zuixing/kidnap_id");
+    me->delete("zuixing/kidnap_name");
+    me->delete("zuixing/kidnap_ransom");
+    me->delete("zuixing/kidnap_state");
+    me->delete("zuixing/kidnap_at");
+    if (npc) {
+        npc->set_leader(0);
+        npc->delete_temp("zuixing/kidnapped_by");
+    }
+    me->save();
+}
+
+int do_suoyao(object me) {
+    object npc;
+    int ransom;
+    int roll;
+    npc = kidnap_victim(me);
+    if (!me->query("zuixing/kidnap_id"))
+        return notify_fail("你手里没人质，索什么赎？\n");
+    ransom = (int)me->query("zuixing/kidnap_ransom");
+    roll = random(100);
+    if (roll < 50) {
+        MONEY_D->pay_player(me, ransom);
+        message_vision(me->query("zuixing/kidnap_name") +
+            "的家人凑齐" + ransom + "文赎金送来，哭着把人接走。" +
+            "这笔横财，带着血泪。\n", me);
+        if (npc)
+            add_rel(me, npc, -20);
+        "/adm/daemons/yincao_d"->record(me, "yezhang", 3,
+            "绑架索赎得逞");
+        me->add("zuixing/wanted", 3);
+        clear_kidnap(me, npc);
+    } else if (roll < 80) {
+        message_vision("家人报了官！捕快循着线索摸来，$N与官差" +
+            "打了一场，人质趁乱被救走，$N负伤逃脱，通缉更重了。\n", me);
+        if ((int)me->query("qi") > 80)
+            me->add("qi", -60);
+        punish(me, npc, 4, 12, -30, "绑架被官府营救");
+        clear_kidnap(me, npc);
+    } else {
+        message_vision("家人实在凑不出" + ransom +
+            "文，只求宽限几日。人质还在你手里：" +
+            "zuixing guanya 关押、zuixing shifang 释放、" +
+            "或再 suoyao 催逼（后果自负）。\n", me);
+        me->set("zuixing/kidnap_ransom", ransom * 8 / 10);
+        me->save();
+    }
+    return 1;
+}
+
+int do_guanya(object me) {
+    object npc;
+    npc = kidnap_victim(me);
+    if (!me->query("zuixing/kidnap_id"))
+        return notify_fail("你手里没人质，关押谁？\n");
+    if (!npc)
+        return notify_fail("人质不在身边，先把人带到跟前。\n");
+    me->set("zuixing/kidnap_state", "关押于" +
+        environment(me)->query("short"));
+    npc->set_leader(0);
+    message_vision("$N把" + npc->name() + "关进" +
+        environment(me)->query("short") +
+        "的偏房锁好，留人看守。人质关押中，suoyao 索赎、" +
+        "shifang 释放，久拖家人报官的风险越大。\n", me);
+    me->add("zuixing/wanted", 2);
+    me->save();
+    return 1;
+}
+
+int do_shifang(object me) {
+    object npc;
+    npc = kidnap_victim(me);
+    if (!me->query("zuixing/kidnap_id"))
+        return notify_fail("你手里没人质，释放谁？\n");
+    message_vision("$N解开绳索放了" +
+        me->query("zuixing/kidnap_name") +
+        "。对方踉跄跑远，这笔仇算是记下了。\n", me);
+    if (npc) {
+        add_rel(me, npc, 10);
+        note_mem(me, npc, "绑架后释放");
+    }
+    "/adm/daemons/yincao_d"->record(me, "gongde", 1, "释放人质");
+    clear_kidnap(me, npc);
+    return 1;
+}
+
+int do_sipiao(object me) {
+    object npc;
+    string name;
+    npc = kidnap_victim(me);
+    if (!me->query("zuixing/kidnap_id"))
+        return notify_fail("你手里没人质。\n");
+    name = me->query("zuixing/kidnap_name");
+    message_vision("$N对" + name +
+        "下了死手……消息传开，江湖震动，官府悬赏翻倍，" +
+        "受害者家人立誓报仇。\n", me);
+    punish(me, npc, 15, 30, -100, "撕票杀害" + name);
+    me->add("zuixing/revenge", 5);
+    clear_kidnap(me, npc);
+    if (npc)
+        destruct(npc);
+    return 1;
+}
+
+int do_touan(object me) {
+    int wanted;
+    int fine;
+    wanted = (int)me->query("zuixing/wanted");
+    if (wanted <= 0)
+        return notify_fail("你身上没通缉，清清白白。\n");
+    fine = wanted * 50;
+    if (MONEY_D->player_pay(me, fine) != 1)
+        return notify_fail("自首须交罚金" + fine +
+            "文（通缉点×50），你钱不够。攒够了再来，期间捕快照拿。\n");
+    me->set("zuixing/wanted", 0);
+    if (me->query_condition("killer"))
+        me->clear_condition("killer");
+    message_vision("$N到官府自首，交了" + fine +
+        "文罚金，通缉画像被揭下。业障与仇家，可没这么容易销。\n", me);
+    me->save();
+    return 1;
+}
+
+int do_view(object me) {
+    mapping debts;
+    string *keys;
+    string out;
+    int i;
+    out = "购买与罪行账：\n";
+    out += "通缉点 " + (int)me->query("zuixing/wanted") + "（悬赏" + (int)me->query("zuixing/wanted") * 100 + "文" + (me->query_condition("killer") ? "，已被通缉拿人" : "") + "），作恶 " + (int)me->query("zuixing/crimes") + " 次，仇家报复账 " + (int)me->query("zuixing/revenge") + "，买货成交 " + (int)me->query("zuixing/bought") + " 回。\n";
+    debts = me->query("zuixing/debt");
+    if (mapp(debts) && sizeof(debts)) {
+        keys = keys(debts);
+        for (i = 0; i < sizeof(keys); i++)
+            out += "赊欠" + me->query("zuixing/debt_name/" + keys[i]) + " " + debts[keys[i]] + "文（zuixing huanzhang 还账）。\n";
+    }
+    if (me->query("zuixing/kidnap_id"))
+        out += "人质：" + me->query("zuixing/kidnap_name") + "（" + me->query("zuixing/kidnap_state") + "，赎金" + (int)me->query("zuixing/kidnap_ransom") + "文；suoyao 索赎/guanya 关押/shifang 释放）。\n";
+    if (me->query("zuixing/deed_shop"))
+        out += "持有店铺地契（shichang 开店经营）。\n";
+    if (me->query("zuixing/deed_land"))
+        out += "持有宅基地契（jiayuan xuanzhi 建家园）。\n";
+    out += "买：zuixing mai <人> <货> 后 taojia 讨价/chengjiao 成交/" +
+        "shezhang 赊账；罪：lesuo 勒索/jie 劫掠/tou 偷盗/bang 绑架，" +
+        "全记业障涨通缉结仇家；xiaozang 销赃、touan 自首交罚金。\n";
+    write(out);
+    return 1;
+}
+
+int main(object me, string arg) {
+    string act;
+    string rest;
+    mapping cn;
+    cn = ([ "买": "mai", "讨价": "taojia", "成交": "chengjiao",
+        "赊账": "shezhang", "还账": "huanzhang", "勒索": "lesuo",
+        "劫掠": "jie", "偷盗": "tou", "绑架": "bang", "索赎": "suoyao",
+        "关押": "guanya", "释放": "shifang", "撕票": "sipiao",
+        "销赃": "xiaozang", "自首": "touan" ]);
+    maybe_revenge(me);
+    if (!arg || arg == "")
+        return do_view(me);
+    if (sscanf(arg, "%s %s", act, rest) != 2) {
+        act = arg;
+        rest = "";
+    }
+    if (cn[act])
+        act = cn[act];
+    switch (act) {
+        case "mai": return do_mai(me, rest);
+        case "taojia": return do_taojia(me);
+        case "chengjiao": return do_chengjiao(me);
+        case "shezhang": return do_shezhang(me);
+        case "huanzhang": return do_huanzhang(me, rest);
+        case "lesuo": return do_lesuo(me, rest);
+        case "jie": return do_jie(me, rest);
+        case "tou": return do_tou(me, rest);
+        case "xiaozang": return do_xiaozang(me, rest);
+        case "bang": return do_bang(me, rest);
+        case "suoyao": return do_suoyao(me);
+        case "guanya": return do_guanya(me);
+        case "shifang": return do_shifang(me);
+        case "sipiao": return do_sipiao(me);
+        case "touan": return do_touan(me);
+        default: return do_view(me);
+    }
+}
+
+int help(object me) {
+    write(@HELP
+指令格式: zuixing [动作]
+购买: zuixing mai <人物> <货>  货: ganliang/jiucai/caoyao/bu/
+      gongju/qingbao 情报/fuwu 服务/dianpu 店铺地契/diqi 宅基地契
+      谈价后 taojia 讨价 / chengjiao 成交 / shezhang 赊账(记息)
+      huanzhang <人物> 还赊账
+罪行: lesuo <人> 勒索 / jie <人|shangdui|dianpu> 劫掠 /
+      tou <人> [物] 偷盗 / bang <人> 绑架后 suoyao 索赎、
+      guanya 关押、shifang 释放、sipiao 撕票
+      xiaozang <赃物> 市集销赃 / touan 自首交罚金清通缉
+作恶全记业障、扣声望、涨通缉悬赏、结仇家报复，不是白拿。
+HELP);
+    return 1;
+}

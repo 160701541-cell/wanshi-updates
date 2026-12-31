@@ -1,0 +1,55 @@
+// shoumen.lpc 守山门：青冥宗日常差事动作（大晟青冥宗试点）
+// 须已在前殿向执事弟子打听守山门接差事，到青冥山门
+// （/d/dasheng/shanmen）输入 shoumen 守一班山门，耗精气
+// 三十点，置 qingming_task/state=done 并存档，回前殿交差
+// 得潜能十点 + 宗门贡献五点（不发灵石）。精气不足不置
+// 完成、不透支；没接差事、接的是巡山采药、已守完、不在
+// 山门均拦截报因。
+
+inherit F_CLEAN_UP;
+
+int main(object me, string arg) {
+    object env;
+    string state;
+
+    state = me->query("qingming_task/state");
+    if (!state)
+        return notify_fail("你没有接守山门的差事。青冥宗弟子先去前殿向执事弟子"
+            "打听守山门，领了差事再来守门。\n");
+    if (me->query("qingming_task/type") != "shoumen")
+        return notify_fail("你接的是巡山采药的差事，不是守山门。去登山道输入 caiyao "
+            "采药，采到灵草回前殿交差。\n");
+    if (state == "done")
+        return notify_fail("你这一班山门已经守完了，回前殿向执事弟子打听交差吧。\n");
+
+    env = environment(me);
+    if (!env || base_name(env) != "/d/dasheng/shanmen")
+        return notify_fail("守山门须到青冥山门当值：下山到山门石碑处，"
+            "再输入 shoumen。\n");
+    if (me->is_fighting() || me->is_busy())
+        return notify_fail("你正忙着，腾出手来再守山门。\n");
+    if ((int)me->query("jing") < 30)
+        return notify_fail("你精气不足三十点，站不住这一班岗。先恢复精气"
+            "（xiling 吸收灵石或洞府打坐）再来守门，差事给你留着。\n");
+
+    me->add("jing", -30);
+    me->set("qingming_task/state", "done");
+    me->save();
+    message_vision("$N按剑立在青冥山门石碑旁，迎送往来修士，查问报名之人，"
+        "一班岗站得纹丝不动。\n", me);
+    write("守完一班山门，耗精气三十点（现有精气 " + (int)me->query("jing")
+        + " 点）。回青冥宗前殿，向执事弟子打听交差。\n");
+    return 1;
+}
+
+int help(object me) {
+    write(@HELP
+指令格式: shoumen    在青冥山门守一班山门
+
+青冥宗弟子先到前殿向执事弟子打听守山门接差事，再下山到
+青冥山门输入 shoumen，耗精气三十点；守完回前殿打听交差，
+得潜能十点与宗门贡献五点（不发灵石）。与巡山采药共用
+在办状态与交差后约十五分钟冷却。
+HELP);
+    return 1;
+}

@@ -1,0 +1,135 @@
+// dongfu.lpc 洞府：万世修仙洞府口（大晟青冥宗试点）
+// 开辟：青冥宗内门弟子（qingming/rank_level >= 1）在前殿耗
+//       下品灵石一枚开辟，只开一次，归属存 dongfu/owned。
+// 入府：已开辟者于前殿 dongfu ru 进入自己的洞府实例
+//       （/d/dasheng/dongfu/<玩家id>，一人一间互不可见）；
+//       府内 out 回前殿。
+// 打坐：府内 dongfu dazuo，冷却六百秒，恢复内力八十点
+//       （不超内力上限口径同 xiling）、精气四十点（不超
+//       eff_jing）；都满时不进冷却。
+
+inherit F_CLEAN_UP;
+
+int in_room(object me, string path) {
+    object env;
+
+    env = environment(me);
+    return env && base_name(env) == path;
+}
+
+int in_own_dongfu(object me) {
+    object env;
+
+    env = environment(me);
+    return env && base_name(env) == "/d/dasheng/dongfu/" + me->query("id") && env->query("dongfu_owner") == me->query("id");
+}
+
+int main(object me, string arg) {
+    object ob;
+    object room;
+    int neili_gain;
+    int jing_gain;
+    int limit;
+    int wait;
+
+    if (!arg || arg == "cha" || arg == "view") {
+        if (me->query("dongfu/owned")) {
+            write("你已在青冥宗开辟洞府。在前殿输入 dongfu ru 入府，"
+                "府内 dongfu dazuo 打坐恢复，out 出府。\n");
+        } else {
+            write("你还没有洞府。青冥宗内门弟子可在前殿耗下品灵石"
+                "一枚开辟：dongfu kai。累计贡献满十点晋内门。\n");
+        }
+        return 1;
+    }
+
+    if (arg == "kai") {
+        if (me->query("family/family_name") != "青冥宗")
+            return notify_fail("洞府是青冥宗给本宗弟子的，你尚未拜入青冥宗。\n");
+        if ((int)me->query("qingming/rank_level") < 1)
+            return notify_fail("开辟洞府须先晋内门弟子：累计贡献满十点后"
+                "向前殿执事弟子打听晋升。\n");
+        if (me->query("dongfu/owned"))
+            return notify_fail("你已开辟过洞府，不必再开。dongfu ru 即可入府。\n");
+        if (!in_room(me, "/d/dasheng/qingming"))
+            return notify_fail("开辟洞府须到青冥宗前殿办理。\n");
+        ob = present("lingshi", me);
+        if (!ob || (int)ob->query_amount() < 1)
+            return notify_fail("开辟洞府要下品灵石一枚布聚灵阵，你身上没有。"
+                "做宗门差事可得灵石，钱庄也能兑换。\n");
+        ob->add_amount(-1);
+        me->set("dongfu/owned", 1);
+        me->set("dongfu/opened_at", time());
+        me->save();
+        message_vision("$N在前殿登记造册，领了洞府石牌，山腹中一间石室"
+            "从此归$P所有。\n", me);
+        write("洞府开辟成功：耗下品灵石一枚。在前殿输入 dongfu ru 入府。\n");
+        return 1;
+    }
+
+    if (arg == "ru") {
+        if (!me->query("dongfu/owned"))
+            return notify_fail("你还没有洞府。内门弟子可在前殿 dongfu kai 开辟。\n");
+        if (in_own_dongfu(me))
+            return notify_fail("你已经在洞府里了。\n");
+        if (!in_room(me, "/d/dasheng/qingming"))
+            return notify_fail("洞府在青冥宗山腹，须先到青冥宗前殿再 dongfu ru。\n");
+        if (me->is_fighting() || me->is_busy())
+            return notify_fail("你正忙着，脱身了再回洞府。\n");
+        room = load_object("/d/dasheng/dongfu/" + me->query("id"));
+        if (!room || !me->move(room))
+            return notify_fail("洞府石门一时打不开，稍后再试。\n");
+        message_vision("$N推开石门，走进自己的洞府。\n", me);
+        return 1;
+    }
+
+    if (arg == "dazuo") {
+        if (!in_own_dongfu(me))
+            return notify_fail("打坐须在自己的洞府里：前殿 dongfu ru 入府后再试。\n");
+        if (me->is_fighting() || me->is_busy())
+            return notify_fail("你正忙着，静下心来再打坐。\n");
+        wait = 600 - (time() - (int)me->query("dongfu/last_dazuo"));
+        if ((int)me->query("dongfu/last_dazuo") && wait > 0)
+            return notify_fail("洞府灵气尚未回满，还需等约 " + wait +
+                " 秒再打坐。\n");
+        limit = (int)me->query_current_neili_limit();
+        if (limit < (int)me->query("max_neili"))
+            limit = (int)me->query("max_neili");
+        if (limit > (int)me->query("max_neili") * 2)
+            limit = (int)me->query("max_neili") * 2;
+        neili_gain = limit - (int)me->query("neili");
+        if (neili_gain > 80) neili_gain = 80;
+        if (neili_gain < 0) neili_gain = 0;
+        jing_gain = (int)me->query("eff_jing") - (int)me->query("jing");
+        if (jing_gain > 40) jing_gain = 40;
+        if (jing_gain < 0) jing_gain = 0;
+        if (neili_gain < 1 && jing_gain < 1)
+            return notify_fail("你内力充盈、精气旺盛，不必打坐，"
+                "灵气留着下次用。\n");
+        if (neili_gain > 0) me->add("neili", neili_gain);
+        if (jing_gain > 0) me->receive_heal("jing", jing_gain);
+        me->set("dongfu/last_dazuo", time());
+        me->add("dongfu/dazuo_count", 1);
+        me->save();
+        message_vision("$N在蒲团上盘膝打坐，洞府灵气缓缓涌入经脉。\n", me);
+        write("打坐完毕：内力恢复 " + neili_gain + " 点（现有 " +
+            (int)me->query("neili") + "），精气恢复 " + jing_gain +
+            " 点（现有 " + (int)me->query("jing") + "）。\n");
+        return 1;
+    }
+
+    return notify_fail("洞府指令：dongfu 查看、dongfu kai 开辟、"
+        "dongfu ru 入府、dongfu dazuo 打坐。\n");
+}
+
+int help(object me) {
+    write(@HELP
+指令格式: dongfu          查看洞府状态
+          dongfu kai      开辟洞府（青冥宗内门弟子，前殿耗灵石一枚）
+          dongfu ru       在前殿进入自己的洞府
+          dongfu dazuo    府内打坐，恢复内力八十、精气四十，冷却十分钟
+
+洞府在青冥宗山腹，府内输入 out 回前殿。
+HELP);
+    return 1;
+}

@@ -1,0 +1,157 @@
+// yinqi.lpc 引气打坐：万世修仙引气诀自修（青冥/镇岳/清心三诀通用）
+// 根因：旧路只有向师父 learn——师父引气诀一百级封顶学不过去，
+// 且 improve 点数需求 (lvl+1)^2 而单次增益被 (lvl+100) 稀释，
+// 一百级后每升一级要上千次请教、五百级要三万多次，高等级
+// 实际不可达。引气本是自修功夫：入门向师父学（learn 到一级），
+// 之后盘膝引气自修，增益按当前等级定标——每级约二十五次打坐，
+// 灵根品阶修正（天 x2、上品 x1.5、中品 x1、下品 x0.75），
+// 每次耗精气一点、不耗潜能（潜能留给突破）。境界承载上限：
+// 引气诀不超过 65+5*境界层（下一层突破门槛再加六十级缓冲），
+// 境界未到气机承载不住，防炼气期硬磨到太乙火候。
+// 用法：yinqi [次数]，次数 1-100，缺省一次；yinqi cha 看火候。
+
+inherit F_CLEAN_UP;
+
+string *jue_ids = ({ "qingming-jue", "zhenyue-yinqi", "qingxin-jue" });
+
+string best_jue(object me) {
+    string best;
+    int best_lvl;
+    int i;
+    int lvl;
+
+    best = 0;
+    best_lvl = 0;
+    for (i = 0; i < sizeof(jue_ids); i++) {
+        lvl = (int)me->query_skill(jue_ids[i], 1);
+        if (lvl > best_lvl) {
+            best_lvl = lvl;
+            best = jue_ids[i];
+        }
+    }
+    return best;
+}
+
+int cap_of(object me) {
+    int layer;
+
+    layer = (int)me->query("xiuxian/layer");
+    if (layer < 0) layer = 0;
+    if (layer > 216) layer = 216;
+    return 65 + layer * 5;
+}
+
+int main(object me, string arg) {
+    string jue;
+    int lvl;
+    int cap;
+    int times;
+    int done;
+    int ups;
+    int before;
+    int target;
+    int amount;
+    int grade_num;
+    int grade_den;
+    string grade;
+
+    if (!me->query("linggen/element"))
+        return notify_fail("你尚未测过灵根，气机未明，引不了气。先去宗门测灵根吧。\n");
+    if (!me->query("xiuxian/realm"))
+        return notify_fail("你尚未引气入体，先拜入宗门再说。\n");
+
+    jue = best_jue(me);
+    if (!jue)
+        return notify_fail("你还没学过引气诀。先向师父请教入门（learn），"
+            "学到一级后便可盘膝引气自修。\n");
+    lvl = (int)me->query_skill(jue, 1);
+    cap = cap_of(me);
+
+    if (arg == "cha" || arg == "view") {
+        write("引气诀火候：" + to_chinese(jue) + " " + lvl + " 级"
+            "（当前境界承载上限 " + cap + " 级）。\n");
+        write("yinqi [次数] 盘膝引气自修：每次耗精气一点，"
+            "每级约二十五次打坐，灵根越好越快；潜能留给突破。\n");
+        return 1;
+    }
+
+    if (me->is_fighting() || me->is_busy())
+        return notify_fail("你正忙着，静下心来再引气。\n");
+    if (environment(me) &&
+        base_name(environment(me)) == "/d/register/yanluodian")
+        return notify_fail("还没投胎呢，阴间没有灵气可引。先选出身投胎吧。\n");
+    if (time() == (int)me->query_temp("time/yinqi"))
+        return notify_fail("你刚刚才引过气（连续打坐可以指明次数，如 yinqi 50）。\n");
+
+    times = 1;
+    if (arg && arg != "") {
+        if (sscanf(arg, "%d", times) != 1 || times < 1 || times > 100)
+            return notify_fail("引气次数须是 1 到 100 的整数：yinqi [次数]。\n");
+    }
+
+    if (lvl >= cap)
+        return notify_fail("你的" + to_chinese(jue) + "已到 " + lvl +
+            " 级，是当前境界气机承载的上限（" + cap +
+            " 级）。先 tupo 突破境界，火候才能再涨。\n");
+    if ((int)me->query("jing") < 1)
+        return notify_fail("你精气不足一点，静不下心引气。先吃点东西睡一觉再来。\n");
+
+    grade = me->query("linggen/grade");
+    grade_num = 4;
+    grade_den = 4;
+    if (grade == "天") {
+        grade_num = 8;
+    } else if (grade == "上品") {
+        grade_num = 6;
+    } else if (grade == "下品") {
+        grade_num = 3;
+    }
+
+    before = lvl;
+    done = 0;
+    me->set_temp("time/yinqi", time());
+    while (done < times) {
+        lvl = (int)me->query_skill(jue, 1);
+        if (lvl >= cap) break;
+        if ((int)me->query("jing") < 1) break;
+        // 定标增益：抵消 improve_skill 的 (lvl+100) 稀释，
+        // 每级约二十五次打坐（中品口径），不随等级爆炸。
+        target = (lvl + 1) * (lvl + 1) / 25 * grade_num / grade_den;
+        if (target < 1) target = 1;
+        amount = target * (lvl + 100) / 100;
+        if (amount < 1) amount = 1;
+        me->add("jing", -1);
+        me->improve_skill(jue, amount);
+        done++;
+    }
+    lvl = (int)me->query_skill(jue, 1);
+    ups = lvl - before;
+    me->add("wanshi/yinqi_count", done);
+    me->save();
+
+    message_vision("$N盘膝而坐，呼吸渐缓，周身灵气丝丝入体。\n", me);
+    write("引气打坐 " + done + " 次（耗精气 " + done +
+        " 点，现有精气 " + (int)me->query("jing") + " 点），" +
+        to_chinese(jue) + " " + before + " -> " + lvl + " 级" +
+        (ups > 0 ? "，涨了 " + ups + " 级" : "") +
+        "（境界承载上限 " + cap + " 级）。\n");
+    if (done < times && lvl >= cap)
+        write("火候已到当前境界承载上限，先 tupo 突破境界再继续引气。\n");
+    else if (done < times)
+        write("精气跟不上了，只打坐了 " + done + " 次。休息恢复后再来。\n");
+    return 1;
+}
+
+int help(object me) {
+    write(@HELP
+指令格式: yinqi [次数]   盘膝引气自修（次数 1-100，缺省一次）
+          yinqi cha      查看引气诀火候与境界承载上限
+
+引气诀入门向师父请教（learn），学到一级后靠自己打坐引气
+涨火候：每次耗精气一点、不耗潜能，每级约二十五次打坐，
+天灵根快一倍、下品慢四分之一。火候上限随境界走
+（65+5*境界层），境界未到承载不住，先突破再引气。
+青冥、镇岳、清心三宗引气诀通用，取火候高者修。
+HELP);
+    return 1;
+}

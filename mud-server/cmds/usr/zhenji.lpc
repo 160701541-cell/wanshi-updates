@@ -1,0 +1,56 @@
+// zhenji.lpc 赈济流民（万世国账冲击联动）
+// 灾年/战争后本国有待安置流民时，在本国地界输入 zhenji：
+// 出银一钱（100文）施粥安置一百人，流民账真减，功德潜能+2，
+// 冷却三百秒。无流民/不在本国地界/钱不够均拦截说明。
+
+inherit F_CLEAN_UP;
+
+int help(object me) {
+    write(@HELP
+指令格式：zhenji
+
+灾年战争之后流民待安置时，在本国地界赈济施粥：
+出银一钱安置一百名流民，潜能加二点，冷却三百秒。
+向当地人打听流民、灾年，可知本国灾情与米价。
+HELP);
+    return 1;
+}
+
+int main(object me, string arg) {
+    object env;
+    object d;
+    string country;
+    int refugees;
+    int done;
+    int wait;
+
+    env = environment(me);
+    country = env ? env->query("country") : 0;
+    if (!country)
+        return notify_fail("这里不是百国地界，赈济无从下手。先走到有流民的国度去。\n");
+    d = load_object("/adm/daemons/guozhang_d");
+    if (!d)
+        return notify_fail("国账房今日不开门，赈济名册对不上，改日再来。\n");
+    refugees = d->refugees_of(country);
+    if (refugees < 1)
+        return notify_fail("本地眼下没有待安置的流民，太平年景用不着赈济。\n");
+    wait = (int)me->query("zhenji/last") + 300 - time();
+    if (wait > 0)
+        return notify_fail("粥棚刚施过一轮，约 " + (wait / 60 + 1) +
+            " 分钟后再来赈济。\n");
+    if (MONEY_D->player_pay(me, 100) != 1)
+        return notify_fail("赈济一轮要银一钱，你身上钱不够。先讨生活攒些再来。\n");
+    done = d->relieve_refugees(country, 100);
+    me->set("zhenji/last", time());
+    me->add("zhenji/count", 1);
+    me->add("zhenji/people", done);
+    me->add("potential", 2);
+    "/adm/daemons/yincao_d"->record(me, "gongde", 3, "赈济流民");
+    me->save();
+    message_vision("$N在粥棚前出银施粥，流民排队领粥，千恩万谢。\n", me);
+    write("你出银一钱，赈济安置流民 " + done + " 人，本地还剩待安置流民 " +
+        d->refugees_of(country) + " 人。功德潜能加二点，你累计赈济 " +
+        (int)me->query("zhenji/count") + " 回、安置 " +
+        (int)me->query("zhenji/people") + " 人。\n");
+    return 1;
+}

@@ -1,0 +1,30 @@
+// shengwang.lpc 江湖声望：名头分五档
+inherit F_CLEAN_UP;
+
+int main(object me, string arg) {
+    int sw = (int)me->query("wanshi/shengwang");
+    string tier;
+
+    if (sw < 10)
+        tier = "无名小卒";
+    else if (sw < 30)
+        tier = "初露锋芒";
+    else if (sw < 60)
+        tier = "小有名气";
+    else if (sw < 100)
+        tier = "名动一方";
+    else
+        tier = "江湖名宿";
+    write("你在江湖上的声望是" + sw + "，名头算「" + tier + "」。"
+        "历练过" + (int)me->query("wanshi/lilian_count") +
+        "回。声望十点初露锋芒、三十点小有名气、六十点名动一方、"
+        "一百点江湖名宿——名头是走出来的，lilian 去历练。\n");
+    return 1;
+}
+
+int help(object me) {
+    write(@HELP
+指令格式: shengwang    查看江湖声望与名头
+HELP);
+    return 1;
+}

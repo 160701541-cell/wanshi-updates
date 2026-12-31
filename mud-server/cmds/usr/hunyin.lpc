@@ -1,0 +1,1025 @@
+// hunyin.lpc 婚姻：怀孕产子、协商离婚、子嗣归属（万世）
+// 婚配本身走现成 engage（玩家档 couple/id、couple/name），
+// 青楼赎身娶妻的 NPC 配偶 couple/id 为 npc:<编号>。本指令
+// 只补现成没有的三件事，子嗣登记/族谱/抚养费/探望全部接
+// jiazu 指令的注册表口径，不另造一套账。
+// 怀孕：已婚、双方成年（十八岁，与 engage/qinglou 同口径）
+// 才可 hunyin huaiyun，一方提议、配偶确认（NPC 妻子看好感
+// 与夫妻感情应允或拒绝），防强迫。孕期二百七十个游戏日
+// （世界时钟现实五分钟=游戏一天，孕期折现实二十二个半
+// 小时），孕期在 hunyin、jiazu、jingjie 都看得见。期满
+// hunyin sheng [子嗣名] 产子落族谱（父母以婚配为准、性别
+// 随机定死、辈分按父母推算；不写名字按父姓自动起名，点选
+// 客户端可直接点）。父母都无家族时孩子无处登记，先立族或
+// 入族再产子，孕期不丢。产后三十个游戏日内不可再孕。
+// 难产流产极低概率（百分之一，临盆时只掷一次）：只记社会
+// 后果（家人照料、夫妻感情升温、三十个游戏日后可再孕），
+// 不写血腥描写。未婚、未成年、已怀孕、配偶不在线/不在
+// 身边、重复提议都拦截报因，狂点只结算一次。
+// 离婚：hunyin lihun [me|ta] [安置银两数] 协商离，me/ta 是
+// 未成年子嗣归提议方/配偶，银两是提议方给配偶的安置银
+// （零两即明确不分割：各自财产归各自，族库帮库是公产不
+// 分割）。玩家配偶必须亲自 hunyin yes 确认才离，不答复不
+// 离，防强迫；NPC 妻子看好感与性子、安置银够不够应允或
+// 拒绝。旧 divorce 单方草草离已改走本协商。离婚双方声望
+// 各减一（不低于零），夫妻感情清零，前配偶记档可再婚
+// （engage 照旧）。未成年子嗣按协商归一方，非抚养方每名
+// 付抚养费十两（与族库抚养费同口径），付不起记欠账
+// hunyin huanfuyang 补付；成年子嗣归属自选。女方（男方
+// 同样）被拒后可 hunyin tiaojie 报官/族长调解：对方纳妾、
+// 风月被发现、或拒绝后满七个游戏日仍不肯离，官府/族长
+// 判离（子嗣归提议方、对方付抚养费与安置银十两、对方
+// 声望减二）；无上述情由先劝和，不强判。
+// 归属：离婚后 hunyin guiyang <子嗣名> me|ta 可再协商改
+// 归属（对方确认，成年子嗣自选不可改）；hunyin tanwang
+// <子嗣名> 父母探望/照看孩子（离族也能探望，唯一中文名
+// id 不串人）；hunyin fuyang <子嗣名> 抚养方领族库抚养费
+// 十两（只领一次，与 jiazu fuyang 同一笔账）。
+
+inherit F_CLEAN_UP;
+
+#define JIAZU_CMD "/cmds/usr/jiazu"
+#define QL_D "/adm/daemons/qinglou_d"
+#define DAY_SECONDS 300
+#define GESTATION_DAYS 270
+#define COOLDOWN_DAYS 30
+#define MEDIATION_WAIT_DAYS 7
+#define ADULT_AGE 18
+#define SUPPORT_LIANG 10
+#define MEDIATION_AMOUNT 10
+
+int adult(object me) {
+    return (int)me->query("age") >= ADULT_AGE;
+}
+
+int is_npc_spouse(object me) {
+    string sid;
+
+    sid = me->query("couple/id");
+    return stringp(sid) && strlen(sid) > 4 && sid[0..3] == "npc:";
+}
+
+string npc_wid(object me) {
+    string sid;
+
+    sid = me->query("couple/id");
+    if (!stringp(sid) || strlen(sid) <= 4)
+        return "";
+    return sid[4..];
+}
+
+void add_shengwang(object me, int delta) {
+    me->add("wanshi/shengwang", delta);
+    if ((int)me->query("wanshi/shengwang") < 0)
+        me->set("wanshi/shengwang", 0);
+}
+
+int silver_of(object me) {
+    object s;
+
+    s = present("silver_money", me);
+    return s ? (int)s->query_amount() : 0;
+}
+
+// 当前孕期：本人怀、NPC 妻子怀、或在线配偶怀，返回
+// who/since/father/father_name/mother/mother_name，无则空表
+mapping pregnancy_of(object me) {
+    object spouse;
+    string sid;
+
+    if ((int)me->query("hunyin/pregnant_since") > 0)
+        return ([
+            "who": "self",
+            "since": (int)me->query("hunyin/pregnant_since"),
+            "father": me->query("hunyin/pregnant_father"),
+            "father_name": me->query("hunyin/pregnant_father_name"),
+            "mother": me->query("id"),
+            "mother_name": me->query("name"),
+        ]);
+    if ((int)me->query("hunyin/npc_pregnant_since") > 0)
+        return ([
+            "who": "npc",
+            "since": (int)me->query("hunyin/npc_pregnant_since"),
+            "father": me->query("id"),
+            "father_name": me->query("name"),
+            "mother": "npc:" + me->query("hunyin/npc_pregnant_wid"),
+            "mother_name": me->query("hunyin/npc_pregnant_name"),
+        ]);
+    sid = me->query("couple/id");
+    if (stringp(sid) && sid != "" && !is_npc_spouse(me)) {
+        spouse = find_player(sid);
+        if (spouse && (int)spouse->query("hunyin/pregnant_since") > 0)
+            return ([
+                "who": "spouse",
+                "since": (int)spouse->query("hunyin/pregnant_since"),
+                "father": spouse->query("hunyin/pregnant_father"),
+                "father_name": spouse->query("hunyin/pregnant_father_name"),
+                "mother": spouse->query("id"),
+                "mother_name": spouse->query("name"),
+            ]);
+    }
+    return ([]);
+}
+
+string pregnancy_text(object me) {
+    mapping preg;
+    int days;
+
+    preg = pregnancy_of(me);
+    if (!sizeof(preg))
+        return "";
+    days = (time() - (int)preg["since"]) / DAY_SECONDS;
+    if (days < 0)
+        days = 0;
+    if (days >= GESTATION_DAYS)
+        return preg["mother_name"] + "怀胎已满 " + GESTATION_DAYS + " 个游戏日，临盆在即，hunyin sheng 产子登记入族谱。";
+    return preg["mother_name"] + "正怀着孩子，已 " + days + " 个游戏日，孕期共 " + GESTATION_DAYS + " 个游戏日，还剩 " + (GESTATION_DAYS - days) + " 个游戏日临盆。";
+}
+
+void clear_proposal(object me) {
+    me->delete_temp("hunyin_prop_type");
+    me->delete_temp("hunyin_prop_from");
+    me->delete_temp("hunyin_prop_from_name");
+    me->delete_temp("hunyin_prop_at");
+    me->delete_temp("hunyin_prop_amount");
+    me->delete_temp("hunyin_prop_custody");
+    me->delete_temp("hunyin_prop_child");
+    me->delete_temp("hunyin_prop_family");
+}
+
+// 子嗣归属一行（离婚/调解结算与查看共用口径）
+string child_custody_text(mapping child) {
+    if ((int)child["age"] >= 16)
+        return child["name"] + "已成年，归属自选";
+    if (child["custody_id"] == "self")
+        return child["name"] + "归属自选";
+    if (stringp(child["custody_id"]) && child["custody_id"] != "")
+        return child["name"] + "归" + child["custody_name"] + "抚养";
+    return child["name"] + "由父母共同抚养";
+}
+
+int show_overview(object me) {
+    string sid;
+    mixed *children;
+    mapping child;
+    string line;
+
+    sid = me->query("couple/id");
+    if (stringp(sid) && sid != "")
+        write("你的配偶是" + me->query("couple/name") + "(" + sid +
+            ")，夫妻感情 " + (int)me->query("qinglou/ganqing") + "。\n");
+    else if (stringp(me->query("hunyin/ex_spouse_name")) &&
+        me->query("hunyin/ex_spouse_name") != "")
+        write("你现在单身，前配偶是" + me->query("hunyin/ex_spouse_name") +
+            "，离过 " + (int)me->query("hunyin/divorce_count") +
+            " 次婚，可再 engage 求婚再婚。\n");
+    else
+        write("你现在单身。engage <人> 求婚成婚后，可在这里怀孕、"
+            "协商离婚、定子嗣归属。\n");
+    line = pregnancy_text(me);
+    if (line != "")
+        write(line + "\n");
+    if ((int)me->query("hunyin/support_debt") > 0)
+        write("你欠" + me->query("hunyin/support_owed_name") +
+            "子嗣抚养费 " + (int)me->query("hunyin/support_debt") +
+            " 两，hunyin huanfuyang 补付。\n");
+    children = JIAZU_CMD->children_of(me->query("id"), "");
+    if (sizeof(children)) {
+        write("你的子嗣：\n");
+        foreach (child in children)
+            write("  " + child["name"] + "（" + child["family"] + "，" +
+                child["generation_text"] + "的" + child["gender_title"] +
+                "，" + child["stage"] + " " + (int)child["age"] + " 岁，父 " +
+                child["father_name"] + "、母 " + child["mother_name"] +
+                "，" + child_custody_text(child) + "，族库抚养费" +
+                ((int)child["fuyang"] ? "已领" : "未领") + "）\n");
+    }
+    if (stringp(me->query_temp("hunyin_prop_type")))
+        write("有一份待你确认的提议（" + me->query_temp("hunyin_prop_from_name") +
+            "发起），hunyin yes 同意、hunyin no 拒绝，五分钟内有效。\n");
+    write("指令：hunyin huaiyun 提议怀孕（配偶确认）、hunyin sheng "
+        "[子嗣名] 临盆产子、hunyin lihun [me|ta] [安置银两数] "
+        "协商离婚、hunyin tiaojie 报官/族长调解、hunyin guiyang "
+        "<子嗣名> me|ta 协商改归属、hunyin tanwang <子嗣名> "
+        "探望孩子、hunyin fuyang <子嗣名> 抚养方领族库抚养费、"
+        "hunyin huanfuyang 补付欠的抚养费。\n");
+    return 1;
+}
+
+// 受孕落档：妻子是玩家记在妻子档，NPC 妻子记在丈夫档
+void settle_conception(object proposer, object spouse) {
+    object wife;
+    object husband;
+
+    if (is_npc_spouse(proposer)) {
+        proposer->set("hunyin/npc_pregnant_since", time());
+        proposer->set("hunyin/npc_pregnant_wid", npc_wid(proposer));
+        proposer->set("hunyin/npc_pregnant_name",
+            proposer->query("couple/name"));
+        proposer->delete("hunyin/pregnant_risk_checked");
+        proposer->add("qinglou/ganqing", 3);
+        proposer->save();
+        return;
+    }
+    if (proposer->query("gender") == "女性") {
+        wife = proposer;
+        husband = spouse;
+    } else {
+        wife = spouse;
+        husband = proposer;
+    }
+    wife->set("hunyin/pregnant_since", time());
+    wife->set("hunyin/pregnant_father", husband->query("id"));
+    wife->set("hunyin/pregnant_father_name", husband->query("name"));
+    wife->delete("hunyin/pregnant_risk_checked");
+    wife->add("qinglou/ganqing", 3);
+    wife->save();
+    husband->add("qinglou/ganqing", 3);
+    husband->save();
+}
+
+int do_huaiyun(object me) {
+    string sid;
+    object spouse;
+    mapping preg;
+    mapping worker;
+    int aff;
+    int cooldown;
+
+    sid = me->query("couple/id");
+    if (!stringp(sid) || sid == "")
+        return notify_fail("你还没有婚配，未婚不可怀孕。"
+            "先 engage 求婚成婚，再来商量孩子的事。\n");
+    if (!adult(me))
+        return notify_fail("你才 " + (int)me->query("age") +
+            " 岁，未成年不可怀孕，满十八岁再说。\n");
+    preg = pregnancy_of(me);
+    if (sizeof(preg))
+        return notify_fail(pregnancy_text(me) +
+            "已经怀着了，不可重复怀孕。\n");
+    cooldown = (int)me->query("hunyin/last_birth_at");
+    if (cooldown > 0 &&
+        time() - cooldown < COOLDOWN_DAYS * DAY_SECONDS)
+        return notify_fail("刚生产/小产不久，身子还没养好，"
+            "产后三十个游戏日内不可再孕，还剩 " +
+            (COOLDOWN_DAYS - (time() - cooldown) / DAY_SECONDS) +
+            " 个游戏日。\n");
+    if (is_npc_spouse(me)) {
+        worker = QL_D->query_worker(npc_wid(me));
+        if (!mapp(worker))
+            return notify_fail("你的妻子不在了，婚配记录有误。\n");
+        if ((int)worker["age"] < ADULT_AGE)
+            return notify_fail("妻子未成年，此事绝不可为。\n");
+        if (worker["status"] != "wife" ||
+            worker["status_by"] != me->query("id"))
+            return notify_fail(worker["name"] +
+                "已不是你的妻子，婚配记录有误。\n");
+        aff = (int)me->query("qinglou/aff/" + npc_wid(me));
+        if (aff < 10 && (int)me->query("qinglou/ganqing") < 30)
+            return notify_fail(worker["name"] +
+                "摇头：咱俩感情还没到那一步（好感 " + aff +
+                "、夫妻感情 " + (int)me->query("qinglou/ganqing") +
+                "），先 qinglou fuqi 把日子过热乎再说孩子。\n");
+        settle_conception(me, 0);
+        write(worker["name"] + "含笑点头。灯下说了许久体己话，"
+            "不久她便有了身孕，孕期二百七十个游戏日，"
+            "hunyin 可看孕期，临盆时 hunyin sheng 产子登记入族谱。\n");
+        return 1;
+    }
+    spouse = find_player(sid);
+    if (!spouse)
+        return notify_fail("你的配偶不在江湖上（不在线），"
+            "怀孕须配偶在线确认，不能替对方做主。\n");
+    if (spouse->query("couple/id") != me->query("id"))
+        return notify_fail(spouse->query("name") +
+            "与你不是互认的婚配，不能怀孕。\n");
+    if (!adult(spouse))
+        return notify_fail("配偶才 " + (int)spouse->query("age") +
+            " 岁，未成年不可怀孕。\n");
+    if (environment(spouse) != environment(me))
+        return notify_fail("配偶不在你身边，先到一处再商量孩子的事。\n");
+    if (stringp(spouse->query_temp("hunyin_prop_type")))
+        return notify_fail("已有一份提议等配偶确认，"
+            "确认或拒绝后再提下一件。\n");
+    cooldown = (int)spouse->query("hunyin/last_birth_at");
+    if (cooldown > 0 &&
+        time() - cooldown < COOLDOWN_DAYS * DAY_SECONDS)
+        return notify_fail("配偶刚生产/小产不久，身子还没养好，"
+            "产后三十个游戏日内不可再孕。\n");
+    spouse->set_temp("hunyin_prop_type", "huaiyun");
+    spouse->set_temp("hunyin_prop_from", me->query("id"));
+    spouse->set_temp("hunyin_prop_from_name", me->query("name"));
+    spouse->set_temp("hunyin_prop_at", time());
+    tell_object(spouse, me->query("name") +
+        "想和你生个孩子，孕期二百七十个游戏日。"
+        "同意输入 hunyin yes，不同意输入 hunyin no。\n");
+    write("已向配偶提议怀孕，对方输入 hunyin yes 同意后才受孕，"
+        "不答复不算同意。\n");
+    return 1;
+}
+
+// 临盆产子：落族谱接 jiazu register_birth，性别随机定死
+int do_sheng(object me, string child_name) {
+    mapping preg;
+    object mother_ob;
+    object father_ob;
+    string fam_name;
+    string err;
+    string *auto_chars;
+    int i;
+    mixed *children;
+    mapping child;
+    string gender_title;
+
+    preg = pregnancy_of(me);
+    if (!sizeof(preg))
+        return notify_fail("现在没有临盆的孕期。"
+            "已婚成年可 hunyin huaiyun 提议怀孕。\n");
+    if (preg["who"] == "spouse")
+        return notify_fail(preg["mother_name"] +
+            "怀着孩子，临盆产子须由她本人 hunyin sheng。\n");
+    if (time() - (int)preg["since"] < GESTATION_DAYS * DAY_SECONDS)
+        return notify_fail(pregnancy_text(me) + "还没到临盆的时候。\n");
+    if (preg["who"] == "self") {
+        mother_ob = me;
+        father_ob = find_player(preg["father"]);
+    } else {
+        father_ob = me;
+        mother_ob = 0;
+    }
+    fam_name = "";
+    if (mother_ob && stringp(mother_ob->query("jiazu/name")))
+        fam_name = mother_ob->query("jiazu/name");
+    else if (father_ob && stringp(father_ob->query("jiazu/name")))
+        fam_name = father_ob->query("jiazu/name");
+    if (fam_name == "")
+        return notify_fail("孩子临盆在即，可父母都还没有家族，"
+            "无族谱可登记。先 jiazu jian 立族或入族，"
+            "再 hunyin sheng 产子，孕期不会丢。\n");
+    if (!(int)me->query("hunyin/pregnant_risk_checked")) {
+        me->set("hunyin/pregnant_risk_checked", 1);
+        if (random(100) < 1) {
+            me->delete("hunyin/pregnant_since");
+            me->delete("hunyin/pregnant_father");
+            me->delete("hunyin/pregnant_father_name");
+            me->delete("hunyin/npc_pregnant_since");
+            me->delete("hunyin/npc_pregnant_wid");
+            me->delete("hunyin/npc_pregnant_name");
+            me->delete("hunyin/pregnant_risk_checked");
+            me->set("hunyin/last_birth_at", time());
+            me->add("qinglou/ganqing", 5);
+            me->save();
+            if (father_ob && father_ob != me) {
+                father_ob->add("qinglou/ganqing", 5);
+                father_ob->save();
+                tell_object(father_ob, preg["mother_name"] +
+                    "临盆时身子出了岔子，孩子没保住。"
+                    "家人轮流照料她，夫妻感情反而更紧了，"
+                    "三十个游戏日后可再孕。\n");
+            }
+            write(preg["mother_name"] +
+                "临盆时身子出了岔子，孩子没保住。"
+                "家人轮流照料，夫妻感情反而更紧了，"
+                "三十个游戏日后可再孕。\n");
+            return 1;
+        }
+        me->save();
+    }
+    if (child_name == "") {
+        auto_chars = ({ "安", "宁", "乐", "平", "康", "福", "喜",
+            "生", "长", "青", "山", "水", "月", "星", "云", "风" });
+        err = "重名";
+        for (i = 0; i < 32 && err != ""; i++) {
+            child_name = preg["father_name"][0..0] + "小" + auto_chars[random(sizeof(auto_chars))];
+            if (i >= 16)
+                child_name += auto_chars[random(sizeof(auto_chars))];
+            err = JIAZU_CMD->register_birth(fam_name, preg["father"],
+                preg["father_name"],
+                father_ob ? father_ob->query("character") : "",
+                preg["mother"], preg["mother_name"],
+                mother_ob ? mother_ob->query("character") : "",
+                child_name, "");
+        }
+        if (err != "")
+            return notify_fail("自动起名没起成：" + err +
+                "可 hunyin sheng <子嗣名> 自己起名。\n");
+    } else {
+        err = JIAZU_CMD->register_birth(fam_name, preg["father"],
+            preg["father_name"],
+            father_ob ? father_ob->query("character") : "",
+            preg["mother"], preg["mother_name"],
+            mother_ob ? mother_ob->query("character") : "",
+            child_name, "");
+        if (err != "")
+            return notify_fail(err + "孕期还在，换个名字再 hunyin sheng。\n");
+    }
+    me->delete("hunyin/pregnant_since");
+    me->delete("hunyin/pregnant_father");
+    me->delete("hunyin/pregnant_father_name");
+    me->delete("hunyin/npc_pregnant_since");
+    me->delete("hunyin/npc_pregnant_wid");
+    me->delete("hunyin/npc_pregnant_name");
+    me->delete("hunyin/pregnant_risk_checked");
+    me->set("hunyin/last_birth_at", time());
+    me->add("qinglou/ganqing", 5);
+    me->save();
+    if (father_ob && father_ob != me) {
+        father_ob->set("hunyin/last_birth_at", time());
+        father_ob->add("qinglou/ganqing", 5);
+        father_ob->save();
+    }
+    gender_title = "孩子";
+    children = JIAZU_CMD->children_of(preg["father"], preg["mother"]);
+    foreach (child in children)
+        if (child["name"] == child_name)
+            gender_title = child["gender_title"];
+    message_vision("$N家里添了新丁，「" + child_name + "」落进【" +
+        fam_name + "】族谱。\n", me);
+    write("临盆产子：「" + child_name + "」是你们的" + gender_title +
+        "，已落【" + fam_name + "】族谱，父 " + preg["father_name"] +
+        "、母 " + preg["mother_name"] +
+        "。抚养方/父母可 hunyin fuyang " + child_name +
+        " 领族库抚养费十两，jiazu zi " + child_name +
+        " 可领孩子现身。产后三十个游戏日内不可再孕。\n");
+    if (father_ob && father_ob != me)
+        tell_object(father_ob, preg["mother_name"] + "临盆产子：「" +
+            child_name + "」是你们的" + gender_title + "，已落【" +
+            fam_name + "】族谱。\n");
+    return 1;
+}
+
+// 离婚结算（协商确认/NPC 应允/调解判离共用）：安置银、
+// 子嗣归属与抚养费、声望感情、前配偶记档一次结清。
+// custody_choice 为 "me"/"ta"（相对提议方），mediated 为
+// 调解判离（子嗣归提议方、对方付安置银、对方声望减二）。
+// 成功返回结算文本，失败返回空串并把原因写进 err。
+string settle_divorce(object proposer, object spouse, string npc_wid,
+    int amount, string custody_choice, int mediated, string *err) {
+    string proposer_id;
+    string spouse_id;
+    string spouse_name;
+    mixed *children;
+    mapping child;
+    string custody_id;
+    string custody_name;
+    string payer_id;
+    int minor_count;
+    int support_total;
+    int proposer_pays;
+    int spouse_pays;
+    int to_proposer;
+    int to_spouse;
+    int debt;
+    string text;
+    mapping worker;
+
+    proposer_id = proposer->query("id");
+    if (npc_wid != "") {
+        spouse_id = "npc:" + npc_wid;
+        spouse_name = proposer->query("couple/name");
+    } else {
+        spouse_id = spouse->query("id");
+        spouse_name = spouse->query("name");
+    }
+    children = JIAZU_CMD->children_of(proposer_id, spouse_id);
+    minor_count = 0;
+    foreach (child in children)
+        if ((int)child["age"] < 16 &&
+            !(stringp(child["claimed_by"]) && child["claimed_by"] != ""))
+            minor_count++;
+    support_total = minor_count * SUPPORT_LIANG;
+    if (custody_choice == "ta" && npc_wid != "") {
+        err[0] = spouse_name + "离后要回娘家，孩子只能归你抚养，"
+            "协商时子嗣归 me。";
+        return "";
+    }
+    if (custody_choice == "ta") {
+        custody_id = spouse_id;
+        custody_name = spouse_name;
+        payer_id = proposer_id;
+    } else {
+        custody_id = proposer_id;
+        custody_name = proposer->query("name");
+        payer_id = spouse_id;
+    }
+    // NPC 配偶离后回娘家无进项，子嗣归提议方、抚养费免除
+    if (npc_wid != "")
+        support_total = 0;
+    proposer_pays = 0;
+    spouse_pays = 0;
+    to_proposer = 0;
+    to_spouse = 0;
+    debt = 0;
+    if (mediated) {
+        spouse_pays = amount + (custody_choice == "ta" ? 0 : support_total);
+    } else {
+        proposer_pays = amount + (custody_choice == "ta" ? support_total : 0);
+        spouse_pays = custody_choice == "ta" ? 0 : support_total;
+    }
+    if (proposer_pays > 0 &&
+        MONEY_D->player_pay(proposer, proposer_pays * 100) != 1) {
+        err[0] = "你身上银两不足 " + proposer_pays + " 两（安置银 " + amount + " 两" + (custody_choice == "ta" && !mediated ?
+            "、子嗣抚养费 " + support_total + " 两" : "") + "），凑齐再谈离婚。";
+        return "";
+    }
+    if (!mediated) {
+        to_spouse = amount + (custody_choice == "ta" ? support_total : 0);
+    }
+    if (spouse && spouse_pays > 0) {
+        if (MONEY_D->player_pay(spouse, spouse_pays * 100) == 1) {
+            to_proposer += spouse_pays;
+        } else {
+            debt = spouse_pays;
+            spouse->set("hunyin/support_debt",
+                (int)spouse->query("hunyin/support_debt") + spouse_pays);
+            spouse->set("hunyin/support_owed_to", custody_id);
+            spouse->set("hunyin/support_owed_name", custody_name);
+            spouse->save();
+        }
+    }
+    if (to_proposer > 0)
+        MONEY_D->pay_player(proposer, to_proposer * 100);
+    if (to_spouse > 0 && spouse)
+        MONEY_D->pay_player(spouse, to_spouse * 100);
+    foreach (child in children) {
+        if ((int)child["age"] >= 16 ||
+            (stringp(child["claimed_by"]) && child["claimed_by"] != ""))
+            JIAZU_CMD->set_child_custody(child["family"], child["name"],
+                "self", child["name"], 0);
+        else
+            JIAZU_CMD->set_child_custody(child["family"], child["name"],
+                custody_id, custody_name, SUPPORT_LIANG);
+    }
+    proposer->delete("couple");
+    proposer->set("hunyin/ex_spouse", spouse_id);
+    proposer->set("hunyin/ex_spouse_name", spouse_name);
+    proposer->set("hunyin/divorced_at", time());
+    proposer->add("hunyin/divorce_count", 1);
+    proposer->delete("qinglou/ganqing");
+    proposer->delete("hunyin/refused_at");
+    proposer->delete("hunyin/refused_by");
+    if (!mediated)
+        add_shengwang(proposer, -1);
+    proposer->save();
+    if (spouse) {
+        spouse->delete("couple");
+        spouse->set("hunyin/ex_spouse", proposer_id);
+        spouse->set("hunyin/ex_spouse_name", proposer->query("name"));
+        spouse->set("hunyin/divorced_at", time());
+        spouse->add("hunyin/divorce_count", 1);
+        spouse->delete("qinglou/ganqing");
+        spouse->delete("hunyin/refused_at");
+        spouse->delete("hunyin/refused_by");
+        add_shengwang(spouse, mediated ? -2 : -1);
+        spouse->save();
+    }
+    if (npc_wid != "") {
+        worker = QL_D->query_worker(npc_wid);
+        if (mapp(worker) && worker["status"] == "wife" &&
+            worker["status_by"] == proposer_id)
+            QL_D->set_worker_status(npc_wid, "freed", "");
+        proposer->set("qinglou/aff/" + npc_wid,
+            (int)proposer->query("qinglou/aff/" + npc_wid) / 2);
+        proposer->save();
+    }
+    text = proposer->query("name") + "与" + spouse_name + "离婚了。财产分割：";
+    if (amount > 0)
+        text += "安置银 " + amount + " 两已结算";
+    else
+        text += "安置银零两，各自财产归各自，族库帮库是公产不分割";
+    text += "。";
+    if (minor_count > 0)
+        text += "未成年子嗣 " + minor_count + " 名归" + custody_name + "抚养，" + (npc_wid != "" ?
+            "母亲回娘家无进项，抚养费免除" :
+            "非抚养方抚养费每名 " + SUPPORT_LIANG + " 两共 " +
+            support_total + " 两" +
+            (debt > 0 ? "，付不起的 " + debt +
+                " 两记欠账，hunyin huanfuyang 补付" : "，已付清")) + "，非抚养方可 hunyin tanwang 探望孩子。";
+    if (sizeof(children) > minor_count)
+        text += "成年子嗣归属自选。";
+    text += mediated ? "调解判离，对方声望减二。" : "协商离婚，双方声望各减一，夫妻感情清零。";
+    text += "从此各走各的路，可再婚。";
+    return text;
+}
+
+int do_lihun(object me, string *args) {
+    string sid;
+    object spouse;
+    string custody_choice;
+    int amount;
+    int i;
+    mapping worker;
+    int aff;
+    string temper;
+    string *err;
+    string text;
+
+    sid = me->query("couple/id");
+    if (!stringp(sid) || sid == "")
+        return notify_fail("你现在单身，无婚可离。\n");
+    custody_choice = "me";
+    amount = 0;
+    for (i = 1; i < sizeof(args); i++) {
+        if (args[i] == "me" || args[i] == "wo")
+            custody_choice = "me";
+        else if (args[i] == "ta" || args[i] == "duifang")
+            custody_choice = "ta";
+        else {
+            amount = MONEY_D->parse_trade_amount(args[i], 100000);
+            if (amount < 0)
+                return notify_fail("协商离婚格式：hunyin lihun [me|ta] "
+                    "[安置银两数]，me/ta 是未成年子嗣归你/配偶，"
+                    "银两是你给配偶的安置银（零两即不分割）。\n");
+        }
+    }
+    if (is_npc_spouse(me)) {
+        worker = QL_D->query_worker(npc_wid(me));
+        if (!mapp(worker) || worker["status"] != "wife" ||
+            worker["status_by"] != me->query("id"))
+            return notify_fail("你的妻子已不在，婚配记录有误。\n");
+        aff = (int)me->query("qinglou/aff/" + npc_wid(me));
+        temper = worker["temper"];
+        if (aff >= 30 && amount < 20 &&
+            !(amount >= 10 && (temper == "爽利爱笑" ||
+                temper == "爽快仗义" || temper == "泼辣要强"))) {
+            me->set("hunyin/refused_at", time());
+            me->set("hunyin/refused_by", sid);
+            me->save();
+            return notify_fail(worker["name"] + "（" + temper +
+                "）不肯离：好感 " + aff + "，安置银 " + amount +
+                " 两不够她往后过日子。安置银给到二十两她才肯，"
+                "或 hunyin tiaojie 请官府/族长调解。\n");
+        }
+        err = ({ "" });
+        text = settle_divorce(me, 0, npc_wid(me), amount,
+            custody_choice, 0, err);
+        if (text == "")
+            return notify_fail(err[0] + "\n");
+        write(worker["name"] + "应允了。\n" + text + "\n");
+        return 1;
+    }
+    spouse = find_player(sid);
+    if (!spouse)
+        return notify_fail("配偶不在江湖上（不在线），协商离婚须"
+            "对方亲自确认，不能趁人不在强离。"
+            "被拒/长期不归可 hunyin tiaojie 调解。\n");
+    if (spouse->query("couple/id") != me->query("id"))
+        return notify_fail(spouse->query("name") +
+            "与你不是互认的婚配，婚配记录有误。\n");
+    if (stringp(spouse->query_temp("hunyin_prop_type")))
+        return notify_fail("已有一份提议等配偶确认，"
+            "确认或拒绝后再提下一件。\n");
+    spouse->set_temp("hunyin_prop_type", "lihun");
+    spouse->set_temp("hunyin_prop_from", me->query("id"));
+    spouse->set_temp("hunyin_prop_from_name", me->query("name"));
+    spouse->set_temp("hunyin_prop_at", time());
+    spouse->set_temp("hunyin_prop_amount", amount);
+    spouse->set_temp("hunyin_prop_custody", custody_choice);
+    tell_object(spouse, me->query("name") + "提出协商离婚：安置银 " +
+        amount + " 两" + (amount > 0 ? "" : "（不分割，各自财产归各自）") +
+        "，未成年子嗣归" + (custody_choice == "me" ? "提议方" : "你") +
+        "抚养，非抚养方每名付抚养费十两。同意输入 hunyin yes，"
+        "不同意输入 hunyin no，不答复不离。\n");
+    write("已向配偶提出协商离婚（安置银 " + amount + " 两，子嗣归" +
+        (custody_choice == "me" ? "你" : "配偶") +
+        "），对方 hunyin yes 确认后才离，不答复不离。\n");
+    return 1;
+}
+
+// 报官/族长调解：被拒后有情由才判离，无情由先劝和
+int do_tiaojie(object me) {
+    string sid;
+    object spouse;
+    string grounds;
+    string *err;
+    string text;
+    object leader;
+
+    sid = me->query("couple/id");
+    if (!stringp(sid) || sid == "")
+        return notify_fail("你现在单身，无婚事可调解。\n");
+    if (!(int)me->query("hunyin/refused_at"))
+        return notify_fail("先 hunyin lihun 协商，对方拒绝后才能"
+            "报官/请族长调解，不能跳过协商强离。\n");
+    grounds = "";
+    if (is_npc_spouse(me)) {
+        if (mapp(me->query("qinglou/concubines")) &&
+            sizeof(me->query("qinglou/concubines")))
+            grounds = "对方纳妾";
+    } else {
+        spouse = find_player(sid);
+        if (spouse && mapp(spouse->query("qinglou/concubines")) &&
+            sizeof(spouse->query("qinglou/concubines")))
+            grounds = "对方纳妾";
+        else if (spouse && (int)spouse->query("qinglou/discovered") > 0)
+            grounds = "对方风月被发现伤了夫妻感情";
+    }
+    if (grounds == "" &&
+        time() - (int)me->query("hunyin/refused_at") >=
+        MEDIATION_WAIT_DAYS * DAY_SECONDS)
+        grounds = "对方拒绝离婚后满七个游戏日仍不肯离";
+    me->add("hunyin/mediation_count", 1);
+    me->save();
+    if (grounds == "") {
+        if (spouse)
+            tell_object(spouse, me->query("name") +
+                "请了官府/族长调解离婚，调解人劝你们先好好过日子，"
+                "有难处当面说开。\n");
+        write("官府/族长调解：暂无判离情由（对方未纳妾、未被发现"
+            "风月、拒绝未满七个游戏日），先劝和。夫妻感情靠"
+            "qinglou fuqi 慢慢养，或再协商安置银与子嗣归属；"
+            "满七个游戏日对方仍不肯离，可再来调解判离。\n");
+        return 1;
+    }
+    if (is_npc_spouse(me)) {
+        err = ({ "" });
+        text = settle_divorce(me, 0, npc_wid(me), 0, "me", 1, err);
+        if (text == "")
+            return notify_fail(err[0] + "\n");
+        write("调解判离（" + grounds + "）：\n" + text + "\n");
+        return 1;
+    }
+    spouse = find_player(sid);
+    if (!spouse)
+        return notify_fail("配偶不在江湖上，调解判离须对方在场听判，"
+            "等对方上线再来。\n");
+    leader = 0;
+    if (stringp(me->query("jiazu/name")) &&
+        me->query("jiazu/name") == spouse->query("jiazu/name"))
+        write("族长调解本族婚事，");
+    else
+        write("官府调解婚事，");
+    err = ({ "" });
+    text = settle_divorce(me, spouse, "", MEDIATION_AMOUNT, "me", 1, err);
+    if (text == "")
+        return notify_fail(err[0] + "\n");
+    write("判离（" + grounds + "）：对方付安置银 " + MEDIATION_AMOUNT +
+        " 两。\n" + text + "\n");
+    tell_object(spouse, "调解判离（" + grounds + "）：\n" + text + "\n");
+    return 1;
+}
+
+// 协商改子嗣归属：对方（配偶或前配偶）确认才改
+int do_guiyang(object me, string child_name, string choice) {
+    mixed *children;
+    mapping child;
+    mapping target;
+    string other_id;
+    object other;
+
+    if (choice != "me" && choice != "ta")
+        return notify_fail("协商改归属格式：hunyin guiyang <子嗣名> "
+            "me|ta（me 归你、ta 归对方），对方确认才改。\n");
+    children = JIAZU_CMD->children_of(me->query("id"), "");
+    target = ([]);
+    foreach (child in children)
+        if (child["name"] == child_name)
+            target = child;
+    if (!sizeof(target))
+        return notify_fail("族谱上没有你的子嗣「" + child_name + "」。\n");
+    if ((int)target["age"] >= 16 ||
+        (stringp(target["claimed_by"]) && target["claimed_by"] != ""))
+        return notify_fail("「" + child_name +
+            "」已成年，归属自选，父母不可替他改。\n");
+    other_id = target["father"] == me->query("id") ? target["mother"] : target["father"];
+    if (strlen(other_id) > 4 && other_id[0..3] == "npc:")
+        return notify_fail("孩子的母亲已回娘家，归属只能归你抚养。\n");
+    other = find_player(other_id);
+    if (!other)
+        return notify_fail("孩子的另一位父母不在江湖上（不在线），"
+            "改归属须对方亲自确认。\n");
+    if (stringp(other->query_temp("hunyin_prop_type")))
+        return notify_fail("已有一份提议等对方确认，稍后再来。\n");
+    other->set_temp("hunyin_prop_type", "guiyang");
+    other->set_temp("hunyin_prop_from", me->query("id"));
+    other->set_temp("hunyin_prop_from_name", me->query("name"));
+    other->set_temp("hunyin_prop_at", time());
+    other->set_temp("hunyin_prop_custody", choice);
+    other->set_temp("hunyin_prop_child", child_name);
+    other->set_temp("hunyin_prop_family", target["family"]);
+    tell_object(other, me->query("name") + "提出把子嗣「" + child_name +
+        "」改归" + (choice == "me" ? "提议方" : "你") +
+        "抚养。同意输入 hunyin yes，不同意输入 hunyin no。\n");
+    write("已向对方提出改「" + child_name + "」归属（归" +
+        (choice == "me" ? "你" : "对方") +
+        "），对方 hunyin yes 确认后才改。\n");
+    return 1;
+}
+
+int do_huanfuyang(object me) {
+    int debt;
+    string owed_to;
+    object other;
+
+    debt = (int)me->query("hunyin/support_debt");
+    if (debt <= 0)
+        return notify_fail("你没有欠子嗣抚养费。\n");
+    owed_to = me->query("hunyin/support_owed_to");
+    other = find_player(owed_to);
+    if (!other)
+        return notify_fail("抚养方" + me->query("hunyin/support_owed_name") +
+            "不在江湖上，等对方上线再补付 " + debt + " 两。\n");
+    if (MONEY_D->player_pay(me, debt * 100) != 1)
+        return notify_fail("你身上银两不足 " + debt +
+            " 两，凑齐再补付抚养费。\n");
+    MONEY_D->pay_player(other, debt * 100);
+    me->delete("hunyin/support_debt");
+    me->delete("hunyin/support_owed_to");
+    me->delete("hunyin/support_owed_name");
+    me->save();
+    other->save();
+    tell_object(other, me->query("name") + "补付了子嗣抚养费 " +
+        debt + " 两。\n");
+    write("已补付子嗣抚养费 " + debt + " 两给" + other->query("name") +
+        "，欠账清了。\n");
+    return 1;
+}
+
+// 提议确认/拒绝：怀孕、离婚、改归属共用，狂点只结算一次
+int do_answer(object me, int agree) {
+    string type;
+    string from_id;
+    object proposer;
+    int amount;
+    string custody_choice;
+    string *err;
+    string text;
+    string child_name;
+    string fam_name;
+    mapping preg;
+
+    type = me->query_temp("hunyin_prop_type");
+    if (!stringp(type))
+        return notify_fail("没有待你确认的提议。\n");
+    if (time() - (int)me->query_temp("hunyin_prop_at") > 300) {
+        clear_proposal(me);
+        return notify_fail("这份提议已经过期，请对方重新提议。\n");
+    }
+    from_id = me->query_temp("hunyin_prop_from");
+    amount = (int)me->query_temp("hunyin_prop_amount");
+    custody_choice = me->query_temp("hunyin_prop_custody");
+    child_name = me->query_temp("hunyin_prop_child");
+    fam_name = me->query_temp("hunyin_prop_family");
+    clear_proposal(me);
+    proposer = find_player(from_id);
+    if (!proposer)
+        return notify_fail("提议的人不在江湖上了，提议作罢。\n");
+    if (!agree) {
+        if (type == "lihun") {
+            proposer->set("hunyin/refused_at", time());
+            proposer->set("hunyin/refused_by", me->query("id"));
+            proposer->save();
+            tell_object(proposer, me->query("name") +
+                "拒绝协商离婚。你可提高安置银再谈，或 "
+                "hunyin tiaojie 报官/请族长调解。\n");
+            write("你拒绝了协商离婚，婚事照旧。"
+                "对方可再谈安置银，或请官府/族长调解。\n");
+            return 1;
+        }
+        tell_object(proposer, me->query("name") + "没有同意你的提议。\n");
+        write("你没有同意这份提议，什么都没变。\n");
+        return 1;
+    }
+    if (type == "huaiyun") {
+        if (me->query("couple/id") != from_id ||
+            proposer->query("couple/id") != me->query("id"))
+            return notify_fail("你们已不是互认的婚配，提议作罢。\n");
+        preg = pregnancy_of(me);
+        if (sizeof(preg))
+            return notify_fail(pregnancy_text(me) +
+                "已经怀着了，不可重复怀孕。\n");
+        settle_conception(proposer, me);
+        tell_object(proposer, me->query("name") +
+            "同意了。灯下说了许久体己话，不久便有了身孕，"
+            "孕期二百七十个游戏日，hunyin 可看孕期。\n");
+        write("你同意了。灯下说了许久体己话，不久便有了身孕，"
+            "孕期二百七十个游戏日，hunyin 可看孕期，"
+            "临盆时 hunyin sheng 产子登记入族谱。\n");
+        return 1;
+    }
+    if (type == "lihun") {
+        if (me->query("couple/id") != from_id ||
+            proposer->query("couple/id") != me->query("id"))
+            return notify_fail("你们已不是互认的婚配，提议作罢。\n");
+        err = ({ "" });
+        text = settle_divorce(proposer, me, "", amount,
+            custody_choice, 0, err);
+        if (text == "") {
+            tell_object(proposer, "协商离婚没结成：" + err[0] + "\n");
+            return notify_fail("协商离婚没结成：" + err[0] + "\n");
+        }
+        tell_object(proposer, me->query("name") + "同意协商离婚。\n" +
+            text + "\n");
+        write("你同意协商离婚。\n" + text + "\n");
+        return 1;
+    }
+    if (type == "guiyang") {
+        if (custody_choice == "ta")
+            JIAZU_CMD->set_child_custody(fam_name, child_name,
+                me->query("id"), me->query("name"), SUPPORT_LIANG);
+        else
+            JIAZU_CMD->set_child_custody(fam_name, child_name,
+                from_id, proposer->query("name"), SUPPORT_LIANG);
+        tell_object(proposer, me->query("name") + "同意改「" +
+            child_name + "」归属，孩子归" +
+            (custody_choice == "ta" ? me->query("name") :
+                proposer->query("name")) + "抚养。\n");
+        write("你同意改「" + child_name + "」归属，孩子归" +
+            (custody_choice == "ta" ? "你" : proposer->query("name")) +
+            "抚养，非抚养方可 hunyin tanwang 探望。\n");
+        return 1;
+    }
+    return notify_fail("这份提议已经作废。\n");
+}
+
+int main(object me, string arg) {
+    string *args;
+    mapping result;
+
+    seteuid(getuid());
+    if (!arg || arg == "cha" || arg == "view")
+        return show_overview(me);
+    args = explode(arg, " ");
+    if (args[0] == "huaiyun")
+        return do_huaiyun(me);
+    if (args[0] == "sheng")
+        return do_sheng(me, sizeof(args) >= 2 ? args[1] : "");
+    if (args[0] == "lihun") {
+        if (sizeof(args) >= 2 && args[1] == "yes")
+            return do_answer(me, 1);
+        if (sizeof(args) >= 2 && args[1] == "no")
+            return do_answer(me, 0);
+        return do_lihun(me, args);
+    }
+    if (args[0] == "yes")
+        return do_answer(me, 1);
+    if (args[0] == "no")
+        return do_answer(me, 0);
+    if (args[0] == "tiaojie" || args[0] == "baoguan")
+        return do_tiaojie(me);
+    if (args[0] == "guiyang") {
+        if (sizeof(args) < 3)
+            return notify_fail("协商改归属格式：hunyin guiyang "
+                "<子嗣名> me|ta（对方确认才改，成年子嗣自选）。\n");
+        return do_guiyang(me, args[1], args[2]);
+    }
+    if (args[0] == "tanwang") {
+        if (sizeof(args) < 2)
+            return notify_fail("探望格式：hunyin tanwang <子嗣名>。\n");
+        result = JIAZU_CMD->visit_child(me, args[1]);
+        if (!(int)result["ok"])
+            return notify_fail(result["msg"] + "\n");
+        write(result["msg"] + "\n");
+        return 1;
+    }
+    if (args[0] == "fuyang") {
+        if (sizeof(args) < 2)
+            return notify_fail("领抚养费格式：hunyin fuyang <子嗣名>"
+                "（抚养方从族库领十两，只领一次）。\n");
+        result = JIAZU_CMD->claim_child_fuyang(me, args[1]);
+        if (!(int)result["ok"])
+            return notify_fail(result["msg"] + "\n");
+        write(result["msg"] + "\n");
+        return 1;
+    }
+    if (args[0] == "huanfuyang")
+        return do_huanfuyang(me);
+    return notify_fail("婚姻指令：hunyin 查看婚事孕期子嗣、"
+        "hunyin huaiyun 提议怀孕、hunyin sheng [子嗣名] 临盆产子、"
+        "hunyin lihun [me|ta] [安置银两数] 协商离婚、"
+        "hunyin yes/no 确认/拒绝提议、hunyin tiaojie 调解、"
+        "hunyin guiyang <子嗣名> me|ta 改归属、"
+        "hunyin tanwang <子嗣名> 探望、hunyin fuyang <子嗣名> "
+        "领抚养费、hunyin huanfuyang 补付欠账。\n");
+}
+
+int help(object me) {
+    write(@HELP
+指令格式: hunyin              查看婚事、孕期、子嗣与归属
+          hunyin huaiyun      提议怀孕（配偶 hunyin yes 确认）
+          hunyin sheng [名]   临盆产子登记入族谱（不写名自动起名）
+          hunyin lihun [me|ta] [两数]
+                              协商离婚（me/ta 子嗣归你/配偶，
+                              两数是你给配偶的安置银，零两不分割）
+          hunyin yes / no     同意/拒绝配偶的提议
+          hunyin tiaojie      被拒后报官/请族长调解
+          hunyin guiyang <名> me|ta
+                              协商改子嗣归属（对方确认）
+          hunyin tanwang <名> 探望/照看孩子（离族也能探望）
+          hunyin fuyang <名>  抚养方领族库抚养费十两（只领一次）
+          hunyin huanfuyang   补付欠下的子嗣抚养费
+
+婚配走 engage 求婚，青楼赎身娶妻的 NPC 妻子也算配偶。
+怀孕须已婚、双方满十八岁，孕期二百七十个游戏日
+（现实五分钟一个游戏日），产后三十个游戏日内不可再孕；
+临盆产子落家族族谱，性别随机定死，难产流产极低概率
+只记家人照料的社会后果。离婚必须协商：玩家配偶亲自
+确认才离，不答复不离；NPC 妻子看好感性子与安置银
+应允或拒绝。财产各自归各自加安置银结算，族库帮库
+公产不分割；双方声望各减一。未成年子嗣归一方抚养，
+非抚养方每名付抚养费十两，付不起记欠账；成年子嗣
+归属自选。被拒后可报官/请族长调解，有情由才判离。
+离婚后可再婚，探望孩子不用打官司。
+HELP);
+    return 1;
+}

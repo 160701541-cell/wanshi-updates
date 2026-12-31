@@ -1,0 +1,821 @@
+// ziyou.lpc 自由动作：对人/物/环境想做什么就做什么，真结算
+// 物：ziyou cang <物> 藏物 / quchu 取回 / za <物> 砸毁 / chai <物> 拆
+//     ziyou zuhe <物1> <物2> 组合 / tou <人> 偷窃（被发现有后果）
+// 人：ziyou tan <人> <话题> 自由攀谈 / qingke <人> 请客 / jiejian <人> 借钱
+//     ziyou huankuan <人> 还钱 / guyong <人> 雇短工 / songli <人> <物> 送礼
+//     ziyou baiting <人> 打听私事（关系不够吃闭门羹）
+// 环境：ziyou kanchai 砍柴 / diaoyu 钓鱼 / dashui 打水 / shenghuo 生火
+//     ziyou wakeng 挖坑 / liuyan <话> 留字 / kanliu 看留字 / baitan 摆摊卖货
+// 自然句：zuo 我想砍柴 / zuo 请他吃饭 —— 关键词解析兜底。
+// 每动作耗精力或银钱，坏事被目击降关系，NPC 关系记在玩家档里持久。
+
+inherit F_CLEAN_UP;
+inherit F_SAVE;
+
+mapping hidden;
+mapping graffiti;
+mapping pits;
+
+void create() {
+    seteuid(getuid());
+    restore();
+    if (!mapp(hidden))
+        hidden = ([]);
+    if (!mapp(graffiti))
+        graffiti = ([]);
+    if (!mapp(pits))
+        pits = ([]);
+}
+
+public string query_save_file() { return DATA_DIR "ziyou"; }
+
+string key_of(object npc) {
+    return replace_string((string)npc->query("id"), " ", "_");
+}
+
+int rel_of(object me, object npc) {
+    return (int)me->query("ziyou/rel/" + key_of(npc));
+}
+
+// 记忆账：记下玩家对这位 NPC 做过的最近一件事，ask 答话时调制引用
+void note_mem(object me, object npc, string event) {
+    me->set("ziyou/mem/" + key_of(npc), event);
+    me->set("ziyou/mem_at/" + key_of(npc), time());
+}
+
+void add_rel(object me, object npc, int delta) {
+    int v;
+    v = rel_of(me, npc) + delta;
+    if (v > 100)
+        v = 100;
+    if (v < -100)
+        v = -100;
+    me->set("ziyou/rel/" + key_of(npc), v);
+    me->set("ziyou/relname/" + key_of(npc), npc->name());
+    npc->add_temp("ziyou/seen_" + me->query("id"), 1);
+}
+
+// 目击：同房活人看见，坏事降关系并出声
+int witness(object me, string act, int bad) {
+    object *obs;
+    object ob;
+    int n;
+    obs = all_inventory(environment(me));
+    n = 0;
+    foreach (ob in obs) {
+        if (ob == me || !ob->is_character() || !living(ob))
+            continue;
+        n++;
+        if (bad) {
+            add_rel(me, ob, -3);
+            tell_object(me, ob->name() + "皱起眉头，把这一幕记下了。\n");
+        }
+    }
+    return n;
+}
+
+int cost_jing(object me, int n) {
+    if ((int)me->query("jing") < n)
+        return 0;
+    me->add("jing", -n);
+    return 1;
+}
+
+object find_npc(object me, string id) {
+    object ob;
+    if (!id)
+        return 0;
+    ob = present(id, environment(me));
+    if (!ob || ob == me || !ob->is_character())
+        return 0;
+    return ob;
+}
+
+object first_npc(object me) {
+    object *obs;
+    object ob;
+    obs = all_inventory(environment(me));
+    foreach (ob in obs) {
+        if (ob != me && ob->is_character() && living(ob) && !userp(ob))
+            return ob;
+    }
+    return 0;
+}
+
+object make_wu(string name, string id, int value) {
+    object ob;
+    ob = new("/clone/misc/ziyou_wu");
+    ob->setup_as(name, id, value);
+    return ob;
+}
+
+// 水源判定（钓鱼/打水/挑水共用一处，zhaomu 挑水亦复用）：
+// 旧口径 short+long 含单字 河/湖/江/海/水/井 即放行，描述里
+// 一句「江湖」「车水马龙」「远处有水声」的街道广场客栈全误判。
+// 现只认房间自身：1) 显式属性 resource/fish（真水面）、
+// resource/water（可打水）、ziyou_fish/ziyou_water 标记；
+// 2) 房名语境多字词（河边/湖畔/小溪/深潭/池塘/江畔/海滩/码头
+//    等真水面；水井/泉/瀑布/水田/水房只可打水不可钓鱼）；
+// 3) 在场物件水井/水缸/井台/水槽（只打水）、鱼塘（可钓鱼）。
+// 长描述 long 提及水不得单独放行；王府井/大天井/柳溪村/河洛
+// 镖局/四海钱庄/望江楼等借字地名不算。kind: "fish" 钓鱼、
+// "water" 打水挑水（真水面自然也能打水）。
+private int name_has(string s, string *words) {
+    foreach (string word in words)
+        if (strsrch(s, word) >= 0)
+            return 1;
+    return 0;
+}
+
+private int name_ends(string s, string suffix) {
+    return strlen(s) >= strlen(suffix) && s[strlen(s) - strlen(suffix)..] == suffix;
+}
+
+private int fish_room_name(string s) {
+    if (name_has(s, ({ "河边", "河畔", "河湾", "河滩", "护城河", "运河" })) ||
+        name_ends(s, "河"))
+        return 1;
+    if (strsrch(s, "河") >= 0 && name_has(s, ({ "桥", "岸", "码头" })))
+        return 1;
+    if (name_has(s, ({ "湖畔", "湖边", "沿湖" })) || name_ends(s, "湖"))
+        return 1;
+    if (strsrch(s, "溪") >= 0 &&
+        !name_has(s, ({ "村", "镇", "书院", "祠堂", "窑", "猎场", "部" })) &&
+        (name_ends(s, "溪") || name_ends(s, "沿岸") ||
+            name_has(s, ({ "溪边", "溪畔", "小溪", "山溪", "清溪" }))))
+        return 1;
+    if (strsrch(s, "潭底") < 0 &&
+        (name_ends(s, "潭") || name_has(s, ({ "潭边", "潭岸", "潭中" })) ||
+            (strsrch(s, "潭") >= 0 && name_ends(s, "对岸"))))
+        return 1;
+    if (name_has(s, ({ "水塘", "池塘", "鱼塘", "荷塘" })))
+        return 1;
+    if (!name_has(s, ({ "望江楼", "栈道" })) &&
+        (name_has(s, ({ "江边", "江畔", "江面", "江岸" })) ||
+            name_ends(s, "江") ||
+            (strsrch(s, "江") >= 0 && name_ends(s, "岸"))))
+        return 1;
+    if (name_has(s, ({ "大海", "海边", "海滩", "之滨", "海港", "入海口" })))
+        return 1;
+    if (strsrch(s, "池") >= 0 && !name_has(s, ({ "浴池", "书院" })))
+        return 1;
+    if (strsrch(s, "码头") >= 0 ||
+        member_array(s, ({ "船上", "船头", "船尾", "渡船", "渔船" })) >= 0)
+        return 1;
+    if (!name_has(s, ({ "水果", "水晶", "水云", "水榭", "水阁", "神水",
+        "洪水", "水田", "水房", "水帘" })) &&
+        (name_ends(s, "水") ||
+            (strsrch(s, "水") >= 0 && name_ends(s, "岸"))))
+        return 1;
+    return 0;
+}
+
+private int draw_room_name(string s) {
+    if (fish_room_name(s))
+        return 1;
+    if (strsrch(s, "井") >= 0 &&
+        !name_has(s, ({ "王府井", "天井", "井底", "井街" })))
+        return 1;
+    if (strsrch(s, "泉") >= 0 &&
+        !name_has(s, ({ "泉州", "寺", "院", "亭" })))
+        return 1;
+    if (name_has(s, ({ "瀑布", "银瀑", "水帘洞", "水田", "水房" })))
+        return 1;
+    return 0;
+}
+
+// 按房间判定（cailiao 鲜鱼采集复用同一真水面口径，不另写关键词）
+int water_place_room(object room, string kind) {
+    string short_name;
+    if (!room)
+        return 0;
+    if (kind == "fish") {
+        if (room->query("resource/fish") || room->query("ziyou_fish"))
+            return 1;
+    } else {
+        if (room->query("resource/water") || room->query("resource/fish") ||
+            room->query("ziyou_water") || room->query("ziyou_fish"))
+            return 1;
+    }
+    foreach (object ob in all_inventory(room)) {
+        string ob_name;
+        if (ob->is_character())
+            continue;
+        ob_name = (string)ob->query("name");
+        if (!ob_name)
+            continue;
+        if (kind == "fish") {
+            if (strsrch(ob_name, "鱼塘") >= 0 || ob->query("ziyou_fish"))
+                return 1;
+        } else if (name_has(ob_name, ({ "水井", "水缸", "井台", "水槽" })) ||
+            ob->query("ziyou_water")) {
+            return 1;
+        }
+    }
+    short_name = (string)room->query("short");
+    if (!short_name || short_name == "")
+        return 0;
+    return kind == "fish" ? fish_room_name(short_name) : draw_room_name(short_name);
+}
+
+int water_place(object me, string kind) {
+    return water_place_room(environment(me), kind);
+}
+
+// 砍柴地点判定（kanchai 收紧）：旧口径只查 outdoors，大街广场码头
+// 只要户外就能砍柴，柴火遍地。现与材料采集同一产地口径：复用
+// cailiao_d gatherable 的柴火判定（cailiao13：林/田房名语境、
+// cailiao_gather/resource 标记、在场大树等物件，借字石林碑林
+// 林间小屋不算），不另写关键词表。砍柴产出正是柴火，与采集
+// 柴火同宽同窄：树林密林可砍、田头菜地可拾柴，大街广场不行。
+// ziyou kanchai、ziyou paigong、zhaomu pai 三处共用这一处。
+int wood_place_room(object room) {
+    object d;
+    if (!room)
+        return 0;
+    d = load_object("/adm/daemons/cailiao_d");
+    if (!d)
+        return 0;
+    return member_array("chaihuo", d->gatherable(room)) >= 0;
+}
+
+int wood_place(object me) {
+    return wood_place_room(environment(me));
+}
+
+int do_env(object me, string act, string rest) {
+    object room;
+    object ob;
+    string roomfile;
+    room = environment(me);
+    roomfile = base_name(room);
+
+    if (act == "kanchai") {
+        // 真林地田头才砍得着柴：大街广场户外无林一律拦截，
+        // 拦截在耗精气之前，不结算不进冷却，狂点一致
+        if (!wood_place(me))
+            return notify_fail("这儿没林子，砍不着柴。去山林树林一带，" +
+                "或田头菜地拾柴。\n");
+        if (!cost_jing(me, 10))
+            return notify_fail("你累得胳膊都抬不起来，先歇歇。\n");
+        ob = make_wu("一捆柴火", "chaihuo", 30);
+        ob->move(me);
+        message_vision("$N抡起柴刀，砍下一捆柴火背在身上。\n", me);
+        return 1;
+    }
+    if (act == "diaoyu") {
+        // 真水面才下竿：水井泉眼只能打水，描述提一句江湖不算
+        if (!water_place(me, "fish"))
+            return notify_fail("这儿没真水面，钓什么鱼？去河边湖边溪边。\n");
+        if (!cost_jing(me, 8))
+            return notify_fail("你眼皮直打架，先歇歇。\n");
+        if (random(100) < 55) {
+            ob = new("/clone/food/fish");
+            ob->move(me);
+            message_vision("$N一提竿，钓上一条活鱼，收入囊中。\n", me);
+        } else {
+            message_vision("$N守了半天，浮漂纹丝不动，空手而归。\n", me);
+        }
+        return 1;
+    }
+    if (act == "dashui") {
+        if (!water_place(me, "water"))
+            return notify_fail("这儿没水源，打不着水。去河边井边泉边。\n");
+        if (!cost_jing(me, 5))
+            return notify_fail("你累得提不动桶，先歇歇。\n");
+        me->set("water", me->max_water_capacity());
+        message_vision("$N打了满满一桶水，咕咚咕咚喝了个痛快。\n", me);
+        return 1;
+    }
+    if (act == "shenghuo") {
+        ob = present("chaihuo", me);
+        if (!ob)
+            return notify_fail("没柴生什么火？先去砍柴（ziyou kanchai）。\n");
+        destruct(ob);
+        room->set_temp("ziyou/fire", time());
+        me->add("food", 20);
+        message_vision("$N架起柴火生起一堆火，烤了点干粮，暖和多了。\n", me);
+        witness(me, act, 0);
+        return 1;
+    }
+    if (act == "wakeng") {
+        if (!room->query("outdoors"))
+            return notify_fail("屋里挖坑，房东要跟你拼命。去野外挖。\n");
+        if (!cost_jing(me, 15))
+            return notify_fail("你累得锄头都抡不动，先歇歇。\n");
+        pits[roomfile] = me->query("id");
+        save();
+        message_vision("$N吭哧吭哧挖了个坑，土堆在一旁。\n", me);
+        return 1;
+    }
+    if (act == "liuyan") {
+        if (!rest || rest == "")
+            return notify_fail("想留什么字？ziyou liuyan <话>\n");
+        if (strlen(rest) > 60)
+            return notify_fail("留字太长，墙上刻不下。\n");
+        graffiti[roomfile] = me->name() + "留字：" + rest;
+        save();
+        message_vision("$N在墙上刻下一行字。\n", me);
+        return 1;
+    }
+    if (act == "kanliu") {
+        if (!graffiti[roomfile] && !pits[roomfile])
+            return notify_fail("这儿没人留字，也没什么异样。\n");
+        if (graffiti[roomfile])
+            write(graffiti[roomfile] + "\n");
+        if (pits[roomfile])
+            write("地上有个坑，看着是" + pits[roomfile] + "挖的，小心脚下。\n");
+        return 1;
+    }
+    if (act == "baitan") {
+        int value;
+        int offer;
+        if (me->query_temp("ziyou/stall_id"))
+            return notify_fail("摊上正跟人讨价呢，先 ziyou chengjiao 成交、" +
+                "ziyou huanjia 还价，或 ziyou shougong 收摊。\n");
+        if (!rest)
+            return notify_fail("摆摊卖什么？ziyou baitan <物品>\n");
+        ob = present(rest, me);
+        if (!ob)
+            return notify_fail("你身上没这样东西，摆什么摊？\n");
+        if (!cost_jing(me, 10))
+            return notify_fail("你累得吆喝不动，先歇歇。\n");
+        value = (int)ob->query("value");
+        if (value < 10)
+            value = 10;
+        offer = value * 70 / 100;
+        if (offer < 5)
+            offer = 5;
+        me->set_temp("ziyou/stall_id", rest);
+        me->set_temp("ziyou/stall_value", value);
+        me->set_temp("ziyou/stall_offer", offer);
+        me->set_temp("ziyou/stall_round", 0);
+        message_vision("$N摆开摊子吆喝，一位路人看中" + ob->name() +
+            "，开价" + offer + "文。你可以 ziyou chengjiao 成交、" +
+            "ziyou huanjia 还价，或 ziyou shougong 收摊不卖。\n", me);
+        return 1;
+    }
+    if (act == "huanjia" || act == "chengjiao" || act == "shougong") {
+        int value;
+        int offer;
+        int round;
+        string sid;
+        sid = me->query_temp("ziyou/stall_id");
+        if (!sid)
+            return notify_fail("你没摆摊，跟谁讨价？先 ziyou baitan <物品>。\n");
+        ob = present(sid, me);
+        if (!ob) {
+            me->delete_temp("ziyou/stall_id");
+            return notify_fail("摊上的货不见了，这买卖黄了。\n");
+        }
+        value = (int)me->query_temp("ziyou/stall_value");
+        offer = (int)me->query_temp("ziyou/stall_offer");
+        round = (int)me->query_temp("ziyou/stall_round");
+        if (act == "shougong") {
+            me->delete_temp("ziyou/stall_id");
+            message_vision("$N把" + ob->name() + "收回囊中，收摊不卖了。\n", me);
+            return 1;
+        }
+        if (act == "chengjiao") {
+            me->delete_temp("ziyou/stall_id");
+            message_vision("$N点头成交，路人付了" + offer + "文钱，拿走了" +
+                ob->name() + "。\n", me);
+            destruct(ob);
+            MONEY_D->pay_player(me, offer);
+            me->add("ziyou/stall_sold", 1);
+            return 1;
+        }
+        // 还价：越还越难，买家可能加价、咬死或走人
+        if (!cost_jing(me, 3))
+            return notify_fail("你累得没力气磨嘴皮，先歇歇。\n");
+        round++;
+        me->set_temp("ziyou/stall_round", round);
+        if (offer >= value) {
+            tell_object(me, "路人摊手：这价已经到顶了，再还我可走了。\n");
+            return 1;
+        }
+        if (random(100) < 60 - round * 10) {
+            offer += (value - offer + 1) / 2;
+            if (offer > value)
+                offer = value;
+            me->set_temp("ziyou/stall_offer", offer);
+            message_vision("$N摇头还价，路人咬咬牙：那就" + offer +
+                "文，不能再多了。\n", me);
+        } else if (random(100) < 50) {
+            message_vision("路人咬死" + offer + "文，一文不加：" +
+                "就这价，卖不卖随你。\n", me);
+        } else {
+            me->delete_temp("ziyou/stall_id");
+            message_vision("路人摆摆手转身走了，这单黄了。" +
+                ob->name() + "还在你摊上。\n", me);
+        }
+        return 1;
+    }
+    return 0;
+}
+
+int do_item(object me, string act, string rest) {
+    object ob;
+    object ob2;
+    object room;
+    string a;
+    string b;
+    mixed *arr;
+    room = environment(me);
+
+    if (act == "cang") {
+        if (!rest)
+            return notify_fail("藏什么？ziyou cang <物品>\n");
+        ob = present(rest, me);
+        if (!ob)
+            return notify_fail("你身上没这样东西。\n");
+        if (ob->query("equipped") || ob->query("money_id"))
+            return notify_fail("穿在身上或钱财不能这样藏。\n");
+        arr = hidden[base_name(room)];
+        if (!arrayp(arr))
+            arr = ({});
+        arr += ({ ([ "file": base_name(ob), "name": ob->name(),
+            "owner": me->query("id") ]) });
+        hidden[base_name(room)] = arr;
+        save();
+        message_vision("$N趁人不注意，把" + ob->name() + "藏了起来。\n", me);
+        destruct(ob);
+        return 1;
+    }
+    if (act == "quchu") {
+        arr = hidden[base_name(room)];
+        if (!arrayp(arr) || sizeof(arr) == 0)
+            return notify_fail("这儿没藏着东西。\n");
+        ob = new(arr[0]["file"]);
+        if (arr[0]["file"] == "/clone/misc/ziyou_wu")
+            ob->setup_as(arr[0]["name"], "chaihuo", 30);
+        ob->move(me);
+        write("你从藏处取出" + arr[0]["name"] + "。\n");
+        arr = arr[1..];
+        hidden[base_name(room)] = arr;
+        save();
+        return 1;
+    }
+    if (act == "za") {
+        if (!rest)
+            return notify_fail("砸什么？ziyou za <物品>\n");
+        ob = present(rest, me);
+        if (!ob)
+            ob = present(rest, room);
+        if (!ob || ob->is_character())
+            return notify_fail("没这样东西可砸。\n");
+        if (!cost_jing(me, 5))
+            return notify_fail("你累得没力气砸，先歇歇。\n");
+        message_vision("$N抄起" + ob->name() + "狠狠砸在地上，碎了一地！\n", me);
+        destruct(ob);
+        ob2 = make_wu("一堆碎片", "suipian", 5);
+        ob2->move(room);
+        witness(me, act, 1);
+        return 1;
+    }
+    if (act == "chai") {
+        if (!rest)
+            return notify_fail("拆什么？ziyou chai <物品>\n");
+        ob = present(rest, me);
+        if (!ob || ob->query("equipped") || ob->query("money_id"))
+            return notify_fail("你身上没这样能拆的东西。\n");
+        if (!cost_jing(me, 8))
+            return notify_fail("你累得手抖，先歇歇。\n");
+        message_vision("$N把" + ob->name() + "拆得七零八落，拣出能用的材料。\n", me);
+        destruct(ob);
+        ob2 = new("/clone/misc/cailiao");
+        ob2->set_amount(2);
+        ob2->move(me);
+        return 1;
+    }
+    if (act == "zuhe") {
+        if (!rest || sscanf(rest, "%s %s", a, b) != 2)
+            return notify_fail("组合什么？ziyou zuhe <物品1> <物品2>\n");
+        ob = present(a, me);
+        ob2 = present(b, me);
+        if (!ob || !ob2 || ob == ob2)
+            return notify_fail("你身上凑不齐这两样东西。\n");
+        if (!cost_jing(me, 8))
+            return notify_fail("你累得没心思摆弄，先歇歇。\n");
+        message_vision("$N把" + ob->name() + "和" + ob2->name() +
+            "拼拼凑凑，做成一件新东西。\n", me);
+        destruct(ob);
+        destruct(ob2);
+        ob = make_wu("自制杂物", "zizhi", 60);
+        ob->move(me);
+        return 1;
+    }
+    return 0;
+}
+
+int do_people(object me, string act, string rest) {
+    object npc;
+    object ob;
+    string who;
+    string extra;
+    int rel;
+
+    if (!rest)
+        return notify_fail("对谁？ziyou " + act + " <人物>\n");
+    // 人物编号常带空格（nong fu），多词优先匹配
+    npc = find_npc(me, rest);
+    extra = "";
+    if (!npc && sscanf(rest, "%s %s %s", who, extra, extra) == 3) {
+        string *parts;
+        parts = explode(rest, " ");
+        npc = find_npc(me, parts[0] + " " + parts[1]);
+        if (npc)
+            extra = implode(parts[2..], " ");
+    }
+    if (!npc) {
+        if (sscanf(rest, "%s %s", who, extra) != 2) {
+            who = rest;
+            extra = "";
+        }
+        npc = find_npc(me, who);
+    }
+    if (!npc)
+        return notify_fail("这儿没这个人。\n");
+    rel = rel_of(me, npc);
+
+    if (act == "tan") {
+        if (!cost_jing(me, 2))
+            return notify_fail("你累得话都不想说，先歇歇。\n");
+        add_rel(me, npc, 1);
+        me->add("ziyou/talks/" + key_of(npc), 1);
+        if (extra == "")
+            extra = "家常";
+        message_vision("$N凑过去和" + npc->name() + "聊起" + extra + "。\n", me);
+        if (rel < -20)
+            tell_object(me, npc->name() + "爱答不理，只嗯了一声。\n");
+        else if (rel > 30)
+            tell_object(me, npc->name() + "拉着你说了好一会儿，越聊越热乎。\n");
+        else
+            tell_object(me, npc->name() + "有一搭没一搭地应着，倒也不讨厌你。\n");
+        return 1;
+    }
+    if (act == "qingke") {
+        if (MONEY_D->player_pay(me, 100) != 1)
+            return notify_fail("请客至少备一两银子，你囊中羞涩。\n");
+        add_rel(me, npc, 8);
+        note_mem(me, npc, "请客吃饭");
+        "/adm/daemons/yincao_d"->record(me, "gongde", 1, "请客待人");
+        me->add("food", 60);
+        message_vision("$N拉着" + npc->name() +
+            "坐下，叫了酒菜请了一顿。酒过三巡，话就热了。\n", me);
+        return 1;
+    }
+    if (act == "songli") {
+        if (extra == "")
+            return notify_fail("送什么？ziyou songli <人物> <物品>\n");
+        ob = present(extra, me);
+        if (!ob || ob->query("equipped"))
+            return notify_fail("你身上没这样能送的东西。\n");
+        add_rel(me, npc, 6);
+        note_mem(me, npc, "送礼");
+        "/adm/daemons/yincao_d"->record(me, "gongde", 1, "送礼结善缘");
+        message_vision("$N把" + ob->name() + "递给" + npc->name() +
+            "，对方连声道谢收下了。\n", me);
+        destruct(ob);
+        return 1;
+    }
+    if (act == "jiejian") {
+        if ((int)me->query("ziyou/debt/" + key_of(npc)) > 0)
+            return notify_fail(npc->name() + "摇头：上回借的还没还呢。\n");
+        if (rel < 5)
+            return notify_fail(npc->name() +
+                "上下打量你：咱俩还没熟到借钱的地步。先请客攀谈熟络熟络。\n");
+        me->set("ziyou/debt/" + key_of(npc), 200);
+        MONEY_D->pay_player(me, 200);
+        add_rel(me, npc, -2);
+        message_vision(npc->name() + "摸出二两银子借给$N：记得还。\n", me);
+        return 1;
+    }
+    if (act == "huankuan") {
+        int debt;
+        debt = (int)me->query("ziyou/debt/" + key_of(npc));
+        if (debt <= 0)
+            return notify_fail("你不欠" + npc->name() + "钱。\n");
+        if (MONEY_D->player_pay(me, debt) != 1)
+            return notify_fail("你身上钱不够还这笔账。\n");
+        me->delete("ziyou/debt/" + key_of(npc));
+        add_rel(me, npc, 5);
+        note_mem(me, npc, "还钱");
+        "/adm/daemons/yincao_d"->record(me, "gongde", 2, "还钱守信");
+        message_vision("$N把欠" + npc->name() + "的钱连本带利还清了。\n", me);
+        return 1;
+    }
+    if (act == "guyong") {
+        if (rel < 0)
+            return notify_fail(npc->name() + "扭头就走，不愿跟你干活。\n");
+        if (MONEY_D->player_pay(me, 200) != 1)
+            return notify_fail("雇短工一天二两银子，你付不起。\n");
+        npc->set_leader(me);
+        npc->set_temp("ziyou/hired_by", me->query("id"));
+        add_rel(me, npc, 3);
+        note_mem(me, npc, "雇短工");
+        "/adm/daemons/yincao_d"->record(me, "gongde", 1, "雇工付薪");
+        message_vision("$N掏出二两银子雇下" + npc->name() +
+            "做短工，对方扛起家伙跟在后头。\n", me);
+        return 1;
+    }
+    if (act == "paigong") {
+        // 雇工派活：先 guyong 雇下，再派砍柴/挑水，做完付工钱得货
+        string job;
+        job = extra;
+        if (npc->query_temp("ziyou/hired_by") != me->query("id"))
+            return notify_fail(npc->name() +
+                "不是你雇的人，先 ziyou guyong 雇下再派活。\n");
+        if (job != "kanchai" && job != "tiaoshui" &&
+            job != "砍柴" && job != "挑水")
+            return notify_fail("派什么活？ziyou paigong <人> kanchai 砍柴" +
+                " 或 tiaoshui 挑水。\n");
+        if (time() - (int)npc->query_temp("ziyou/work_at") < 30)
+            return notify_fail(npc->name() + "刚干完一趟，喘口气再派。\n");
+        if (job == "kanchai" || job == "砍柴") {
+            // 与自己砍柴同一林地口径：拦截在付工钱/记冷却之前
+            if (!wood_place(me))
+                return notify_fail("这儿没林子，砍不着柴。带他去山林" +
+                    "树林一带，或田头菜地再派活。\n");
+            if (MONEY_D->player_pay(me, 15) != 1)
+                return notify_fail("派一趟活工钱十五文，你付不起。\n");
+            npc->set_temp("ziyou/work_at", time());
+            ob = make_wu("一捆柴火", "chaihuo", 30);
+            ob->move(me);
+            add_rel(me, npc, 1);
+            me->add("ziyou/work_done", 1);
+            message_vision(npc->name() + "抡起柴刀砍下一捆柴火交到$N手里，" +
+                "$N付了十五文工钱。\n", me);
+            return 1;
+        }
+        // 挑水：真水源处挑回一桶水，自己也喝饱
+        {
+            if (!water_place(me, "water"))
+                return notify_fail("这儿没水源，挑不着水，去河边井边再派活。\n");
+            if (MONEY_D->player_pay(me, 15) != 1)
+                return notify_fail("派一趟活工钱十五文，你付不起。\n");
+            npc->set_temp("ziyou/work_at", time());
+            ob = make_wu("一桶清水", "shuitong", 15);
+            ob->move(me);
+            me->set("water", me->max_water_capacity());
+            add_rel(me, npc, 1);
+            me->add("ziyou/work_done", 1);
+            message_vision(npc->name() + "挑回一桶清水，$N付了十五文工钱，" +
+                "顺手舀了一瓢喝个痛快。\n", me);
+            return 1;
+        }
+    }
+    if (act == "baiting") {
+        if (!cost_jing(me, 3))
+            return notify_fail("你累得没精神套话，先歇歇。\n");
+        if (rel < 15) {
+            add_rel(me, npc, -2);
+            message_vision("$N凑近打听" + npc->name() +
+                "的私事，对方脸色一沉：打听这个干什么？\n", me);
+            return 1;
+        }
+        add_rel(me, npc, 2);
+        tell_object(me, npc->name() + "压低声音跟你说了些不为人知的事：" +
+            "他年轻时也闯过江湖，攒下的家底都藏在老屋梁上，" +
+            "这话只跟信得过的人说。\n");
+        me->set("ziyou/secret/" + key_of(npc), 1);
+        note_mem(me, npc, "交心私事");
+        return 1;
+    }
+    if (act == "tou") {
+        int chance;
+        chance = 35 + (int)me->query("dex");
+        if (random(100) < chance) {
+            int got;
+            got = 10 + random(41);
+            MONEY_D->pay_player(me, got);
+            "/adm/daemons/yincao_d"->record(me, "yezhang", 2,
+                "偷窃" + npc->name());
+            message_vision("$N手指一勾，神不知鬼不觉摸走了" +
+                npc->name() + "身上的" + got + "文钱。\n", me);
+        } else {
+            add_rel(me, npc, -15);
+            note_mem(me, npc, "偷窃被抓");
+            "/adm/daemons/yincao_d"->record(me, "yezhang", 3,
+                "偷窃被抓");
+            message_vision("$N的手刚伸过去就被" + npc->name() +
+                "一把攥住：好你个贼！\n", me);
+            witness(me, act, 1);
+            if (MONEY_D->player_pay(me, 100) == 1)
+                tell_object(me, "你赔了一两银子才脱身。\n");
+            else if ((int)me->query("qi") > 30) {
+                me->add("qi", -20);
+                tell_object(me, "你挨了一顿揍，鼻青脸肿地跑开。\n");
+            }
+        }
+        return 1;
+    }
+    return 0;
+}
+
+// 自然句解析：关键词 -> 动作，目标缺省取在场第一位乡邻
+int parse_sentence(object me, string s) {
+    object npc;
+    string id;
+    npc = first_npc(me);
+    id = npc ? npc->query("id") : "";
+    if (strsrch(s, "派") >= 0) {
+        // 派活找自己雇的人，不取在场第一位乡邻
+        object *obs;
+        object ob;
+        obs = all_inventory(environment(me));
+        foreach (ob in obs) {
+            if (ob != me && ob->is_character() && living(ob) &&
+                ob->query_temp("ziyou/hired_by") == me->query("id")) {
+                if (strsrch(s, "挑水") >= 0)
+                    return do_people(me, "paigong",
+                        ob->query("id") + " tiaoshui");
+                if (strsrch(s, "砍柴") >= 0)
+                    return do_people(me, "paigong",
+                        ob->query("id") + " kanchai");
+            }
+        }
+    }
+    if (strsrch(s, "砍柴") >= 0)
+        return do_env(me, "kanchai", "");
+    if (strsrch(s, "钓鱼") >= 0)
+        return do_env(me, "diaoyu", "");
+    if (strsrch(s, "打水") >= 0 || strsrch(s, "喝水") >= 0)
+        return do_env(me, "dashui", "");
+    if (strsrch(s, "生火") >= 0 || strsrch(s, "烤火") >= 0)
+        return do_env(me, "shenghuo", "");
+    if (strsrch(s, "挖坑") >= 0)
+        return do_env(me, "wakeng", "");
+    if (strsrch(s, "还价") >= 0)
+        return do_env(me, "huanjia", "");
+    if (strsrch(s, "成交") >= 0)
+        return do_env(me, "chengjiao", "");
+    if (strsrch(s, "收摊") >= 0)
+        return do_env(me, "shougong", "");
+    if (strsrch(s, "摆摊") >= 0)
+        return notify_fail("摆摊卖什么？点行囊里的东西选摆摊，或 ziyou baitan <物品>。\n");
+    if (strsrch(s, "留字") >= 0 || strsrch(s, "刻字") >= 0)
+        return do_env(me, "liuyan", s);
+    if (id == "")
+        return notify_fail("这儿没人，你想对谁做这事？\n");
+    if (strsrch(s, "请客") >= 0 || strsrch(s, "吃饭") >= 0)
+        return do_people(me, "qingke", id);
+    if (strsrch(s, "借钱") >= 0)
+        return do_people(me, "jiejian", id);
+    if (strsrch(s, "还钱") >= 0)
+        return do_people(me, "huankuan", id);
+    if (strsrch(s, "派") >= 0 && strsrch(s, "挑水") >= 0)
+        return do_people(me, "paigong", id + " tiaoshui");
+    if (strsrch(s, "派") >= 0 && strsrch(s, "砍柴") >= 0)
+        return do_people(me, "paigong", id + " kanchai");
+    if (strsrch(s, "雇") >= 0)
+        return do_people(me, "guyong", id);
+    if (strsrch(s, "打听") >= 0)
+        return do_people(me, "baiting", id);
+    if (strsrch(s, "偷") >= 0)
+        return do_people(me, "tou", id);
+    if (strsrch(s, "聊") >= 0 || strsrch(s, "攀谈") >= 0)
+        return do_people(me, "tan", id + " 家常");
+    return notify_fail("这事我一时做不来。试试：砍柴、钓鱼、打水、生火、挖坑、" +
+        "请客吃饭、借钱、雇人、打听、聊天，或 ziyou 看全部自由动作。\n");
+}
+
+int main(object me, string arg) {
+    string act;
+    string rest;
+    mapping cn;
+    cn = ([ "砍柴": "kanchai", "钓鱼": "diaoyu", "打水": "dashui",
+        "生火": "shenghuo", "挖坑": "wakeng", "留字": "liuyan",
+        "看留字": "kanliu", "摆摊": "baitan", "藏": "cang", "取回": "quchu",
+        "砸": "za", "拆": "chai", "组合": "zuhe", "攀谈": "tan",
+        "请客": "qingke", "送礼": "songli", "借钱": "jiejian",
+        "还钱": "huankuan", "雇佣": "guyong", "派活": "paigong", "打听": "baiting",
+        "还价": "huanjia", "成交": "chengjiao", "收摊": "shougong",
+        "偷窃": "tou" ]);
+    if (!arg || arg == "") {
+        write("自由动作，想做什么就做什么：\n" +
+            "对物：藏/取回/砸/拆/组合（ziyou cang <物> 等）\n" +
+            "对人：攀谈/请客/送礼/借钱/还钱/雇佣/派活/打听/偷窃（ziyou qingke <人>）\n" +
+            "雇了短工可派活：ziyou paigong <人> kanchai 砍柴 / tiaoshui 挑水，做完付工钱。\n" +
+            "对环境：砍柴/钓鱼/打水/生火/挖坑/留字/看留字/摆摊（摆摊后可还价/成交/收摊）\n" +
+            "也可以直接说人话：zuo 我想砍柴、zuo 请他吃饭。\n" +
+            "每件事都耗精力或银钱，坏事被人看见会坏名声，关系记在心里。\n");
+        return 1;
+    }
+    if (sscanf(arg, "%s %s", act, rest) != 2) {
+        act = arg;
+        rest = 0;
+    }
+    if (cn[act])
+        act = cn[act];
+    if (member_array(act, ({ "kanchai", "diaoyu", "dashui", "shenghuo",
+        "wakeng", "liuyan", "kanliu", "baitan", "huanjia",
+        "chengjiao", "shougong" })) >= 0)
+        return do_env(me, act, rest);
+    if (member_array(act, ({ "cang", "quchu", "za", "chai", "zuhe" })) >= 0)
+        return do_item(me, act, rest);
+    if (member_array(act, ({ "tan", "qingke", "songli", "jiejian",
+        "huankuan", "guyong", "paigong", "baiting", "tou" })) >= 0)
+        return do_people(me, act, rest);
+    return parse_sentence(me, arg);
+}

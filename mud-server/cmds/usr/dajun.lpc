@@ -1,0 +1,103 @@
+// dajun.lpc 大军作战查看：军队位置/兵力粮草士气/战报
+// 点选客户端「天下-大军舆图」走 GMCP World.Armies 画 canvas，
+// 本指令是文本同源入口。开局与推进一轮为巫师操作。
+
+inherit F_CLEAN_UP;
+
+int main(object me, string arg) {
+    object d;
+
+    d = load_object("/adm/daemons/dajun_d");
+    if (!d)
+        return notify_fail("兵部舆图房今日不开门。\n");
+    // 天下舆图节点点选：查该地军情（mapfix，每格可点有真功能）
+    if (arg && arg[0..3] == "cha ") {
+        string place = arg[4..];
+        mapping nodes = d->query_nodes();
+        mapping armies = d->query_armies();
+        int found = 0;
+        foreach (string room, mapping n in nodes) {
+            if (n["name"] == place) {
+                found = 1;
+                write(place + "【" + n["country"] + "·" + n["kind"]
+                    + "】坐标(" + n["x"] + "," + n["y"] + ")\n");
+                foreach (string id, mapping a in armies)
+                    if (a["room"] == room)
+                        write("  ⚑" + a["name"] + "（" + a["general"]
+                            + "）兵力" + a["troops"] + "粮草" + a["grain"]
+                            + "士气" + a["morale"] + "目标"
+                            +nodes[a["dest"]]["name"] + "\n");
+            }
+        }
+        if (!found)
+            return notify_fail("舆图上没有「" + place + "」。\n");
+        return 1;
+    }
+    if (arg && (arg == "kai" || arg == "tick" || arg == "reset"
+        || arg[0..3] == "fen " || arg[0..2] == "he "
+        || arg[0..4] == "ling ")) {
+        if (!wizardp(me))
+            return notify_fail("调兵遣将只有巫师能下令，你可输入 dajun 看战况。\n");
+        if (arg == "kai") {
+            d->start_pilot();
+            write("边关烽火起，两军对进。\n" + d->armies_text());
+            return 1;
+        }
+        if (arg == "reset") {
+            d->reset_all();
+            write("大军已收兵回营，舆图清空。\n");
+            return 1;
+        }
+        if (arg[0..3] == "fen ") {
+            string id;
+            int n;
+            string nid;
+
+            if (sscanf(arg, "fen %s %d", id, n) != 2)
+                return notify_fail("格式: dajun fen <军队id> <兵力>\n");
+            nid = d->split_army(id, n);
+            if (nid == "")
+                return notify_fail("分兵失败：军队不存在或兵力不合。\n");
+            write("偏师已分出，id=" + nid + "\n" + d->armies_text());
+            return 1;
+        }
+        if (arg[0..2] == "he ") {
+            string id1;
+            string id2;
+
+            if (sscanf(arg, "he %s %s", id1, id2) != 2)
+                return notify_fail("格式: dajun he <军队id> <军队id>\n");
+            if (!d->merge_army(id1, id2))
+                return notify_fail("合兵失败：须同地同国。\n");
+            write(d->armies_text());
+            return 1;
+        }
+        if (arg[0..4] == "ling ") {
+            string id;
+            string dest;
+
+            if (sscanf(arg, "ling %s %s", id, dest) != 2)
+                return notify_fail("格式: dajun ling <军队id> <地名>\n");
+            if (!d->order_army(id, dest))
+                return notify_fail("改道失败：军队或地名不对。\n");
+            write(d->armies_text());
+            return 1;
+        }
+        write(d->tick());
+        return 1;
+    }
+    write(d->armies_text());
+    return 1;
+}
+
+int help(object me) {
+    write(@HELP
+指令格式: dajun
+
+查看在野大军：哪支军队在何地、兵力粮草士气、行军目标
+与最新战报。大军沿官道关隘真行军，相遇在关口统计结算，
+伤亡士气粮草都落账，溃败一方退回本国。点选客户端
+「天下」里有大军舆图，旗帜兵力在图上真移动。
+HELP);
+    return 1;
+}

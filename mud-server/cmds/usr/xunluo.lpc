@@ -1,0 +1,57 @@
+// xunluo.lpc 巡逻治安：有官职者巡街，治安功劳与赏钱
+inherit F_CLEAN_UP;
+
+int main(object me, string arg) {
+    string rank = me->query("wanshi/guanzhi");
+    int left = (int)me->query("wanshi/xunluo_until") - time();
+    int count, coin_amt, roll;
+    string event;
+    object coin;
+
+    object hd = load_object("/adm/daemons/hierarchy_d");
+    if (!rank)
+        return notify_fail("你没官职在身，巡街是差役的活。"
+            "先 guanzhi 看看能不能领授。\n");
+    if (!hd->in_jurisdiction(me, environment(me)))
+        return notify_fail("这里不在你的管辖地界（" +
+            hd->jurisdiction_of(me)["scope"] + "），巡了也不算功劳。quyu 看层级。\n");
+    if (left > 0)
+        return notify_fail("刚巡完一圈，歇歇脚。还要等" + left + "秒。\n");
+    if ((int)me->query("jing") < 20)
+        return notify_fail("你精气不足二十点，巡街怕走不动。养足精神再来。\n");
+
+    me->add("jing", -20);
+    me->set("wanshi/xunluo_until", time() + 600);
+    me->add("wanshi/xunluo_count", 1);
+    me->add("wanshi/zhian", 1);
+    roll = random(3);
+    if (roll == 0)
+        event = "在市集抓了个扒手，失主千恩万谢";
+    else if (roll == 1)
+        event = "调停了两家铺子的摊位纠纷，街面恢复太平";
+    else
+        event = "夜里巡到城墙根，赶跑了翻墙的毛贼";
+    coin_amt = 50 + random(51);
+    coin = new("/clone/money/coin");
+    coin->set_amount(coin_amt);
+    coin->move(me);
+    count = (int)me->query("wanshi/xunluo_count");
+    if (rank == "差役" && count >= 10) {
+        me->set("wanshi/guanzhi", "捕头");
+        rank = "捕头";
+        write("上峰看你巡逻勤勉，升你为「捕头」！\n");
+    }
+    me->save();
+    message_vision("$N提着腰牌在街上巡了一圈，百姓见了都安心。\n", me);
+    write("巡逻归来：" + event + "。治安功劳 +1（共" +
+        (int)me->query("wanshi/zhian") + "），得赏钱" + coin_amt +
+        "文。现任「" + rank + "」，累计巡逻" + count + "回。\n");
+    return 1;
+}
+
+int help(object me) {
+    write(@HELP
+指令格式: xunluo    巡逻治安（须有官职，耗精气二十，冷却十分钟）
+HELP);
+    return 1;
+}

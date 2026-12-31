@@ -1,0 +1,621 @@
+// zhaomu.lpc 招募与组队：随从/门客/护卫长期招募（交情/身份/
+// 工钱/忠诚，拒绝有理由，跟随助战派活，欠饷忠诚降至叛离），
+// 与 NPC 组队（看交情应邀），与其他玩家组队（邀请须对方同意，
+// 可拒绝/离队/队聊/分配规则，防强迫组队）。
+// 复用现成 follow/team/ziyou 交情与短工，不另造队伍引擎。
+
+inherit F_CLEAN_UP;
+
+#define ZHAOMU_D "/adm/daemons/zhaomu_d"
+#define PERIOD 3000
+#define MAX_RETAINERS 3
+#define MAX_TEAM 8
+
+void create() { seteuid(getuid()); }
+
+object find_char(object me, string id) {
+    object ob;
+    if (!id)
+        return 0;
+    ob = present(id, environment(me));
+    if (!ob || ob == me || !ob->is_character() || !living(ob))
+        return 0;
+    return ob;
+}
+
+int show_list(object me) {
+    mapping r;
+    string *keys;
+    string key;
+    mapping rec;
+    object *team;
+    object ob;
+    string msg;
+    string pending;
+
+    msg = ZHAOMU_D->check_arrears(me);
+    r = ZHAOMU_D->retainers(me);
+    write(msg);
+    write("【招募】随从/门客/护卫（" + sizeof(r) + "/" + MAX_RETAINERS + "）\n");
+    if (!sizeof(r))
+        write("  暂无。点在场人物选招募，或 zhaomu zhao <人> suicong|menke|huwei [工钱文/旬]。\n");
+    keys = keys(r);
+    foreach (key in keys) {
+        rec = r[key];
+        ob = present((string)rec["id"], environment(me));
+        write("  " + rec["name"] + "（" + ZHAOMU_D->role_name((string)rec["role"]) +
+            "）工钱" + rec["wage"] + "文/旬，忠诚" + rec["loyalty"] +
+            "，欠饷" + rec["arrears"] + "旬，" +
+            (ob && ob->query_temp("zhaomu/owner") == me->query("id") ?
+                "在场跟随" : "不在场") + "。\n");
+    }
+    team = me->query_team();
+    write("【队伍】分配规则：" + ZHAOMU_D->rule_name(ZHAOMU_D->fenpei_rule(me)) + "\n");
+    if (!arrayp(team) || !sizeof(team))
+        write("  暂无队伍。点在场人物选邀组队，或 zhaomu yao <人>。\n");
+    else {
+        int i;
+        for (i = 0; i < sizeof(team); i++)
+            write("  " + (i == 0 ? "队长 " : "队员 ") + team[i]->name() +
+                (userp(team[i]) ? "（玩家）" : "（NPC）") +
+                (environment(team[i]) == environment(me) ? "" : "（不在场）") + "\n");
+    }
+    pending = me->query_temp("zhaomu/invite_from");
+    if (pending && time() - (int)me->query_temp("zhaomu/invite_at") <= 300)
+        write("【待答邀请】" + pending + " 邀你组队：zhaomu shou " + pending +
+            " 接受，zhaomu ju " + pending + " 拒绝。\n");
+    write("用法：zhao 招募 / fa 发饷 / jie 解散 / pai 派活 / zhuzhan 助战 / "
+        "yao 邀组队 / shou 接受 / ju 拒绝 / li 离队 / ti 踢人 / "
+        "duizhang 让队长 / liao 队聊 / fen 定分配 / fenpei 分银钱。\n");
+    return 1;
+}
+
+int do_zhao(object me, string arg) {
+    string id;
+    string role;
+    int wage;
+    object npc;
+    mapping r;
+    int rel;
+    int minw;
+    int loyalty;
+
+    wage = 0;
+    if (!arg || sscanf(arg, "%s %s %d", id, role, wage) < 2) {
+        if (!arg || sscanf(arg, "%s %s", id, role) != 2)
+            return notify_fail("招募格式：zhaomu zhao <人> suicong 随从|menke 门客|huwei 护卫 [工钱文/旬]。\n");
+    }
+    if (role == "随从")
+        role = "suicong";
+    if (role == "门客")
+        role = "menke";
+    if (role == "护卫")
+        role = "huwei";
+    if (role != "suicong" && role != "menke" && role != "huwei")
+        return notify_fail("招成什么？suicong 随从、menke 门客、huwei 护卫，三选一。\n");
+    npc = find_char(me, id);
+    if (!npc)
+        return notify_fail("这里没有这个人，或对方不在状态。\n");
+    if (userp(npc))
+        return notify_fail("玩家不能招募，只能邀组队：zhaomu yao " + id + "，对方同意才算。\n");
+    r = ZHAOMU_D->retainers(me);
+    if (mapp(r[ZHAOMU_D->key_of(npc)]))
+        return notify_fail(npc->name() + "已经是你的人了。\n");
+    if (sizeof(r) >= MAX_RETAINERS)
+        return notify_fail("你身边已有" + MAX_RETAINERS + "人，再招养不起也管不过来，先解散一个。\n");
+    if (npc->query_temp("zhaomu/owner"))
+        return notify_fail(npc->name() + "已有东家，不会另投你。\n");
+    if ((int)npc->query("age") > 0 && (int)npc->query("age") < 16)
+        return notify_fail(npc->name() + "年纪太小，不能招来做" +
+            ZHAOMU_D->role_name(role) + "。\n");
+    if (npc->query("family/family_name") &&
+        npc->query("family/family_name") != me->query("family/family_name"))
+        return notify_fail(npc->name() + "是" + npc->query("family/family_name") +
+            "的人，有师门差事在身，不会跟你走。\n");
+    if (npc->query("title") && strsrch((string)npc->query("title"), "掌门") >= 0)
+        return notify_fail(npc->name() + "是一派掌门，岂会屈居你门下。\n");
+    rel = ZHAOMU_D->rel_of(me, npc);
+    if (rel < 0)
+        return notify_fail(npc->name() + "冷着脸：咱俩的账还没算清，不跟你干。先把交情处回来。\n");
+    minw = ZHAOMU_D->min_wage(npc, role);
+    if (rel < 5)
+        minw = minw * 3 / 2;
+    if (wage <= 0)
+        wage = minw;
+    if (wage < minw)
+        return notify_fail(npc->name() + "摇头：做" + ZHAOMU_D->role_name(role) +
+            "一旬至少" + minw + "文" + (rel < 5 ? "（交情还浅，价钱得厚些）" : "") +
+            "，你开的" + wage + "文不够养家。\n");
+    if (MONEY_D->player_pay(me, wage) != 1)
+        return notify_fail("预付一旬工钱" + wage + "文，你身上钱不够。\n");
+
+    loyalty = 50 + rel / 2 + (wage - minw) / 50;
+    if (loyalty > 90)
+        loyalty = 90;
+    r[ZHAOMU_D->key_of(npc)] = ([
+        "name": npc->name(),
+        "id": (string)npc->query("id"),
+        "role": role,
+        "wage": wage,
+        "loyalty": loyalty,
+        "arrears": 0,
+        "arrears_checked": 0,
+        "paid_until": time() + PERIOD,
+        "joined": time(),
+    ]);
+    me->set("zhaomu/retainers", r);
+    npc->set_temp("zhaomu/owner", me->query("id"));
+    npc->set_temp("zhaomu/role", role);
+    npc->set_temp("zhaomu/loyalty", loyalty);
+    npc->set_temp("ziyou/hired_by", me->query("id"));
+    npc->set_leader(me);
+    ZHAOMU_D->add_rel(me, npc, 3);
+    me->save();
+    message_vision("$N预付" + wage + "文工钱，招下$n做" +
+        ZHAOMU_D->role_name(role) + "，$n收拾行装跟在$P身后。\n", me, npc);
+    write(npc->name() + "忠诚" + loyalty + "，工钱" + wage +
+        "文/旬，到期 zhaomu fa 发饷，拖欠忠诚会降、见底叛离。\n");
+    return 1;
+}
+
+int do_fa(object me, string arg) {
+    mapping r;
+    string *keys;
+    string key;
+    mapping rec;
+    object npc;
+    int paid;
+
+    ZHAOMU_D->check_arrears(me);
+    r = ZHAOMU_D->retainers(me);
+    if (!sizeof(r))
+        return notify_fail("你没有招募的人，无饷可发。\n");
+    paid = 0;
+    keys = keys(r);
+    foreach (key in keys) {
+        rec = r[key];
+        if (arg && arg != "all" && arg != rec["id"] && arg != rec["name"])
+            continue;
+        if (MONEY_D->player_pay(me, (int)rec["wage"]) != 1) {
+            rec["arrears"] = (int)rec["arrears"] + 1;
+            rec["loyalty"] = (int)rec["loyalty"] - 15;
+            write(rec["name"] + "的工钱" + rec["wage"] +
+                "文你付不起，欠饷一旬，忠诚降到" + rec["loyalty"] + "。\n");
+            if ((int)rec["loyalty"] <= 0) {
+                npc = present((string)rec["id"], environment(me));
+                if (npc && npc->query_temp("zhaomu/owner") == me->query("id")) {
+                    npc->delete_temp("zhaomu/owner");
+                    npc->set_leader(0);
+                    ZHAOMU_D->add_rel(me, npc, -10);
+                }
+                map_delete(r, key);
+                write(rec["name"] + "拂袖而去，叛离了。\n");
+                continue;
+            }
+        } else {
+            rec["paid_until"] = (time() > (int)rec["paid_until"] ?
+                time() : (int)rec["paid_until"]) + PERIOD;
+            rec["arrears"] = 0;
+            rec["arrears_checked"] = 0;
+            rec["loyalty"] = (int)rec["loyalty"] + 5;
+            if ((int)rec["loyalty"] > 100)
+                rec["loyalty"] = 100;
+            paid++;
+            write("发给" + rec["name"] + "工钱" + rec["wage"] +
+                "文，忠诚升到" + rec["loyalty"] + "。\n");
+        }
+        npc = present((string)rec["id"], environment(me));
+        if (npc && npc->query_temp("zhaomu/owner") == me->query("id"))
+            npc->set_temp("zhaomu/loyalty", (int)rec["loyalty"]);
+        r[key] = rec;
+    }
+    me->set("zhaomu/retainers", r);
+    me->save();
+    if (!paid && arg && arg != "all")
+        return notify_fail("没找到这个人，或工钱付不起。zhaomu 看名单。\n");
+    return 1;
+}
+
+int do_jie(object me, string arg) {
+    object npc;
+    mapping r;
+    mapping rec;
+    string key;
+    string *keys;
+
+    if (!arg)
+        return notify_fail("解散谁？zhaomu jie <人>。\n");
+    r = ZHAOMU_D->retainers(me);
+    npc = ZHAOMU_D->find_retainer(me, arg);
+    key = npc ? ZHAOMU_D->key_of(npc) : 0;
+    if (!key) {
+        keys = keys(r);
+        foreach (key in keys)
+            if (r[key]["id"] == arg || r[key]["name"] == arg)
+                break;
+        if (!mapp(r[key]))
+            return notify_fail("这人不是你招募的。zhaomu 看名单。\n");
+    }
+    rec = r[key];
+    map_delete(r, key);
+    me->set("zhaomu/retainers", r);
+    if (npc) {
+        npc->delete_temp("zhaomu/owner");
+        npc->delete_temp("zhaomu/role");
+        npc->delete_temp("ziyou/hired_by");
+        npc->set_leader(0);
+        if ((int)rec["arrears"] == 0)
+            ZHAOMU_D->add_rel(me, npc, 2);
+        message_vision("$N与$n结清工钱，好聚好散，$n拱手告辞。\n", me, npc);
+    } else
+        write("已除名" + rec["name"] + "，对方不在场，记录已清。\n");
+    me->save();
+    return 1;
+}
+
+int do_pai(object me, string arg) {
+    string id;
+    string job;
+    object npc;
+    object ob;
+
+    if (!arg || sscanf(arg, "%s %s", id, job) != 2)
+        return notify_fail("派活格式：zhaomu pai <人> kanchai 砍柴|tiaoshui 挑水|tanlu 探路。\n");
+    npc = ZHAOMU_D->find_retainer(me, id);
+    if (!npc)
+        return notify_fail("这人不是你在场招募的人。\n");
+    if (time() - (int)npc->query_temp("zhaomu/work_at") < 30)
+        return notify_fail(npc->name() + "刚干完一趟，喘口气再派。\n");
+    if (job == "tanlu" || job == "探路") {
+        mapping exits;
+        exits = environment(me)->query("exits");
+        npc->set_temp("zhaomu/work_at", time());
+        write(npc->name() + "出去转了一圈回来报：" +
+            (mapp(exits) && sizeof(exits) ?
+                "此地出口有 " + implode(keys(exits), "、") + "。" :
+                "此地无明显出口。") + "\n");
+        return 1;
+    }
+    if (job != "kanchai" && job != "砍柴" && job != "tiaoshui" && job != "挑水")
+        return notify_fail("派什么活？kanchai 砍柴、tiaoshui 挑水、tanlu 探路。\n");
+    // 砍柴与 ziyou 同一林地口径（柴火产地），不另写关键词；
+    // 拦截在记冷却之前，不结算
+    if ((job == "kanchai" || job == "砍柴") &&
+        !load_object("/cmds/usr/ziyou")->wood_place(me))
+        return notify_fail("这儿没林子，砍不着柴。带他去山林树林一带，" +
+            "或田头菜地再派活。\n");
+    // 挑水与 ziyou 打水同一水源判定，不另写关键词
+    if ((job == "tiaoshui" || job == "挑水") &&
+        !load_object("/cmds/usr/ziyou")->water_place(me, "water"))
+        return notify_fail("这儿没水源，挑不着水，去河边井边再派活。\n");
+    npc->set_temp("zhaomu/work_at", time());
+    ob = new("/clone/misc/ziyou_wu");
+    if (job == "kanchai" || job == "砍柴") {
+        ob->setup_as("一捆柴火", "chaihuo", 30);
+        ob->move(me);
+        message_vision(npc->name() + "抡起柴刀砍下一捆柴火交到$N手里。\n", me);
+    } else {
+        ob->setup_as("一桶清水", "shuitong", 15);
+        ob->move(me);
+        me->set("water", me->max_water_capacity());
+        message_vision(npc->name() + "挑回一桶清水，$N顺手舀了一瓢喝个痛快。\n", me);
+    }
+    return 1;
+}
+
+int do_zhuzhan(object me, string arg) {
+    object *enemies;
+    object enemy;
+    object *helpers;
+    object ob;
+    object *team;
+    int n;
+
+    enemy = arg ? find_char(me, arg) : 0;
+    if (arg && !enemy)
+        return notify_fail("这里没有这个敌人。\n");
+    if (!enemy && !me->is_fighting())
+        return notify_fail("你没在交手。先 fight/kill 敌人再 zhaomu zhuzhan，"
+            "或 zhaomu zhuzhan <敌人> 直接命随从护卫上前。\n");
+    enemies = me->query_enemy();
+    if (!enemy)
+        foreach (ob in enemies)
+            if (objectp(ob) && living(ob) && environment(ob) == environment(me)) {
+                enemy = ob;
+                break;
+            }
+    if (!enemy)
+        return notify_fail("同场没有你的对手。\n");
+    helpers = ZHAOMU_D->present_retainers(me);
+    team = me->query_team();
+    if (arrayp(team))
+        foreach (ob in team)
+            if (ob != me && !userp(ob) && living(ob) &&
+                environment(ob) == environment(me) &&
+                member_array(ob, helpers) == -1)
+                helpers += ({ ob });
+    n = 0;
+    foreach (ob in helpers) {
+        if (ob == enemy)
+            continue;
+        ob->fight_ob(enemy);
+        n++;
+        message_vision("$N喊一声\"并肩子上\"，" + ob->name() +
+            "扑向" + enemy->name() + "助战。\n", me);
+    }
+    if (!n)
+        return notify_fail("在场没有你的随从或 NPC 队友可助战。\n");
+    return 1;
+}
+
+int do_yao(object me, string arg) {
+    object ob;
+    object *team;
+    int rel;
+
+    ob = find_char(me, arg);
+    if (!ob)
+        return notify_fail("这里没有这个人。组队须当面邀请。\n");
+    team = me->query_team();
+    if (arrayp(team) && sizeof(team)) {
+        if (!me->is_team_leader())
+            return notify_fail("只有队长能邀人入队。\n");
+        if (member_array(ob, team) != -1)
+            return notify_fail(ob->name() + "已经在队里了。\n");
+        if (sizeof(team) >= MAX_TEAM)
+            return notify_fail("队伍已满" + MAX_TEAM + "人。\n");
+    }
+    if (arrayp(ob->query_team()) && sizeof(ob->query_team()))
+        return notify_fail(ob->name() + "已有队伍，不能强拉。对方离队后才能邀。\n");
+
+    if (!userp(ob)) {
+        rel = ZHAOMU_D->rel_of(me, ob);
+        if (ob->query_temp("zhaomu/owner") != me->query("id") && rel < 10)
+            return notify_fail(ob->name() + "摇头：咱俩交情还浅（" + rel +
+                "），组队同行至少得处到熟人。先攀谈请客，或先招募。\n");
+        if (!arrayp(team) || !sizeof(team))
+            me->add_team_member(ob);
+        else
+            me->add_team_member(ob);
+        ob->set_leader(me);
+        message_vision("$N邀$n组队同行，$n点头应下，跟在队后。\n", me, ob);
+        return 1;
+    }
+
+    // 玩家：只发邀请，对方同意才入队，防强迫组队
+    if (ob->query_temp("zhaomu/invite_from") &&
+        time() - (int)ob->query_temp("zhaomu/invite_at") <= 300)
+        return notify_fail(ob->name() + "正有一份待答的组队邀请，等对方先答复。\n");
+    ob->set_temp("zhaomu/invite_from", me->query("id"));
+    ob->set_temp("zhaomu/invite_at", time());
+    message_vision("$N邀请$n组队同行，等$n答复。\n", me, ob);
+    tell_object(ob, me->name() + "(" + me->query("id") + ")邀你组队。"
+        "点选菜单点此人选接受/拒绝，或 zhaomu shou " + me->query("id") +
+        " 接受、zhaomu ju " + me->query("id") + " 拒绝（五分钟内有效，不答复不入队）。\n");
+    write("已发出邀请，对方同意才入队，不同意不强迫。\n");
+    return 1;
+}
+
+int do_shou(object me, string arg) {
+    string from;
+    object leader;
+    object *team;
+
+    from = me->query_temp("zhaomu/invite_from");
+    if (!from || time() - (int)me->query_temp("zhaomu/invite_at") > 300)
+        return notify_fail("没有有效的组队邀请，或已过期。\n");
+    if (arg && arg != from)
+        return notify_fail("待答邀请来自" + from + "，不是" + arg + "。\n");
+    leader = find_player(from);
+    if (!leader || environment(leader) != environment(me))
+        return notify_fail("邀请人不在场，组队须当面。邀请保留五分钟。\n");
+    if (arrayp(me->query_team()) && sizeof(me->query_team()))
+        return notify_fail("你已有队伍，先 zhaomu li 离队才能加入新队。\n");
+    team = leader->query_team();
+    if (arrayp(team) && sizeof(team) && !leader->is_team_leader())
+        return notify_fail("对方已不是队长，邀请作废。\n");
+    if (arrayp(team) && sizeof(team) >= MAX_TEAM)
+        return notify_fail("对方队伍已满。\n");
+    me->delete_temp("zhaomu/invite_from");
+    me->delete_temp("zhaomu/invite_at");
+    leader->add_team_member(me);
+    message_vision("$N应下$n的邀请，加入队伍。\n", me, leader);
+    return 1;
+}
+
+int do_ju(object me, string arg) {
+    string from;
+    object leader;
+
+    from = me->query_temp("zhaomu/invite_from");
+    if (!from)
+        return notify_fail("没有待答的组队邀请。\n");
+    if (arg && arg != from)
+        return notify_fail("待答邀请来自" + from + "。\n");
+    me->delete_temp("zhaomu/invite_from");
+    me->delete_temp("zhaomu/invite_at");
+    leader = find_player(from);
+    if (leader)
+        tell_object(leader, me->name() + "婉拒了你的组队邀请。\n");
+    write("你拒绝了" + from + "的组队邀请。\n");
+    return 1;
+}
+
+int do_li(object me) {
+    object *team;
+    team = me->query_team();
+    if (!arrayp(team) || !sizeof(team))
+        return notify_fail("你不在任何队伍里。\n");
+    if (me->is_team_leader() && sizeof(team) > 1)
+        write("你是队长，离队即解散全队。先 zhaomu duizhang <队员> 让出队长可保队。\n");
+    message("team", me->name(1) + "离开了队伍。\n", team, me);
+    me->dismiss_team();
+    if (me->query_leader() && !ZHAOMU_D->find_retainer(me, (string)me->query_leader()->query("id")))
+        me->set_leader(0);
+    write("你已离队。\n");
+    return 1;
+}
+
+int do_ti(object me, string arg) {
+    object *team;
+    object ob;
+    object *rest;
+
+    team = me->query_team();
+    if (!arrayp(team) || !sizeof(team))
+        return notify_fail("你不在任何队伍里。\n");
+    if (!me->is_team_leader())
+        return notify_fail("只有队长能踢人。\n");
+    ob = find_char(me, arg);
+    if (!ob || member_array(ob, team) == -1)
+        return notify_fail("队里没有这个人（须在场）。\n");
+    rest = team - ({ ob });
+    ob->set_team(0);
+    if (!userp(ob) && ob->query_temp("zhaomu/owner") != me->query("id"))
+        ob->set_leader(0);
+    foreach (object m in rest)
+        m->set_team(rest);
+    message("team", me->name(1) + "将" + ob->name(1) + "请出了队伍。\n", team, me);
+    tell_object(ob, "你被队长请出了队伍。\n");
+    write("已将" + ob->name() + "请出队伍。\n");
+    return 1;
+}
+
+int do_duizhang(object me, string arg) {
+    object *team;
+    object ob;
+    object *newteam;
+
+    team = me->query_team();
+    if (!arrayp(team) || !sizeof(team))
+        return notify_fail("你不在任何队伍里。\n");
+    if (!me->is_team_leader())
+        return notify_fail("只有队长能让出队长。\n");
+    ob = find_char(me, arg);
+    if (!ob || member_array(ob, team) == -1 || ob == me)
+        return notify_fail("只能让给在场的队员。\n");
+    newteam = ({ ob }) + (team - ({ ob }));
+    foreach (object m in newteam)
+        m->set_team(newteam);
+    message("team", me->name(1) + "将队长让给" + ob->name(1) + "。\n", newteam);
+    write("队长已让给" + ob->name() + "，队伍跟随新队长移动。\n");
+    return 1;
+}
+
+int main(object me, string arg) {
+    string act;
+    string rest;
+    int coin;
+
+    if (!arg || arg == "")
+        return show_list(me);
+    if (sscanf(arg, "%s %s", act, rest) != 2) {
+        act = arg;
+        rest = 0;
+    }
+    switch (act) {
+        case "list":
+        case "名单":
+            return show_list(me);
+        case "zhao":
+        case "招募":
+            return do_zhao(me, rest);
+        case "fa":
+        case "发饷":
+            return do_fa(me, rest);
+        case "jie":
+        case "解散":
+            return do_jie(me, rest);
+        case "pai":
+        case "派活":
+            return do_pai(me, rest);
+        case "zhuzhan":
+        case "助战":
+            return do_zhuzhan(me, rest);
+        case "yao":
+        case "邀组队":
+            return do_yao(me, rest);
+        case "shou":
+        case "接受":
+            return do_shou(me, rest);
+        case "ju":
+        case "拒绝":
+            return do_ju(me, rest);
+        case "li":
+        case "离队":
+            return do_li(me);
+        case "ti":
+        case "踢人":
+            return do_ti(me, rest);
+        case "duizhang":
+        case "让队长":
+            return do_duizhang(me, rest);
+        case "liao":
+        case "队聊": {
+            object *team;
+            team = me->query_team();
+            if (!arrayp(team) || !sizeof(team))
+                return notify_fail("你不在队伍里，无队可聊。\n");
+            if (!rest)
+                return notify_fail("队聊说什么？zhaomu liao <话>。\n");
+            message("team", "【队伍】" + me->name(1) + "：" + rest + "\n", team);
+            return 1;
+        }
+        case "fen":
+        case "分配": {
+            if (!me->is_team_leader() && arrayp(me->query_team()) &&
+                sizeof(me->query_team()))
+                return notify_fail("分配规则由队长定。\n");
+            if (rest == "均分")
+                rest = "junfen";
+            if (rest == "队长多分")
+                rest = "duizhang";
+            if (rest == "按功劳分")
+                rest = "gongxian";
+            if (rest != "junfen" && rest != "duizhang" && rest != "gongxian")
+                return notify_fail("分配规则：zhaomu fen junfen 均分|duizhang 队长多分|gongxian 按功劳分。\n");
+            me->set("zhaomu/fenpei", rest);
+            me->save();
+            write("战利分配改为" + ZHAOMU_D->rule_name(rest) +
+                "，同房队员与在场随从按此分经验/潜能/银钱。\n");
+            return 1;
+        }
+        case "fenpei":
+        case "分银钱": {
+            if (!rest || sscanf(rest, "%d", coin) != 1 || coin <= 0)
+                return notify_fail("分多少战利银钱？zhaomu fenpei <文>，从你身上出，按分配规则分给同房队员与随从。\n");
+            if (MONEY_D->player_pay(me, coin) != 1)
+                return notify_fail("你身上没有" + coin + "文可分。\n");
+            write(ZHAOMU_D->award_split(me, 0, 0, coin, "战利银钱"));
+            return 1;
+        }
+        default:
+            return notify_fail("招募组队：zhaomu 看名单，zhaomu zhao/yao/fa/jie/pai/zhuzhan/shou/ju/li/ti/duizhang/liao/fen/fenpei。\n");
+    }
+}
+
+int help(object me) {
+    write(@HELP
+指令格式：zhaomu                         看随从与队伍名单
+          zhaomu zhao <人> suicong|menke|huwei [工钱]
+                                          招募随从/门客/护卫
+          zhaomu fa [人|all]              发饷续期
+          zhaomu jie <人>                 解散招募
+          zhaomu pai <人> kanchai|tiaoshui|tanlu  派活
+          zhaomu zhuzhan                  随从与 NPC 队友助战
+          zhaomu yao <人>                 邀组队（玩家须同意）
+          zhaomu shou <人> / ju <人>      接受/拒绝组队邀请
+          zhaomu li / ti <人> / duizhang <人>  离队/踢人/让队长
+          zhaomu liao <话>                队聊
+          zhaomu fen junfen|duizhang|gongxian  定分配规则
+          zhaomu fenpei <文>              分战利银钱
+
+招募看交情、身份与工钱：交情为负不跟，师门中人有差事不走，
+工钱低于行情会被拒并说明最低价。预付一旬工钱，之后跟随移动、
+可派活助战；到期发饷涨忠诚，欠饷忠诚下降，见底叛离并记仇。
+组队邀请玩家必须对方接受才生效，可拒绝，不答复不入队；
+NPC 看交情应邀。战利按分配规则分给同房队员与在场随从。
+点选客户端点在场人物即可招募/邀组队，江湖菜单有队伍面板。
+HELP);
+    return 1;
+}

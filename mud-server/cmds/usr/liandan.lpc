@@ -1,0 +1,73 @@
+// liandan.lpc 丹火炼丹：金丹一层（layer>=25）专属玩法
+// 耗下品灵石一枚、内力一百点、精气五十点，以丹火炼回元丹一颗；
+// 成功率金丹一层六成，其后每层加百分之二，上限九成五；
+// 失败灵石与内力精气照耗（丹火失控），冷却六十秒防狂点刷丹。
+
+inherit F_CLEAN_UP;
+
+int main(object me, string arg) {
+    object ob;
+    object dan;
+    int layer;
+    int rate;
+
+    layer = (int)me->query("xiuxian/layer");
+    if (layer < 25)
+        return notify_fail("丹火须金丹方成：你尚未结丹，腹中无火，炼不了丹。"
+            "金丹一层后再来。\n");
+    if (me->is_fighting() || me->is_busy())
+        return notify_fail("你正忙着，丹火最忌分心，静下心来再炼。\n");
+    if (time() - (int)me->query_temp("liandan/last_at") < 60)
+        return notify_fail("丹炉余温未散，调息片刻再开炉（冷却六十秒）。\n");
+
+    ob = present("lingshi", me);
+    if (!ob || (int)ob->query_amount() < 1)
+        return notify_fail("炼丹须以灵石为引：你身上没有下品灵石。\n");
+    if ((int)me->query("neili") < 100)
+        return notify_fail("内力不足一百点，丹火催不起来。\n");
+    if ((int)me->query("jing") < 50)
+        return notify_fail("精气不足五十点，神思不济，炼丹必废。\n");
+
+    me->set_temp("liandan/last_at", time());
+    ob->add_amount(-1);
+    me->add("neili", -100);
+    me->receive_damage("jing", 50);
+
+    rate = 60 + (layer - 25) * 2;
+    if (rate > 95) rate = 95;
+    if (random(100) >= rate) {
+        me->add("xiuxian/liandan_fail", 1);
+        me->save();
+        message_vision("$N腹中丹火一窜，炉中青烟直冒——这一炉丹废了。\n", me);
+        write("炼丹失败（成功率 " + rate + "%）：灵石与内力精气已耗，"
+            "境界越高丹火越稳。\n");
+        return 1;
+    }
+
+    dan = new("/clone/dasheng/huiyuan");
+    if (!dan || !dan->move(me)) {
+        if (dan) destruct(dan);
+        me->save();
+        return notify_fail("丹成却无处安放，丹气散了。清理行囊再炼。\n");
+    }
+    me->add("xiuxian/liandan_ok", 1);
+    me->save();
+    message_vision("$N丹火内蕴，炉盖轻响，一颗回元丹滴溜溜滚出。\n", me);
+    write("炼丹成功（成功率 " + rate + "%）：得回元丹一颗，"
+        "服之回内力二百、精气五十。累计成丹 " +
+        (int)me->query("xiuxian/liandan_ok") + " 颗，废丹 " +
+        (int)me->query("xiuxian/liandan_fail") + " 炉。\n");
+    return 1;
+}
+
+int help(object me) {
+    write(@HELP
+指令格式: liandan      以金丹丹火炼回元丹
+
+金丹一层以上专属。耗下品灵石一枚、内力一百点、
+精气五十点，成功率六成起、每层加百分之二、上限
+九成五，失败照耗，冷却六十秒。回元丹服之回内力
+二百点、精气五十点。
+HELP);
+    return 1;
+}

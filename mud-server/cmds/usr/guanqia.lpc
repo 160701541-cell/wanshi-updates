@@ -1,0 +1,57 @@
+// guanqia.lpc 边关关隘：查状态/办路引
+// 守军盘查路引、关税三十税一、夜里闭关、战时封关、
+// 绕山间小路偷渡风险、攻关接边关战场 zhanchang。
+inherit F_CLEAN_UP;
+
+int main(object me, string arg) {
+    object d = load_object("/adm/daemons/hierarchy_d");
+    object env = environment(me);
+    string base = env ? base_name(env) : "";
+
+    if (arg == "luyin") {
+        if (base != "/d/dasheng/guankou" && base != "/d/dasheng/yamen")
+            return notify_fail("路引在镇边关关口或京兆府衙办，五十文管三十日。\n");
+        if (d->has_luyin(me))
+            return notify_fail("你的路引还没到期，不用重办。\n");
+        if (MONEY_D->player_pay(me, 50) != 1)
+            return notify_fail("办路引要五十文，你身上钱不够。\n");
+        me->set("wanshi/luyin_until", time() + 9000);
+        me->save();
+        write("守卒验明户籍，给你开了一张路引，盖上镇边关的印，"
+            "三十日内过关有效。过关另交关税，货值三十税一，"
+            "无货二十文。\n");
+        return 1;
+    }
+    if (arg == "seal" || arg == "unseal") {
+        if (!wizardp(me))
+            return notify_fail("封关开关系军国大事，轮不到你下令。\n");
+        d->set_sealed(arg == "seal" ? 1 : 0);
+        write(arg == "seal" ? "已下令封关。\n" : "已下令开关。\n");
+        return 1;
+    }
+    write("镇边关【" + d->room_path(load_object("/d/dasheng/guankou")) + "】\n");
+    if (d->pass_sealed_war())
+        write("关隘状态：战时封关，军民不得出入；攻关守关去 zhanchang 报名。\n");
+    else if (d->pass_closed_night())
+        write("关隘状态：夜里闭关，戌时落闩、卯时开门。绕山间小路有巡哨风险。\n");
+    else
+        write("关隘状态：开关盘查。过关查路引、收关税（三十税一，无货二十文）。\n");
+    write(d->has_luyin(me) ? "你的路引有效。\n" :
+        "你没有有效路引：guanqia luyin 在关口或京兆府衙办，五十文管三十日。\n");
+    write("你累计过关" + (int)me->query("wanshi/pass_count") + "回、交关税" +
+        (int)me->query("wanshi/guanshui_paid") + "文、偷渡成功" +
+        (int)me->query("wanshi/sneak_ok") + "回、被抓" +
+        (int)me->query("wanshi/sneak_caught") + "回。\n");
+    return 1;
+}
+
+int help(object me) {
+    write(@HELP
+指令格式: guanqia          查看边关关隘状态与你的过关账
+          guanqia luyin    在关口/京兆府衙办路引（五十文管三十日）
+过关守军盘查路引并收关税（货值三十税一，无货二十文）；
+夜里戌时闭关卯时开门；战时封关，攻关守关走 zhanchang 战场；
+绕山间小路偷渡有被巡哨抓获罚银的风险。
+HELP);
+    return 1;
+}

@@ -1,0 +1,122 @@
+// biguan.lpc 闭关：万世年龄推进与闭关快进（大晟青冥宗试点）
+// 双轨时钟：现实五分钟=游戏一天，365 天=一年。在线时心跳
+// update_age 每秒给 mud_age 加一，年龄=14+age_modify+
+// mud_age/109500（clone/user/user.c 同口径），故在线约
+// 三十小时长一岁，老死可自然触发，不再是旧口径六天一岁。
+// biguan          查看年龄/本岁天数/寿元剩余天数/闭关状态
+// biguan <天数>   在自己洞府闭关快进 1-90 天：mud_age 加
+//                 天数*300 并按同公式重算年龄（心跳不会覆盖），
+//                 每满五天潜能 +1（九十天得十八点），精气
+//                 回满，冷却六百秒防连刷。年龄是真代价：
+//                 闭关天数超过剩余寿元天数拦截，大限已至
+//                 拦截去 lunhui；剩余不足一年出关时提醒。
+
+inherit F_CLEAN_UP;
+
+int lifespan_of_me(object me) {
+    if (!me->query("xiuxian/realm")) return 80;
+    return "/cmds/usr/tupo"->lifespan_of((int)me->query("xiuxian/layer"));
+}
+
+// 已活天数（自出生起）：十四岁起算 + age_modify 年 + mud_age 天
+int lived_days(object me) {
+    return 14 * 365 + (int)me->query("age_modify") * 365 + (int)me->query("mud_age") / 300;
+}
+
+int remain_days(object me) {
+    return lifespan_of_me(me) * 365 - lived_days(me);
+}
+
+int main(object me, string arg) {
+    int days;
+    int gain;
+    int wait;
+    int age;
+    object env;
+
+    if (!arg || arg == "cha" || arg == "view") {
+        write("年龄：" + (int)me->query("age") + " 岁（本岁第 " +
+            ((int)me->query("mud_age") % 109500) / 300 +
+            " 天），寿元上限 " + lifespan_of_me(me) + " 年，还剩约 " +
+            (remain_days(me) > 0 ? remain_days(me) : 0) + " 天。\n");
+        write("在线时间按现实五分钟=游戏一天推进年龄；洞府里 "
+            "biguan <天数> 可闭关快进（1-90 天，每满五天潜能 +1，"
+            "冷却十分钟），闭过的日子真算进寿元。\n");
+        write("已闭关 " + (int)me->query("biguan/count") + " 次、合计 " +
+            (int)me->query("biguan/total_days") + " 天");
+        wait = 600 - (time() - (int)me->query("biguan/last_at"));
+        if ((int)me->query("biguan/last_at") && wait > 0)
+            write("，距下次闭关还需等约 " + wait + " 秒");
+        write("。\n");
+        if (remain_days(me) <= 0)
+            write("大限已至：输入 lunhui 查看轮回结算。\n");
+        else if (remain_days(me) <= 365)
+            write("寿元将尽，只剩约 " + remain_days(me) +
+                " 天，尽快突破延寿，或输入 lunhui 看轮回结算。\n");
+        return 1;
+    }
+
+    if (sscanf(arg, "%d", days) != 1 || days < 1 || days > 90)
+        return notify_fail("闭关天数须是 1 到 90 的整数：biguan <天数>，"
+            "例如 biguan 30 闭关三十天。档案未改。\n");
+    env = environment(me);
+    if (!env || base_name(env) != "/d/dasheng/dongfu" ||
+        !me->query("dongfu/owned"))
+        return notify_fail("闭关须在自己的洞府里：青冥宗前殿 dongfu ru "
+            "入府后再 biguan。档案未改。\n");
+    if (!me->query("xiuxian/realm"))
+        return notify_fail("你尚未引气入体，闭关也只是枯坐。先拜入"
+            "青冥宗引气吧。档案未改。\n");
+    if (me->is_fighting() || me->is_busy())
+        return notify_fail("你正忙着，静下心来再闭关。档案未改。\n");
+    if (remain_days(me) <= 0)
+        return notify_fail("大限已至，不能再闭关。输入 lunhui 查看"
+            "轮回结算。档案未改。\n");
+    if (days > remain_days(me))
+        return notify_fail("你寿元只剩约 " + remain_days(me) +
+            " 天，闭关 " + days + " 天会直接坐到大限之后，拦下。"
+            "可闭关不超过剩余天数，或先突破延寿。档案未改。\n");
+    wait = 600 - (time() - (int)me->query("biguan/last_at"));
+    if ((int)me->query("biguan/last_at") && wait > 0)
+        return notify_fail("刚出关不久，气机未稳，还需等约 " + wait +
+            " 秒再闭关。档案未改。\n");
+
+    gain = days / 5 * (10 + (int)me->query("xiuxian/layer")) / 10;
+    me->add("mud_age", days * 300);
+    age = 14 + (int)me->query("age_modify") + (int)me->query("mud_age") / 109500;
+    me->set("age", age);
+    if (gain > 0) me->add("potential", gain);
+    me->set("jing", (int)me->query("eff_jing"));
+    me->set("biguan/last_at", time());
+    me->add("biguan/count", 1);
+    me->add("biguan/total_days", days);
+    me->save();
+
+    message_vision("$N在洞府中闭关 " + days + " 天，石门再开时，"
+        "鬓边已添了风霜。\n", me);
+    write("出关：闭关 " + days + " 天，年龄 " + age + " 岁（本岁第 " +
+        ((int)me->query("mud_age") % 109500) / 300 + " 天），潜能 +" +
+        gain + "（现有可用 " +
+        ((int)me->query("potential") - (int)me->query("learned_points")) +
+        " 点），精气回满。寿元还剩约 " + remain_days(me) + " 天。\n");
+    if (remain_days(me) <= 0)
+        write("大限已至：输入 lunhui 查看轮回结算，lunhui yes "
+            "确认轮回转世。\n");
+    else if (remain_days(me) <= 365)
+        write("寿元将尽，只剩约 " + remain_days(me) +
+            " 天，尽快突破延寿，或输入 lunhui 看轮回结算。\n");
+    return 1;
+}
+
+int help(object me) {
+    write(@HELP
+指令格式: biguan          查看年龄、寿元剩余天数与闭关状态
+          biguan <天数>   在自己洞府闭关快进 1-90 天
+
+万世双轨时钟：现实五分钟=游戏一天，365 天=一年，在线
+时间真实推进年龄。闭关把日子快进过去：每满五天潜能
++1，精气回满，冷却十分钟。闭过的日子真算进寿元，
+超过剩余寿元天数会被拦下；大限已至先 lunhui 轮回。
+HELP);
+    return 1;
+}

@@ -1,0 +1,44 @@
+// fenglu.lpc 俸禄：按官职领，冷却两小时（游戏一月口径简化）
+inherit F_CLEAN_UP;
+
+int main(object me, string arg) {
+    string rank = me->query("wanshi/guanzhi");
+    int left = (int)me->query("wanshi/fenglu_until") - time();
+    int amount;
+    object coin;
+
+    if (!rank)
+        return notify_fail("你没官职在身，哪来的俸禄。"
+            "科举秀才起可授官，guanzhi 查看。\n");
+    if (left > 0)
+        return notify_fail("本月俸禄已领过，下一份还要等" + left + "秒。\n");
+
+    if (rank == "县丞")
+        amount = 1200;
+    else if (rank == "主簿")
+        amount = 800;
+    else if (rank == "捕头")
+        amount = 600;
+    else if (rank == "文吏")
+        amount = 500;
+    else
+        amount = 300;
+    me->set("wanshi/fenglu_until", time() + 7200);
+    me->add("wanshi/fenglu_count", 1);
+    coin = new("/clone/money/coin");
+    coin->set_amount(amount);
+    coin->move(me);
+    me->save();
+    message_vision("$N在府衙账房领了俸禄，钱袋沉甸甸的。\n", me);
+    write("「" + rank + "」俸禄" + amount + "文已领。这是你第" +
+        (int)me->query("wanshi/fenglu_count") +
+        "回领俸禄——吃皇粮的人，政务巡逻别落下。\n");
+    return 1;
+}
+
+int help(object me) {
+    write(@HELP
+指令格式: fenglu    领取俸禄（差役三百/文吏五百/捕头六百/主簿八百/县丞一千二百文）
+HELP);
+    return 1;
+}

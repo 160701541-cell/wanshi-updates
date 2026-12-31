@@ -1,0 +1,79 @@
+// renhai.lpc 江湖人海：登记在册的乡邻近场现身口
+// 天下乡邻登记在册共二万人（大晟与幽都地界登记），平日各忙营生
+// 不在场面出现。renhai lai 招呼本处登记的乡邻现身搭话（至多五人，
+// 已在场的不重复招呼），ask <编号> about 家乡/营生/性格/自己 打听；
+// renhai san 请乡邻散去，你离开后他们也会自行散去，不常驻占地方。
+// renhai 看登记与在场人数，renhai cha <编号> 查某位乡邻登记。
+
+#define NPC2W_D "/adm/daemons/npc2w_d"
+
+int main(object me, string arg) {
+    object room;
+    mapping rec;
+    int made;
+    int gone;
+
+    room = environment(me);
+    if (!arg || arg == "cha") {
+        write("江湖人海：天下登记在册的乡邻共 " + NPC2W_D->query_count() +
+            " 人，此处登记 " + NPC2W_D->query_room_registered(room) +
+            " 人，眼下现身在场的共 " + NPC2W_D->query_instantiated() +
+            " 人。renhai lai 招呼此处的乡邻现身，renhai san 请他们散去。\n");
+        return 1;
+    }
+    if (arg == "lai") {
+        made = NPC2W_D->summon_nearby(me);
+        if (made < 0)
+            return notify_fail("此处没有登记在册的乡邻，去大晟或幽都地界再招呼吧。\n");
+        if (made == 0)
+            write("此处的乡邻已经都在场了，不必再招呼。\n");
+        else
+            message_vision("$N扬声招呼，附近 " + made +
+                " 位乡邻应声聚了过来。\n", me);
+        write("在场乡邻可用 ask <编号> about 家乡 打听来历，编号见 look。\n");
+        return 1;
+    }
+    if (arg == "san") {
+        gone = NPC2W_D->recycle_room(room);
+        if (gone == 0)
+            write("此处没有现身的乡邻，无人可散。\n");
+        else
+            message_vision("$N拱了拱手，" + gone +
+                " 位乡邻各自散去忙营生了。\n", me);
+        return 1;
+    }
+    if (sscanf(arg, "cha %s", arg) == 1) {
+        rec = NPC2W_D->query_record(arg);
+        if (!mapp(rec))
+            return notify_fail("登记册上没有这个编号的乡邻。\n");
+        write("登记册：" + rec["name"] + "（" + rec["id"] + "），" +
+            rec["gender"] + "，" + rec["age"] + "岁，" + rec["country"] +
+            rec["hometown"] + "人，营生" + rec["job"] + "，性子" +
+            rec["temper"] + "，胆量" + rec["courage"] + "、善心" +
+            rec["kindness"] + "、贪念" + rec["greed"] +
+            "；已被搭话 " + rec["talk_count"] + " 回" +
+            ((int)rec["drift_count"] > 0
+                ? "，性情后天漂移 " + rec["drift_count"] + " 分（先天胆量" +
+                rec["base_courage"] + "、善心" + rec["base_kindness"] +
+                "、贪念" + rec["base_greed"] + "）"
+                : "") +
+            "。\n" + NPC2W_D->query_family_summary(arg) + "\n");
+        return 1;
+    }
+    return notify_fail("江湖人海指令：renhai 看登记人数、renhai lai 招呼乡邻现身、"
+        "renhai san 请乡邻散去、renhai cha <编号> 查登记。\n");
+}
+
+int help(object me) {
+    write(@HELP
+指令格式: renhai            查看登记在册与眼下现身的乡邻人数
+          renhai lai        招呼此处登记的乡邻现身（至多五人）
+          renhai san        请现身的乡邻散去
+          renhai cha <编号> 查看某位乡邻的登记
+
+天下乡邻登记在册，平日各忙营生不在场面出现；招呼现身后可用
+ask <编号> about 家乡/营生/性格/自己 向他们打听。你离开后，
+乡邻会自行散去，下次招呼还是同一个人，搭过的话他们记得。
+HELP);
+    return 1;
+}

@@ -1,0 +1,51 @@
+// yizhan.lpc 驿站传送：按行政层级计价
+// 同县二十文、同府五十文、同州一百文、跨州二百文、跨国五百文。
+// 须站在驿站节点；跨国驿路仍要过关盘查路引关税（关隘口径）。
+inherit F_CLEAN_UP;
+
+int main(object me, string arg) {
+    object d = load_object("/adm/daemons/hierarchy_d");
+    object env = environment(me);
+    string here = d->station_at(env);
+    mapping stations = d->station_map();
+    mapping from, to;
+    object dest;
+    int fare;
+
+    if (!arg)
+        return notify_fail("你要去哪一站？quyu 看驿站价目。\n");
+    if (here == "")
+        return notify_fail("这里没有驿站。驿站设在晟京、柳溪镇、镇边关、"
+            "幽都、万商城、镇岳城与扬州北门，quyu 看价目。\n");
+    if (!stations[arg])
+        return notify_fail("没有「" + arg + "」这一站。quyu 看驿站价目。\n");
+    if (arg == here)
+        return notify_fail("你就在" + here + "，不用乘车。\n");
+    dest = load_object(stations[arg]);
+    if (!dest)
+        return notify_fail("驿路不通，改日再走。\n");
+    from = d->info_of_room(env);
+    to = d->info_of_room(dest);
+    // 跨国驿路过关：路引/关税/夜闭/战时封关同关隘口径
+    if (from["country"] != to["country"] && !d->check_pass(me, "yizhan"))
+        return 1;
+    fare = d->fare_between(from, to);
+    if (MONEY_D->player_pay(me, fare) != 1)
+        return notify_fail("到" + arg + "车马钱" + fare + "文，你身上钱不够。\n");
+    message_vision("$N在" + here + "上了驿车，车轮滚滚而去。\n", me);
+    me->move(dest);
+    write("驿车一路换马，你到了" + arg + "【" + d->path_string(to) + "】，"
+        "车马钱" + fare + "文。\n");
+    me->force_me("look");
+    return 1;
+}
+
+int help(object me) {
+    write(@HELP
+指令格式: yizhan <站名>    在驿站乘车马传送
+车马钱按层级计：同县二十文、同府五十、同州一百、跨州二百、跨国五百。
+跨国驿路要过关盘查路引并交关税，夜里闭关、战时封关时不发车。
+quyu 看当前层级与各站价目。
+HELP);
+    return 1;
+}

@@ -1,0 +1,273 @@
+// duihuan.lpc 赞助券兑换：万世游戏内券码兑换账本
+// 现成 jifen 是积分、lunhui duihuan 是继承点兑换，均无券码机制，
+// 本刀在现成指令目录内叠加。券码由运营（巫师）发放，玩家在游戏内
+// 输入券码兑换下品灵石；不涉及任何游戏外交易。
+// 发券：巫师 duihuan fa <面额> 生成单次券码，面额为下品灵石枚数
+//       （一至一百枚），券码十六位随机串（去易混字符），只显示一次。
+// 兑换：玩家 duihuan <券码> 得对应灵石，券码立即作废，记兑换者与
+//       时间；二次兑换、假码、格式错误、已作废券全拦截，狂点连兑
+//       也只兑一次（单线程逐条结算，首条已落账）。
+// 作废：巫师 duihuan zuofei <券码> 作废未兑券（已兑券不可作废）。
+// 查看：duihuan cha 看自己兑换记录与累计；巫师 duihuan zhang 查券池
+//       对账：发出面额 = 未兑 + 已兑 + 已作废。
+// 注册表存 /data/duihuan，玩家档存 duihuan/count|total|last_time。
+
+inherit F_CLEAN_UP;
+inherit F_SAVE;
+
+mapping coupons;
+
+void create() {
+    seteuid(getuid());
+    restore();
+    if (!mapp(coupons))
+        coupons = ([]);
+}
+
+public string query_save_file() { return DATA_DIR "duihuan"; }
+
+// 券码字符集：去 0/O/1/I/L 等易混字符，共三十一位
+string charset() { return "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; }
+
+// 生成十六位随机券码（31^16 种组合，不可猜），与已有券码不重
+string gen_code() {
+    string cs;
+    string code;
+    int i;
+    int tries;
+
+    cs = charset();
+    for (tries = 0; tries < 100; tries++) {
+        code = "";
+        for (i = 0; i < 16; i++)
+            code += sprintf("%c", cs[random(strlen(cs))]);
+        if (!mapp(coupons[code]))
+            return code;
+    }
+    return 0;
+}
+
+// 四位一组加连字符显示，便于抄录
+string display_code(string code) {
+    return code[0..3] + "-" + code[4..7] + "-" + code[8..11] + "-" + code[12..15];
+}
+
+// 归一化玩家输入：转大写、去连字符与空格；格式合法返回十六位串，否则返回 0
+string normalize_code(string arg) {
+    string code;
+    string cs;
+    int i;
+
+    code = upper_case(arg);
+    code = replace_string(code, "-", "");
+    code = replace_string(code, " ", "");
+    if (strlen(code) != 16)
+        return 0;
+    cs = charset();
+    for (i = 0; i < 16; i++)
+        if (strsrch(cs, code[i..i]) < 0)
+            return 0;
+    return code;
+}
+
+int show_mine(object me) {
+    string *codes;
+    string code;
+    mapping c;
+    int shown;
+
+    write("你累计兑换赞助券 " + (int)me->query("duihuan/count") + " 张、共得下品灵石 " +
+        (int)me->query("duihuan/total") + " 枚。\n");
+    codes = keys(coupons);
+    shown = 0;
+    foreach (code in codes) {
+        c = coupons[code];
+        if (c["status"] == "used" && c["redeemer"] == me->query("id")) {
+            write("  " + display_code(code) + " 面额 " + (int)c["amount"] + " 枚，兑换于 " +
+                ctime((int)c["redeemed"]) + "\n");
+            shown++;
+        }
+    }
+    if (!shown)
+        write("你还没有兑换记录。拿到运营发放的券码后，输入 duihuan <券码> 兑换灵石。\n");
+    return 1;
+}
+
+int show_pool(object me) {
+    string *codes;
+    string code;
+    mapping c;
+    int issued_n;
+    int issued_sum;
+    int unused_n;
+    int unused_sum;
+    int used_n;
+    int used_sum;
+    int void_n;
+    int void_sum;
+
+    codes = keys(coupons);
+    foreach (code in codes) {
+        c = coupons[code];
+        issued_n++;
+        issued_sum += (int)c["amount"];
+        if (c["status"] == "unused") {
+            unused_n++;
+            unused_sum += (int)c["amount"];
+        } else if (c["status"] == "used") {
+            used_n++;
+            used_sum += (int)c["amount"];
+        } else if (c["status"] == "void") {
+            void_n++;
+            void_sum += (int)c["amount"];
+        }
+    }
+    write("券池对账：发出 " + issued_n + " 张共 " + issued_sum + " 枚灵石；未兑 " + unused_n +
+        " 张共 " + unused_sum + " 枚，已兑 " + used_n + " 张共 " + used_sum + " 枚，已作废 " +
+        void_n + " 张共 " + void_sum + " 枚。\n");
+    write("对账式：发出 " + issued_sum + " = 未兑 " + unused_sum + " + 已兑 " + used_sum +
+        " + 作废 " + void_sum + "，" +
+        (issued_sum == unused_sum + used_sum + void_sum ? "账平。\n" : "账不平，请查注册表！\n"));
+    foreach (code in codes) {
+        c = coupons[code];
+        write("  " + display_code(code) + " 面额 " + (int)c["amount"] + " 枚，状态 " +
+            c["status"] + "，发券 " + c["issuer"] + " 于 " + ctime((int)c["issued"]));
+        if (c["status"] == "used")
+            write("，兑换 " + c["redeemer"] + " 于 " + ctime((int)c["redeemed"]));
+        if (c["status"] == "void")
+            write("，作废 " + c["voider"] + " 于 " + ctime((int)c["voided"]));
+        write("\n");
+    }
+    return 1;
+}
+
+int main(object me, string arg) {
+    string *args;
+    string code;
+    mapping c;
+    object ob;
+    int amount;
+    int before;
+
+    if (!arg || arg == "cha" || arg == "view")
+        return show_mine(me);
+
+    args = explode(arg, " ");
+
+    if (args[0] == "fa") {
+        if (!wizardp(me))
+            return notify_fail("券码只能由运营发放，你没有发券权限。拿到券码后输入 "
+                "duihuan <券码> 兑换。\n");
+        if (sizeof(args) < 2 || sscanf(args[1], "%d", amount) != 1 ||
+            sprintf("%d", amount) != args[1])
+            return notify_fail("发券格式：duihuan fa <面额>（下品灵石枚数，正整数）。\n");
+        if (amount < 1 || amount > 100)
+            return notify_fail("单张券面额须在一至一百枚下品灵石之间。\n");
+        code = gen_code();
+        if (!code)
+            return notify_fail("券码生成失败，请重试。\n");
+        coupons[code] = ([
+            "amount": amount,
+            "issuer": me->query("id"),
+            "issued": time(),
+            "status": "unused",
+        ]);
+        save();
+        log_file("static/duihuan", sprintf("%s wizard %s issue %s amount %d.\n",
+            log_time(), log_id(me), code, amount));
+        write("发券成功：券码 " + display_code(code) + "，面额下品灵石 " + amount +
+            " 枚，单次有效。券码只显示这一次，请妥善转交玩家，勿在公共频道张贴。\n");
+        return 1;
+    }
+
+    if (args[0] == "zhang") {
+        if (!wizardp(me))
+            return notify_fail("券池账目只有运营能查。你自己的兑换记录输入 duihuan cha。\n");
+        return show_pool(me);
+    }
+
+    if (args[0] == "zuofei") {
+        if (!wizardp(me))
+            return notify_fail("作废券码只有运营能做。\n");
+        if (sizeof(args) < 2)
+            return notify_fail("作废格式：duihuan zuofei <券码>。\n");
+        code = normalize_code(args[1]);
+        if (!code)
+            return notify_fail("券码格式不对：应为十六位字母数字（可带连字符）。\n");
+        c = coupons[code];
+        if (!mapp(c))
+            return notify_fail("没有这张券码，作废不了。\n");
+        if (c["status"] == "used")
+            return notify_fail("这张券已被 " + c["redeemer"] + " 兑换，不能作废。\n");
+        if (c["status"] == "void")
+            return notify_fail("这张券已经作废过了。\n");
+        c["status"] = "void";
+        c["voider"] = me->query("id");
+        c["voided"] = time();
+        save();
+        log_file("static/duihuan", sprintf("%s wizard %s void %s amount %d.\n",
+            log_time(), log_id(me), code, (int)c["amount"]));
+        write("已作废券码 " + display_code(code) + "（面额 " + (int)c["amount"] +
+            " 枚），此码此后兑换一律拦截。\n");
+        return 1;
+    }
+
+    // 其余输入一律按券码兑换处理
+    if (sizeof(args) > 1)
+        return notify_fail("兑换格式：duihuan <券码>（十六位，可带连字符）；"
+            "duihuan cha 查自己的兑换记录。\n");
+    code = normalize_code(args[0]);
+    if (!code)
+        return notify_fail("券码格式不对：应为十六位字母数字（可带连字符分组），"
+            "请核对后再输。\n");
+    c = coupons[code];
+    if (!mapp(c))
+        return notify_fail("没有这张券码，请核对是否抄错；券码由运营发放，"
+            "来历不明的码兑不出灵石。\n");
+    if (c["status"] == "used")
+        return notify_fail("这张券已经兑换过了（" + ctime((int)c["redeemed"]) +
+            "），单次券码不能重复兑换。\n");
+    if (c["status"] == "void")
+        return notify_fail("这张券已被运营作废，兑换不了。如有疑问请联系运营。\n");
+
+    amount = (int)c["amount"];
+    ob = new("/clone/money/lingshi");
+    ob->set_amount(amount);
+    if (!ob->move(me, 1)) {
+        destruct(ob);
+        return notify_fail("你身上带的东西太多了，灵石放不下。腾出地方再来兑换，"
+            "券码仍然有效。\n");
+    }
+    c["status"] = "used";
+    c["redeemer"] = me->query("id");
+    c["redeemed"] = time();
+    save();
+    me->add("duihuan/count", 1);
+    me->add("duihuan/total", amount);
+    me->set("duihuan/last_time", time());
+    me->save();
+    log_file("static/duihuan", sprintf("%s user %s redeem %s amount %d.\n",
+        log_time(), log_id(me), code, amount));
+    before = (int)me->query("duihuan/total") - amount;
+    message_vision("$N凭券在账房领了下品灵石，券码随即注销。\n", me);
+    write("兑换成功：券码 " + display_code(code) + " 面额下品灵石 " + amount +
+        " 枚已入你囊中，此码作废。你累计兑换 " + (int)me->query("duihuan/count") +
+        " 张共 " + (int)me->query("duihuan/total") + " 枚（此前 " + before + " 枚）。\n");
+    return 1;
+}
+
+int help(object me) {
+    write(@HELP
+指令格式: duihuan <券码>    凭运营发放的券码兑换下品灵石（单次有效）
+          duihuan cha       查看自己的兑换记录与累计
+          duihuan fa <面额> 运营发券（面额为下品灵石枚数，一至一百）
+          duihuan zhang     运营查券池对账
+          duihuan zuofei <券码> 运营作废未兑券码
+
+赞助券由运营发放，玩家在游戏内输入券码即可兑换对应枚数的
+下品灵石。每张券码只能兑换一次，兑换后立即注销；抄错、假码、
+已兑或已作废的券码都会被拦截。灵石可输入 xiling 吸收，
+也可在大通钱庄折银。
+HELP);
+    return 1;
+}

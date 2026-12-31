@@ -1,0 +1,508 @@
+// zhanchang.lpc 战场：万世大晟边关战场（试点）
+// 现成机制核查：炎黄有屠人场 PK 竞赛（adm/daemons/pkd.c，
+// 玩家对玩家报名厮杀）与外敌入侵事件（adm/daemons/invasion/，
+// 敌兵占城、击杀给奖励），赤壁古战场只是房间。没有「边关报名
+// 进战场杀敌计分、结算领赏」的玩家战场，故在现成指令目录内
+// 叠加本口，战斗仍走炎黄真战斗（kill 敌兵、心跳攻防），
+// 计分挂敌兵 die() 的 last_damage_from 结算，不另写战斗引擎。
+// 数值照单：
+//   报名 zhanchang baoming —— 须在大晟边关、炼气一层以上；
+//     本场杀敌与积分清零。结算/退出后六百秒内不能再报名。
+//   进入 zhanchang jinru —— 报名后在边关进入边关战场，
+//     场内敌兵不足三名时补足三名盐枭匪兵。
+//   杀敌 —— 场内 kill dibing 真战斗，每杀一名敌兵本场积分
+//     +10、本场杀敌 +1，累计战功与累计杀敌同步落档。
+//   结算 zhanchang jiesuan —— 须在战场内且本场至少杀敌一名；
+//     奖励潜能 = 本场积分/2（每杀五点），赏银 = 本场积分/10
+//     两（每杀一两）；结算后回边关，本场清零，六百秒冷却。
+//   退出 zhanchang tuichu —— 战场内放弃本场积分回边关，
+//     无奖励，同样六百秒冷却，防进出刷敌兵。
+//   查看 zhanchang —— 本场状态、杀敌、积分、累计战功与冷却。
+// 状态存玩家档 zhanchang/state|kills|score|total_kills|
+// total_score|last_settle，重连持久；断线/退出游戏后登录回
+// 客店，走到边关可 zhanchang jinru 继续本场。
+
+inherit F_CLEAN_UP;
+inherit F_SAVE;
+
+mapping rank;
+
+void create() {
+    seteuid(getuid());
+    restore();
+    if (!mapp(rank))
+        rank = ([]);
+}
+
+public string query_save_file() { return DATA_DIR "zhanchang_rank"; }
+
+#define GUANKOU "/d/dasheng/guankou"
+#define FIELD "/d/dasheng/zhanchang"
+#define DIBING "/d/dasheng/npc/dibing"
+#define COOLDOWN 600
+
+int at_room(object me, string room) {
+    object env;
+
+    env = environment(me);
+    return env && base_name(env) == room;
+}
+
+
+string faction_name(string f) {
+    return f == "youdu" ? "幽都" : "大晟";
+}
+
+int alive_enemies(object room) {
+    object *obs;
+    object ob;
+    int n;
+
+    n = 0;
+    obs = all_inventory(room);
+    foreach (ob in obs)
+        if (ob->query("zhanchang_dibing") && living(ob))
+            n++;
+    return n;
+}
+
+void spawn_enemy(object room, int kind) {
+    object ob;
+
+    ob = new(DIBING);
+    if (kind == 3) {
+        ob->set_name("盐枭头目", ({ "jiangling", "dibing", "toumu" }));
+        ob->set("long", "盐枭一伙的头目，披甲提刀压阵，寻常士卒近不得身。\n");
+        ob->set("combat_exp", 6000);
+        ob->set("max_qi", 220);
+        ob->set("qi", 220);
+        ob->set("eff_qi", 220);
+        ob->set("max_jing", 160);
+        ob->set("jing", 160);
+        ob->set("eff_jing", 160);
+        ob->set("zhanchang_score", 50);
+        ob->set("zhanchang_kind", 3);
+    } else if (kind == 2) {
+        ob->set_name("盐枭悍匪", ({ "hanfei", "dibing" }));
+        ob->set("long", "盐枭中的悍匪，刀口舔血，比寻常匪兵难缠得多。\n");
+        ob->set("combat_exp", 2000);
+        ob->set("max_qi", 90);
+        ob->set("qi", 90);
+        ob->set("eff_qi", 90);
+        ob->set("max_jing", 70);
+        ob->set("jing", 70);
+        ob->set("eff_jing", 70);
+        ob->set("zhanchang_score", 15);
+        ob->set("zhanchang_kind", 2);
+    } else {
+        ob->set("zhanchang_score", 10);
+        ob->set("zhanchang_kind", 1);
+    }
+    ob->move(room);
+}
+
+void spawn_wave(object room, int wave) {
+    int i;
+
+    if (wave >= 3) {
+        spawn_enemy(room, 3);
+        spawn_enemy(room, 1);
+        spawn_enemy(room, 1);
+    } else if (wave == 2) {
+        for (i = 0; i < 4; i++)
+            spawn_enemy(room, 2);
+    } else {
+        for (i = 0; i < 3; i++)
+            spawn_enemy(room, 1);
+    }
+}
+
+void record_rank(object me) {
+    string id;
+
+    id = me->query("id");
+    if (!stringp(id) || id == "")
+        return;
+    if (!mapp(rank))
+        rank = ([]);
+    rank[id] = ([
+        "name": me->query("name"),
+        "score": (int)me->query("zhanchang/total_score"),
+        "kills": (int)me->query("zhanchang/total_kills"),
+        "faction": me->query("zhanchang/faction") == "youdu" ? "youdu" : "dasheng",
+    ]);
+    save();
+}
+
+// 敌兵 die() 回调：击杀者全分，同队在场队友半分助攻，
+// 本波清完推进波次，积分榜落盘。
+void record_kill(object killer, int score, string enemy_name) {
+    object room;
+    object *obs;
+    object ob;
+    string team;
+    int share;
+    int wave;
+
+    killer->add("zhanchang/kills", 1);
+    killer->add("zhanchang/score", score);
+    killer->add("zhanchang/total_kills", 1);
+    killer->add("zhanchang/total_score", score);
+    killer->save();
+    record_rank(killer);
+    tell_object(killer, "你斩杀" + enemy_name + "一名，本场杀敌 " +
+        (int)killer->query("zhanchang/kills") + " 名、本场积分 " +
+        (int)killer->query("zhanchang/score") + " 点（+" + score +
+        "），累计战功 " + (int)killer->query("zhanchang/total_score") + " 点。\n");
+    room = environment(killer);
+    team = killer->query("zhanchang/team");
+    if (room && stringp(team) && team != "") {
+        share = score / 2;
+        obs = all_inventory(room);
+        foreach (ob in obs) {
+            if (ob == killer || !userp(ob))
+                continue;
+            if (ob->query("zhanchang/state") != "zhandou")
+                continue;
+            if (ob->query("zhanchang/team") != team)
+                continue;
+            ob->add("zhanchang/assists", 1);
+            ob->add("zhanchang/score", share);
+            ob->add("zhanchang/total_score", share);
+            ob->save();
+            record_rank(ob);
+            tell_object(ob, "队友斩杀" + enemy_name + "，你助攻分功 +" + share +
+                " 点，本场积分 " + (int)ob->query("zhanchang/score") + " 点。\n");
+        }
+    }
+    // 本波是否清完（die() 时将死敌兵已不算 living，清完为 0）
+    if (room && alive_enemies(room) <= 0) {
+        wave = (int)killer->query("zhanchang/wave");
+        if (wave < 1)
+            wave = 1;
+        if (wave < 3) {
+            killer->set("zhanchang/wave", wave + 1);
+            killer->set("zhanchang/wave_cleared", 1);
+            killer->save();
+            tell_object(killer, "第" + wave + "波敌兵已清完。输入 zhanchang yingzhan "
+                "迎战第" + (wave + 1) + "波" +
+                (wave + 1 >= 3 ? "（盐枭头目压阵）" : "（盐枭悍匪）") +
+                "，或 zhanchang jiesuan 见好就收。\n");
+        } else {
+            killer->set("zhanchang/wave_cleared", 2);
+            killer->save();
+            tell_object(killer, "三波敌兵尽灭，盐枭头目已伏诛。zhanchang jiesuan "
+                "结算领赏吧。\n");
+        }
+    }
+}
+
+int show_rank(object me) {
+    string *ids;
+    string id;
+    int i;
+    int j;
+    int dasheng;
+    int youdu;
+    string tmp;
+
+    if (!mapp(rank) || !sizeof(rank)) {
+        write("边关战场积分榜尚无人上榜。报名杀敌计分后上榜。\n");
+        return 1;
+    }
+    ids = keys(rank);
+    for (i = 0; i < sizeof(ids); i++)
+        for (j = i + 1; j < sizeof(ids); j++)
+            if ((int)rank[ids[j]]["score"] > (int)rank[ids[i]]["score"]) {
+                tmp = ids[i];
+                ids[i] = ids[j];
+                ids[j] = tmp;
+            }
+    write("边关战场积分榜（累计战功）：\n");
+    for (i = 0; i < sizeof(ids) && i < 10; i++) {
+        id = ids[i];
+        write("  第" + (i + 1) + "名 " + rank[id]["name"] + "(" + id + "，【" +
+            faction_name(rank[id]["faction"]) + "】阵营）战功 " +
+            (int)rank[id]["score"] + " 点、杀敌 " + (int)rank[id]["kills"] + " 名\n");
+    }
+    dasheng = 0;
+    youdu = 0;
+    foreach (id in ids)
+        if (rank[id]["faction"] == "youdu")
+            youdu += (int)rank[id]["score"];
+        else
+            dasheng += (int)rank[id]["score"];
+    write("阵营总分：【大晟】" + dasheng + " 点、【幽都】" + youdu + " 点。\n");
+    return 1;
+}
+
+int show(object me) {
+    string state;
+    int wait;
+
+    state = me->query("zhanchang/state");
+    wait = COOLDOWN - (time() - (int)me->query("zhanchang/last_settle"));
+    if (!stringp(state) || state == "") {
+        write("你不在边关战场名册上。累计战功 " +
+            (int)me->query("zhanchang/total_score") + " 点、累计杀敌 " +
+            (int)me->query("zhanchang/total_kills") + " 名。\n");
+        if ((int)me->query("zhanchang/last_settle") && wait > 0)
+            write("上一场刚结算/退出，还需等约 " + wait +
+                " 秒才能再报名（冷却六百秒）。\n");
+        else
+            write("炼气一层以上到大晟边关输入 zhanchang baoming 报名，"
+                "再 zhanchang jinru 进战场杀敌计分。\n");
+        return 1;
+    }
+    write("边关战场本场：" + (state == "zhandou" ? "已进战场" : "已报名未进场") +
+        "，本场杀敌 " + (int)me->query("zhanchang/kills") +
+        " 名、本场积分 " + (int)me->query("zhanchang/score") +
+        " 点（每杀一名 +10 分）；累计战功 " +
+        (int)me->query("zhanchang/total_score") + " 点、累计杀敌 " +
+        (int)me->query("zhanchang/total_kills") + " 名。\n");
+    write("本场第 " + ((int)me->query("zhanchang/wave") < 1 ? 1 :
+        (int)me->query("zhanchang/wave")) + "/3 波，阵营【" +
+        faction_name(me->query("zhanchang/faction")) + "】" +
+        (me->query("zhanchang/team") ? "，队伍领队 " + me->query("zhanchang/team") : "") +
+        "。zhanchang paihang 看积分榜。\n");
+    write("场内 kill dibing 杀敌；zhanchang jiesuan 结算"
+        "（潜能=积分/2、赏银=积分/10 两，须至少杀敌一名）；"
+        "zhanchang tuichu 放弃本场积分退出。\n");
+    return 1;
+}
+
+int main(object me, string arg) {
+    string state;
+    int wait;
+    int score;
+    int kills;
+    int pot;
+    int silver;
+    object room;
+    object *obs;
+    object ob;
+    int alive;
+    int i;
+    string sub;
+    object target;
+
+    if (!arg || arg == "cha" || arg == "view")
+        return show(me);
+
+    if (arg == "paihang" || arg == "rank")
+        return show_rank(me);
+
+    if (sscanf(arg, "baoming %s", sub) == 1)
+        arg = "baoming";
+    if (sscanf(arg, "zudui %s", sub) == 1)
+        arg = "zudui";
+
+    state = me->query("zhanchang/state");
+
+    if (arg == "baoming") {
+        if (stringp(state) && state != "")
+            return notify_fail("你已在边关战场名册上（" +
+                (state == "zhandou" ? "已进战场" : "已报名") +
+                "），不能重复报名。zhanchang 查看本场。\n");
+        if ((int)me->query("xiuxian/layer") < 1)
+            return notify_fail("边关战场刀枪无眼，报名须炼气一层以上修为。"
+                "先拜师练功、tupo 入炼气再来。\n");
+        if (!at_room(me, GUANKOU))
+            return notify_fail("边关战场在守卒处报名，须先到大晟边关"
+                "（扬州北门东北）再 zhanchang baoming。\n");
+        wait = COOLDOWN - (time() - (int)me->query("zhanchang/last_settle"));
+        if ((int)me->query("zhanchang/last_settle") && wait > 0)
+            return notify_fail("上一场刚结算/退出，守卒让你歇口气，"
+                "还需等约 " + wait + " 秒才能再报名（冷却六百秒）。\n");
+        me->set("zhanchang/state", "baoming");
+        me->set("zhanchang/kills", 0);
+        me->set("zhanchang/score", 0);
+        me->set("zhanchang/assists", 0);
+        me->set("zhanchang/wave", 1);
+        me->delete("zhanchang/wave_cleared");
+        me->set("zhanchang/faction", sub == "youdu" ? "youdu" : "dasheng");
+        me->save();
+        record_rank(me);
+        message_vision("$N在边关守卒处报了名，领了战场腰牌。\n", me);
+        write("报名成功：【" + faction_name(me->query("zhanchang/faction")) +
+            "】阵营，本场杀敌 0 名、积分 0 点，共三波敌兵"
+            "（匪兵→悍匪→盐枭头目）。在边关输入 "
+            "zhanchang jinru 进入战场，kill dibing 杀敌计分；"
+            "zhanchang zudui <玩家id> 可组队分功。\n");
+        return 1;
+    }
+
+    if (arg == "jinru") {
+        if (!stringp(state) || state == "")
+            return notify_fail("你还没有报名边关战场。炼气一层以上到"
+                "大晟边关 zhanchang baoming 报名后再进场。\n");
+        if (at_room(me, FIELD))
+            return notify_fail("你已经在边关战场里了，kill dibing 杀敌，"
+                "zhanchang jiesuan 结算。\n");
+        if (!at_room(me, GUANKOU))
+            return notify_fail("进战场须从大晟边关入场，先走到边关"
+                "（扬州北门东北）再 zhanchang jinru。\n");
+        room = load_object(FIELD);
+        if (!alive_enemies(room) && (int)me->query("zhanchang/wave_cleared") != 2) {
+            spawn_wave(room, (int)me->query("zhanchang/wave") < 1 ? 1 :
+                (int)me->query("zhanchang/wave"));
+            me->delete("zhanchang/wave_cleared");
+        }
+        me->set("zhanchang/state", "zhandou");
+        me->save();
+        message_vision("$N验过腰牌，提气掠入边关战场。\n", me);
+        me->move(room);
+        write("你进入边关战场：本场杀敌 " + (int)me->query("zhanchang/kills") +
+            " 名、积分 " + (int)me->query("zhanchang/score") +
+            " 点。kill dibing 杀敌（每杀一名 +10 分），"
+            "zhanchang jiesuan 结算领赏，zhanchang tuichu 放弃退出。\n");
+        return 1;
+    }
+
+    if (arg == "jiesuan") {
+        if (!at_room(me, FIELD) || state != "zhandou")
+            return notify_fail("你不在边关战场里，无场可结算。先报名进场"
+                "杀敌，再 zhanchang jiesuan。\n");
+        kills = (int)me->query("zhanchang/kills");
+        score = (int)me->query("zhanchang/score");
+        if (score < 10)
+            return notify_fail("本场积分不足十点，无功可结算。kill dibing "
+                "杀敌计分（组队助攻亦分功）后再来，或 zhanchang tuichu 放弃退出。\n");
+        if (me->is_fighting())
+            return notify_fail("你正与敌兵交手，先脱战（halt）再结算。\n");
+        pot = score / 2 * (10 + (int)me->query("xiuxian/layer")) / 10;
+        silver = score / 10;
+        // 战利分配：同房队员与在场随从按 zhaomu 分配规则分
+        // 经验/潜能/赏银；单人结算与旧口径一致（全归本人）。
+        write("/adm/daemons/zhaomu_d"->award_split(me, score, pot,
+            silver * 100, "战场战利"));
+        me->delete("zhanchang/state");
+        me->set("zhanchang/kills", 0);
+        me->set("zhanchang/score", 0);
+        me->set("zhanchang/wave", 1);
+        me->delete("zhanchang/wave_cleared");
+        me->set("zhanchang/last_settle", time());
+        me->add("zhanchang/settle_count", 1);
+        me->save();
+        message_vision("$N提着敌兵首级出场，向守卒交令结算。\n", me);
+        me->move(load_object(GUANKOU));
+        write("战场结算：本场杀敌 " + kills + " 名、积分 " + score +
+            " 点，奖励潜能 " + pot + " 点、赏银 " + silver +
+            " 两，已回到大晟边关。累计战功 " +
+            (int)me->query("zhanchang/total_score") + " 点、累计杀敌 " +
+            (int)me->query("zhanchang/total_kills") +
+            " 名；六百秒后可再报名。\n");
+        return 1;
+    }
+
+    if (arg == "tuichu") {
+        if (!at_room(me, FIELD) || state != "zhandou")
+            return notify_fail("你不在边关战场里，无场可退。\n");
+        if (me->is_fighting())
+            return notify_fail("你正与敌兵交手，先脱战（halt）再退出。\n");
+        score = (int)me->query("zhanchang/score");
+        me->delete("zhanchang/state");
+        me->set("zhanchang/kills", 0);
+        me->set("zhanchang/score", 0);
+        me->set("zhanchang/wave", 1);
+        me->delete("zhanchang/wave_cleared");
+        me->set("zhanchang/last_settle", time());
+        me->save();
+        message_vision("$N收兵出场，退回边关。\n", me);
+        me->move(load_object(GUANKOU));
+        write("你已退出边关战场，本场积分 " + score +
+            " 点作废、无奖励，回到大晟边关；六百秒后可再报名。\n");
+        return 1;
+    }
+
+
+    if (arg == "yingzhan") {
+        if (!at_room(me, FIELD) || state != "zhandou")
+            return notify_fail("你不在边关战场里，无波可迎。\n");
+        room = load_object(FIELD);
+        if (alive_enemies(room))
+            return notify_fail("场内尚有敌兵，先杀完这一波再迎下一波。\n");
+        if ((int)me->query("zhanchang/wave_cleared") == 2)
+            return notify_fail("三波敌兵已尽灭，zhanchang jiesuan 结算领赏吧。\n");
+        spawn_wave(room, (int)me->query("zhanchang/wave") < 1 ? 1 :
+            (int)me->query("zhanchang/wave"));
+        me->delete("zhanchang/wave_cleared");
+        me->save();
+        message_vision("$N按刀而立，迎向峡口涌来的下一波敌兵。\n", me);
+        write("第 " + (int)me->query("zhanchang/wave") + " 波敌兵已入场，"
+            "kill dibing 杀敌计分。\n");
+        return 1;
+    }
+
+    if (arg == "zudui") {
+        if (!sub || sub == "")
+            return notify_fail("组队格式：zhanchang zudui <玩家id> 邀人入队，"
+                "对方 zhanchang jieshou 应邀；zhanchang duiwu 看队伍，"
+                "zhanchang lidui 离队。\n");
+        target = find_player(sub);
+        if (!target)
+            return notify_fail("没有找到在线玩家 " + sub + "，组队须对方在线。\n");
+        if (target == me)
+            return notify_fail("不能邀自己入队。\n");
+        if (!me->query("zhanchang/team"))
+            me->set("zhanchang/team", me->query("id"));
+        target->set_temp("zhanchang_invite", me->query("zhanchang/team"));
+        target->set_temp("zhanchang_invite_time", time());
+        me->save();
+        tell_object(target, me->query("name") + "邀你组队打边关战场，"
+            "输入 zhanchang jieshou 应邀（五分钟内有效），同队在场助攻分功。\n");
+        write("已邀 " + target->query("name") + "(" + sub + ") 入队，"
+            "等对方 zhanchang jieshou 应邀。\n");
+        return 1;
+    }
+
+    if (arg == "jieshou") {
+        sub = me->query_temp("zhanchang_invite");
+        if (!sub || time() - (int)me->query_temp("zhanchang_invite_time") > 300)
+            return notify_fail("没有有效的组队邀请，或邀请已过期。\n");
+        me->set("zhanchang/team", sub);
+        me->delete_temp("zhanchang_invite");
+        me->save();
+        write("你已加入 " + sub + " 的战场队伍，同队在场杀敌助攻分功（半分）。\n");
+        return 1;
+    }
+
+    if (arg == "duiwu") {
+        sub = me->query("zhanchang/team");
+        if (!sub)
+            return notify_fail("你还没有战场队伍。zhanchang zudui <玩家id> 邀人组队。\n");
+        write("战场队伍领队：" + sub + "。同队在场者，队友杀敌你得半分助攻。\n");
+        return 1;
+    }
+
+    if (arg == "lidui") {
+        if (!me->query("zhanchang/team"))
+            return notify_fail("你还没有战场队伍。\n");
+        me->delete("zhanchang/team");
+        me->save();
+        write("你已离开战场队伍。\n");
+        return 1;
+    }
+
+    return notify_fail("战场指令：zhanchang 查看战况、"
+        "zhanchang baoming 边关报名（炼气一层以上）、"
+        "zhanchang jinru 进战场、zhanchang jiesuan 结算领赏、"
+        "zhanchang tuichu 放弃退出。\n");
+}
+
+int help(object me) {
+    write(@HELP
+指令格式: zhanchang           查看本场状态、积分与累计战功
+          zhanchang baoming   在大晟边关报名（炼气一层以上，
+                              结算/退出后冷却六百秒）
+          zhanchang jinru     报名后在边关进入战场
+          zhanchang jiesuan   战场内结算（须至少杀敌一名，
+                              潜能=积分/2、赏银=积分/10 两）
+          zhanchang tuichu    放弃本场积分退出战场（无奖励）
+
+场内 kill dibing 与盐枭匪兵真战斗，每杀一名本场积分 +10、
+杀敌 +1，累计战功落档。断线后登录回客店，走到边关可
+zhanchang jinru 继续本场。
+HELP);
+    return 1;
+}

@@ -1,0 +1,10 @@
+// jingjie.c 查看境界（转 tupo cha，数值只维护一处）
+inherit F_CLEAN_UP;
+
+int main(object me, string arg) {
+    return "/cmds/usr/tupo"->main(me, "cha");
+}
+
+int help(object me) {
+    return "/cmds/usr/tupo"->help(me);
+}

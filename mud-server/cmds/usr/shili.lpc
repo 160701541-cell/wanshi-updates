@@ -1,0 +1,101 @@
+// shili.lpc 势力动态：大营拔寨扎营/匪盗山寨/自立为王/独立城池
+// 点选客户端「天下-势力」菜单翻译到本指令，文本同源。
+
+inherit F_CLEAN_UP;
+
+int help(object me) {
+    write(@HELP
+指令格式:
+  shili                     看天下势力（营地/山寨/城池/王国）
+  shili ying <军队id>       进驻扎大营（须与大营同地）
+  shili baizhai <军队id> <地名>  拔寨开拔（本国校尉以上）
+  shili jiao <山寨id>       到寨前剿匪（heifeng/wuling）
+  shili zhaoan <山寨id>     出银招安改编民团
+  shili gongcheng <城池id>  亲临城下攻占（yanguan/linyuan）
+  shili chengwang <国名>    据城自立为王建国入五本账
+  shili guifu <城池id> <国> 城池归附大国（dasheng/youdu等）
+
+大军驻扎成营地、拔寨随军移动；山寨劫道攒赃抬地方压力，
+剿匪夺赃、招安入军额账；城池攻占归附都划人口岁入账；
+据城称王新国入国家五本账月度结算。
+HELP);
+    return 1;
+}
+
+int main(object me, string arg) {
+    object d;
+    string verb;
+    string a1;
+    string a2;
+
+    d = load_object("/adm/daemons/shili_d");
+    if (!d)
+        return notify_fail("势力舆图房今日不开门。\n");
+    if (!arg || arg == "") {
+        write(d->text());
+        return 1;
+    }
+    if (arg == "tick" || arg == "reset") {
+        if (!wizardp(me))
+            return notify_fail("势力推进只有巫师能拨动，你可输入 shili 看动静。\n");
+        if (arg == "reset") {
+            d->reset_all();
+            write("势力格局已重置。\n" + d->text());
+            return 1;
+        }
+        write(d->tick());
+        return 1;
+    }
+    if (sscanf(arg, "%s %s %s", verb, a1, a2) < 2
+        && sscanf(arg, "%s %s", verb, a1) < 2)
+        return help(me);
+    if (verb == "ying") {
+        mapping camps;
+        object room;
+
+        camps = d->query_camps();
+        // 先同步一轮，刚扎营的军队营地立即可见
+        d->sync_camps(0);
+        camps = d->query_camps();
+        if (!mapp(camps[a1]))
+            return notify_fail("查无此营，军队未扎营或已拔寨。\n");
+        if (!environment(me)
+            || base_name(environment(me)) != camps[a1]["room"])
+            return notify_fail("大营扎在" + camps[a1]["room"]
+                + "，须亲到营地所在处才能进营。\n");
+        room = load_object("/d/shili/yingdi/" + a1);
+        if (!room)
+            return notify_fail("营门紧闭，一时进不去。\n");
+        me->move(room);
+        return 1;
+    }
+    if (verb == "baizhai") {
+        if (!a2)
+            return notify_fail("格式: shili baizhai <军队id> <地名>\n");
+        write(d->baizhai(me, a1, a2));
+        return 1;
+    }
+    if (verb == "jiao") {
+        write(d->jiao(me, a1));
+        return 1;
+    }
+    if (verb == "zhaoan") {
+        write(d->zhaoan(me, a1));
+        return 1;
+    }
+    if (verb == "gongcheng") {
+        write(d->gongcheng(me, a1));
+        return 1;
+    }
+    if (verb == "chengwang") {
+        write(d->chengwang(me, a1));
+        return 1;
+    }
+    if (verb == "guifu") {
+        if (!a2)
+            return notify_fail("格式: shili guifu <城池id> <国>\n");
+        write(d->guifu(me, a1, a2));
+        return 1;
+    }
+    return help(me);
+}

@@ -1,0 +1,214 @@
+// jiankang.lpc 生老病死（万世）：疾病衰老伤残医疗死亡结算
+// jiankang [cha]        健康栏：病/伤/衰老/罚分/医债
+// jiankang jiuyi <档>   就医：langzhong 游方郎中/yiguan 医馆/
+//                       mingyi 名医/danyao 丹药灵药
+// jiankang jieqian      穷人借钱看病（记医债一成息）
+// jiankang huanqian     还医债
+// jiankang liaoyang     疗养伤残（耗精气，残疾不可愈只缓解）
+// jiankang zhaogu       家人照料病重老人（配偶同房或自请族人）
+// jiankang zangli       为逝者办葬礼守孝入族谱（功德+2）
+// jiankang tick         过一日病程（传染/好转/加重/病死）
+
+inherit F_CLEAN_UP;
+
+#define JK_D "/adm/daemons/jiankang_d"
+
+int main(object me, string arg) {
+    string act, tier;
+    mapping prof;
+    string id;
+    int sev, cost, cure_chance, mis_chance, roll;
+
+    if (!arg || arg == "cha" || arg == "view") {
+        prof = JK_D->aging_profile(me);
+        write("【健康】" + (int)me->query("age") + "岁（" +
+            prof["stage"] + "，寿元" + JK_D->lifespan_of_me(me) +
+            "）体力" + prof["stamina"] + " 视力" + prof["vision"] +
+            " 记忆" + prof["memory"] + " 生育力" + prof["fertility"] +
+            " 行动" + prof["speed"] + "\n");
+        id = me->query("jiankang/disease");
+        if (id)
+            write("病症：" + JK_D->disease_name(id) + "（" +
+                ((int)me->query("jiankang/severity") == 1 ? "轻症" :
+                    (int)me->query("jiankang/severity") == 2 ? "中症" :
+                    "重症") + "），" +
+                JK_D->disease_of(id)["symptom"] + "。\n");
+        else
+            write("病症：无病，气色尚可。\n");
+        if (me->query("jiankang/injury"))
+            write("伤残：" + me->query("jiankang/injury_name") +
+                ((int)me->query("jiankang/disability") ?
+                    "（残疾，营生战斗长久受限）" : "（可疗养）") + "\n");
+        write("健康罚分：营生战斗效率-" + JK_D->penalty_of(me) +
+            "%；患病风险约千分之" + JK_D->risk_of(me) + "/日。\n");
+        if ((int)me->query("jiankang/debt") > 0)
+            write("医债：" + (int)me->query("jiankang/debt") +
+                "文未还（jiankang huanqian）。\n");
+        if (prof["need_care"])
+            write("你年老体弱，需家人照料（jiankang zhaogu）。\n");
+        if ((int)me->query("jiankang/dead"))
+            write("你已" + me->query("jiankang/death_cause_name") +
+                "，魂归阴曹：有后可换代（huandai），无后轮回" +
+                "（yincao）。\n");
+        write("就医：jiankang jiuyi langzhong/yiguan/mingyi/danyao；" +
+            "疗养 jiankang liaoyang；过一日 jiankang tick。\n");
+        return 1;
+    }
+
+    if (sscanf(arg, "%s %s", act, tier) != 2) {
+        act = arg;
+        tier = "";
+    }
+
+    if (act == "tick") {
+        string ev = JK_D->tick(me);
+        if (!me->query("jiankang/disease") && ev == "")
+            write("过了一日，无病无灾。\n");
+        else if (ev == "same")
+            write("过了一日，病情如旧。\n");
+        me->save();
+        return 1;
+    }
+
+    if (act == "jiuyi") {
+        id = me->query("jiankang/disease");
+        if (!id && !me->query("jiankang/injury"))
+            return notify_fail("你无病无伤，不必就医。\n");
+        sev = (int)me->query("jiankang/severity");
+        if (sev < 1) sev = 1;
+        // 诊金药价：郎中廉价易误诊，名医丹药贵而稳
+        if (tier == "langzhong") {
+            cost = 50 * sev; cure_chance = 55; mis_chance = 20;
+        } else if (tier == "mingyi") {
+            cost = 800 * sev; cure_chance = 92; mis_chance = 2;
+        } else if (tier == "danyao") {
+            cost = 2000 * sev; cure_chance = 97; mis_chance = 0;
+        } else {
+            tier = "yiguan";
+            cost = 200 * sev; cure_chance = 78; mis_chance = 8;
+        }
+        if (MONEY_D->player_pay(me, cost) != 1)
+            return notify_fail("诊金药费要" + cost +
+                "文，你付不起。穷人可 jiankang jieqian 借钱看病，" +
+                "或换便宜的游方郎中。\n");
+        roll = random(100);
+        if (roll < mis_chance) {
+            if (sev < 3) me->set("jiankang/severity", sev + 1);
+            write("庸医误诊，开错了方子，病情反而加重！钱也白花了。\n");
+            me->save();
+            return 1;
+        }
+        if (roll < cure_chance) {
+            if (id) {
+                JK_D->cure(me);
+                write("大夫望闻问切，开方煎药，你的" +
+                    JK_D->disease_name(id) + "痊愈了（花了" +
+                    cost + "文）。\n");
+            } else {
+                me->delete("jiankang/injury");
+                me->delete("jiankang/injury_name");
+                write("大夫正骨敷药，你的伤好了（花了" + cost +
+                    "文）。\n");
+            }
+        } else {
+            if (sev > 1) me->set("jiankang/severity", sev - 1);
+            write("吃了几剂药，病情轻了些，还没断根（花了" +
+                cost + "文）。\n");
+        }
+        me->save();
+        return 1;
+    }
+
+    if (act == "jieqian") {
+        int loan = 1000;
+        if ((int)me->query("jiankang/debt") > 0)
+            return notify_fail("你已有医债未还，债主不肯再借。\n");
+        me->set("jiankang/debt", loan * 11 / 10);
+        MONEY_D->pay_player(me, loan);
+        write("你向钱庄借了" + loan + "文看病，记医债" +
+            loan * 11 / 10 + "文（一成息）。穷人看病难，" +
+            "这债得慢慢还（jiankang huanqian）。\n");
+        me->save();
+        return 1;
+    }
+
+    if (act == "huanqian") {
+        int debt = (int)me->query("jiankang/debt");
+        if (debt <= 0) return notify_fail("你没有医债。\n");
+        if (MONEY_D->player_pay(me, debt) != 1)
+            return notify_fail("医债" + debt + "文，你还付不起。\n");
+        me->delete("jiankang/debt");
+        write("医债" + debt + "文还清了，无债一身轻。\n");
+        me->save();
+        return 1;
+    }
+
+    if (act == "liaoyang") {
+        if (!me->query("jiankang/injury"))
+            return notify_fail("你没有伤残要疗养。\n");
+        if ((int)me->query("jingli") < 30)
+            return notify_fail("你精气不足，歇够了再疗养。\n");
+        me->add("jingli", -30);
+        if ((int)me->query("jiankang/disability")) {
+            write("残疾难愈，你静养调息，疼痛缓了些，营生仍受限。\n");
+        } else if (random(100) < 60) {
+            write("你静养数日，" + me->query("jiankang/injury_name") +
+                "养好了。\n");
+            me->delete("jiankang/injury");
+            me->delete("jiankang/injury_name");
+        } else {
+            write("疗养数日，伤势未愈，还得再养。\n");
+        }
+        me->save();
+        return 1;
+    }
+
+    if (act == "zhaogu") {
+        prof = JK_D->aging_profile(me);
+        if (!prof["need_care"] &&
+            (int)me->query("jiankang/severity") < 2)
+            return notify_fail("你身子还硬朗，不必人照料。\n");
+        me->add("jingli", 20);
+        if ((int)me->query("jiankang/severity") > 1 &&
+            random(100) < 50)
+            me->add("jiankang/severity", -1);
+        write("家人端汤送药、守在床边照料，你精神好了些，病情也稳住了。\n");
+        JK_D->notify_family(me, me->query("name") + "正被家人照料。");
+        me->save();
+        return 1;
+    }
+
+    if (act == "zangli") {
+        if (!(int)me->query("jiankang/dead") &&
+            !me->query("jiankang/family_notice"))
+            return notify_fail("家中无人过世，不必办葬礼。\n");
+        if (MONEY_D->player_pay(me, 500) != 1)
+            return notify_fail("葬礼守孝少说要五百文置办。\n");
+        me->add("jiankang/funerals", 1);
+        me->delete("jiankang/family_notice");
+        "/adm/daemons/yincao_d"->record(me, "gongde", 2, "葬礼守孝");
+        write("你为逝者置办葬礼、守孝三日，牌位入了族谱祠堂，" +
+            "乡邻都说这家人有孝心（功德+2）。\n");
+        me->save();
+        return 1;
+    }
+
+    return notify_fail("用法：jiankang [cha/jiuyi <档>/jieqian/"
+        "huanqian/liaoyang/zhaogu/zangli/tick]，help jiankang。\n");
+}
+
+int help(object me) {
+    write(@HELP
+生老病死（万世）：
+  jiankang [cha]        健康栏：病症/伤残/衰老/罚分/医债
+  jiankang jiuyi <档>   就医 langzhong 郎中/yiguan 医馆/
+                        mingyi 名医/danyao 丹药，庸医会误诊
+  jiankang jieqian      借钱看病记医债；huanqian 还债
+  jiankang liaoyang     疗养伤残；zhaogu 家人照料
+  jiankang zangli       葬礼守孝入族谱；tick 过一日病程
+疾病按季节地区贫富年龄染，传染同房；衰老随年龄/寿元，
+修士境界延寿缓衰；病死老死难产战死意外走火各有结算，
+死后有后换代、无后阴曹轮回。
+HELP);
+    return 1;
+}

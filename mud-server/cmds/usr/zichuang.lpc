@@ -1,0 +1,151 @@
+// zichuang.lpc 自创武功：万世修仙自创功法口（大晟青冥宗试点）
+// 创功：炼气二层（xiuxian/layer >= 2）、青冥引气诀十级以上、
+//       在自己洞府内静坐，耗潜能十点，zichuang <功法名> 创出
+//       一门只属于自己的功法（一人一门，创后不可改名重创）。
+//       功法名二至八个汉字。创成功一级，内力上限 +2。
+// 修炼：洞府内 zichuang lian，耗精气二十点、冷却六百秒，
+//       功法升一级、内力上限再 +2，最高十级。内力上限加成
+//       直接落 max_neili 存档，重连不重复累计（human setup
+//       只抬境界保底、不压已练出的更高上限）。
+// 查看：zichuang 无参看自己的功法与修炼条件。
+
+inherit F_CLEAN_UP;
+
+int in_dongfu(object me) {
+    object env;
+
+    env = environment(me);
+    return env && base_name(env) == "/d/dasheng/dongfu/" + me->query("id") && env->query("dongfu_owner") == me->query("id");
+}
+
+int main(object me, string arg) {
+    int layer;
+    int jue;
+    int usable;
+    int level;
+    int wait;
+    string name;
+
+    layer = (int)me->query("xiuxian/layer");
+    jue = (int)me->query_skill("qingming-jue", 1);
+    level = (int)me->query("zichuang/level");
+
+    if (!arg || arg == "cha" || arg == "view") {
+        if (me->query("zichuang/name")) {
+            write("你自创的功法：「" + me->query("zichuang/name") +
+                "」" + level + " 级，内力上限因此 +" + level * 2 +
+                " 点（现有内力上限 " + (int)me->query("max_neili") +
+                "）。\n");
+            if (level >= 10)
+                write("此功已臻十级圆满，再难寸进。\n");
+            else
+                write("在自己洞府里输入 zichuang lian 可修炼升级"
+                    "（耗精气二十点，冷却十分钟，最高十级）。\n");
+        } else {
+            write("你还没有自创功法。炼气二层、青冥引气诀十级后，"
+                "在自己洞府里耗潜能十点，输入 zichuang <功法名>"
+                "（二至八个汉字）即可创一门只属于自己的功法，"
+                "一级内力上限 +2，之后 zichuang lian 修炼升级。\n");
+            write("你现在：境界层数 " + layer + "、引气诀 " + jue +
+                " 级、可用潜能 " +
+                ((int)me->query("potential") -
+                    (int)me->query("learned_points")) + " 点。\n");
+        }
+        return 1;
+    }
+
+    if (arg == "lian") {
+        if (!me->query("zichuang/name"))
+            return notify_fail("你还没有自创功法，无从修炼。先在洞府里"
+                "zichuang <功法名> 创功。\n");
+        if (!in_dongfu(me))
+            return notify_fail("修炼自创功法须静心：回自己洞府"
+                "（前殿 dongfu ru 入府）再 zichuang lian。\n");
+        if (me->is_fighting() || me->is_busy())
+            return notify_fail("你正忙着，静下心来再修炼。\n");
+        if (level >= 10)
+            return notify_fail("「" + me->query("zichuang/name") +
+                "」已臻十级圆满，再难寸进。\n");
+        wait = 600 - (time() - (int)me->query("zichuang/last_lian"));
+        if ((int)me->query("zichuang/last_lian") && wait > 0)
+            return notify_fail("经脉尚在温养，还需等约 " + wait +
+                " 秒再修炼自创功法。\n");
+        if ((int)me->query("jing") < 20)
+            return notify_fail("你精气不足二十点，凝不起神。先恢复"
+                "精气（洞府打坐或 xiling 吸收灵石）再修炼，"
+                "功法给你留着。\n");
+
+        me->add("jing", -20);
+        level += 1;
+        me->set("zichuang/level", level);
+        me->set("zichuang/last_lian", time());
+        me->add("max_neili", 2);
+        me->save();
+        message_vision("$N在洞府中闭目推演自创功法，周身气机一圈圈"
+            "收束又放开。\n", me);
+        write("修炼完毕：「" + me->query("zichuang/name") + "」升至 " +
+            level + " 级，耗精气二十点（现有精气 " +
+            (int)me->query("jing") + " 点），内力上限 +2（现有 " +
+            (int)me->query("max_neili") + "）。\n");
+        return 1;
+    }
+
+    // 其余参数当功法名创功
+    name = arg;
+    if (me->query("zichuang/name"))
+        return notify_fail("你已自创「" + me->query("zichuang/name") +
+            "」，一人一门，不可改名重创。zichuang 查看、"
+            "zichuang lian 修炼。\n");
+    // FluffOS strlen 按字符计（UTF-8 感知），二至八个汉字即 2-8。
+    if (strsrch(name, " ") >= 0 || strlen(name) < 2 || strlen(name) > 8)
+        return notify_fail("功法名须二至八个汉字、中间不带空格，"
+            "如 zichuang 厚土引气掌。\n");
+    if (!me->query("linggen/element"))
+        return notify_fail("你尚未测过灵根，气机未明，创不了功。"
+            "去青冥宗找执事弟子、或镇岳宗正殿找长老测灵根吧。\n");
+    if (layer < 2)
+        return notify_fail("自创功法须先有根基：炼气二层方可创功，"
+            "你现在层数 " + layer + "。先 jingjie 看突破条件。\n");
+    if (jue < 10)
+        return notify_fail("青冥引气诀火候不够：创功需引气诀十级，"
+            "你现在 " + jue + " 级。\n");
+    if (!me->query("dongfu/owned"))
+        return notify_fail("创功须有静室：先开辟洞府（内门弟子在"
+            "前殿 dongfu kai），再入府创功。\n");
+    if (!in_dongfu(me))
+        return notify_fail("创功须静心推演：回自己洞府（前殿 "
+            "dongfu ru 入府）再 zichuang <功法名>。\n");
+    if (me->is_fighting() || me->is_busy())
+        return notify_fail("你正忙着，静下心来再创功。\n");
+    usable = (int)me->query("potential") - (int)me->query("learned_points");
+    if (usable < 10)
+        return notify_fail("潜能不足：创功需潜能十点，你可用 " +
+            usable + " 点。做宗门差事守山门可得潜能。\n");
+
+    me->add("learned_points", 10);
+    me->set("zichuang/name", name);
+    me->set("zichuang/level", 1);
+    me->set("zichuang/created_at", time());
+    me->add("max_neili", 2);
+    me->save();
+    message_vision("$N在洞府中枯坐推演，忽然睁眼一笑——一门新功法"
+        "在心里成了形。\n", me);
+    write("自创功法成功：「" + name + "」一级，耗潜能十点（可用潜能 "
+        "余 " + ((int)me->query("potential") -
+            (int)me->query("learned_points")) +
+        " 点），内力上限 +2（现有 " + (int)me->query("max_neili") +
+        "）。之后在洞府里 zichuang lian 修炼升级。\n");
+    return 1;
+}
+
+int help(object me) {
+    write(@HELP
+指令格式: zichuang            查看自创功法
+          zichuang <功法名>   在自己洞府创功（炼气二层、引气诀十级、耗潜能十点）
+          zichuang lian       洞府内修炼自创功法（耗精气二十点，冷却十分钟）
+
+一人一门，功法名二至八个汉字，创后不可改名重创。每级内力
+上限 +2，最高十级。创功前须先开辟洞府并入府静坐。
+HELP);
+    return 1;
+}

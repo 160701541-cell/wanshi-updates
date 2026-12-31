@@ -1,0 +1,187 @@
+// ziyuan.lpc 世界资源点：矿脉/林场/药谷/渔场/盐场/灵脉
+// ziyuan [大晟|幽都|万商盟|镇岳] 看天下资源点储量与控制势力；
+// 亲到资源点所在处 ziyuan cha 看本点，ziyuan cai [份数] 开采
+// （耗精气、交开采税，产出真材料/灵石），ziyuan duo 以势力
+// 名义争夺开采权，ziyuan lingqu 领取本势力收益池。
+
+inherit F_CLEAN_UP;
+
+int help(object me) {
+    write(@HELP
+指令格式：
+  ziyuan [大晟|幽都|万商盟|镇岳]  看资源点储量/控制势力/守卫
+  ziyuan cha                        看脚下这处资源点
+  ziyuan cai [份数]                 开采（每份耗精气五点，至多十份）
+  ziyuan duo                        以所属势力争夺开采权（出银五两）
+  ziyuan lingqu                     领取本势力控制点的收益池
+
+矿脉出矿石、林场出原木、药谷出药材、渔场出鲜鱼、盐场出食盐、
+灵脉出下品灵石（须引气入门或本势力控制）。储量采空入枯竭休养，
+再生减半。开采交税：本势力控制交一成，外人散人交三成，
+税银半入国账、半入控制势力收益池。
+HELP);
+    return 1;
+}
+
+string country_id(string arg) {
+    if (arg == "大晟" || arg == "dasheng")
+        return "dasheng";
+    if (arg == "幽都" || arg == "youdu")
+        return "youdu";
+    if (arg == "万商盟" || arg == "wanshang")
+        return "wanshang";
+    if (arg == "镇岳" || arg == "zhenyue")
+        return "zhenyue";
+    return 0;
+}
+
+int main(object me, string arg) {
+    object d;
+    object env;
+    string id;
+    mapping s;
+
+    d = load_object("/adm/daemons/ziyuan_d");
+    if (!d)
+        return notify_fail("资源点名册今日对不上，改日再来。\n");
+    env = environment(me);
+    id = env ? d->site_at_room(base_name(env)) : 0;
+
+    if (!arg || arg == "") {
+        write(d->list_text(0));
+        return 1;
+    }
+    if (country_id(arg)) {
+        write(d->list_text(country_id(arg)));
+        return 1;
+    }
+    if (arg == "cha") {
+        if (!id)
+            return notify_fail("脚下这处不是资源点。输入 ziyuan 看天下资源点都在何处。\n");
+        write(d->site_text(id));
+        return 1;
+    }
+    if (arg == "cai" || (sizeof(arg) > 4 && arg[0..3] == "cai ")) {
+        int n;
+        mapping r;
+        object cl;
+        object ob;
+        int wait;
+
+        if (!id)
+            return notify_fail("脚下这处不是资源点，无从开采。输入 ziyuan 看资源点。\n");
+        s = d->query_site(id);
+        n = 1;
+        if (sizeof(arg) > 4)
+            sscanf(arg, "cai %d", n);
+        if (n < 1 || n > 10)
+            return notify_fail("一次开采一至十份。\n");
+        if ((int)s["depleted"])
+            return notify_fail(s["name"] + "已经采空，正枯竭休养，再生减半，等储量恢复再来。\n");
+        if ((int)s["reserve"] < n)
+            return notify_fail(s["name"] + "储量只剩 " + (int)s["reserve"] +
+                "，采不了 " + n + " 份。\n");
+        if (s["type"] == "灵脉" && (int)me->query("xiuxian/layer") < 1 &&
+            d->faction_of(me) != s["controller"])
+            return notify_fail("灵脉灵气逼人，未引气入门又非" + s["controller"] +
+                "中人，近前不得。\n");
+        wait = (int)me->query("ziyuan/last_cai") + 10 - time();
+        if (wait > 0)
+            return notify_fail("刚采过一轮，喘口气再采。\n");
+        if ((int)me->query("jingli") < 5 * n)
+            return notify_fail("开采每份耗精气五点，你精气不够，先歇息恢复。\n");
+        r = d->harvest(id, me, n);
+        if (!r)
+            return notify_fail("开采没成，储量或名册对不上。\n");
+        if (r["fail"] == "tax")
+            return notify_fail("开采税要 " + (int)r["tax"] +
+                " 文，你身上钱不够交税。\n");
+        me->add("jingli", -5 * n);
+        me->set("ziyuan/last_cai", time());
+        me->add("ziyuan/cai_count", n);
+        if (s["mat"] == "lingshi") {
+            ob = new("/clone/money/lingshi");
+            if (ob) {
+                ob->set_amount(n);
+                ob->move(me);
+            }
+        } else {
+            cl = load_object("/adm/daemons/cailiao_d");
+            ob = cl ? cl->make_mat(s["mat"], (int)r["quality"], n) : 0;
+            if (ob)
+                ob->move(me);
+        }
+        me->save();
+        message_vision("$N在" + s["name"] + "开采了一阵，收获颇丰。\n", me);
+        write("你在" + s["name"] + "采得 " + n + " 份产出（" +
+            (s["mat"] == "lingshi" ? "下品灵石" :
+                load_object("/adm/daemons/cailiao_d")->quality_name((int)r["quality"])) +
+            "），市价约 " + (int)r["price"] + " 文，交开采税 " +
+            (int)r["tax"] + " 文（" + (int)r["tax_pct"] / 10 + "成），" +
+            "储量余 " + (int)r["reserve"] + "。\n" +
+            ((int)r["depleted"] ? s["name"] + "被你采空了，入枯竭休养。\n" : ""));
+        return 1;
+    }
+    if (arg == "duo") {
+        string faction;
+        mapping r;
+        int wait;
+
+        if (!id)
+            return notify_fail("脚下这处不是资源点，无权可争。输入 ziyuan 看资源点。\n");
+        s = d->query_site(id);
+        faction = d->faction_of(me);
+        if (!faction)
+            return notify_fail("散人无势力，争下开采权也守不住。先入帮派、家族或师门。\n");
+        if (faction == s["controller"])
+            return notify_fail(s["name"] + "本就是" + faction + "控制，不用争。\n");
+        wait = (int)s["last_contest"] + 1800 - time();
+        if (wait > 0)
+            return notify_fail(s["name"] + "刚经历争夺，守卫戒备森严，约 " +
+                (wait / 60 + 1) + " 分钟后再来。\n");
+        if ((int)me->query("jingli") < 50)
+            return notify_fail("争夺开采权要打一场，精气须五十点以上，先歇息恢复。\n");
+        if (MONEY_D->player_pay(me, 500) != 1)
+            return notify_fail("争夺要备银五两打点伤药盘缠，你身上钱不够。\n");
+        me->add("jingli", -50);
+        r = d->contest(id, me);
+        me->save();
+        if (!r)
+            return notify_fail("争夺没成，名册对不上。\n");
+        if ((int)r["win"]) {
+            message_vision("$N率" + faction + "人马压过" + s["name"] +
+                "守卫，夺下开采权！\n", me);
+            write("你战力 " + (int)r["power"] + " 压过守卫强度 " +
+                (int)r["defense"] + "，" + s["name"] + "开采权易主，" +
+                "今后由" + faction + "控制：本势力开采税降为一成，" +
+                "月度收益入池，ziyuan lingqu 领取。\n");
+        } else {
+            int hurt;
+
+            hurt = (int)me->query("qi") / 5;
+            me->add("qi", -hurt);
+            me->save();
+            write("你战力 " + (int)r["power"] + " 不敌守卫强度 " +
+                (int)r["defense"] + "，被" + s["controller"] +
+                "守卫击退，气血损 " + hurt + "，守卫警戒加固了。\n");
+        }
+        return 1;
+    }
+    if (arg == "lingqu") {
+        int amount;
+
+        if (!id)
+            return notify_fail("脚下这处不是资源点。亲到本势力控制点领取收益。\n");
+        s = d->query_site(id);
+        amount = d->claim_pool(id, me);
+        if (amount < 0)
+            return notify_fail(s["name"] + "由" + s["controller"] +
+                "控制，你所属势力无权领取收益。\n");
+        if (amount == 0)
+            return notify_fail(s["name"] + "收益池眼下是空的，等开采税与月度收益入池。\n");
+        write("你领取" + s["name"] + "势力收益 " + amount + " 文。\n");
+        return 1;
+    }
+    return notify_fail("格式：ziyuan [国家] / ziyuan cha / ziyuan cai [份数] / "
+        "ziyuan duo / ziyuan lingqu，help ziyuan 看说明。\n");
+}

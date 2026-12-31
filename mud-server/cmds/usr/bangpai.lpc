@@ -1,0 +1,514 @@
+// bangpai.lpc 帮派：万世玩家自创帮派口
+// 与现成 league（结义同盟）不同：帮派是玩家出资立帮的组织，
+// 有帮库与捐银账。立帮：炼气一层以上耗银五十两立帮，五十两
+// 全数入帮库作立帮本钱，帮名二至六个汉字、全服不重名，
+// 一人只能属一帮，立帮者为帮主。注册表存 /data/bangpai，
+// 成员名单、帮库余额与各人累计捐银随注册表落盘。
+// 邀人：帮主 bangpai yao <玩家id> 邀在线玩家，对方 bangpai ru
+//       应邀入帮，邀请五分钟内有效。
+// 捐银：帮众 bangpai juan <两数> 捐银入帮库，玩家银两真扣、
+//       帮库真增，累计捐银记在名下；退帮已捐银两留在帮库不退。
+// 退散：帮众 bangpai tui 退帮；帮主不能退帮，须 bangpai jiesan
+//       解散，解散时帮库余额全数退还帮主，帮众下次查看时自动清档。
+// 查看：bangpai 看本帮帮主、成员、帮库与各人捐银，
+//       bangpai list 看天下帮派。
+
+inherit F_CLEAN_UP;
+inherit F_SAVE;
+
+mapping gangs;
+
+void create() {
+    seteuid(getuid());
+    restore();
+    if (!mapp(gangs))
+        gangs = ([]);
+}
+
+public string query_save_file() { return DATA_DIR "bangpai"; }
+
+// 清掉玩家帮派旧档（帮已解散时用）
+void clear_player(object me) {
+    me->delete("bangpai/name");
+    me->delete("bangpai/role");
+    me->delete("bangpai/joined");
+    me->delete("bangpai/donated");
+    me->save();
+}
+
+// 本帮注册表条目；注册表已无此帮（已解散）时清掉玩家旧档并返回 0
+mapping my_gang(object me) {
+    string name;
+
+    name = me->query("bangpai/name");
+    if (!stringp(name) || name == "")
+        return 0;
+    if (!mapp(gangs) || !mapp(gangs[name])) {
+        clear_player(me);
+        return 0;
+    }
+    return gangs[name];
+}
+
+int show_mine(object me) {
+    mapping gang;
+    mapping members;
+    mapping donated;
+    string *ids;
+    string id;
+    string line;
+
+    gang = my_gang(me);
+    if (!gang) {
+        write("你还没有帮派。炼气一层以上、备银五十两可输入 "
+            "bangpai jian <帮名> 立帮（帮名二至六个汉字，五十两入帮库），"
+            "或等帮主邀你后输入 bangpai ru 入帮。\n");
+        return 1;
+    }
+    members = gang["members"];
+    donated = gang["donated"];
+    ids = keys(members);
+    line = "";
+    foreach (id in ids)
+        line += members[id] + "(" + id + "，捐银 " + (int)donated[id] + " 两) ";
+    write("【" + me->query("bangpai/name") + "】帮主：" + gang["leader_name"] +
+        "(" + gang["leader"] + ")，成员共 " + sizeof(ids) + " 人：" + line + "\n");
+    write("帮库余额 " + (int)gang["treasury"] + " 两。你在帮中是" +
+        me->query("bangpai/role") + "，累计捐银 " +
+        (int)me->query("bangpai/donated") + " 两。\n");
+    if ((int)gang["zhudi_level"] >= 1)
+        write("驻地 " + (int)gang["zhudi_level"] + " 级（bangpai zhudi ru 进驻地）。\n");
+    if (mapp(gang["war"]))
+        write("帮战：对【" + gang["war"]["opp"] + "】" + gang["war"]["state"] +
+            "，本帮 " + (int)gang["war"]["score"] + " 分。\n");
+    write("帮众可 bangpai juan <两数> 捐银入帮库、bangpai tui 退帮；"
+        "帮主可 bangpai yao <玩家id> 邀人、bangpai jiesan 解散"
+        "（解散时帮库余额全数退还帮主）。\n");
+    return 1;
+}
+
+int show_list(object me) {
+    string *names;
+    string name;
+
+    if (!mapp(gangs) || !sizeof(gangs)) {
+        write("天下还没有玩家立的帮派。炼气一层以上、备银五十两可 "
+            "bangpai jian <帮名> 立帮。\n");
+        return 1;
+    }
+    write("天下帮派共 " + sizeof(gangs) + " 个：\n");
+    names = keys(gangs);
+    foreach (name in names)
+        write("  【" + name + "】帮主 " + gangs[name]["leader_name"] +
+            "，成员 " + sizeof(gangs[name]["members"]) + " 人，帮库 " +
+            (int)gangs[name]["treasury"] + " 两\n");
+    return 1;
+}
+
+// 帮战计分：守擂影子死亡时调用，击杀者所属帮派积分落注册表
+public void add_war_score(object killer, int pts) {
+    string name;
+
+    name = killer->query("bangpai/name");
+    if (!stringp(name) || !mapp(gangs) || !mapp(gangs[name]) ||
+        !mapp(gangs[name]["war"]) || gangs[name]["war"]["state"] != "active")
+        return;
+    gangs[name]["war"]["score"] = (int)gangs[name]["war"]["score"] + pts;
+    save();
+    tell_object(killer, "【帮战】你打倒守擂影子，【" + name + "】帮战积分 +" +
+        pts + "，现共 " + (int)gangs[name]["war"]["score"] +
+        " 分（先满 30 分帮主可 bangpai jiesuan 结算）。\n");
+}
+
+int main(object me, string arg) {
+    string *args;
+    string name;
+    object ob;
+    mapping gang;
+    int amount;
+    int before;
+
+    if (!arg || arg == "cha" || arg == "view")
+        return show_mine(me);
+    if (arg == "list")
+        return show_list(me);
+
+    args = explode(arg, " ");
+
+    if (args[0] == "jian") {
+        if (sizeof(args) < 2)
+            return notify_fail("立帮格式：bangpai jian <帮名>（二至六个汉字，"
+                "耗银五十两入帮库）。\n");
+        name = args[1];
+        if (my_gang(me))
+            return notify_fail("你已是【" + me->query("bangpai/name") +
+                "】的" + me->query("bangpai/role") + "，一人只能属一帮。\n");
+        if ((int)me->query("xiuxian/layer") < 1)
+            return notify_fail("立帮须有炼气一层以上修为压得住场面，"
+                "先拜师练功、tupo 入炼气再来。\n");
+        if (strlen(name) < 2 || strlen(name) > 6)
+            return notify_fail("帮名须二至六个汉字。\n");
+        if (mapp(gangs[name]))
+            return notify_fail("【" + name + "】已经有人立了，换一个帮名。\n");
+        if (MONEY_D->player_pay(me, 5000) != 1)
+            return notify_fail("立帮须耗银五十两入帮库，你身上银两不足五十两。\n");
+        gangs[name] = ([
+            "leader": me->query("id"),
+            "leader_name": me->query("name"),
+            "founded": time(),
+            "treasury": 50,
+            "members": ([ me->query("id"): me->query("name") ]),
+            "donated": ([ me->query("id"): 50 ]),
+        ]);
+        save();
+        me->set("bangpai/name", name);
+        me->set("bangpai/role", "帮主");
+        me->set("bangpai/joined", time());
+        me->set("bangpai/donated", 50);
+        me->save();
+        message_vision("$N把五十两白银拍在桌上，【" + name + "】的招牌自此挂起。\n", me);
+        write("立帮成功：你是【" + name + "】帮主，耗银 50 两已入帮库，"
+            "帮库余额 50 两。bangpai yao <玩家id> 可邀在线玩家入帮。\n");
+        return 1;
+    }
+
+    if (args[0] == "yao") {
+        gang = my_gang(me);
+        if (!gang)
+            return notify_fail("你还没有帮派，无帮可邀。\n");
+        if (me->query("bangpai/role") != "帮主")
+            return notify_fail("只有帮主能邀人入帮。\n");
+        if (sizeof(args) < 2)
+            return notify_fail("邀人格式：bangpai yao <玩家id>。\n");
+        ob = find_player(args[1]);
+        if (!ob)
+            return notify_fail("这个人不在江湖上（不在线），邀不到。\n");
+        if (ob == me)
+            return notify_fail("你已在本帮，不必邀自己。\n");
+        if (stringp(ob->query("bangpai/name")) && mapp(gangs[ob->query("bangpai/name")]))
+            return notify_fail(ob->query("name") + "已是【" +
+                ob->query("bangpai/name") + "】的人，一人只能属一帮。\n");
+        ob->set_temp("bangpai_invite", me->query("bangpai/name"));
+        ob->set_temp("bangpai_invite_time", time());
+        tell_object(ob, me->query("name") + "邀你加入【" + me->query("bangpai/name") +
+            "】，五分钟内输入 bangpai ru 应邀入帮。\n");
+        write("已向" + ob->query("name") + "发出入帮邀请，对方输入 bangpai ru 即可入帮。\n");
+        return 1;
+    }
+
+    if (arg == "ru") {
+        if (my_gang(me))
+            return notify_fail("你已是【" + me->query("bangpai/name") +
+                "】的" + me->query("bangpai/role") + "，一人只能属一帮。\n");
+        name = me->query_temp("bangpai_invite");
+        if (!stringp(name) || !mapp(gangs[name]))
+            return notify_fail("没有待你应答的入帮邀请。\n");
+        if (time() - (int)me->query_temp("bangpai_invite_time") > 300)
+            return notify_fail("这份入帮邀请已经过期，请帮主重新邀你。\n");
+        gangs[name]["members"][me->query("id")] = me->query("name");
+        gangs[name]["donated"][me->query("id")] = 0;
+        save();
+        me->set("bangpai/name", name);
+        me->set("bangpai/role", "帮众");
+        me->set("bangpai/joined", time());
+        me->set("bangpai/donated", 0);
+        me->delete_temp("bangpai_invite");
+        me->delete_temp("bangpai_invite_time");
+        me->save();
+        message_vision("$N抱拳入堂，正式成为【" + name + "】帮众。\n", me);
+        write("入帮成功：你已是【" + name + "】帮众，bangpai 查看本帮，"
+            "bangpai juan <两数> 可捐银入帮库。\n");
+        return 1;
+    }
+
+    if (args[0] == "juan") {
+        gang = my_gang(me);
+        if (!gang)
+            return notify_fail("你还没有帮派，无帮可捐。先入帮再捐银。\n");
+        if (sizeof(args) < 2)
+            return notify_fail("捐银格式：bangpai juan <两数>（正整数两）。\n");
+        amount = MONEY_D->parse_trade_amount(args[1], 100000);
+        if (amount < 1)
+            return notify_fail("捐银两数须是正整数，零、负数与非数字都不收。\n");
+        if (MONEY_D->player_pay(me, amount * 100) != 1)
+            return notify_fail("你身上银两不足 " + amount + " 两，捐不出这么多。\n");
+        name = me->query("bangpai/name");
+        before = (int)gangs[name]["treasury"];
+        gangs[name]["treasury"] = before + amount;
+        gangs[name]["donated"][me->query("id")] = (int)gangs[name]["donated"][me->query("id")] + amount;
+        save();
+        me->set("bangpai/donated", (int)gangs[name]["donated"][me->query("id")]);
+        me->save();
+        message_vision("$N捐银 " + amount + " 两入【" + name + "】帮库。\n", me);
+        write("捐银成功：你捐出 " + amount + " 两，帮库 " + before + " 两 -> " +
+            (before + amount) + " 两，你累计捐银 " +
+            (int)me->query("bangpai/donated") + " 两。\n");
+        return 1;
+    }
+
+    if (args[0] == "zhudi") {
+        object room;
+        int level;
+
+        gang = my_gang(me);
+        if (!gang)
+            return notify_fail("你还没有帮派，无驻地可言。\n");
+        name = me->query("bangpai/name");
+        level = (int)gang["zhudi_level"];
+        if (sizeof(args) < 2 || args[1] == "cha") {
+            if (level < 1)
+                write("【" + name + "】还没有驻地。帮主可 bangpai zhudi jian "
+                    "耗帮库 100 两建一级驻地。\n");
+            else
+                write("【" + name + "】驻地 " + level + " 级。bangpai zhudi ru "
+                    "进驻地；帮主 bangpai zhudi shengji 耗帮库 " +
+                    (100 * (level + 1)) + " 两升一级。\n");
+            return 1;
+        }
+        if (args[1] == "jian") {
+            if (me->query("bangpai/role") != "帮主")
+                return notify_fail("只有帮主能建驻地。\n");
+            if (level >= 1)
+                return notify_fail("【" + name + "】已有 " + level +
+                    " 级驻地，升级用 bangpai zhudi shengji。\n");
+            if ((int)gang["treasury"] < 100)
+                return notify_fail("建驻地须耗帮库 100 两，本帮帮库只有 " +
+                    (int)gang["treasury"] + " 两，先捐银攒够。\n");
+            gangs[name]["treasury"] = (int)gang["treasury"] - 100;
+            gangs[name]["zhudi_level"] = 1;
+            save();
+            message_vision("$N圈地立院，【" + name + "】的驻地招牌挂了起来。\n", me);
+            write("驻地建成：【" + name + "】一级驻地，耗帮库 100 两，帮库余 " +
+                (int)gangs[name]["treasury"] + " 两。bangpai zhudi ru 进驻地。\n");
+            return 1;
+        }
+        if (args[1] == "shengji") {
+            if (me->query("bangpai/role") != "帮主")
+                return notify_fail("只有帮主能升驻地。\n");
+            if (level < 1)
+                return notify_fail("还没有驻地，先 bangpai zhudi jian 建一级。\n");
+            amount = 100 * (level + 1);
+            if ((int)gang["treasury"] < amount)
+                return notify_fail("升驻地须耗帮库 " + amount + " 两，本帮帮库只有 " +
+                    (int)gang["treasury"] + " 两。\n");
+            gangs[name]["treasury"] = (int)gang["treasury"] - amount;
+            gangs[name]["zhudi_level"] = level + 1;
+            save();
+            write("驻地升级：【" + name + "】驻地升至 " + (level + 1) +
+                " 级，耗帮库 " + amount + " 两，帮库余 " +
+                (int)gangs[name]["treasury"] + " 两。\n");
+            return 1;
+        }
+        if (args[1] == "ru") {
+            if (level < 1)
+                return notify_fail("【" + name + "】还没有驻地，帮主先 "
+                    "bangpai zhudi jian 建。\n");
+            room = load_object("/d/bangpai/zhudi/" + gang["leader"]);
+            if (!room || !me->move(room))
+                return notify_fail("驻地大门一时推不开，稍后再试。\n");
+            write("你推门进了【" + name + "】" + level + " 级驻地。\n");
+            return 1;
+        }
+        return notify_fail("驻地指令：bangpai zhudi 查看、zhudi jian 建（帮库100两）、"
+            "zhudi shengji 升级、zhudi ru 进驻地。\n");
+    }
+
+    if (args[0] == "zhan") {
+        gang = my_gang(me);
+        if (!gang)
+            return notify_fail("你还没有帮派，无帮可战。\n");
+        if (me->query("bangpai/role") != "帮主")
+            return notify_fail("只有帮主能报名帮战。\n");
+        if (sizeof(args) < 2)
+            return notify_fail("帮战报名：bangpai zhan <对方帮名>（双方各押帮库 20 两，"
+                "先满 30 分者夺全部押注）。\n");
+        name = me->query("bangpai/name");
+        if (args[1] == name)
+            return notify_fail("不能挑战自己的帮派。\n");
+        if (!mapp(gangs[args[1]]))
+            return notify_fail("天下没有【" + args[1] + "】这个帮派。\n");
+        if (mapp(gang["war"]))
+            return notify_fail("【" + name + "】已有帮战在身（对【" +
+                gang["war"]["opp"] + "】，" + gang["war"]["state"] +
+                "），先结算或认输。\n");
+        if (mapp(gangs[args[1]]["war"]))
+            return notify_fail("【" + args[1] + "】已有帮战在身，等它打完再挑战。\n");
+        if ((int)gang["treasury"] < 20)
+            return notify_fail("帮战押注须帮库 20 两，本帮帮库只有 " +
+                (int)gang["treasury"] + " 两。\n");
+        gangs[name]["treasury"] = (int)gang["treasury"] - 20;
+        gangs[name]["war"] = ([ "opp": args[1], "state": "pending",
+            "score": 0, "stake": 20, "since": time() ]);
+        gangs[args[1]]["war"] = ([ "opp": name, "state": "challenged",
+            "score": 0, "stake": 0, "since": time() ]);
+        save();
+        write("帮战报名成功：【" + name + "】押帮库 20 两挑战【" + args[1] +
+            "】，等对方帮主 bangpai yingzhan 应战（对方也押 20 两）。\n");
+        ob = find_player(gangs[args[1]]["leader"]);
+        if (ob)
+            tell_object(ob, "【帮战】" + me->query("name") + "率【" + name +
+                "】押 20 两挑战本帮，bangpai yingzhan 应战、bangpai renshu 拒战"
+                "（拒战押注退回对方）。\n");
+        return 1;
+    }
+
+    if (arg == "yingzhan") {
+        gang = my_gang(me);
+        if (!gang || !mapp(gang["war"]) || gang["war"]["state"] != "challenged")
+            return notify_fail("没有待你应答的帮战挑战。\n");
+        if (me->query("bangpai/role") != "帮主")
+            return notify_fail("只有帮主能应战。\n");
+        name = me->query("bangpai/name");
+        if ((int)gang["treasury"] < 20)
+            return notify_fail("应战押注须帮库 20 两，本帮帮库只有 " +
+                (int)gang["treasury"] + " 两，先捐银攒够或 bangpai renshu 拒战。\n");
+        gangs[name]["treasury"] = (int)gang["treasury"] - 20;
+        gangs[name]["war"]["state"] = "active";
+        gangs[name]["war"]["stake"] = 20;
+        gangs[gang["war"]["opp"]]["war"]["state"] = "active";
+        save();
+        write("应战成功：【" + name + "】押 20 两迎战【" + gang["war"]["opp"] +
+            "】，帮战开打。帮众 bangpai canzhan 上擂台打守擂影子计分，"
+            "先满 30 分帮主 bangpai jiesuan 结算夺 40 两押注。\n");
+        return 1;
+    }
+
+    if (arg == "canzhan") {
+        object room;
+        object *inv;
+        object npc;
+        int count;
+        int i;
+
+        gang = my_gang(me);
+        if (!gang || !mapp(gang["war"]) || gang["war"]["state"] != "active")
+            return notify_fail("本帮没有进行中的帮战，无擂可上。\n");
+        room = load_object("/d/bangpai/leitai");
+        if (!room || !me->move(room))
+            return notify_fail("擂台一时上不去，稍后再试。\n");
+        count = 0;
+        inv = all_inventory(room);
+        foreach (npc in inv)
+            if (npc->query("bangzhan_yingzi"))
+                count++;
+        for (i = count; i < 3; i++) {
+            npc = new("/d/bangpai/npc/yingzi");
+            if (npc)
+                npc->move(room);
+        }
+        write("你跃上帮战擂台。【" + me->query("bangpai/name") + "】现 " +
+            (int)gang["war"]["score"] + " 分，对方【" + gang["war"]["opp"] +
+            "】" + (int)gangs[gang["war"]["opp"]]["war"]["score"] +
+            " 分。kill yingzi 打守擂影子，每杀一名本帮 +10 分。\n");
+        return 1;
+    }
+
+    if (arg == "jiesuan" || arg == "renshu") {
+        string opp;
+        string winner;
+        string loser;
+        int pot;
+
+        gang = my_gang(me);
+        if (!gang || !mapp(gang["war"]))
+            return notify_fail("本帮没有帮战在身，无可结算。\n");
+        if (me->query("bangpai/role") != "帮主")
+            return notify_fail("只有帮主能结算或认输。\n");
+        name = me->query("bangpai/name");
+        opp = gang["war"]["opp"];
+        if (gang["war"]["state"] == "pending" || gang["war"]["state"] == "challenged") {
+            // 未开打：报名方撤回/被挑战方拒战，押注退回报名方
+            if (gang["war"]["state"] == "pending")
+                gangs[name]["treasury"] = (int)gang["treasury"] + 20;
+            else
+                gangs[opp]["treasury"] = (int)gangs[opp]["treasury"] + 20;
+            map_delete(gangs[name], "war");
+            if (mapp(gangs[opp]))
+                map_delete(gangs[opp], "war");
+            save();
+            write("帮战未开打已取消，押注 20 两已退回报名方帮库。\n");
+            return 1;
+        }
+        if (arg == "jiesuan" && (int)gang["war"]["score"] < 30)
+            return notify_fail("本帮帮战积分只有 " + (int)gang["war"]["score"] +
+                " 分，未满 30 分不能结算，先上擂台打满或 bangpai renshu 认输。\n");
+        winner = (arg == "jiesuan") ? name : opp;
+        loser = (arg == "jiesuan") ? opp : name;
+        pot = (int)gangs[winner]["war"]["stake"] + (int)gangs[loser]["war"]["stake"];
+        gangs[winner]["treasury"] = (int)gangs[winner]["treasury"] + pot;
+        gangs[winner]["war_wins"] = (int)gangs[winner]["war_wins"] + 1;
+        gangs[loser]["war_losses"] = (int)gangs[loser]["war_losses"] + 1;
+        map_delete(gangs[winner], "war");
+        map_delete(gangs[loser], "war");
+        save();
+        write("帮战结算：【" + winner + "】胜，夺得双方押注共 " + pot +
+            " 两入帮库（现 " + (int)gangs[winner]["treasury"] + " 两），战绩 " +
+            (int)gangs[winner]["war_wins"] + " 胜；【" + loser + "】败，押注不退。\n");
+        return 1;
+    }
+
+    if (arg == "tui") {
+        gang = my_gang(me);
+        if (!gang)
+            return notify_fail("你还没有帮派，无帮可退。\n");
+        if (me->query("bangpai/role") == "帮主")
+            return notify_fail("帮主不能退帮，要散帮请输入 bangpai jiesan 解散。\n");
+        name = me->query("bangpai/name");
+        map_delete(gangs[name]["members"], me->query("id"));
+        map_delete(gangs[name]["donated"], me->query("id"));
+        save();
+        clear_player(me);
+        write("你已退出【" + name + "】，已捐银两留在帮库不退，从此又是无帮之人。\n");
+        return 1;
+    }
+
+    if (arg == "jiesan") {
+        gang = my_gang(me);
+        if (!gang)
+            return notify_fail("你还没有帮派，无帮可散。\n");
+        if (me->query("bangpai/role") != "帮主")
+            return notify_fail("只有帮主能解散帮派，帮众退帮用 bangpai tui。\n");
+        name = me->query("bangpai/name");
+        amount = (int)gangs[name]["treasury"];
+        map_delete(gangs, name);
+        save();
+        clear_player(me);
+        if (amount > 0)
+            MONEY_D->pay_player(me, amount * 100);
+        message_vision("$N摘下【" + name + "】的招牌，此帮自此散去。\n", me);
+        write("【" + name + "】已解散，帮库余额 " + amount +
+            " 两已全数退还帮主，帮众下次查看帮派时自动清档。\n");
+        return 1;
+    }
+
+    return notify_fail("帮派指令：bangpai 查看本帮、bangpai list 天下帮派、"
+        "bangpai jian <帮名> 立帮（耗银五十两入帮库）、"
+        "bangpai yao <玩家id> 邀人、bangpai ru 入帮、"
+        "bangpai juan <两数> 捐银入帮库、bangpai tui 退帮、"
+        "bangpai jiesan 解散（帮库退还帮主）。\n");
+}
+
+int help(object me) {
+    write(@HELP
+指令格式: bangpai             查看本帮帮主、成员、帮库与各人捐银
+          bangpai list        查看天下帮派与各帮帮库
+          bangpai jian <帮名> 立帮（炼气一层以上，耗银五十两入帮库，
+                              帮名二至六个汉字，不重名）
+          bangpai yao <id>    帮主邀在线玩家入帮
+          bangpai ru          应邀入帮（邀请五分钟内有效）
+          bangpai juan <两数> 捐银入帮库（累计捐银记在名下）
+          bangpai zhudi       查看驻地；zhudi jian 建一级（帮库100两，
+                              帮主）；zhudi shengji 升级；zhudi ru 进驻地
+          bangpai zhan <帮名> 帮主报名帮战（押帮库20两挑战对方）
+          bangpai yingzhan    帮主应战（押帮库20两，帮战开打）
+          bangpai canzhan     帮众上擂台打守擂影子（每杀一名本帮+10分）
+          bangpai jiesuan     帮主结算（本帮满30分夺双方押注40两）
+          bangpai renshu      帮主认输/拒战（未开打押注退回报名方）
+          bangpai tui         帮众退帮（已捐银两留在帮库不退）
+          bangpai jiesan      帮主解散帮派（帮库余额全数退还帮主）
+
+一人只能属一帮。帮派与门派、家族、结义同盟互不影响，
+可同时身在宗门、家族与帮派。
+HELP);
+    return 1;
+}

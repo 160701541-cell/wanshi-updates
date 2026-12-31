@@ -1,0 +1,705 @@
+// jiayuan.lpc 家园：任何野外/城边地块选址修建并扩建
+// 选址：身在野外/城边（outdoors）jiayuan xuanzhi 定地基，
+//       城边官地须官府批地五十两、村镇买地二十两、无主荒地
+//       开荒不要地价但防御薄弱、家族族地内建园不要地价。
+//       战场关隘军营皇城宗门要地不可选址。一人一处。
+// 建材：jiayuan cai mucai 伐木、cai shicai 采石（耗精气），
+//       jiayuan mai mucai/shicai <份数> 花钱买（木一两石二两）。
+// 建造：jiayuan gugong <人数> 雇工（五两一人，最多五人），
+//       jiayuan jian <房屋|院落|田地|工坊|围墙|仓房> 开工，耗建材
+//       工钱并耗时，工期到自动竣工（查看/回家时结算）。
+//       先有房屋才能扩建其余，每类最高三级（田地五级）。
+// 用处：房屋歇息回精气、田地按游戏日产粮钱、工坊做工
+//       得工钱潜能、院落围墙加防御、仓房扩材料仓库容量
+//       （房屋每级+100件、仓房每级+500件，见 cailiao_d）。
+//       家园可存银 jiayuan cun/qu。
+// 维护：久不住人落灰（按游戏日懒结算），落灰重歇息打折，
+//       jiayuan dasao 打扫、jiayuan weixiu 修被攻打的损伤。
+// 攻打：jiayuan gong <主人id> 须到对方选址地，攻方气力对
+//       家园防御，胜则抢存银、损围墙，主人在线得信。
+// 关联：有洞府者在家歇息沾灵气加成；族地建园与家族相连。
+
+inherit F_CLEAN_UP;
+inherit F_SAVE;
+
+#define HOME_ROOM "/d/dasheng/jiayuan"
+#define GAME_DAY 300
+
+mapping homes;
+
+void create() {
+    seteuid(getuid());
+    restore();
+    if (!mapp(homes))
+        homes = ([]);
+}
+
+public string query_save_file() { return DATA_DIR "jiayuan"; }
+
+// 扩建种类：中文名/最高级/基础建材银两工期（每级等比放大）
+mapping build_table() {
+    return ([
+        "fangwu": ({ "房屋", 3, 10, 5, 20, 120 }),
+        "yuanluo": ({ "院落", 3, 8, 8, 15, 120 }),
+        "tiandi": ({ "田地", 5, 5, 2, 10, 90 }),
+        "gongfang": ({ "工坊", 3, 12, 10, 40, 180 }),
+        "weiqiang": ({ "围墙", 3, 6, 15, 25, 150 }),
+        "cangfang": ({ "仓房", 3, 10, 12, 30, 150 }),
+    ]);
+}
+
+string type_of(string arg) {
+    mapping cn;
+    cn = ([
+        "房屋": "fangwu", "院落": "yuanluo", "田地": "tiandi",
+        "工坊": "gongfang", "围墙": "weiqiang", "仓房": "cangfang",
+    ]);
+    if (cn[arg])
+        return cn[arg];
+    if (build_table()[arg])
+        return arg;
+    return 0;
+}
+
+int level_of(mapping h, string type) {
+    if (!mapp(h["levels"]))
+        return 0;
+    return (int)h["levels"][type];
+}
+
+int defense_of(mapping h) {
+    int d;
+    d = 100 + level_of(
+        h,
+        "weiqiang"
+    ) * 150 + level_of(h, "yuanluo") * 50 + level_of(h, "fangwu") * 30;
+    if (h["land_type"] == "无主荒地")
+        d -= 50;
+    d -= (int)h["damage"] * 20;
+    if (d < 10)
+        d = 10;
+    return d;
+}
+
+// 懒结算：竣工、落灰、田地粮钱
+mapping settle(mapping h) {
+    int now;
+    int days;
+    now = time();
+    if (h["building"] && now >= (int)h["build_until"]) {
+        if (!mapp(h["levels"]))
+            h["levels"] = ([]);
+        h["levels"][h["building"]] = level_of(h, h["building"]) + 1;
+        h["last_done"] = h["building"];
+        h["last_done_at"] = now;
+        h["building"] = 0;
+        h["build_until"] = 0;
+        h["workers"] = 0;
+    }
+    days = (now - (int)h["dust_at"]) / GAME_DAY;
+    if (days > 0) {
+        h["dust"] = (int)h["dust"] + days * (level_of(h, "yuanluo") >= 2 ? 1 : 2);
+        if ((int)h["dust"] > 30)
+            h["dust"] = 30;
+        h["dust_at"] = (int)h["dust_at"] + days * GAME_DAY;
+        if (level_of(h, "tiandi") > 0) {
+            h["grain"] = (int)h["grain"] + days * level_of(h, "tiandi") * 50;
+            if ((int)h["grain"] > 5000)
+                h["grain"] = 5000;
+        }
+    }
+    return h;
+}
+
+mapping home_of(object me) {
+    mapping h;
+    h = homes[me->query("id")];
+    if (!mapp(h))
+        return 0;
+    h = settle(h);
+    homes[me->query("id")] = h;
+    save();
+    return h;
+}
+
+void store_home(object me, mapping h) {
+    homes[me->query("id")] = h;
+    save();
+}
+
+int in_own_home(object me) {
+    object env;
+    env = environment(me);
+    return env && base_name(env) == HOME_ROOM + "/" + me->query("id") && env->query("jiayuan_owner") == me->query("id");
+}
+
+// 供材料仓库等系统读家园建筑等级：竣工到期的先懒结算落盘，
+// 其余只读不写盘。无家园返回空 mapping（老档无家园字段不报错）。
+mapping query_home_levels(object me) {
+    mapping h;
+    h = homes[me->query("id")];
+    if (!mapp(h))
+        return ([]);
+    if (h["building"] && time() >= (int)h["build_until"]) {
+        h = settle(h);
+        homes[me->query("id")] = h;
+        save();
+    }
+    if (!mapp(h["levels"]))
+        return ([]);
+    return copy(h["levels"]);
+}
+
+string query_home_site(object me) {
+    mapping h;
+    h = homes[me->query("id")];
+    return mapp(h) ? (string)h["site_room"] : "";
+}
+
+string query_home_site_name(object me) {
+    mapping h;
+    h = homes[me->query("id")];
+    return mapp(h) ? (string)h["site_name"] : "";
+}
+
+// 管理员构造/清理家园（验收与善后用，玩家输入不可达：须巫师标记）
+int admin_set_home_level(object me, string type, int lvl) {
+    mapping h;
+    if (!wizardp(this_player()) || !build_table()[type])
+        return 0;
+    h = homes[me->query("id")];
+    if (!mapp(h))
+        return 0;
+    if (!mapp(h["levels"]))
+        h["levels"] = ([]);
+    if (lvl < 0)
+        lvl = 0;
+    if (lvl > (int)build_table()[type][1])
+        lvl = (int)build_table()[type][1];
+    h["levels"][type] = lvl;
+    homes[me->query("id")] = h;
+    save();
+    return 1;
+}
+
+int admin_clear_home_id(string id) {
+    if (!wizardp(this_player()) || !mapp(homes[id]))
+        return 0;
+    map_delete(homes, id);
+    save();
+    return 1;
+}
+
+int admin_clear_home(object me) {
+    if (!wizardp(this_player()))
+        return 0;
+    map_delete(homes, me->query("id"));
+    save();
+    me->delete("jiayuan/site");
+    me->save();
+    return 1;
+}
+
+// 选址地类与地价（两）；不可选址返回 0
+mixed site_info(object me) {
+    object room;
+    string path;
+    string short_name;
+    room = environment(me);
+    path = base_name(room);
+    short_name = (string)room->query("short");
+    if (room->query("zudi_key")) {
+        if (!me->query("jiazu/name"))
+            return 0;
+        return ({ "家族族地", 0 });
+    }
+    if (!room->query("outdoors"))
+        return 0;
+    if (strsrch(path, "zhanchang") >= 0 || strsrch(path, "guankou") >= 0 ||
+        strsrch(path, "junying") >= 0 || strsrch(path, "huangcheng") >= 0 ||
+        strsrch(path, "gongmen") >= 0 || strsrch(path, "qingming") >= 0 ||
+        strsrch(path, "shanmen") >= 0 || room->query("no_build"))
+        return 0;
+    if (strsrch(short_name, "城门") >= 0 || strsrch(short_name, "大街") >= 0 ||
+        strsrch(short_name, "市集") >= 0 || strsrch(short_name, "广场") >= 0)
+        return ({ "城边官地", 50 });
+    if (strsrch(short_name, "村") >= 0 || strsrch(short_name, "镇") >= 0)
+        return ({ "村镇买地", 20 });
+    return ({ "无主荒地", 0 });
+}
+
+int count_mat(object me, string id) {
+    object *obs;
+    object ob;
+    int n;
+    n = 0;
+    obs = all_inventory(me);
+    foreach (ob in obs) {
+        if (ob->query("id") == id || ob->id(id))
+            n++;
+    }
+    return n;
+}
+
+void consume_mat(object me, string id, int n) {
+    object *obs;
+    object ob;
+    obs = all_inventory(me);
+    foreach (ob in obs) {
+        if (n <= 0)
+            break;
+        if (ob->query("id") == id || ob->id(id)) {
+            destruct(ob);
+            n--;
+        }
+    }
+}
+
+object make_mat(string name, string id, int value) {
+    object ob;
+    ob = new("/clone/misc/ziyou_wu");
+    ob->setup_as(name, id, value);
+    return ob;
+}
+
+string describe_home(object me, mapping h) {
+    mapping table;
+    string *types;
+    string s;
+    int i;
+    table = build_table();
+    types = ({ "fangwu", "yuanluo", "tiandi", "gongfang", "weiqiang",
+        "cangfang" });
+    s = "【" + me->name() + "的家园】选址：" + h["site_name"] + "（" + h["land_type"] + "）\n";
+    for (i = 0; i < sizeof(types); i++) {
+        s += table[types[i]][0] + " " + level_of(h, types[i]) + " 级";
+        if (i < sizeof(types) - 1)
+            s += " · ";
+    }
+    s += "\n防御 " + defense_of(h) + " · 落灰 " + (int)h["dust"] + " · 损伤 " + (int)h["damage"] + " · 存银 " + (int)h["stash"] + " 两 · 田地粮钱待收 " + (int)h["grain"] + " 文\n";
+    {
+        object cd;
+        mapping cap;
+        cd = load_object("/adm/daemons/cailiao_d");
+        cap = cd ? cd->cap_breakdown(me) : 0;
+        if (cap)
+            s += "材料仓库容量 " + (int)cap["cap"] + " 件（基础 " + (int)cap["base"] + " + 花银扩容 " + (int)cap["kuorong"] + " + 家园加成 " + (int)cap["home"] + "：房屋 " + (int)cap["fangwu"] + " 级×100 + 仓房 " + (int)cap["cangfang"] + " 级×500）；存取材料须在家园内、" +
+                "选址地或市集店铺工坊，查看仓库随时。\n";
+    }
+    if (h["building"])
+        s += "正在建造" + table[h["building"]][0] + "，还需约 " + ((int)h["build_until"] - time()) + " 秒竣工（雇工 " + (int)h["workers"] + " 人）。\n";
+    if (me->query("dongfu/owned"))
+        s += "你另有青冥宗洞府，在家歇息沾灵气加成。\n";
+    if (me->query("jiazu/name"))
+        s += "你属【" + me->query("jiazu/name") + "】，族地与家园相连。\n";
+    return s;
+}
+
+int main(object me, string arg) {
+    string *args;
+    mapping h;
+    mapping table;
+    mixed info;
+    string type;
+    int n;
+    int i;
+    object room;
+    object ob;
+    object owner;
+
+    args = arg ? explode(arg, " ") - ({ "" }) : ({});
+    table = build_table();
+    h = home_of(me);
+
+    if (!sizeof(args) || args[0] == "cha") {
+        if (h) {
+            write(describe_home(me, h));
+            write("回家 jiayuan ru（须在选址地）· 扩建 jiayuan jian "
+                "<房屋|院落|田地|工坊|围墙|仓房> · 建材 jiayuan cai/mai · "
+                "雇工 jiayuan gugong <人数>\n");
+        } else {
+            info = site_info(me);
+            if (info)
+                write("你还没有家园。此地是" + info[0] + "，地价 " +
+                    info[1] + " 两，jiayuan xuanzhi 在此选址建家园。\n");
+            else
+                write("你还没有家园。去野外、村镇或城边找块空地，"
+                    "jiayuan xuanzhi 选址（官地批地五十两、村镇买地"
+                    "二十两、无主荒地开荒不要地价）。\n");
+        }
+        return 1;
+    }
+
+    if (args[0] == "xuanzhi") {
+        if (h)
+            return notify_fail("你已有家园在" + h["site_name"] +
+                "，一人一处，扩建用 jiayuan jian。\n");
+        info = site_info(me);
+        if (!info)
+            return notify_fail("此地不能选址建家园：屋里、战场、关隘、"
+                "军营、皇城、宗门要地都不行，去野外村镇城边找空地。\n");
+        if ((int)info[1] > 0 &&
+            MONEY_D->player_pay(me, (int)info[1] * 100) != 1)
+            return notify_fail("地价 " + info[1] + " 两，你身上银两不足。\n");
+        h = ([
+            "site_room": base_name(environment(me)),
+            "site_name": (string)environment(me)->query("short"),
+            "land_type": info[0],
+            "land_price": info[1],
+            "levels": ([]),
+            "dust": 0, "dust_at": time(), "damage": 0,
+            "stash": 0, "grain": 0, "workers": 0,
+            "building": 0, "build_until": 0, "created_at": time(),
+        ]);
+        store_home(me, h);
+        me->set("jiayuan/site", h["site_room"]);
+        me->save();
+        message_vision("$N在" + h["site_name"] + "圈定地基，立下界桩，"
+            "这里从此是$P的家园地界。\n", me);
+        write("选址成功：" + h["site_name"] + "（" + info[0] + "，地价 " +
+            info[1] + " 两）。备建材（jiayuan cai mucai 伐木、"
+            "cai shicai 采石，或 mai 买），雇工后 jiayuan jian 房屋开工。\n");
+        return 1;
+    }
+
+    if (!h && args[0] != "gong")
+        return notify_fail("你还没有家园，先找空地 jiayuan xuanzhi 选址。\n");
+
+    if (args[0] == "cai") {
+        if (sizeof(args) < 2 || (args[1] != "mucai" && args[1] != "shicai" &&
+            args[1] != "木材" && args[1] != "石材"))
+            return notify_fail("采什么？jiayuan cai mucai 伐木 / cai shicai 采石。\n");
+        if (!environment(me)->query("outdoors"))
+            return notify_fail("屋里没建材可采，去野外。\n");
+        if ((int)me->query("jing") < 15)
+            return notify_fail("你累得抡不动家伙，先歇歇。\n");
+        me->add("jing", -15);
+        if (args[1] == "mucai" || args[1] == "木材") {
+            for (i = 0; i < 2; i++) {
+                ob = make_mat("木材", "mucai", 100);
+                ob->move(me);
+            }
+            message_vision("$N抡斧伐木，劈出两份木材。\n", me);
+            write("得木材两份（现有 " + count_mat(me, "mucai") + " 份）。\n");
+        } else {
+            for (i = 0; i < 2; i++) {
+                ob = make_mat("石材", "shicai", 200);
+                ob->move(me);
+            }
+            message_vision("$N凿石采石，搬回两份石材。\n", me);
+            write("得石材两份（现有 " + count_mat(me, "shicai") + " 份）。\n");
+        }
+        return 1;
+    }
+
+    if (args[0] == "mai") {
+        if (sizeof(args) < 3)
+            return notify_fail("买什么建材？jiayuan mai mucai <份数>（木一两）"
+                "/ mai shicai <份数>（石二两）。\n");
+        n = MONEY_D->parse_trade_amount(args[2], 50);
+        if (n < 1)
+            return notify_fail("份数不对，一次最多买五十份。\n");
+        if (args[1] != "mucai" && args[1] != "shicai" &&
+            args[1] != "木材" && args[1] != "石材")
+            return notify_fail("只卖木材石材：jiayuan mai mucai/shicai <份数>。\n");
+        i = (args[1] == "mucai" || args[1] == "木材") ? n : n * 2;
+        if (MONEY_D->player_pay(me, i * 100) != 1)
+            return notify_fail("要 " + i + " 两，你身上银两不足。\n");
+        for (i = 0; i < n; i++) {
+            ob = (args[1] == "mucai" || args[1] == "木材") ? make_mat(
+                "木材",
+                "mucai",
+                100
+            ) : make_mat("石材", "shicai", 200);
+            ob->move(me);
+        }
+        write("买下建材 " + n + " 份，送到你手上。\n");
+        return 1;
+    }
+
+    if (args[0] == "gugong") {
+        if (sizeof(args) < 2)
+            return notify_fail("雇几人？jiayuan gugong <人数>，五两一人最多五人，"
+                "人多工期短。\n");
+        n = MONEY_D->parse_trade_amount(args[1], 5);
+        if (n < 1)
+            return notify_fail("人数不对，最多雇五人。\n");
+        if ((int)h["workers"] + n > 5)
+            return notify_fail("工地最多容五人，你已雇 " + (int)h["workers"] + " 人。\n");
+        if (MONEY_D->player_pay(me, n * 5 * 100) != 1)
+            return notify_fail("工钱 " + (n * 5) + " 两，你身上银两不足。\n");
+        h["workers"] = (int)h["workers"] + n;
+        store_home(me, h);
+        write("雇下工匠 " + n + " 人（共 " + (int)h["workers"] +
+            " 人），开工 jiayuan jian <房屋|院落|田地|工坊|围墙>。\n");
+        return 1;
+    }
+
+    if (args[0] == "jian") {
+        int lvl;
+        int need_mu;
+        int need_shi;
+        int need_silver;
+        int seconds;
+        if (sizeof(args) < 2 || !(type = type_of(args[1])))
+            return notify_fail("建什么？jiayuan jian <房屋|院落|田地|工坊|围墙|仓房>。\n");
+        if (h["building"])
+            return notify_fail("工地上正建" + table[h["building"]][0] +
+                "，还需约 " + ((int)h["build_until"] - time()) + " 秒。\n");
+        lvl = level_of(h, type);
+        if (lvl >= (int)table[type][1])
+            return notify_fail(table[type][0] + "已扩到最高 " +
+                table[type][1] + " 级。\n");
+        if (type != "fangwu" && level_of(h, "fangwu") < 1)
+            return notify_fail("先把房屋盖起来（jiayuan jian 房屋），"
+                "再扩" + table[type][0] + "。\n");
+        need_mu = (int)table[type][2] * (lvl + 1);
+        need_shi = (int)table[type][3] * (lvl + 1);
+        need_silver = (int)table[type][4] * (lvl + 1);
+        if (count_mat(me, "mucai") < need_mu)
+            return notify_fail("木材不足：需 " + need_mu + " 份，你有 " +
+                count_mat(me, "mucai") + " 份（jiayuan cai mucai 或 mai）。\n");
+        if (count_mat(me, "shicai") < need_shi)
+            return notify_fail("石材不足：需 " + need_shi + " 份，你有 " +
+                count_mat(me, "shicai") + " 份（jiayuan cai shicai 或 mai）。\n");
+        if (MONEY_D->player_pay(me, need_silver * 100) != 1)
+            return notify_fail("工料银 " + need_silver + " 两，你身上银两不足。\n");
+        consume_mat(me, "mucai", need_mu);
+        consume_mat(me, "shicai", need_shi);
+        seconds = (int)table[type][5] * (lvl + 1) / (1 + (int)h["workers"]);
+        if (seconds < 30)
+            seconds = 30;
+        h["building"] = type;
+        h["build_until"] = time() + seconds;
+        store_home(me, h);
+        message_vision("$N在自家地界开工建造" + table[type][0] +
+            "，工匠们叮叮当当忙活起来。\n", me);
+        write("开工建造" + table[type][0] + "（" + (lvl + 1) + " 级）：耗木材 " +
+            need_mu + "、石材 " + need_shi + "、银 " + need_silver +
+            " 两，雇工 " + (int)h["workers"] + " 人，工期约 " + seconds +
+            " 秒，竣工自动结算。\n");
+        return 1;
+    }
+
+    if (args[0] == "ru") {
+        if (level_of(h, "fangwu") < 1 && !h["building"])
+            return notify_fail("地基上还没房屋，先 jiayuan jian 房屋盖起来。\n");
+        if (base_name(environment(me)) != h["site_room"] && !in_own_home(me))
+            return notify_fail("家园在" + h["site_name"] + "，先回到选址地再 jiayuan ru。\n");
+        if (in_own_home(me))
+            return notify_fail("你已经在家园里了。\n");
+        if (me->is_fighting() || me->is_busy())
+            return notify_fail("你正忙着，脱身了再回家。\n");
+        me->set_temp("jiayuan_origin", h["site_room"]);
+        room = load_object(HOME_ROOM + "/" + me->query("id"));
+        if (!room || !me->move(room))
+            return notify_fail("家门一时推不开，稍后再试。\n");
+        h["dust_at"] = time();
+        store_home(me, h);
+        message_vision("$N推开家门，回到自己的家园。\n", me);
+        write(describe_home(me, h));
+        return 1;
+    }
+
+    if (args[0] == "out") {
+        if (!in_own_home(me))
+            return notify_fail("你不在家园里。\n");
+        room = load_object(h["site_room"]);
+        if (!room || !me->move(room))
+            return notify_fail("出门路一时不通，稍后再试。\n");
+        message_vision("$N走出家门，回到" + h["site_name"] + "。\n", me);
+        return 1;
+    }
+
+    if (args[0] == "xiuxi") {
+        int gain;
+        if (!in_own_home(me))
+            return notify_fail("歇息须在自己家园里：jiayuan ru 回家。\n");
+        if (level_of(h, "fangwu") < 1)
+            return notify_fail("还没房屋，露天歇什么？先盖房屋。\n");
+        gain = 30 + level_of(h, "fangwu") * 20;
+        if (me->query("dongfu/owned"))
+            gain += 20;
+        if ((int)h["dust"] >= 10)
+            gain /= 2;
+        if ((int)me->query("jing") >= (int)me->query("eff_jing"))
+            return notify_fail("你精气旺盛，不必歇息。\n");
+        me->receive_heal("jing", gain);
+        message_vision("$N在家中榻上歇下，睡了个踏实觉。\n", me);
+        write("歇息完毕：精气恢复 " + gain + " 点" +
+            ((int)h["dust"] >= 10 ? "（落灰太重打了折，先 jiayuan dasao）" : "") +
+            "，现有 " + (int)me->query("jing") + "。\n");
+        return 1;
+    }
+
+    if (args[0] == "dasao") {
+        if (!in_own_home(me))
+            return notify_fail("打扫须在自己家园里。\n");
+        if ((int)h["dust"] < 1)
+            return notify_fail("家里干干净净，不必打扫。\n");
+        if ((int)me->query("jing") < 10)
+            return notify_fail("你累得抬不起扫帚，先歇歇。\n");
+        me->add("jing", -10);
+        h["dust"] = 0;
+        h["dust_at"] = time();
+        store_home(me, h);
+        message_vision("$N挽起袖子，把家里里外外打扫一遍。\n", me);
+        write("打扫完毕，落灰清零。\n");
+        return 1;
+    }
+
+    if (args[0] == "weixiu") {
+        if ((int)h["damage"] < 1)
+            return notify_fail("家园没有损伤，不必维修。\n");
+        if (count_mat(me, "shicai") < 2)
+            return notify_fail("维修要石材两份，你有 " + count_mat(me, "shicai") + " 份。\n");
+        if (MONEY_D->player_pay(me, 5 * 100) != 1)
+            return notify_fail("维修工钱五两，你身上银两不足。\n");
+        consume_mat(me, "shicai", 2);
+        h["damage"] = 0;
+        store_home(me, h);
+        message_vision("$N请工匠把破损的墙屋修补齐整。\n", me);
+        write("维修完毕，损伤清零，防御恢复 " + defense_of(h) + "。\n");
+        return 1;
+    }
+
+    if (args[0] == "shougrain" || args[0] == "shou") {
+        if ((int)h["grain"] < 1)
+            return notify_fail("田地还没产出粮钱（有田地后按游戏日产出）。\n");
+        n = (int)h["grain"];
+        h["grain"] = 0;
+        store_home(me, h);
+        MONEY_D->pay_player(me, n);
+        write("收下田地粮钱 " + n + " 文。\n");
+        return 1;
+    }
+
+    if (args[0] == "zuogong") {
+        if (!in_own_home(me))
+            return notify_fail("做工须在自己家园工坊里。\n");
+        if (level_of(h, "gongfang") < 1)
+            return notify_fail("你还没工坊，先 jiayuan jian 工坊。\n");
+        if (time() - (int)h["last_zuogong"] < 600)
+            return notify_fail("工坊活计刚做完一轮，歇十分钟再开工。\n");
+        if ((int)me->query("jing") < 20)
+            return notify_fail("你累得拿不稳工具，先歇歇。\n");
+        me->add("jing", -20);
+        n = 100 * level_of(h, "gongfang");
+        h["last_zuogong"] = time();
+        store_home(me, h);
+        MONEY_D->pay_player(me, n);
+        me->add("potential", 2);
+        message_vision("$N在自家工坊里忙活一轮，成品卖了个好价。\n", me);
+        write("工坊做工完毕：得工钱 " + n + " 文、潜能 +2。\n");
+        return 1;
+    }
+
+    if (args[0] == "cun" || args[0] == "qu") {
+        if (sizeof(args) < 2)
+            return notify_fail("存取多少两？jiayuan cun <两数> / qu <两数>。\n");
+        n = MONEY_D->parse_trade_amount(args[1], 100000);
+        if (n < 1)
+            return notify_fail("两数不对。\n");
+        if (args[0] == "cun") {
+            if (MONEY_D->player_pay(me, n * 100) != 1)
+                return notify_fail("你身上银两不足 " + n + " 两。\n");
+            h["stash"] = (int)h["stash"] + n;
+            store_home(me, h);
+            write("存银入家园钱柜 " + n + " 两（共 " + (int)h["stash"] +
+                " 两，防御不够会被攻打抢走）。\n");
+        } else {
+            if (n > (int)h["stash"])
+                return notify_fail("钱柜只有 " + (int)h["stash"] + " 两。\n");
+            h["stash"] = (int)h["stash"] - n;
+            store_home(me, h);
+            MONEY_D->pay_player(me, n * 100);
+            write("从家园钱柜取出 " + n + " 两（余 " + (int)h["stash"] + " 两）。\n");
+        }
+        return 1;
+    }
+
+    if (args[0] == "gong") {
+        mapping th;
+        int power;
+        int loot;
+        if (sizeof(args) < 2)
+            return notify_fail("攻打谁的家园？jiayuan gong <主人id>，须到对方选址地。\n");
+        if (args[1] == me->query("id"))
+            return notify_fail("攻打自家家园？别闹。\n");
+        th = homes[args[1]];
+        if (!mapp(th))
+            return notify_fail("查无此人的家园。\n");
+        th = settle(th);
+        if (base_name(environment(me)) != th["site_room"])
+            return notify_fail("对方家园在" + th["site_name"] + "，先到选址地再攻打。\n");
+        if (time() - (int)th["last_attacked"] < 1800)
+            return notify_fail("这处家园刚被攻打过，乡邻巡哨正紧，半个时辰内攻不得。\n");
+        if ((int)me->query("jing") < 30)
+            return notify_fail("你精气不足，攻不动人家院墙。\n");
+        me->add("jing", -30);
+        power = (int)me->query("max_qi") + (int)me->query("max_neili") / 10 + random(100);
+        th["last_attacked"] = time();
+        if (power > defense_of(th)) {
+            loot = (int)th["stash"] / 2;
+            th["stash"] = (int)th["stash"] - loot;
+            th["damage"] = (int)th["damage"] + 1;
+            if (level_of(th, "weiqiang") > 0 && power > defense_of(th) + 300)
+                th["levels"]["weiqiang"] = level_of(th, "weiqiang") - 1;
+            homes[args[1]] = th;
+            save();
+            if (loot > 0)
+                MONEY_D->pay_player(me, loot * 100);
+            owner = find_player(args[1]);
+            if (owner)
+                tell_object(owner, "【家园】你的家园被" + me->name() +
+                    "攻破，钱柜被抢 " + loot + " 两，墙屋受损，"
+                    "回去 jiayuan weixiu 维修、扩建围墙加强防御。\n");
+            message_vision("$N带人攻破一处家园院墙，抢了钱柜扬长而去。\n", me);
+            write("攻打得手：对方防御 " + defense_of(th) + "，抢得存银 " +
+                loot + " 两，对方墙屋受损。\n");
+        } else {
+            homes[args[1]] = th;
+            save();
+            me->receive_damage("qi", 50);
+            message_vision("$N攻打一处家园，被院墙工事挡了回来，灰头土脸。\n", me);
+            write("攻打失利：对方防御 " + defense_of(th) +
+                "，你气血受损五十点。扩建围墙院落能加防御。\n");
+        }
+        return 1;
+    }
+
+    return notify_fail("家园指令：jiayuan 查看、xuanzhi 选址、cai/mai 建材、"
+        "gugong 雇工、jian 建造扩建（房屋院落田地工坊围墙仓房）、"
+        "ru/out 回家出门、xiuxi 歇息、"
+        "dasao 打扫、weixiu 维修、shou 收粮钱、zuogong 工坊做工、"
+        "cun/qu 存取银、gong 攻打他人家园。\n");
+}
+
+int help(object me) {
+    write(@HELP
+指令格式: jiayuan                查看家园（无家园时看此地地价）
+          jiayuan xuanzhi        在野外/村镇/城边选址（官地五十两、
+                                 村镇二十两、无主荒地不要地价）
+          jiayuan cai mucai      伐木得木材两份（耗精气）
+          jiayuan cai shicai     采石得石材两份（耗精气）
+          jiayuan mai mucai <n>  买木材（每份一两）
+          jiayuan mai shicai <n>  买石材（每份二两）
+          jiayuan gugong <人数>  雇工（五两一人，最多五人，缩工期）
+          jiayuan jian <种类>    建造/扩建房屋院落田地工坊围墙
+          jiayuan ru / out       回家（须在选址地）/ 出门
+          jiayuan xiuxi          在家歇息回精气
+          jiayuan dasao          打扫落灰
+          jiayuan weixiu         维修被攻打的损伤
+          jiayuan shou           收田地粮钱
+          jiayuan zuogong        工坊做工得工钱潜能
+          jiayuan cun/qu <两>    家园钱柜存取银
+          jiayuan gong <id>      到对方选址地攻打其家园
+
+先盖房屋再扩院落田地工坊围墙仓房，每类最高三级（田地五级）。
+仓房是材料仓库的实体：房屋每级扩材料仓库一百件、仓房每级
+扩五百件（cailiao ku 看容量拆分）；存取材料须在家园内、选址
+地或市集店铺工坊，查看仓库随时。久不住人会落灰，防御不够
+存银会被攻打抢走。
+HELP);
+    return 1;
+}

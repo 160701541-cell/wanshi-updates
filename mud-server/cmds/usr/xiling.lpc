@@ -1,0 +1,62 @@
+// xiling.lpc 吸收灵石：万世修仙灵石消耗口（大晟青冥宗试点）
+// 消耗下品灵石一枚，恢复内力五十点（不超过引擎内力上限
+// query_current_neili_limit 与登录截断口径 max_neili*2 中较低者，
+// 境界内力上限保底见 race/human setup_human）、
+// 精气三十点（不超过 eff_jing）。内力与精气都满时不消耗灵石。
+
+inherit F_CLEAN_UP;
+
+int main(object me, string arg) {
+    object ob;
+    int neili_gain;
+    int jing_gain;
+    int limit;
+
+    if (!me->query("xiuxian/realm"))
+        return notify_fail("你尚未引气入体，吸收不了灵石中的灵气。"
+            "先拜入青冥宗引气修行吧。\n");
+    if (me->is_fighting() || me->is_busy())
+        return notify_fail("你正忙着，静下心来再吸收灵石。\n");
+
+    ob = present("lingshi", me);
+    if (!ob || (int)ob->query_amount() < 1)
+        return notify_fail("你身上没有下品灵石。做宗门差事可得灵石，"
+            "钱庄也能用十两白银兑换一枚。\n");
+
+    limit = (int)me->query_current_neili_limit();
+    if (limit < (int)me->query("max_neili"))
+        limit = (int)me->query("max_neili");
+    if (limit > (int)me->query("max_neili") * 2)
+        limit = (int)me->query("max_neili") * 2;
+    neili_gain = limit - (int)me->query("neili");
+    if (neili_gain > 50) neili_gain = 50;
+    if (neili_gain < 0) neili_gain = 0;
+    jing_gain = (int)me->query("eff_jing") - (int)me->query("jing");
+    if (jing_gain > 30) jing_gain = 30;
+    if (jing_gain < 0) jing_gain = 0;
+
+    if (neili_gain < 1 && jing_gain < 1)
+        return notify_fail("你内力充盈、精气旺盛，现在吸收灵石也是浪费，留着吧。\n");
+
+    ob->add_amount(-1);
+    if (neili_gain > 0) me->add("neili", neili_gain);
+    if (jing_gain > 0) me->receive_heal("jing", jing_gain);
+    me->save();
+
+    message_vision("$N握住一枚下品灵石，灵气顺着掌心涌入经脉，灵石随之化为齑粉。\n", me);
+    write("吸收下品灵石一枚：内力恢复 " + neili_gain + " 点（现有 " +
+        (int)me->query("neili") + "），精气恢复 " + jing_gain + " 点（现有 " +
+        (int)me->query("jing") + "）。\n");
+    return 1;
+}
+
+int help(object me) {
+    write(@HELP
+指令格式: xiling      吸收一枚下品灵石
+
+消耗下品灵石一枚，恢复内力五十点、精气三十点，
+不超过自身上限；内力与精气都满时不消耗。
+灵石可由青冥宗差事获得，也可在大通钱庄以十两白银兑换。
+HELP);
+    return 1;
+}

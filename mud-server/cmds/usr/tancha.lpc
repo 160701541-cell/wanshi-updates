@@ -1,0 +1,89 @@
+// tancha.lpc 神识探查：元婴一层（layer>=37）专属玩法
+// 境界默认看不见，靠神识探查判断（用户设定）：
+// - 同境或低境：一眼看穿，得确切层数；
+// - 高境：看不穿，只知高于自己，记为「上次所知」，
+//   日后对方境界变化也只显示旧标记，直到再次探查；
+// - 被发现：在对方神识范围内探查必被发现（对方高于你，
+//   或与你相差不足一境十二层时对方有感并知方向）；
+//   你高出对方一境以上时范围外探查几乎无感；对方敏捷
+//   高（dex>=30）时即便无感也有无方向的微弱提示。
+// 耗精力十点，冷却十秒防狂点。
+
+inherit F_CLEAN_UP;
+
+int main(object me, string arg) {
+    object target;
+    int my_layer;
+    int t_layer;
+    string t_id;
+    string known;
+
+    my_layer = (int)me->query("xiuxian/layer");
+    if (my_layer < 37)
+        return notify_fail("神识须元婴方成：你尚未成婴，神识未凝，"
+            "探查不了他人境界。\n");
+    if (!arg || arg == "")
+        return notify_fail("你要探查谁？输入 tancha <对方英文名>。\n");
+    if (time() - (int)me->query_temp("tancha/last_at") < 10)
+        return notify_fail("神识刚扫过，收敛片刻再探（冷却十秒）。\n");
+
+    target = present(arg, environment(me));
+    if (!target || !living(target))
+        return notify_fail("这里没有这个人，神识扫了个空。\n");
+    if (target == me)
+        return notify_fail("探查自己？你的境界输入 jingjie 便知。\n");
+    if ((int)me->query("jingli") < 10)
+        return notify_fail("精力不足十点，神识凝不起来。\n");
+
+    me->set_temp("tancha/last_at", time());
+    me->add("jingli", -10);
+    t_layer = (int)target->query("xiuxian/layer");
+    t_id = (string)target->query("id");
+
+    if (t_layer <= my_layer) {
+        if (!target->query("xiuxian/realm"))
+            write("神识扫过" + target->name(1) + "：凡人一个，未曾引气。\n");
+        else
+            write("神识扫过" + target->name(1) + "：境界看得通透——" +
+                "/cmds/usr/tupo"->realm_name_of(t_layer) + "。\n");
+        me->set("wanshi/known_realm/" + t_id,
+            "/cmds/usr/tupo"->realm_name_of(t_layer));
+        if (my_layer - t_layer < 12) {
+            tell_object(target, "你心头一凛：一道神识自" + me->name(1) +
+                "的方向扫过，你的境界已被看穿。\n");
+            write("对方神识有感，已察觉你的探查。\n");
+        } else if ((int)target->query("dex") >= 30) {
+            tell_object(target, "你后颈微凉，似有什么扫过，却辨不清方向。\n");
+            write("你高出对方一境以上，探查几乎无感；只是对方敏捷过人，"
+                "似有所觉，却辨不清方向。\n");
+        } else {
+            write("你高出对方一境以上，探查无声无息，对方毫无所觉。\n");
+        }
+    } else {
+        known = (string)me->query("wanshi/known_realm/" + t_id);
+        write("神识触到" + target->name(1) + "，如撞深潭：境界高于你"
+            "（你" + "/cmds/usr/tupo"->realm_name_of(my_layer) +
+            "），看不穿确切层数。\n");
+        if (known)
+            write("你上次所知：" + known + "（标记不随对方突破更新）。\n");
+        me->set("wanshi/known_realm/" + t_id,
+            "高于" + "/cmds/usr/tupo"->realm_name_of(my_layer));
+        tell_object(target, "你眉心微动：一道神识自" + me->name(1) +
+            "的方向探来，在你神识范围内无所遁形。\n");
+        write("你在对方神识范围内探查，已被发现。\n");
+    }
+    me->save();
+    return 1;
+}
+
+int help(object me) {
+    write(@HELP
+指令格式: tancha <对方英文名>   以神识探查在场者境界
+
+元婴一层以上专属，耗精力十点，冷却十秒。境界默认
+看不见：同境低境一眼看穿，高境看不穿只记上次所知；
+在对方神识范围内探查必被发现，高出对方一境以上
+几乎无感，敏捷高者有无方向的微弱提示。
+HELP);
+    return 1;
+}

@@ -1,0 +1,113 @@
+// zhaoshi.lpc 自创招式：万世修仙自创功法进战斗（大晟青冥宗试点）
+// 已自创功法者战斗中输入 zhaoshi，把自创功法凝成一招打向当前
+// 战斗对手（query_enemy 首个同场活对手，复用炎黄战斗与
+// receive_damage，不另写战斗引擎）。
+// 数值照单：耗当前内力 8 + 2*自创等级（一级 10 点起，二级
+// 12 点，十级 28 点）；气血伤害 = 15 + 5*自创等级 + 5*境界
+// 层数 + random(11)（即基础值至基础值+10）；冷却六十秒，
+// 存 zichuang/last_zhaoshi 落玩家档案，重连后仍拦。施展后
+// start_busy(2)。未创功、非战斗、冷却中、内力不足均拦截，
+// 拦截时不扣内力、不伤对手。
+
+inherit F_CLEAN_UP;
+
+int main(object me, string arg) {
+    object *enemies;
+    object target;
+    int level;
+    int layer;
+    int cost;
+    int base;
+    int damage;
+    int wait;
+    int neili_before;
+    int qi_before;
+    string name;
+
+    level = (int)me->query("zichuang/level");
+    layer = (int)me->query("xiuxian/layer");
+    name = me->query("zichuang/name");
+    cost = 8 + 2 * level;
+    base = 15 + 5 * level + 5 * layer;
+
+    if (arg == "cha" || arg == "view") {
+        if (!name)
+            return notify_fail("你还没有自创功法，谈不上招式。炼气二层、"
+                "青冥引气诀十级后，回自己洞府输入 zichuang <功法名> "
+                "创功，之后战斗中 zhaoshi 施展。\n");
+        wait = 60 - (time() - (int)me->query("zichuang/last_zhaoshi"));
+        write("自创招式：「" + name + "」" + level + " 级，战斗中输入 "
+            "zhaoshi 施展，耗内力 " + cost + " 点，造成气血伤害 " +
+            base + " 至 " + (base + 10) + " 点，冷却六十秒" +
+            (wait > 0 && (int)me->query("zichuang/last_zhaoshi") ?
+                "（还需等约 " + wait + " 秒）" : "（现在可用）") +
+            "。\n");
+        return 1;
+    }
+
+    if (!name || level < 1)
+        return notify_fail("你还没有自创功法，凝不出招式。炼气二层、"
+            "青冥引气诀十级后，回自己洞府（前殿 dongfu ru 入府）"
+            "输入 zichuang <功法名> 创功，再来战斗中 zhaoshi。\n");
+
+    if (!me->is_fighting())
+        return notify_fail("「" + name + "」这一招只能在战斗中对对手施展，"
+            "你现在没在打斗。先 fight 或 kill 一个对手再 zhaoshi。\n");
+
+    target = 0;
+    enemies = me->query_enemy();
+    foreach (object ob in enemies) {
+        if (ob && living(ob) && environment(ob) == environment(me)) {
+            target = ob;
+            break;
+        }
+    }
+    if (!target)
+        return notify_fail("你虽在战斗中，却找不到同场的对手，这一招"
+            "无处可落。\n");
+
+    wait = 60 - (time() - (int)me->query("zichuang/last_zhaoshi"));
+    if ((int)me->query("zichuang/last_zhaoshi") && wait > 0)
+        return notify_fail("「" + name + "」经脉余震未消，还需等约 " +
+            wait + " 秒再施展自创招式（冷却六十秒）。\n");
+
+    if ((int)me->query("neili") < cost)
+        return notify_fail("你内力不足：施展「" + name + "」需内力 " +
+            cost + " 点，你现有 " + (int)me->query("neili") +
+            " 点。这一招没有打出，不扣内力、对手未伤。先恢复内力"
+            "（xiling 吸收灵石或洞府打坐）再战。\n");
+
+    if (me->is_busy())
+        return notify_fail("( 你上一个动作还没有完成，凝不起这一招。)\n");
+
+    damage = base + random(11);
+    neili_before = (int)me->query("neili");
+    qi_before = (int)target->query("qi");
+    me->add("neili", -cost);
+    target->receive_damage("qi", damage, me);
+    me->set("zichuang/last_zhaoshi", time());
+    me->save();
+    me->start_busy(2);
+    message_vision("$N把自创功法「" + name + "」凝成一招，气机陡然"
+        "收束，直取$n！\n", me, target);
+    write("你施展自创招式「" + name + "」：" + target->name() +
+        " 气血 " + qi_before + " → " + (int)target->query("qi") +
+        "（受 " + damage + " 点气血伤害），你耗内力 " + cost +
+        " 点（" + neili_before + " → " + (int)me->query("neili") +
+        "），冷却六十秒。\n");
+    return 1;
+}
+
+int help(object me) {
+    write(@HELP
+指令格式: zhaoshi        战斗中施展自创招式
+          zhaoshi cha    查看自创招式的耗内力、伤害与冷却
+
+须先自创功法（炼气二层、青冥引气诀十级后在自己洞府
+zichuang <功法名> 创功）。战斗中对当前对手施展：耗当前
+内力 8+2*自创等级点（一级 10 点起），造成气血伤害
+15+5*自创等级+5*境界层数 至其上 10 点，冷却六十秒。
+未创功、非战斗、冷却中、内力不足时拦截，不扣不伤。
+HELP);
+    return 1;
+}

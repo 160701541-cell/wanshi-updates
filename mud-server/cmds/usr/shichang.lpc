@@ -1,0 +1,332 @@
+// shichang.lpc 万世市场经济指令（行情/买卖大宗货/商队/开店/兑换）
+// 供需定价在 shichang_d：库存紧价涨、库存丰价跌，米盐布
+// 基准价读国家五本账，灾年战争经物价指数传导。所在国按
+// 房间 country 判定，无标注的江湖地界按大晟市面计。
+
+inherit F_CLEAN_UP;
+
+string here_country(object me) {
+    object env;
+    string c;
+    string file;
+
+    env = environment(me);
+    if (!env)
+        return "dasheng";
+    c = env->query("country");
+    if (c)
+        return c;
+    file = base_name(env);
+    if (strsrch(file, "/d/youdu/") >= 0)
+        return "youdu";
+    if (strsrch(file, "/d/wanshang/") >= 0)
+        return "wanshang";
+    if (strsrch(file, "/d/zhenyue/") >= 0)
+        return "zhenyue";
+    return "dasheng";
+}
+
+string country_id(string arg) {
+    if (arg == "大晟" || arg == "dasheng")
+        return "dasheng";
+    if (arg == "镇岳" || arg == "zhenyue")
+        return "zhenyue";
+    if (arg == "幽都" || arg == "youdu")
+        return "youdu";
+    if (arg == "万商盟" || arg == "wanshang")
+        return "wanshang";
+    return 0;
+}
+
+string good_id(string arg) {
+    if (arg == "米" || arg == "mi")
+        return "mi";
+    if (arg == "盐" || arg == "yan")
+        return "yan";
+    if (arg == "布" || arg == "bu")
+        return "bu";
+    if (arg == "茶叶" || arg == "茶" || arg == "cha")
+        return "cha";
+    if (arg == "铁器" || arg == "铁" || arg == "tie")
+        return "tie";
+    if (arg == "药材" || arg == "药" || arg == "yao")
+        return "yao";
+    return 0;
+}
+
+int main(object me, string arg) {
+    object d;
+    string country;
+    string sub;
+    string a1;
+    string gid;
+    string cid;
+    int qty;
+    int r;
+    mapping cargo;
+    mapping shop;
+    string *gs;
+    int i;
+
+    d = load_object("/adm/daemons/shichang_d");
+    if (!d)
+        return notify_fail("市舶司今日不开门。\n");
+    country = here_country(me);
+    if (!arg || arg == "" || arg == "行情") {
+        write(d->market_text(country));
+        write("shichang 四国 看四国行情比价；shichang 货单 看自家货。\n");
+        return 1;
+    }
+    if (arg == "四国") {
+        string *cs;
+
+        cs = d->query_countries();
+        for (i = 0; i < sizeof(cs); i++)
+            write(d->market_text(cs[i]));
+        return 1;
+    }
+    if (arg == "货单") {
+        cargo = me->query("shichang/cargo");
+        if (!mapp(cargo) || !sizeof(cargo)) {
+            write("货单空着。shichang 买 <货> <数量> 进货。\n");
+            return 1;
+        }
+        gs = keys(cargo);
+        write("货单：\n");
+        for (i = 0; i < sizeof(gs); i++)
+            write(sprintf("  %s %d%s（本地卖价%d文）\n",
+                d->good_name(gs[i]), cargo[gs[i]],
+                d->good_unit(gs[i]), d->sell_price(country, gs[i])));
+        return 1;
+    }
+    if (arg == "领款") {
+        r = d->claim_money(me);
+        if (!r)
+            return notify_fail("没有待领的商队款项。\n");
+        write("领得商队款项" + r + "文。\n");
+        return 1;
+    }
+    if (sscanf(arg, "%s %s %d", sub, a1, qty) == 3 &&
+        (sub == "买" || sub == "卖")) {
+        gid = good_id(a1);
+        if (!gid || qty < 1)
+            return notify_fail("格式: shichang 买|卖 <米|盐|布|茶叶|铁器|药材> <数量>\n");
+        if (sub == "买") {
+            r = d->trade_buy(me, country, gid, qty);
+            if (r == -2)
+                return notify_fail("本地" + d->good_name(gid) + "库存不足。\n");
+            if (r == -3)
+                return notify_fail("货单装不下了（上限二百份）。\n");
+            if (r < 0)
+                return notify_fail("银钱不足，连货带税付不起。\n");
+            write(sprintf("买入%s%d%s，连二分交易税共付%d文，已入货单。\n",
+                d->good_name(gid), qty, d->good_unit(gid), r));
+            return 1;
+        }
+        r = d->trade_sell(me, country, gid, qty);
+        if (r < 0)
+            return notify_fail("货单里没有这么多" + d->good_name(gid) + "。\n");
+        write(sprintf("卖出%s%d%s，扣二分交易税到手%d文。\n",
+            d->good_name(gid), qty, d->good_unit(gid), r));
+        return 1;
+    }
+    if (sscanf(arg, "商队 %s", a1) == 1) {
+        cid = country_id(a1);
+        if (!cid)
+            return notify_fail("商队去哪国？shichang 商队 <大晟|镇岳|幽都|万商盟>\n");
+        r = d->dispatch_caravan(me, country, cid);
+        if (r == -1)
+            return notify_fail("商队须跨国运货，本地卖货用 shichang 卖。\n");
+        if (r == -2)
+            return notify_fail("已有一支商队在路上，等它到埠再派。\n");
+        if (r < 0)
+            return notify_fail("货单空着，先进货再派商队。\n");
+        write("商队已启程往" + d->country_name(cid) +
+            "，约三分钟后到埠售货，扣关税运费后入账；" +
+            "不在线则 shichang 领款。\n");
+        return 1;
+    }
+    if (arg == "开店") {
+        shop = me->query("shichang/shop");
+        if (mapp(shop))
+            return notify_fail("你已在" + d->country_name(shop["country"]) +
+                "有铺面了。\n");
+        if (MONEY_D->player_pay(me, 2000) != 1)
+            return notify_fail("租铺面要二千文，你银钱不足。\n");
+        me->set("shichang/shop", ([
+            "country": country, "goods": ([]), "last": time(),
+        ]));
+        write("在" + d->country_name(country) +
+            "租下铺面（租银二千文）。shichang 上架 <货> <数量> <定价%>" +
+            " 把货单货物摆上柜台，定价%为市面买价的百分比。\n");
+        return 1;
+    }
+    if (sscanf(arg, "上架 %s %d %d", a1, qty, r) == 3) {
+        int pct;
+        mapping sgoods;
+
+        pct = r;
+        gid = good_id(a1);
+        shop = me->query("shichang/shop");
+        if (!mapp(shop))
+            return notify_fail("先 shichang 开店 租铺面。\n");
+        if (shop["country"] != country)
+            return notify_fail("铺面在" + d->country_name(shop["country"]) +
+                "，须回当地上架。\n");
+        if (!gid || qty < 1 || pct < 50 || pct > 300)
+            return notify_fail("格式: shichang 上架 <货> <数量> <定价50-300>\n");
+        cargo = me->query("shichang/cargo");
+        if (!mapp(cargo) || (int)cargo[gid] < qty)
+            return notify_fail("货单里没有这么多" + d->good_name(gid) + "。\n");
+        cargo[gid] = (int)cargo[gid] - qty;
+        if (cargo[gid] <= 0)
+            map_delete(cargo, gid);
+        me->set("shichang/cargo", cargo);
+        sgoods = shop["goods"];
+        if (!mapp(sgoods))
+            sgoods = ([]);
+        if (!mapp(sgoods[gid]))
+            sgoods[gid] = ([ "qty": 0, "pct": pct ]);
+        sgoods[gid]["qty"] = (int)sgoods[gid]["qty"] + qty;
+        sgoods[gid]["pct"] = pct;
+        shop["goods"] = sgoods;
+        me->set("shichang/shop", shop);
+        write(sprintf("%s%d%s上架，定价为市价%d%%（约%d文/%s）。\n",
+            d->good_name(gid), qty, d->good_unit(gid), pct,
+            d->buy_price(country, gid) * pct / 100, d->good_unit(gid)));
+        return 1;
+    }
+    if (arg == "店铺" || arg == "收账") {
+        mapping sgoods;
+        int elapsed;
+        int sold_total;
+        int coin_total;
+        int tax;
+
+        shop = me->query("shichang/shop");
+        if (!mapp(shop))
+            return notify_fail("你还没有铺面，shichang 开店 租一个。\n");
+        sgoods = shop["goods"];
+        if (!mapp(sgoods))
+            sgoods = ([]);
+        // 客人陆续买走：每分钟每货按定价高低卖出，定价越低卖越快
+        elapsed = (time() - (int)shop["last"]) / 60;
+        sold_total = 0;
+        coin_total = 0;
+        if (elapsed > 0) {
+            gs = keys(sgoods);
+            for (i = 0; i < sizeof(gs); i++) {
+                int have;
+                int pct;
+                int rate;
+                int sold;
+                int price;
+
+                have = (int)sgoods[gs[i]]["qty"];
+                pct = (int)sgoods[gs[i]]["pct"];
+                rate = pct <= 90 ? 3 : (pct <= 110 ? 2 : (pct <= 150 ? 1 : 0));
+                sold = elapsed * rate;
+                if (sold > have)
+                    sold = have;
+                if (sold > 0) {
+                    price = d->buy_price(shop["country"], gs[i]) * pct / 100;
+                    coin_total += price * sold;
+                    sold_total += sold;
+                    sgoods[gs[i]]["qty"] = have - sold;
+                    if (sgoods[gs[i]]["qty"] <= 0)
+                        map_delete(sgoods, gs[i]);
+                }
+            }
+            shop["goods"] = sgoods;
+            shop["last"] = time();
+            me->set("shichang/shop", shop);
+        }
+        if (coin_total > 0) {
+            tax = coin_total * 3 / 100;
+            MONEY_D->pay_player(me, coin_total - tax);
+            d->add_tax(shop["country"], tax);
+            write(sprintf("铺面卖出货物%d份，得银%d文，扣三分营业税%d文，"
+                "到手%d文。\n", sold_total, coin_total, tax,
+                coin_total - tax));
+        }
+        gs = keys(sgoods);
+        if (!sizeof(gs)) {
+            write("铺面柜台空着，shichang 上架 补货。\n");
+            return 1;
+        }
+        write("铺面在" + d->country_name(shop["country"]) + "，柜台上：\n");
+        for (i = 0; i < sizeof(gs); i++)
+            write(sprintf("  %s %d%s，定价市价%d%%\n",
+                d->good_name(gs[i]), sgoods[gs[i]]["qty"],
+                d->good_unit(gs[i]), sgoods[gs[i]]["pct"]));
+        return 1;
+    }
+    if (sscanf(arg, "兑换 %s %d", a1, qty) == 2) {
+        int price;
+        int cost;
+        object ob;
+
+        if (qty < 1)
+            return notify_fail("兑换数量须为正。\n");
+        if (a1 == "灵石") {
+            price = d->lingshi_price(country);
+            cost = price * qty;
+            if (MONEY_D->player_pay(me, cost) != 1)
+                return notify_fail("灵石市价" + price + "文/枚，你银钱不足。\n");
+            ob = new("/clone/money/lingshi");
+            ob->set_amount(qty);
+            ob->move(me);
+            write("按市价" + price + "文/枚兑得下品灵石" + qty +
+                "枚，共付" + cost + "文。\n");
+            return 1;
+        }
+        if (a1 == "卖灵石") {
+            price = d->lingshi_price(country) * 90 / 100;
+            ob = present("lingshi", me);
+            if (!ob || ob->query_amount() < qty)
+                return notify_fail("你身上没有这么多下品灵石。\n");
+            ob->set_amount(ob->query_amount() - qty);
+            if (ob->query_amount() <= 0)
+                destruct(ob);
+            MONEY_D->pay_player(me, price * qty);
+            write("按收购价" + price + "文/枚卖出下品灵石" + qty +
+                "枚，得" + price * qty + "文。\n");
+            return 1;
+        }
+        return notify_fail("兑换什么？shichang 兑换 灵石|卖灵石 <数量>；" +
+            "文银金互兑去钱庄 convert。\n");
+    }
+    if (arg == "拍卖") {
+        write("拍卖行照旧：auction check 看在拍，auction <物品> for <价> 上拍，"
+            "auction <价> to <物品> 竞价，成交抽佣二十分之一。\n");
+        return 1;
+    }
+    return notify_fail("用法: shichang [行情|四国|货单|买|卖|商队|开店|上架|店铺|兑换|领款|拍卖]，help shichang 看详情。\n");
+}
+
+int help(object me) {
+    write(@HELP
+指令格式: shichang [子指令]
+
+万世市场经济：米、盐、布、茶叶、铁器、药材六类大宗货，
+四国各有库存，库存紧价涨、库存丰价跌；米盐布基准价读
+国家五本账，灾年战争推高物价指数与市价。
+
+  shichang                  看本地行情与物价指数
+  shichang 四国             四国行情比价，寻套利差价
+  shichang 买 盐 50         买货入货单（另付二分交易税）
+  shichang 卖 盐 50         卖货出货单（扣二分交易税）
+  shichang 货单             看自家货单
+  shichang 商队 幽都        货单全货派商队跨国售卖，扣关税运费
+  shichang 领款             领取不在线时商队到埠的款项
+  shichang 开店             二千文租铺面
+  shichang 上架 盐 20 110   上架定价为市价110%
+  shichang 店铺             结算客人买走的货（扣三分营业税）
+  shichang 兑换 灵石 3      按市价兑下品灵石（价随物价指数）
+  shichang 兑换 卖灵石 3    卖出灵石
+  shichang 拍卖             拍卖行用法
+
+摆摊卖散货照旧 ziyou baitan；文银金互兑去钱庄。
+HELP);
+    return 1;
+}

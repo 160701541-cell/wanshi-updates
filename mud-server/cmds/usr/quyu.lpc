@@ -1,0 +1,36 @@
+// quyu.lpc 区域层级：看当前所在州-国-府-县-镇-村与驿站
+inherit F_CLEAN_UP;
+
+int main(object me, string arg) {
+    object d = load_object("/adm/daemons/hierarchy_d");
+    object env = environment(me);
+    mapping info = d->info_of_room(env);
+    mapping stations = d->station_map();
+    string *names = keys(stations);
+    int i;
+
+    if (!info)
+        return notify_fail("这里不在百国版图之内，说不清州郡县。\n");
+    write("你现在在【" + d->path_string(info) + "】，本地层级：" +
+        info["level"] + "。\n");
+    if (info["country"] == "dasheng")
+        write("大晟辖十二州、八十六府、六百一十四县，都中州晟京；"
+            "柳溪镇隶江州临江府青河县。\n");
+    write("驿站（在驿站处 yizhan <站名> 按层级计价传送）：\n");
+    for (i = 0; i < sizeof(names); i++) {
+        object dest = load_object(stations[names[i]]);
+        mapping dinfo = dest ? d->info_of_room(dest) : 0;
+        write("  " + names[i] + "（" + (dinfo ? d->path_string(dinfo) : "?") +
+            "，车马钱 " + d->fare_between(info, dinfo) + " 文）\n");
+    }
+    return 1;
+}
+
+int help(object me) {
+    write(@HELP
+指令格式: quyu    查看当前州国府县镇村层级与驿站价目
+          yizhan <站名>    在驿站乘车马传送
+          guanqia          查看边关关隘状态/办路引
+HELP);
+    return 1;
+}

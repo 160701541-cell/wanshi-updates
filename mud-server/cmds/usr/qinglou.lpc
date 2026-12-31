@@ -1,0 +1,515 @@
+// qinglou.lpc 青楼与成人感情（万世）：风月有价，人情有账
+// 场所四国律法各异（大晟/万商盟合法纳税，幽都/镇岳查禁黑市）。
+// 听曲陪酒谈心、包夜、花魁竞价、赎身从良、纳妾娶妻、报官
+// 解救被拐者、染病就医、夫妻亲密。成人亲密只含蓄带过熄灯
+// 结算，不写露骨描写；玩家与从业者均须成年，未成年一律拦截。
+// 后果落账：花钱纳税、声望、健康、配偶发现、因果功德业障。
+
+inherit F_CLEAN_UP;
+
+#define QL_D "/adm/daemons/qinglou_d"
+
+int adult(object me) {
+    return (int)me->query("age") >= 18;
+}
+
+int affection(object me, string wid) {
+    return (int)me->query("qinglou/aff/" + wid);
+}
+
+void add_affection(object me, string wid, int delta) {
+    int v;
+    v = affection(me, wid) + delta;
+    if (v > 100)
+        v = 100;
+    if (v < 0)
+        v = 0;
+    me->set("qinglou/aff/" + wid, v);
+}
+
+// 黑市场所官差突袭：罚银、通缉点、声望受损
+void maybe_raid(object me, mapping venue) {
+    int fine;
+    if ((int)venue["legal"] || random(100) >= (int)venue["raid"])
+        return;
+    fine = 500;
+    if (MONEY_D->player_pay(me, fine) != 1)
+        fine = 0;
+    me->add("zuixing/wanted", 2);
+    me->add("wanshi/shengwang", -2);
+    if ((int)me->query("wanshi/shengwang") < 0)
+        me->set("wanshi/shengwang", 0);
+    me->add("qinglou/raids", 1);
+    write("官差破门突袭查禁！你被抓了现行，罚银" + fine
+        + "文、通缉点+2、声望-2，灰头土脸被轰了出去。\n");
+    me->move(venue["anchor"]);
+    me->save();
+}
+
+string status_word(string status) {
+    switch (status) {
+        case "active": return "在籍";
+        case "freed": return "已赎身从良";
+        case "wife": return "已嫁人";
+        case "concubine": return "已为人妾";
+        case "rescued": return "已获救回家";
+    }
+    return status;
+}
+
+int do_overview(object me) {
+    mapping venues;
+    mapping workers;
+    string country;
+    string *cs;
+    string *wids;
+    int i;
+    venues = QL_D->query_venues();
+    workers = QL_D->query_workers();
+    country = QL_D->venue_country(me);
+    if (!country) {
+        write("天下风月场所（成年人才可进，qinglou jin 入内）：\n");
+        cs = keys(venues);
+        for (i = 0; i < sizeof(cs); i++)
+            write("  " + venues[cs[i]]["country_name"] + "·"
+                +venues[cs[i]]["name"] + "（"
+                +((int)venues[cs[i]]["legal"] ? "合法纳税" : "查禁黑市")
+                + "）——到当地大街输入 qinglou jin\n");
+        write("qinglou zhang 看你的风月账，qinglou fuqi 与配偶亲近。\n");
+        return 1;
+    }
+    QL_D->ensure_npcs(environment(me), country);
+    write("【" + venues[country]["country_name"] + "·"
+        +venues[country]["name"] + "】" + venues[country]["law"] + "\n");
+    if ((int)venues[country]["legal"])
+        write("本楼累计纳税" + QL_D->query_tax_paid(country) + "文。\n");
+    wids = keys(workers);
+    for (i = 0; i < sizeof(wids); i++) {
+        mapping w;
+        w = workers[wids[i]];
+        if (w["country"] != country)
+            continue;
+        write("  " + w["name"] + "(" + wids[i] + ") " + (int)w["age"]
+            + "岁 擅" + w["talent"] + ((int)w["huakui"] ? " 【花魁】" : "")
+            + " 听曲" + (int)w["price"] + "文 包夜" + (int)w["baoye"]
+            + "文 身价" + (int)w["shenjia"] + "文 "
+            +status_word(w["status"])
+            +((int)w["forced"] && w["status"] == "active"
+                ? "（似被强迫，可 qinglou jiejiu " + wids[i] + " 报官）"
+                : "")
+            + "\n");
+    }
+    write("qinglou tingqu/peijiu/tanxin/baoye <编号>、jingjia <文> "
+        "竞花魁、shushen <编号> 赎身、jiejiu <编号> 解救、chu 出门。\n");
+    return 1;
+}
+
+int do_zhang(object me) {
+    mapping concubines;
+    string *wids;
+    int i;
+    write("你的风月账：进楼" + (int)me->query("qinglou/visits")
+        + "次，被官差突袭" + (int)me->query("qinglou/raids")
+        + "次，被配偶发现" + (int)me->query("qinglou/discovered")
+        + "次，夫妻感情" + (int)me->query("qinglou/ganqing") + "。\n");
+    if ((int)me->query("qinglou/disease"))
+        write("你染了风月病（" + me->query("qinglou/disease_name")
+            + "），精气不济，qinglou jiuyi 花三百文就医可愈。\n");
+    if (me->query("couple/name"))
+        write("配偶：" + me->query("couple/name") + "。\n");
+    concubines = me->query("qinglou/concubines");
+    if (mapp(concubines) && sizeof(concubines)) {
+        wids = keys(concubines);
+        write("妾室：");
+        for (i = 0; i < sizeof(wids); i++)
+            write(concubines[wids[i]] + " ");
+        write("\n");
+    }
+    return 1;
+}
+
+// 听曲/陪酒/谈心/包夜统一结算
+int do_service(object me, string act, string wid) {
+    mapping w;
+    mapping venue;
+    string country;
+    int price;
+    int aff;
+    country = QL_D->venue_country(me);
+    if (!country)
+        return notify_fail("你不在风月场所里，先到当地大街 qinglou jin。\n");
+    w = QL_D->query_worker(wid);
+    if (!w || w["country"] != country)
+        return notify_fail("这里没有这位姑娘，qinglou 看名单。\n");
+    if ((int)w["age"] < 18)
+        return notify_fail("对方未成年，此事绝不可为。\n");
+    if (w["status"] != "active")
+        return notify_fail(w["name"] + "已经" + status_word(w["status"])
+            + "，不在楼里接客了。\n");
+    venue = QL_D->query_venue(country);
+    if (act == "tingqu") {
+        price = (int)w["price"];
+        aff = 2;
+    } else if (act == "peijiu") {
+        price = (int)w["price"] * 6 / 10;
+        aff = 2;
+    } else if (act == "tanxin") {
+        price = (int)w["price"] * 4 / 10;
+        aff = 3;
+    } else {
+        price = (int)w["baoye"];
+        aff = 5;
+        if ((int)me->query("qinglou/disease"))
+            return notify_fail("你染着风月病，先 qinglou jiuyi 就医，"
+                "别害人害己。\n");
+        if ((int)w["huakui"]) {
+            mapping bid;
+            bid = QL_D->query_bid(country);
+            if (bid && bid["bidder"] != me->query("id")
+                && (int)bid["amount"] > 0
+                && time() - (int)bid["at"] < 86400)
+                price = price * 2;
+        }
+    }
+    if (MONEY_D->player_pay(me, price) != 1)
+        return notify_fail("你囊中羞涩，这一项要" + price + "文。\n");
+    QL_D->pay_tax(country, price);
+    add_affection(me, wid, aff);
+    me->add("qinglou/spent", price);
+    if (act == "tingqu")
+        write(w["name"] + "抱" + w["talent"] + "轻弹慢唱，一曲终了，"
+            "满座叫好。你花了" + price + "文，好感+2（现"
+            +affection(me, wid) + "）。\n");
+    else if (act == "peijiu")
+        write(w["name"] + "陪你饮酒说笑，添酒布菜，酒过三巡"
+            "话也热络了。你花了" + price + "文，好感+2（现"
+            +affection(me, wid) + "）。\n");
+    else if (act == "tanxin") {
+        write(w["name"] + "与你对坐谈心，说起身世生计："
+            +w["bg"] + "你花了" + price + "文，好感+3（现"
+            +affection(me, wid) + "）。\n");
+        if ((int)me->query("jingli") < (int)me->query("max_jingli"))
+            me->add("jingli", 5);
+    } else {
+        write("你包了" + w["name"] + "一夜，花了" + price
+            + "文。红烛熄了，余下的事不足为外人道——"
+            "天亮时她替你理好衣襟，送到楼下。好感+5（现"
+            +affection(me, wid) + "）。\n");
+        if ((int)me->query("jingli") > 30)
+            me->add("jingli", -30);
+        // 健康风险：染病
+        if (!(int)me->query("qinglou/disease") && random(100) < 8) {
+            me->set("qinglou/disease", 1);
+            me->set("qinglou/disease_name", "花柳症");
+            write("（几日后你身上起了异样——染了花柳症，"
+                "qinglou jiuyi 就医可愈，拖着伤身。）\n");
+        }
+        // 被配偶发现
+        if (me->query("couple/id") && random(100) < 25) {
+            me->add("qinglou/discovered", 1);
+            me->add("qinglou/ganqing", -10);
+            me->add("wanshi/shengwang", -3);
+            if ((int)me->query("wanshi/shengwang") < 0)
+                me->set("wanshi/shengwang", 0);
+            write("（你夜宿青楼的事传到了配偶耳中，回家好一通"
+                "吵闹，夫妻感情-10、声望-3。）\n");
+        }
+    }
+    me->save();
+    maybe_raid(me, venue);
+    return 1;
+}
+
+int do_jingjia(object me, string arg) {
+    string country;
+    mapping bid;
+    mapping workers;
+    string *wids;
+    string huakui_name;
+    int amount;
+    int i;
+    country = QL_D->venue_country(me);
+    if (!country)
+        return notify_fail("竞花魁须在楼里，qinglou jin 先入内。\n");
+    amount = atoi(arg);
+    if (amount <= 0)
+        return notify_fail("qinglou jingjia <文数>，出价竞今夜花魁。\n");
+    bid = QL_D->query_bid(country);
+    if (bid && amount <= (int)bid["amount"]
+        && time() - (int)bid["at"] < 86400)
+        return notify_fail("现价已是" + (int)bid["amount"] + "文（"
+            +bid["name"] + "），出价须更高。\n");
+    if (MONEY_D->player_pay(me, amount) != 1)
+        return notify_fail("你拿不出" + amount + "文竞价。\n");
+    if (bid && (int)bid["amount"] > 0
+        && time() - (int)bid["at"] < 86400) {
+        object prev;
+        prev = find_player(bid["bidder"]);
+        if (prev)
+            MONEY_D->pay_player(prev, (int)bid["amount"]);
+        else
+            QL_D->add_claim(bid["bidder"], (int)bid["amount"]);
+    }
+    QL_D->set_bid(country, amount, me->query("id"), me->query("name"));
+    QL_D->pay_tax(country, amount);
+    workers = QL_D->query_workers();
+    wids = keys(workers);
+    huakui_name = "花魁";
+    for (i = 0; i < sizeof(wids); i++)
+        if (workers[wids[i]]["country"] == country
+            && (int)workers[wids[i]]["huakui"])
+            huakui_name = workers[wids[i]]["name"];
+    me->add("wanshi/shengwang", 1);
+    write("你出价" + amount + "文竞得今夜" + huakui_name
+        + "的头牌，满楼侧目，声望+1。包夜不再翻倍。\n");
+    me->save();
+    return 1;
+}
+
+int do_shushen(object me, string wid) {
+    mapping w;
+    string country;
+    country = QL_D->venue_country(me);
+    if (!country)
+        return notify_fail("赎身须在楼里当面谈，qinglou jin 先入内。\n");
+    w = QL_D->query_worker(wid);
+    if (!w || w["country"] != country)
+        return notify_fail("这里没有这位姑娘。\n");
+    if (w["status"] != "active")
+        return notify_fail(w["name"] + "已经" + status_word(w["status"]) + "。\n");
+    if ((int)w["forced"])
+        return notify_fail(w["name"] + "是被拐强迫的，身契本就是假的，"
+            "不必出钱——qinglou jiejiu " + wid + " 报官解救。\n");
+    if (MONEY_D->player_pay(me, (int)w["shenjia"]) != 1)
+        return notify_fail("赎身价" + (int)w["shenjia"] + "文，你还差些。\n");
+    QL_D->pay_tax(country, (int)w["shenjia"]);
+    QL_D->set_worker_status(wid, "freed", me->query("id"));
+    QL_D->ensure_npcs(environment(me), country);
+    add_affection(me, wid, 20);
+    "/adm/daemons/yincao_d"->record(me, "gongde", 2,
+        "为" + w["name"] + "赎身从良");
+    write("你出" + (int)w["shenjia"] + "文为" + w["name"]
+        + "赎了身。身契当面烧掉，她红着眼说要开个小铺子"
+        "靠手艺吃饭，从良经营。好感+20，功德+2。"
+        "qinglou qu " + wid + " 可娶她，qinglou naqie " + wid
+        + " 可纳为妾（须她情愿，好感须够）。\n");
+    me->save();
+    return 1;
+}
+
+int do_jiejiu(object me, string wid) {
+    mapping w;
+    string country;
+    country = QL_D->venue_country(me);
+    if (!country)
+        return notify_fail("解救须亲到场所，qinglou jin 先入内。\n");
+    w = QL_D->query_worker(wid);
+    if (!w || w["country"] != country)
+        return notify_fail("这里没有这位姑娘。\n");
+    if (!(int)w["forced"] || w["status"] != "active")
+        return notify_fail(w["name"] + "并非被强迫，或已经获救了。\n");
+    QL_D->set_worker_status(wid, "rescued", me->query("id"));
+    QL_D->ensure_npcs(environment(me), country);
+    "/adm/daemons/yincao_d"->record(me, "gongde", 3,
+        "报官解救被拐的" + w["name"]);
+    me->add("wanshi/shengwang", 5);
+    me->add("zuixing/revenge", 1);
+    write("你报了官，差役破门查封暗坊，假身契当场撕毁。"
+        +w["name"] + "哭着给你磕头，被官府护送回家。"
+        "强迫卖淫的老鸨按拐卖收监。功德+3，声望+5"
+        "（暗坊背后的人记下了你）。\n");
+    me->save();
+    return 1;
+}
+
+int do_marry(object me, string act, string wid) {
+    mapping w;
+    if (!wid)
+        return notify_fail("qinglou qu/naqie <编号>。\n");
+    w = QL_D->query_worker(wid);
+    if (!w)
+        return notify_fail("没有这位姑娘。\n");
+    if ((int)w["age"] < 18)
+        return notify_fail("对方未成年，此事绝不可为。\n");
+    if (w["status"] != "freed")
+        return notify_fail(w["name"] + "还在籍，先为她赎身从良"
+            "（qinglou shushen " + wid + "）再谈婚嫁。\n");
+    if (affection(me, wid) < 10)
+        return notify_fail(w["name"] + "与你还不熟（好感"
+            +affection(me, wid) + "，须10），不肯点头。\n");
+    if (act == "qu") {
+        if (me->query("couple/id"))
+            return notify_fail("你已有配偶" + me->query("couple/name")
+                + "，娶妻须先了断旧缘；或 qinglou naqie 纳妾。\n");
+        me->set("couple/id", "npc:" + wid);
+        me->set("couple/name", w["name"]);
+        QL_D->set_worker_status(wid, "wife", me->query("id"));
+        me->add("qinglou/ganqing", 20);
+        write("你明媒正娶" + w["name"] + "为妻，摆了几桌酒，"
+            "她从此是你的家人。夫妻感情+20，"
+            "qinglou fuqi 可与她亲近。\n");
+    } else {
+        mapping concubines;
+        concubines = me->query("qinglou/concubines");
+        if (!mapp(concubines))
+            concubines = ([]);
+        if (concubines[wid])
+            return notify_fail(w["name"] + "已经是你的妾室了。\n");
+        concubines[wid] = w["name"];
+        me->set("qinglou/concubines", concubines);
+        QL_D->set_worker_status(wid, "concubine", me->query("id"));
+        write("你纳" + w["name"] + "为妾，添了房里人。"
+            +(me->query("couple/name")
+                ? "正妻" + me->query("couple/name") + "脸色不太好看。"
+                : "")
+            + "qinglou fuqi 可与房里人亲近。\n");
+    }
+    me->save();
+    return 1;
+}
+
+int do_fuqi(object me) {
+    string couple_id;
+    object spouse;
+    if (!adult(me))
+        return notify_fail("未成年不可行此事。\n");
+    if (time() - (int)me->query("qinglou/fuqi_at") < 600)
+        return notify_fail("感情贵在细水长流，过会儿再亲近。\n");
+    couple_id = (string)me->query("couple/id");
+    if (!couple_id && !mapp(me->query("qinglou/concubines")))
+        return notify_fail("你还没有配偶或妾室，先成家再说。\n");
+    if (couple_id && couple_id[0..3] != "npc:") {
+        spouse = find_player(couple_id);
+        if (!spouse || environment(spouse) != environment(me))
+            return notify_fail("你的配偶不在身边，亲近须两人在一处。\n");
+        if (!adult(spouse))
+            return notify_fail("配偶未成年，此事绝不可为。\n");
+        tell_object(spouse, me->query("name")
+            + "与你相依相偎，灯下说了许久体己话。\n");
+    }
+    me->set("qinglou/fuqi_at", time());
+    me->add("qinglou/ganqing", 3);
+    if ((int)me->query("jingli") > 10)
+        me->add("jingli", -10);
+    write("你与" + (me->query("couple/name") ? me->query("couple/name")
+        : "房里人") + "相依相偎，熄了灯，余下的温存不足为外人道。"
+        "夫妻感情+3（现" + (int)me->query("qinglou/ganqing") + "）。\n");
+    me->save();
+    return 1;
+}
+
+int main(object me, string arg) {
+    string act;
+    string rest;
+    string country;
+    mapping venue;
+    seteuid(getuid());
+    if (!arg || arg == "")
+        return do_overview(me);
+    if (sscanf(arg, "%s %s", act, rest) != 2) {
+        act = arg;
+        rest = "";
+    }
+    if (act == "zhang")
+        return do_zhang(me);
+    if (act == "fuqi")
+        return do_fuqi(me);
+    if (act == "lingqu") {
+        int n;
+        n = QL_D->take_claim(me->query("id"));
+        if (n <= 0)
+            return notify_fail("你没有待领的退竞价。\n");
+        MONEY_D->pay_player(me, n);
+        write("领回退竞价" + n + "文。\n");
+        return 1;
+    }
+    if (act == "jiuyi") {
+        if (!(int)me->query("qinglou/disease"))
+            return notify_fail("你没染风月病，不必就医。\n");
+        if (MONEY_D->player_pay(me, 300) != 1)
+            return notify_fail("就医要三百文药费。\n");
+        me->delete("qinglou/disease");
+        me->delete("qinglou/disease_name");
+        write("郎中开了方子煎药调理，你的花柳症痊愈了。"
+            "往后洁身自好些。\n");
+        me->save();
+        return 1;
+    }
+    if (act == "chu") {
+        country = QL_D->venue_country(me);
+        if (!country)
+            return notify_fail("你不在风月场所里。\n");
+        me->move(QL_D->query_venue(country)["anchor"]);
+        write("你出了门，回到大街上。\n");
+        return 1;
+    }
+    // 以下都须成年
+    if (!adult(me))
+        return notify_fail("你还未成年，风月场所不接待，"
+            "等长大了再来。\n");
+    if (act == "jin") {
+        country = QL_D->country_of_room(environment(me));
+        if (!country || QL_D->in_venue(me))
+            return notify_fail("须在当地大街（大晟朱雀大街/万商盟大街/"
+                "幽都大街/镇岳寨街）输入 qinglou jin。\n");
+        venue = QL_D->query_venue(country);
+        me->add("qinglou/visits", 1);
+        me->move(venue["room"]);
+        QL_D->ensure_npcs(environment(me), country);
+        write("你进了" + venue["name"] + "。" + venue["law"] + "\n");
+        me->save();
+        maybe_raid(me, venue);
+        return 1;
+    }
+    if (act == "kan") {
+        mapping w;
+        w = QL_D->query_worker(rest);
+        if (!w)
+            return notify_fail("没有这位姑娘，qinglou 看名单。\n");
+        write(w["name"] + "，" + (int)w["age"] + "岁，擅" + w["talent"]
+            + "，性子" + w["temper"] + "。\n" + w["bg"]
+            + "\n听曲" + (int)w["price"] + "文 包夜" + (int)w["baoye"]
+            + "文 身价" + (int)w["shenjia"] + "文 "
+            +status_word(w["status"]) + "，与你好感"
+            +affection(me, rest) + "。\n");
+        return 1;
+    }
+    if (act == "tingqu" || act == "peijiu" || act == "tanxin"
+        || act == "baoye")
+        return do_service(me, act, rest);
+    if (act == "jingjia")
+        return do_jingjia(me, rest);
+    if (act == "shushen")
+        return do_shushen(me, rest);
+    if (act == "jiejiu")
+        return do_jiejiu(me, rest);
+    if (act == "qu" || act == "naqie")
+        return do_marry(me, act, rest);
+    return notify_fail("qinglou 看场所名单，help qinglou 看用法。\n");
+}
+
+int help(object me) {
+    write(@HELP
+指令格式: qinglou [动作] [编号]
+
+天下风月场所四国律法各异：大晟倚翠楼、万商盟临澜歌舞坊
+合法发牌纳税，幽都夜巷暗坊、镇岳山下暗门查禁黑市有突袭
+风险。从业者皆成年，各有背景生计才艺身价。成人亲密含蓄
+带过，未成年玩家与从业者一律拦截。
+
+  qinglou              看场所/名单
+  qinglou jin/chu      进出（须在当地大街）
+  qinglou kan <编号>   看姑娘身世身价
+  qinglou tingqu <编号> 听曲   peijiu 陪酒   tanxin 谈心
+  qinglou baoye <编号> 包夜（含蓄结算，有染病/被配偶发现风险）
+  qinglou jingjia <文> 竞花魁（被超价退钱，lingqu 领取）
+  qinglou shushen <编号> 赎身从良
+  qinglou jiejiu <编号> 报官解救被拐强迫者
+  qinglou qu <编号>    娶赎身者为妻（须好感10、无配偶）
+  qinglou naqie <编号> 纳赎身者为妾（须好感10）
+  qinglou fuqi         与配偶/妾室亲近，感情升温
+  qinglou jiuyi        染风月病就医（三百文）
+  qinglou zhang        看风月账
+HELP);
+    return 1;
+}
