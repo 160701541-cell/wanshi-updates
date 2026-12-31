@@ -1,0 +1,21 @@
+// check recruit
+
+int permit_recruit(object ob) {
+    if (ob->query("detach/转轮寺") || ob->query("betrayer/转轮寺")) {
+        command("say 你既然已经离开了转轮寺，还跑回来干嘛？");
+        return 0;
+    }
+
+    if (ob->query("betrayer/times")) {
+        command("say 我们转轮寺最恨叛师之徒，你还不快滚？");
+        return 0;
+    }
+
+    if (ob->query("family/family_name") &&
+        ob->query("family/family_name") != "转轮寺") {
+        command("say 你有师傅指点，当循序渐进，怎可贸然叛师？");
+        return 0;
+    }
+
+    return 1;
+}
