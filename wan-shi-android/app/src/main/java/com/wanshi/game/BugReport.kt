@@ -73,11 +73,11 @@ fun classifyCrash(detail: String?): String {
         d.contains("ANR") || d.contains("无响应") -> "ANR(主线程阻塞)"
         d.contains("OutOfMemoryError") || d.contains("低内存") -> "OOM(内存不足)"
         d.contains("资源超限") -> "RESOURCE(资源超限被杀)"
-        d.contains("Native崩溃") || d.contains("signal ") || d.contains("SIGSEGV") ||
+        d.contains("Native崩溃") || d.contains("native崩溃") || d.contains("signal ") || d.contains("SIGSEGV") ||
             d.contains("SIGABRT") || d.contains("backtrace:") -> "NATIVE(native层崩溃)"
         d.contains("初始化失败") -> "INIT(启动初始化失败)"
         d.contains("被信号杀死") -> "SIGNAL(被信号杀死)"
-        d.contains("Exception") || d.contains("Error") -> "JAVA(Java/Kotlin异常)"
+        d.contains("Java崩溃") || d.contains("Exception") || d.contains("Error") -> "JAVA(Java/Kotlin异常)"
         else -> "UNKNOWN(未分类)"
     }
 }
@@ -241,8 +241,10 @@ fun recordBreadcrumb(context: Context, event: String) {
 runCatching {
 val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 val ts = SimpleDateFormat("HH:mm:ss", Locale.CHINA).format(Date())
+// WS-CRASH-483EB971: apply 异步落盘, 闪退杀进程时面包屑全丢只剩重启后
+// 三条, 定位无据。面包屑低频, 改 commit 同步落盘。
 prefs.edit().putString(KEY_BREADCRUMBS,
-appendBreadcrumb(prefs.getString(KEY_BREADCRUMBS, null), "$ts $event")).apply()
+appendBreadcrumb(prefs.getString(KEY_BREADCRUMBS, null), "$ts $event")).commit()
 }
 }
 

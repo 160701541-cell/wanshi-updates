@@ -135,8 +135,10 @@ class MainActivity : ComponentActivity() {
         // 开场门禁: 窗口底恒深色, Compose/Filament 首帧前不露白底
         // (主题 windowBackground 同图, 双保险治冷启动/热更新首启白屏)。
         window.decorView.setBackgroundColor(0xFF0D1210.toInt())
-        hideSystemBars()
+        // WS-CRASH-483EB971: 捕获器必须最先装, hideSystemBars 等任何
+        // 初始化崩了也要有堆栈, 不许只剩系统退出记录无从定位。
         BugReport.installCrashCapture(this) // 一键反馈：崩溃堆栈落盘，下次点反馈带码
+        hideSystemBars()
         FrameDiag.init(this) // diag 验收模式: debug包+wanshi-debug diagFrame=1 才开, 默认恒关
         // 边界: 资产包损坏/清单校验失败不许启动即闪退, 降级无资产启动并留 breadcrumb。
         runCatching { AssetPack.init(assets) }

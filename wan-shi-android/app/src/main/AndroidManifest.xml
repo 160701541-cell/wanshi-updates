@@ -1,15 +1,22 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-    <application android:networkSecurityConfig="@xml/mud_network_security_config" android:theme="@style/Theme.Wanshi" android:label="万世" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round" android:allowBackup="true" android:extractNativeLibs="false" android:enableOnBackInvokedCallback="true">
-        <activity android:name=".MainActivity" android:exported="true" android:screenOrientation="sensorLandscape" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboardHidden">
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <application android:networkSecurityConfig="@xml/mud_network_security_config" android:theme="@style/Theme.Wanshi" android:label="万世" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round" android:allowBackup="true" android:extractNativeLibs="true" android:enableOnBackInvokedCallback="true">
+        <!-- 2026-12-31 用户判定整类清除: 旧纯文字版(MainActivity)+HD-2D/真3D
+             (FilamentSliceActivity) 全部摘除声明, 不可达。APK 唯一入口=MUD 客户端。
+             旧代码仍在包内但无任何入口路径(启动器/设置/深链均无), 后续瘦身再删码。 -->
+    <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.fileprovider" android:exported="false" android:grantUriPermissions="true"><meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" /></provider>
+    <activity android:name=".mudclient.MudClientActivity" android:exported="true" android:screenOrientation="portrait" android:windowSoftInputMode="adjustResize" android:configChanges="keyboardHidden|orientation|screenSize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-    <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.fileprovider" android:exported="false" android:grantUriPermissions="true"><meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" /></provider>
-    <activity android:name=".render3d.FilamentSliceActivity" android:exported="false" android:screenOrientation="sensorLandscape" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboardHidden" />
-    <activity android:name=".mudclient.MudClientActivity" android:exported="false" android:screenOrientation="portrait" android:windowSoftInputMode="adjustResize" android:configChanges="keyboardHidden|orientation|screenSize" />
+    <service android:name=".mudclient.LocalMudService" android:exported="false" android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="local single-player game server on 127.0.0.1" />
+        </service>
     </application>
 </manifest>
